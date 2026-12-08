@@ -1,0 +1,153 @@
+.row {
+  border-top: 1px solid var(--color-rule);
+}
+
+.row:first-child {
+  border-top-color: transparent;
+}
+
+/* A tree: the disclosure leads the row, and rows without one keep its
+   column, so every name lines up. */
+.head {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  align-items: stretch;
+  padding-left: 4px;
+}
+
+.fold,
+.leaf {
+  display: grid;
+  place-items: center;
+  min-height: 50px;
+}
+
+.fold {
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-muted);
+}
+
+.fold:hover {
+  background: var(--color-panel);
+  color: var(--color-text-strong);
+}
+
+.chevron,
+.chevronOpen {
+  display: inline-flex;
+  transition: transform 180ms var(--ease-out);
+}
+
+.chevronOpen {
+  transform: rotate(90deg);
+}
+
+.link {
+  display: grid;
+  grid-template-columns: minmax(1.5rem, auto) minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 11px;
+  row-gap: 1px;
+  min-height: 50px;
+  padding: 7px var(--gutter) 7px 2px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.link:hover {
+  background: var(--color-panel);
+}
+
+/* The open row is set off by a full outline as well as its fill, which is
+   only a shade from the ground. */
+.selected > .head,
+.selected > .head .link:hover {
+  background: var(--color-raised);
+}
+
+.selected > .head {
+  outline: 1px solid var(--color-rule-strong);
+  outline-offset: -1px;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-strong);
+  font-size: var(--text-md);
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.meta {
+  grid-column: 3;
+  text-align: right;
+}
+
+.detail {
+  grid-column: 2 / 4;
+  grid-row: 2;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Windows hang under their session's name, one column in. */
+.windows {
+  padding: 0 0 4px 34px;
+}
+
+.window {
+  border-top: 1px dashed var(--color-rule);
+}
+
+.windowLink {
+  display: grid;
+  grid-template-columns: minmax(1.5rem, auto) minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 11px;
+  min-height: var(--touch);
+  padding: 4px var(--gutter) 4px 2px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.windowLink:hover {
+  background: var(--color-panel);
+}
+
+.window.selected .windowLink {
+  background: var(--color-raised);
+  outline: 1px solid var(--color-rule-strong);
+  outline-offset: -1px;
+}
+
+.windowName {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: var(--text-md);
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.windowName small {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.shown {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}

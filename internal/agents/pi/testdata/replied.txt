@@ -1,0 +1,40 @@
+[38;2;255;158;59m[Extension issues][39m
+[38;2;255;158;59m  ~/.pi/agent/npm/node_modules/remote-pi/package.json[39m
+[38;2;255;158;59m    Host-provided extension packages must be declared in peerDependencies with a "*" range, not dependencies:
+@earendil-works/pi-coding-agent, @earendil-works/pi-tui, typebox. Installed copies can bypass the extension loader and
+create duplicate runtime modules.[39m
+
+
+ [38;2;255;158;59mWarning: Extension package "/home/user/.pi/agent/npm/node_modules/remote-pi/package.json": Host-provided extension
+[39m [38;2;255;158;59mpackages must be declared in peerDependencies with a "*" range, not dependencies: @earendil-works/pi-coding-agent,
+[39m [38;2;255;158;59m@earendil-works/pi-tui, typebox. Installed copies can bypass the extension loader and create duplicate runtime
+[39m [38;2;255;158;59mmodules.[39m
+
+ [38;2;255;158;59mWarning: tmux extended-keys is off. Modified Enter keys may not work. Add `set -g extended-keys on` to ~/.tmux.conf
+[39m [38;2;255;158;59mand restart tmux.[39m
+
+[38;2;255;158;59m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m [1m[38;2;255;158;59mUpdate Available[0m
+ [38;2;166;166;156mNew version 1.6.0 is available. Run [38;2;196;167;231mpi update[39m
+ [38;2;166;166;156mChangelog: [38;2;196;167;231mhttps://pi.dev/changelog[39m
+[38;2;255;158;59m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+[39m [38;2;255;158;59mWarning: MCP servers need attention:
+[39m [38;2;255;158;59m  figma: needs sign-in
+[39m [38;2;255;158;59m  sentry: needs sign-in
+[39m [38;2;255;158;59mRun /mcp to fix.[39m
+
+[48;2;40;39;39m
+ [38;2;220;215;186mReply with exactly the word pong and nothing else.[39m
+
+
+[49m pong
+
+[38;2;196;167;231m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m
+[38;2;196;167;231m────────────────────────────────────────────────────────────────────────────────────────────────────────────────[7m[38;2;166;166;156m INSERT
+[0m[38;2;166;166;156m/home/user/project-pi[39m
+[38;2;166;166;156m↑2 ↓4 W43k CH0.0% 4.3%/1.0M (auto)                                              (claude-bridge) claude-sonnet-5-5 • high
+[39m vantage · 0 open
+
+

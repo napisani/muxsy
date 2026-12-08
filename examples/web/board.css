@@ -1,0 +1,48 @@
+body {
+  margin: clamp(1rem, 5vw, 3rem);
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+
+main {
+  max-width: 38rem;
+  margin-inline: auto;
+}
+
+header {
+  border-block-end: 3px solid #397c73;
+  padding-block-end: .5rem;
+}
+
+h1 {
+  font-size: clamp(1.5rem, 5vw, 2rem);
+  margin: 0;
+}
+
+#status {
+  margin-block: .25rem;
+}
+
+#sessions {
+  list-style: none;
+  padding: 0;
+}
+
+#sessions li {
+  padding: .65rem 0;
+  border-block-end: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  font-family: ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}
+
+#pair {
+  margin-block: 1rem;
+}
+
+#pair label {
+  display: block;
+}
+
+input, button {
+  font: inherit;
+  padding: .3rem .45rem;
+}

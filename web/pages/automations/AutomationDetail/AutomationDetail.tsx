@@ -1,0 +1,171 @@
+import { useEffect, useState } from "react";
+import { z } from "zod";
+import { Method, automationRunResultSchema, automationRunsSchema, type Automation, type AutomationRun } from "../../../api/contracts.ts";
+import { close } from "../../../app/route.ts";
+import { useDaemon, useDaemonStore } from "../../../hooks/useDaemon.ts";
+import { creatorText, does, nextText, runSummary, stateLabel, targetText, trigger } from "../automations.ts";
+import styles from "./AutomationDetail.module.css";
+
+type Outcome = { state: "idle" } | { state: "busy" } | { state: "done"; message: string } | { state: "failed"; message: string };
+type Runs = { state: "loading" } | { state: "ready"; runs: AutomationRun[] } | { state: "error"; problem: string };
+
+// definitionOf says what an automation is, a field to a line, as the
+// picker's definition view does.
+function definitionOf(automation: Automation, now: number): [string, string][] {
+  const next = nextText(automation, now);
+  let state = automation.pause ? `paused (${automation.pause})` : "running on its trigger";
+  if (automation.failures) {
+    state += ` · ${automation.failures} failures in a row`;
+  }
+  const fields: [string, string][] = [
+    ["When", next === "—" ? trigger(automation) : `${trigger(automation)} (next ${next})`],
+    ["Does", does(automation)],
+    ["Prompt", automation.prompt ?? ""],
+    ["Target", targetText(automation)],
+    ["Policy", `cap ${automation.cap} an hour · timeout ${automation.timeout} · missed runs: ${automation.missed}`],
+    ["From", creatorText(automation)],
+    ["State", state],
+    ["Last run", automation.last_run ? runSummary(automation.last_run, now) : ""],
+  ];
+  return fields.filter(([, value]) => value !== "");
+}
+
+function useRuns(address: string, wanted: boolean): Runs {
+  const store = useDaemonStore();
+  const { automations: changes } = useDaemon();
+  const [runs, setRuns] = useState<Runs>({ state: "loading" });
+  useEffect(() => {
+    if (!wanted) {
+      return;
+    }
+    let current = true;
+    store.call(Method.automationRuns, { automation: address }, automationRunsSchema).then(
+      (read) => current && setRuns({ state: "ready", runs: read.runs.toReversed() }),
+      (error: Error) => current && setRuns({ state: "error", problem: error.message }),
+    );
+    return () => {
+      current = false;
+    };
+  }, [address, store, wanted, changes]);
+  return runs;
+}
+
+function RunList({ runs, now }: { runs: Runs; now: number }) {
+  if (runs.state !== "ready") {
+    return <p className={styles.note}>{runs.state === "error" ? `Could not read the runs: ${runs.problem}` : "Loading…"}</p>;
+  }
+  if (runs.runs.length === 0) {
+    return <p className={styles.note}>No runs yet.</p>;
+  }
+  return (
+    <ol className={styles.runs}>
+      {runs.runs.map((run) => (
+        <li key={run.id}>
+          <p>
+            <time dateTime={run.started}>{new Date(run.started).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}</time>
+            {" "}
+            {runSummary(run, now)}
+          </p>
+          {run.calls.map((call, index) => (
+            <p key={`${run.id}-${index}`} className={styles.call}>
+              {[call.fn, call.target, call.send, call.error, call.exit === undefined ? "" : `exit ${call.exit}`].filter(Boolean).join(" ")}
+            </p>
+          ))}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+// AutomationDetail is one automation: pause or resume it, run it now or
+// remove it, and read its definition or its latest runs.
+export function AutomationDetail({ automation, now, onChanged }: { automation: Automation; now: number; onChanged: () => void }) {
+  const store = useDaemonStore();
+  const [view, setView] = useState<"definition" | "runs">("definition");
+  const [outcome, setOutcome] = useState<Outcome>({ state: "idle" });
+  const [confirming, setConfirming] = useState(false);
+  const runs = useRuns(automation.address, view === "runs");
+  const paused = automation.pause !== undefined && automation.pause !== "";
+  const fromConfig = automation.source === "config";
+
+  async function act(what: string, action: () => Promise<string>) {
+    setConfirming(false);
+    setOutcome({ state: "busy" });
+    try {
+      setOutcome({ state: "done", message: await action() });
+      onChanged();
+    } catch (error) {
+      setOutcome({ state: "failed", message: `Could not ${what}: ${error instanceof Error ? error.message : String(error)}` });
+    }
+  }
+  const toggle = () => act(paused ? "resume it" : "pause it", async () => {
+    await store.call(Method.automationSet, { automation: automation.address, paused: !paused }, z.unknown());
+    return paused ? "Resumed." : "Paused.";
+  });
+  const runNow = () => act("run it", async () => {
+    const run = await store.call(Method.automationRun, { automation: automation.address }, automationRunResultSchema);
+    return run.ended ? `Ran: ${runSummary(run, Date.now())}` : "Started a run; Runs shows how it comes out.";
+  });
+  const remove = () => act("remove it", async () => {
+    await store.call(Method.automationRemove, { automation: automation.address }, z.unknown());
+    close("automations");
+    return "Removed.";
+  });
+
+  return (
+    <div className={styles.panel}>
+      <header className={styles.head}>
+        <h2>{automation.address}</h2>
+        <p>{stateLabel(automation)} · {trigger(automation)}</p>
+        <div className={styles.actions} role="group" aria-label="Automation actions">
+          <button type="button" disabled={outcome.state === "busy"} onClick={() => void toggle()}>{paused ? "Resume" : "Pause"}</button>
+          <button type="button" disabled={outcome.state === "busy"} onClick={() => void runNow()}>Run now</button>
+          {confirming
+            ? (
+              <span className={styles.confirm} role="alertdialog" aria-label={`Remove ${automation.address}?`}>
+                Remove {automation.address}?
+                <button type="button" className={styles.danger} onClick={() => void remove()}>Remove</button>
+                <button type="button" onClick={() => setConfirming(false)}>Keep</button>
+              </span>
+            )
+            : (
+              <button type="button" disabled={outcome.state === "busy" || fromConfig} title={fromConfig ? "init.lua defines it; remove it there" : undefined} onClick={() => setConfirming(true)}>
+                Remove…
+              </button>
+            )}
+        </div>
+        {outcome.state === "idle"
+          ? null
+          : <p className={outcome.state === "failed" ? styles.problem : styles.note} role="status">{outcome.state === "busy" ? "Working…" : outcome.message}</p>}
+        <div className={styles.views} role="group" aria-label="View">
+          <button type="button" aria-pressed={view === "definition"} onClick={() => setView("definition")}>Definition</button>
+          <button type="button" aria-pressed={view === "runs"} onClick={() => setView("runs")}>Runs</button>
+        </div>
+      </header>
+      <div className={styles.body}>
+        {view === "runs"
+          ? <RunList runs={runs} now={now} />
+          : (
+            <>
+              <dl className={styles.definition}>
+                {definitionOf(automation, now).map(([name, value]) => (
+                  <div key={name}>
+                    <dt>{name}</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              {automation.run && automation.run !== "function"
+                ? (
+                  <section aria-label="Program">
+                    <h3 className={styles.heading}>Program</h3>
+                    <pre className={styles.program}>{automation.run}</pre>
+                  </section>
+                )
+                : null}
+            </>
+          )}
+      </div>
+    </div>
+  );
+}

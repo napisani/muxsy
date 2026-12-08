@@ -1,0 +1,40 @@
+
+  [38;2;99;168;248m>_ [1m[39mOpenAI Codex[0;2m (v0.164.0)[0m
+     [2m/home/user/project-codex[0m
+
+[2m  To get started, describe a task or try one of these commands:[0m
+
+  /init[2m - create an AGENTS.md file with instructions for Codex[0m
+  /status[2m - show current session configuration[0m
+  /permissions[2m - choose what Codex is allowed to do[0m
+  /model[2m - choose what model and reasoning effort to use[0m
+  /review[2m - review any changes and find issues[0m
+
+[1m⚠ Heads up, you have less than 5% of your weekly limit left. Run /status for a breakdown.[0m
+
+
+[1;2m› [0mReply with exactly the word pong and nothing else.
+
+
+[2m• [0mpong
+
+[2m  Worked for 2s • 12:06 PM
+[0m
+
+[1;2m› [0mCreate a file named probe.txt containing the word hello.
+
+
+[2m• [0mI’ll create [38;2;166;227;161mprobe.txt[39m containing [38;2;166;227;161mhello[39m.
+
+[38;5;1m✗ [39mYou [1mcanceled[0m the request to run [2mprintf hello > probe.txt[0m
+
+[1m•[0m [1mExited (status 1)[0m [38;2;137;180;250mprintf[38;2;205;214;244m hello [38;2;148;226;213m>[38;2;205;214;244m probe.txt[39m
+[2m  └ (no output)[0m
+
+■ Conversation interrupted - use /feedback if something went wrong
+                                                                                 [1m[38;2;196;167;103m⚠ weekly limit: only 1% left · /status[0m
+
+[1m›[0m [2mAsk Codex to do anything[0m
+
+  [38;2;246;226;183mGPT-6.1-Sol low[39m · [38;2;171;223;167m/home/user/project-codex[39m · [38;2;250;179;135mReply with pong[39m
+  [1m←[0m for agents · [1m?[0m for shortcuts                                                              ⚠ [38;2;196;167;103m3 warnings[39m · [1mf2[0m to view

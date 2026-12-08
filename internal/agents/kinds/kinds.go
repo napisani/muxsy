@@ -1,0 +1,19 @@
+// Package kinds is the registry of the agent programs muxsy knows. Adding an
+// agent is a package implementing agents.Program, and a line here.
+package kinds
+
+import (
+	"github.com/napisani/muxsy/internal/agents"
+	"github.com/napisani/muxsy/internal/agents/claude"
+	"github.com/napisani/muxsy/internal/agents/codex"
+	"github.com/napisani/muxsy/internal/agents/pi"
+)
+
+// All are the agent programs muxsy knows.
+func All() agents.Programs {
+	return agents.Programs{
+		claude.Kind: claude.Program{},
+		codex.Kind:  codex.Program{},
+		pi.Kind:     pi.Program{},
+	}
+}

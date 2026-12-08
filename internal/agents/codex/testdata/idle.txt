@@ -1,0 +1,40 @@
+╭───────────────────────────────────────────────────────────────╮
+│ ✨ Update available! 0.164.0 -> 0.170.0                       │
+│ See https://github.com/openai/codex for installation options. │
+│                                                               │
+│ See full release notes:                                       │
+│ https://github.com/openai/codex/releases/latest               │
+╰───────────────────────────────────────────────────────────────╯
+
+⚠ Heads up, you have less than 25% of your weekly limit left. Run /status for a breakdown.
+
+
+  >_ OpenAI Codex (v0.164.0)
+     /private/tmp/s8/work
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                                           ⚠ weekly limit: 19% left · resets at 7:10 PM on 21 Nov · /status
+
+[1m›[0m [2mAsk Codex to do anything[0m
+
+  GPT-6.1-Sol low · /private/tmp/s8/work
+  ← for agents · ? for shortcuts                                                                                  ⚠ 3 warnings · f2 to view

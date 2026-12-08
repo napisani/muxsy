@@ -1,0 +1,119 @@
+# muxsy
+
+A per-host daemon for tmux sessions and coding agents, and its clients: the
+picker, the CLI commands and the MCP server. Read `CONTEXT.md` for the domain
+words, and `docs/api.md` before changing anything a client sees.
+
+The code is the source of truth, and the docs describe it as built:
+- `docs/architecture/`: one page per subsystem. Read the page for the
+  subsystem you change, and update it in the same change when its structure,
+  flows or rules move. Read `seams.md` before adding an interface or an
+  implementation of one: it says which seams are extension points and which
+  are internal ports.
+- `docs/domain/`: lifecycles, states and invariants. Update the page when a
+  state or an invariant changes.
+- `docs/adr/`: why things are as they are. Read the ADR before reversing what
+  it records. A new decision that is both hard to reverse and surprising
+  without its reason gets the next numbered ADR; a reversed one gets
+  `Superseded by ADR NNNN` under its title.
+- `docs/future-features.md`: features not yet built. Remove an entry in the
+  change that ships it.
+- A new daemon method, CLI command or MCP tool gets its row in
+  `cmd/muxsy/parity_test.go`: the commands and tools that call the method, or
+  why a side leaves it out. CLI commands are listed in `cli.Commands`.
+- `CONTEXT.md` when a domain word is added or changes meaning; the README
+  for anything a person runs or configures; the MCP server's `Instructions`
+  and tool descriptions (`internal/ui/mcp`) for anything an agent calls. Tests hold some of these: `api/doc_test.go`,
+  `cmd/muxsy/automations_test.go`, and the golden files `e2e/mcp/testdata/tools.json`
+  and `cmd/muxsy/testdata/muxsy-types.lua`.
+
+## Layout
+
+- `api` is the contract between the daemon and its clients and imports
+  nothing else of muxsy's; `api/apiclient` is the Go client. A change to
+  either is a protocol change: bump `api.Current` (a minor version only adds)
+  and update `docs/api.md`, which a test holds to every method and event.
+- `internal/daemon` serves the API. Its own types become the API's in
+  `internal/daemon/wire.go` and nowhere else.
+- `internal/ui/...` are the clients. They reach the daemon only through
+  `api` and `apiclient`; `internal/ui/boundary_test.go` enforces it, so a
+  client needing more means a new API method.
+- `web/` is the browser client (React, Vite, CSS modules), built into
+  `internal/webui/dist` and embedded; read `web/AGENTS.md` before changing it.
+  `make build` builds it first, and `make web-check` typechecks, lints, tests
+  and builds it.
+- Agent-specific code lives only in each agent's own package: in muxsy,
+  `internal/agents/{claude,codex,pi}` behind the `agents.Program` interfaces,
+  registered in `internal/agents/kinds`; in the end-to-end tests,
+  `e2e/agents/{claude,codex,pi}` behind `agents.Agent`, registered in
+  `e2e/agents/fakes`. Code elsewhere never switches or branches on an
+  agent's name: it asks the interface, or an optional interface such as
+  `agents.Approver`, and a program that differs gets a method in its
+  package. A new agent needs both packages; a test fails until it has the
+  second.
+- Only `internal/command` imports `os/exec` in muxsy's own non-test code,
+  and only `internal/vcs/git` runs git (`internal/vcs/git/boundary_test.go`);
+  everything else asks the `vcs.VCS` interface in Repo, Worktree and Line
+  terms.
+- `internal/worktrees` owns a worktree's lifecycle; a repo's `.muxsy.lua` is
+  read through `internal/repoconfig`, only once trusted, and evaluated by
+  `internal/luavm`, which `init.lua`'s engine shares.
+
+## Testing
+
+Test behaviour end to end, on the surface that shows it, against the real
+binary; keep unit tests for pure logic such as parsers, state machines and
+the picker's core. `docs/architecture/testing.md` is how the harness works;
+read it before adding a driver or a fake.
+
+The end-to-end suite is the `e2e` module, a Go module of its own beside
+muxsy's, on the same Go version; change both `go.mod` files together. Each
+test builds its world with `sandbox.New(t)`: its own directories, daemon and
+tmux server, and a check that nothing it started outlives it. Every
+package's `TestMain` calls `sandbox.Main`, which builds muxsy and the fake
+agents once.
+
+- Reach tmux through `sandbox.Tmux` or `sandbox.Command("tmux", ...)`, which
+  go to the sandbox's private server: the user's own tmux server and daemon
+  stay untouched.
+- Wait for a state with `sandbox.Eventually` or by reading events; a fixed
+  sleep is a flaky test.
+- A CLI behaviour is a testscript script in `e2e/cli/testdata`, each run in
+  a sandbox of its own (`$MUXSY_CONFIG` is its `init.lua`).
+- A terminal behaviour, such as the picker's, is a test in `e2e/picker`
+  driving `tui.Attach`: a real terminal running a tmux client. Wait on the
+  screen with `Expect` and `ExpectGone`. A failed test leaves tui-test's
+  trace (`trace.md`, a recording) under `e2e/artifacts/<test>`; read it.
+- A web page behaviour is a test in `e2e/web` driving `browser.Open`:
+  Playwright's Chromium paired with the sandbox's daemon through `muxsy web`,
+  whose config must start with `browser.Listen`. Find elements as a screen
+  reader would (`Role`, `Fill` by label, `Choose`) and wait with `Expect`,
+  `ExpectIn` and `ExpectRoute`. The package's `TestMain` calls
+  `browser.Main`; `make e2e` builds the page first. A failed test leaves a
+  screenshot and a Playwright trace under `e2e/artifacts/<test>`.
+  When the picker gains a behaviour the page has too, test it on both.
+- Agents in tests are the fakes in `e2e/agents`, driven by directives in a
+  prompt (`[slow 3s]`, `[ask]`, `[question]`, `[fail]`); agent flows are in
+  `e2e/orchestrate`, run for each of `fakes.All()`. A test that expects
+  something of one program, such as the arguments it is started with, asks
+  its `agents.Agent`; add the method there, implemented by every program. When an agent's screen or reports change, re-record it
+  as the testing plan says and make `e2e/agents/fidelity_test.go` pass. The
+  real agents run only in `e2e/conformance`, when
+  `MUXSY_E2E_REAL_AGENTS` asks: they cost inference.
+- Worktree flows are in `e2e/worktrees`, against real git repos the test
+  makes in the sandbox's home; a fake `gh` answers pull-request lookups.
+- Another host is a container from `remote.Start`, reached over real ssh
+  by the name it is given; tests in `e2e/hosts` use one. They need Docker
+  and skip without it.
+- When a test fails, read the daemon log it prints before changing code.
+
+Run `make test` for the unit tests and `make e2e` for the end-to-end suite
+(it needs tmux and Node, and Docker for other hosts). The manual GitHub check
+runs both. The Ubuntu end-to-end job uses tmux 3.4, so a test cannot rely on
+a newer tmux or on `TERM` being set.
+
+`make lint` runs every anti-slop-go rule over muxsy and its e2e module. Fix
+a finding rather than escaping it; where a justification is the honest
+answer, write the comment the rule names (`SAFETY:`, `PANICS:`,
+`CONTRACT:`). Only the Lua boundary (`internal/hook`, `internal/luatypes`)
+may import reflect.

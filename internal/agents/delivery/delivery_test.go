@@ -1,0 +1,567 @@
+package delivery
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"maps"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/napisani/muxsy/internal/agents"
+	"github.com/napisani/muxsy/internal/agents/claude"
+	"github.com/napisani/muxsy/internal/agents/codex"
+	"github.com/napisani/muxsy/internal/agents/kinds"
+	"github.com/napisani/muxsy/internal/mux"
+	"github.com/napisani/muxsy/internal/mux/muxtest"
+)
+
+// memoryBook keeps a Ledger in memory, as a store would on disk.
+type memoryBook struct {
+	mu     sync.Mutex
+	ledger Ledger
+	// failures is how many saves of a submitted send fail, as a full disk
+	// would.
+	failures int
+}
+
+func (b *memoryBook) Ledger() Ledger {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return Ledger{Sends: maps.Clone(b.ledger.Sends), Next: b.ledger.Next}
+}
+
+func (b *memoryBook) Update(change func(*Ledger) error) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	draft := Ledger{Sends: maps.Clone(b.ledger.Sends), Next: b.ledger.Next}
+	if draft.Sends == nil {
+		draft.Sends = make(map[string]Send)
+	}
+	if err := change(&draft); err != nil {
+		return err
+	}
+	for id, send := range draft.Sends {
+		if send.State == Submitted && b.ledger.Sends[id].State != Submitted && b.failures > 0 {
+			b.failures--
+			return errors.New("disk full")
+		}
+	}
+	b.ledger = draft
+	return nil
+}
+
+// fakeAgents knows agents by id; one that takes messages starts a turn for
+// each Enter pressed in its pane.
+type fakeAgents struct {
+	mu      sync.Mutex
+	known   map[string]agents.Agent
+	backend *muxtest.Backend
+	takes   bool
+}
+
+func (f *fakeAgents) Get(id string) (agents.Agent, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	agent, ok := f.known[id]
+	if ok && f.takes {
+		for _, operation := range f.backend.Log() {
+			if operation == "submit "+string(agent.Pane) {
+				agent.Starts++
+			}
+		}
+	}
+	return agent, ok
+}
+
+func (f *fakeAgents) set(agent agents.Agent) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.known[agent.ID] = agent
+}
+
+const idleClaude = "────\n❯ \n────\n"
+
+type fixture struct {
+	book    *memoryBook
+	backend *muxtest.Backend
+	agents  *fakeAgents
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	backend := muxtest.New()
+	backend.SetScreen("%1", idleClaude, 2, 1)
+	f := &fixture{book: &memoryBook{}, backend: backend}
+	f.agents = &fakeAgents{known: map[string]agents.Agent{
+		"a1": {ID: "a1", Kind: claude.Kind, Pane: "%1", State: agents.Settled},
+	}, backend: backend, takes: true}
+	return f
+}
+
+func (f *fixture) deliverer() *Deliverer {
+	d := New(f.book, f.backend, f.agents, kinds.All(), slog.New(slog.DiscardHandler))
+	d.confirmTimeout = 300 * time.Millisecond
+	return d
+}
+
+// settled waits until send id reaches a final or held state.
+func (f *fixture) settled(t *testing.T, id string, want State) Send {
+	t.Helper()
+	var send Send
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if send = f.book.Ledger().Sends[id]; send.State == want {
+			return send
+		}
+	}
+	t.Fatalf("send %s is %s (%s), want %s", id, send.State, send.Reason, want)
+	return send
+}
+
+func (f *fixture) pastes() []string {
+	var pasted []string
+	for _, operation := range f.backend.Log() {
+		if strings.HasPrefix(operation, "paste ") {
+			pasted = append(pasted, operation)
+		}
+	}
+	return pasted
+}
+
+func TestASendToAnAgentAtRestIsPastedEnteredAndConfirmed(t *testing.T) {
+	f := newFixture(t)
+	d := f.deliverer()
+	defer d.Close()
+	send, err := d.Enqueue(Send{Agent: "a1", Pane: "%1", Kind: claude.Kind, Text: "hello\x1b[31m there"})
+	if err != nil || send.ID != "m1" || send.State != Queued {
+		t.Fatalf("send=%+v err=%v", send, err)
+	}
+	done := f.settled(t, send.ID, Submitted)
+	if done.Starts != 0 {
+		t.Fatalf("done=%+v", done)
+	}
+	if log := f.backend.Log(); len(log) != 2 || log[0] != "paste %1" || log[1] != "submit %1" {
+		t.Fatalf("operations=%q", log)
+	}
+	if pasted := f.backend.Pasted["%1"]; len(pasted) != 1 || pasted[0] != "hello[31m there" {
+		t.Fatalf("pasted=%q: control characters must not reach the pane", pasted)
+	}
+}
+
+// An idle agent reports nothing after a daemon restart, so its restored
+// state and screen must be enough to deliver.
+func TestARestoredAgentAtRestTakesASend(t *testing.T) {
+	f := newFixture(t)
+	f.agents.set(agents.Agent{ID: "a1", Kind: claude.Kind, Pane: "%1", State: agents.Settled, Restored: true})
+	d := f.deliverer()
+	defer d.Close()
+	send, _ := d.Enqueue(Send{Agent: "a1", Pane: "%1", Kind: claude.Kind, Text: "hi"})
+	f.settled(t, send.ID, Submitted)
+}
+
+func TestASendIsHeldUntilTheAgentCanTakeIt(t *testing.T) {
+	for name, set := range map[string]func(f *fixture){
+		"busy": func(f *fixture) {
+			f.agents.set(agents.Agent{ID: "a1", Kind: claude.Kind, Pane: "%1", State: agents.Working})
+		},
+		"question": func(f *fixture) {
+			f.agents.set(agents.Agent{ID: "a1", Kind: claude.Kind, Pane: "%1", State: agents.AwaitingApproval})
+		},
+		"restored busy": func(f *fixture) {
+			f.agents.set(agents.Agent{ID: "a1", Kind: claude.Kind, Pane: "%1", State: agents.Working, Restored: true})
+		},
+		"draft": func(f *fixture) { f.backend.SetScreen("%1", "────\n❯ half typed\n────\n", 12, 1) },
+		"dialog": func(f *fixture) {
+			f.backend.SetScreen("%1", " Do you want to proceed?\n ❯ 1. Yes\n Enter to confirm\n", 1, 1)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			set(f)
+			d := f.deliverer()
+			defer d.Close()
+			send, _ := d.Enqueue(Send{Agent: "a1", Pane: "%1", Kind: claude.Kind, Text: "hi"})
+			held := f.settled(t, send.ID, Held)
+			if held.Reason == "" || len(f.pastes()) != 0 {
+				t.Fatalf("held=%+v pastes=%q", held, f.pastes())
+			}
+			f.agents.set(agents.Agent{ID: "a1", Kind: claude.Kind, Pane: "%1", State: agents.Settled})
+			f.backend.SetScreen("%1", idleClaude, 2, 1)
+			d.Wake()
+			f.settled(t, send.ID, Submitted)
+		})
+	}
+}
+
+func TestASendReturnsToHeldIfDraftAppearsBeforePaste(t *testing.T) {
+	f := newFixture(t)
+	d := f.deliverer()
+	t.Cleanup(d.Close)
+	d.step = func(stage string, send Send) error {
+		if stage == "submitting" {
+			f.backend.SetScreen(send.Pane, "────\n❯ human draft\n────\n", 13, 1)
+		}
+		return nil
+	}
+	send, err := d.Enqueue(Send{Agent: "a1", Pane: "%1", Kind: claude.Kind, Text: "muxsy send"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	if log := f.backend.Log(); len(log) != 0 {
+		t.Errorf("touched a pane with a draft: %v", log)
+	}
+	if saved, ok := d.Get(send.ID); !ok || saved.State != Held || saved.Reason != "a draft is in the composer" {
+		t.Errorf("send = %+v, want held because of the draft", saved)
+	}
+}
+
+// draftAfterLook starts a person's draft right after the n-th screen read.
+type draftAfterLook struct {
+	*muxtest.Backend
+	n, looks int
+}
+
+func (b *draftAfterLook) View(ctx context.Context, pane mux.PaneID) (mux.View, error) {
+	view, err := b.Backend.View(ctx, pane)
+	if b.looks++; b.looks == b.n {
+		b.Backend.SetScreen(pane, "────\n❯ human draft\n────\n", 13, 1)
+	}
+	return view, err
+}
+
+// A draft a person starts after the last screen check, before the paste,
+// holds the send: the multiplexer pastes only onto the screen checked.
+func TestAPasteIsHeldWhenADraftAppearsAfterTheLastCheck(t *testing.T) {
+	f := newFixture(t)
+	backend := &draftAfterLook{Backend: f.backend, n: 2}
+	d := New(f.book, backend, f.agents, kinds.All(), slog.New(slog.DiscardHandler))
+	d.confirmTimeout = 300 * time.Millisecond
+	send, err := d.Enqueue(Send{Agent: "a1", Pane: "%1", Kind: claude.Kind, Text: "muxsy send"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	if len(f.pastes()) != 0 {
+		t.Fatalf("pasted into the draft: %v", f.backend.Log())
+	}
+	if got, _ := d.Get(send.ID); got.State != Held {
+		t.Fatalf("send=%+v, want held", got)
+	}
+}
+
+func TestSendsToOnePaneGoOneAtATimeInOrder(t *testing.T) {
+	f := newFixture(t)
+	d := f.deliverer()
+	defer d.Close()
+	first, _ := d.Enqueue(Send{Agent: "a1", Pane: "%1", Kind: claude.Kind, Text: "one"})
+	second, _ := d.Enqueue(Send{Agent: "a1", Pane: "%1", Kind: claude.Kind, Text: "two"})
+	f.settled(t, first.ID, Submitted)
+	f.settled(t, second.ID, Submitted)
+	if pasted := f.backend.Pasted["%1"]; len(pasted) != 2 || pasted[0] != "one" || pasted[1] != "two" {
+		t.Fatalf("pasted=%q", pasted)
+	}
+	if log := f.backend.Log(); log[1] != "submit %1" || log[2] != "paste %1" {
+		t.Fatalf("the second paste overtook the first Enter: %q", log)
+	}
+}
+
+func TestASendNobodyConfirmsIsIndeterminateAndNotTypedAgain(t *testing.T) {
+	f := newFixture(t)
+	f.agents.takes = false
+	d := f.deliverer()
+	defer d.Close()
+	send, _ := d.Enqueue(Send{Agent: "a1", Pane: "%1", Kind: claude.Kind, Text: "hi"})
+	f.settled(t, send.ID, Indeterminate)
+	d.Wake()
+	time.Sleep(100 * time.Millisecond)
+	if len(f.pastes()) != 1 {
+		t.Fatalf("pastes=%q", f.pastes())
+	}
+}
+
+func TestAnIndeterminateSendHoldsItsAgentAcrossRestartAndExpiry(t *testing.T) {
+	f := newFixture(t)
+	first := f.deliverer()
+	at := time.Now()
+	first.now = func() time.Time { return at }
+	if err := f.book.Update(func(ledger *Ledger) error {
+		ledger.Next = 1
+		ledger.Sends = map[string]Send{
+			"m1": {ID: "m1", Agent: "a1", Pane: "%1", Kind: claude.Kind, State: Submitting, Updated: at},
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Restore(); err != nil {
+		t.Fatal(err)
+	}
+	first.Close()
+
+	later := func() time.Time { return at.Add(keptDone + time.Hour) }
+	resumed := f.deliverer()
+	resumed.now = later
+	waiting, err := resumed.Enqueue(Send{Agent: "a1", Pane: "%1", Kind: claude.Kind, Text: "stay queued"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resumed.Close()
+	if old, ok := resumed.Get("m1"); !ok || old.State != Indeterminate {
+		t.Fatalf("the ambiguity did not survive expiry: %+v, found=%v", old, ok)
+	}
+	if got, _ := resumed.Get(waiting.ID); got.State != Held || !strings.Contains(got.Reason, "m1") || len(f.backend.Log()) != 0 {
+		t.Fatalf("the held Send touched the pane or gave no reason: %+v, operations=%v", got, f.backend.Log())
+	}
+
+	delete(f.agents.known, "a1")
+	f.agents.set(agents.Agent{ID: "a2", Kind: claude.Kind, Pane: "%1", State: agents.Settled})
+	replacement := f.deliverer()
+	replacement.now = later
+	fresh, err := replacement.Enqueue(Send{Agent: "a2", Pane: "%1", Kind: claude.Kind, Text: "for the new agent"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement.Close()
+	if got, _ := replacement.Get(waiting.ID); got.State != Dropped {
+		t.Errorf("the old Send followed the replacement: %+v", got)
+	}
+	if got, _ := replacement.Get(fresh.ID); got.State != Submitted {
+		t.Errorf("the replacement was held: %+v", got)
+	}
+	if _, ok := replacement.Get("m1"); ok {
+		t.Error("the expired Send was kept after its agent was gone")
+	}
+}
+
+// A send a stopped daemon left submitting, whose Restore could not save it
+// indeterminate, may have landed as much as an indeterminate one.
+func TestASendLeftSubmittingHoldsTheAgentsLaterSends(t *testing.T) {
+	f := newFixture(t)
+	if err := f.book.Update(func(ledger *Ledger) error {
+		ledger.Next = 1
+		ledger.Sends = map[string]Send{"m1": {ID: "m1", Agent: "a1", Pane: "%1", Kind: claude.Kind, State: Submitting}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d := f.deliverer()
+	later, err := d.Enqueue(Send{Agent: "a1", Pane: "%1", Kind: claude.Kind, Text: "stay queued"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	if got, _ := d.Get(later.ID); got.State != Held || !strings.Contains(got.Reason, "m1") || len(f.backend.Log()) != 0 {
+		t.Fatalf("send=%+v operations=%v, want held behind m1", got, f.backend.Log())
+	}
+}
+
+func TestAnEmptiedPromptWithNoTurnStartingIsIndeterminate(t *testing.T) {
+	f := newFixture(t)
+	f.agents.takes = false
+	f.backend.Hook = func(operation string) {
+		switch operation {
+		case "paste %1":
+			f.backend.SetScreen("%1", "────\n❯ hi\n────\n", 4, 1)
+		case "submit %1":
+			f.backend.SetScreen("%1", idleClaude, 2, 1)
+		}
+	}
+	d := f.deliverer()
+	defer d.Close()
+	send, _ := d.Enqueue(Send{Agent: "a1", Pane: "%1", Kind: claude.Kind, Text: "hi"})
+	f.settled(t, send.ID, Indeterminate)
+}
+
+// lag is how long after Enter the fake agent reports its turn starting.
+const lag = 120 * time.Millisecond
+
+func TestTheNextSendWaitsForTheTurnToStartThoughThePromptCleared(t *testing.T) {
+	f := newFixture(t)
+	f.agents.takes = false
+	var mu sync.Mutex
+	var submitted, pasted []time.Time
+	f.backend.Hook = func(operation string) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch operation {
+		case "paste %1":
+			pasted = append(pasted, time.Now())
+		case "submit %1":
+			submitted = append(submitted, time.Now())
+			go func() {
+				time.Sleep(lag)
+				agent, _ := f.agents.Get("a1")
+				agent.Starts++
+				f.agents.set(agent)
+			}()
+		}
+	}
+	d := f.deliverer()
+	defer d.Close()
+	first, _ := d.Enqueue(Send{Agent: "a1", Pane: "%1", Kind: claude.Kind, Text: "one"})
+	second, _ := d.Enqueue(Send{Agent: "a1", Pane: "%1", Kind: claude.Kind, Text: "two"})
+	f.settled(t, first.ID, Submitted)
+	f.settled(t, second.ID, Submitted)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(pasted) != 2 || pasted[1].Sub(submitted[0]) < lag {
+		t.Fatalf("the second paste came %v after the first Enter, before its turn started", pasted[1].Sub(submitted[0]))
+	}
+}
+
+func TestASendToAGoneAgentIsDropped(t *testing.T) {
+	f := newFixture(t)
+	d := f.deliverer()
+	defer d.Close()
+	send, _ := d.Enqueue(Send{Agent: "a9", Pane: "%9", Kind: claude.Kind, Text: "hi"})
+	if dropped := f.settled(t, send.ID, Dropped); dropped.Reason != "the agent is gone" {
+		t.Fatalf("dropped=%+v", dropped)
+	}
+}
+
+var errCrash = errors.New("crash")
+
+func TestACrashAtEachStepNeverTypesASendTwice(t *testing.T) {
+	for stage, want := range map[string]struct {
+		state  State
+		pastes int
+	}{
+		"held":       {Submitted, 1},
+		"submitting": {Indeterminate, 0},
+		"pasted":     {Indeterminate, 1},
+		"entered":    {Indeterminate, 1},
+		"submitted":  {Submitted, 1},
+	} {
+		t.Run(stage, func(t *testing.T) {
+			f := newFixture(t)
+			if stage == "held" {
+				f.backend.SetScreen("%1", "────\n❯ typing\n────\n", 8, 1)
+			}
+			crashed := make(chan struct{})
+			first := f.deliverer()
+			first.step = func(at string, _ Send) error {
+				if at == stage {
+					close(crashed)
+					return errCrash
+				}
+				return nil
+			}
+			send, _ := first.Enqueue(Send{Agent: "a1", Pane: "%1", Kind: claude.Kind, Text: "once"})
+			<-crashed
+			first.Close()
+
+			f.backend.SetScreen("%1", idleClaude, 2, 1)
+			second := f.deliverer()
+			defer second.Close()
+			if err := second.Restore(); err != nil {
+				t.Fatal(err)
+			}
+			second.Wake()
+			f.settled(t, send.ID, want.state)
+			time.Sleep(50 * time.Millisecond)
+			if len(f.pastes()) != want.pastes {
+				t.Fatalf("pastes=%q, want %d", f.pastes(), want.pastes)
+			}
+		})
+	}
+}
+
+func TestACrashRightAfterQueueingDeliversOnce(t *testing.T) {
+	f := newFixture(t)
+	f.agents.set(agents.Agent{ID: "a1", Kind: claude.Kind, Pane: "%1", State: agents.Working})
+	first := f.deliverer()
+	send, _ := first.Enqueue(Send{Agent: "a1", Pane: "%1", Kind: claude.Kind, Text: "once"})
+	f.settled(t, send.ID, Held)
+	first.Close()
+	f.agents.set(agents.Agent{ID: "a1", Kind: claude.Kind, Pane: "%1", State: agents.Settled})
+	second := f.deliverer()
+	defer second.Close()
+	if err := second.Restore(); err != nil {
+		t.Fatal(err)
+	}
+	if restored := f.book.Ledger().Sends[send.ID]; restored.State != Queued {
+		t.Fatalf("restored=%+v", restored)
+	}
+	second.Wake()
+	f.settled(t, send.ID, Submitted)
+	if len(f.pastes()) != 1 {
+		t.Fatalf("pastes=%q", f.pastes())
+	}
+}
+
+var _ mux.Backend = (*muxtest.Backend)(nil)
+
+func TestAFailedSaveOfTheOutcomeIsRetriedNotRetyped(t *testing.T) {
+	f := newFixture(t)
+	f.book.failures = 1
+	d := f.deliverer()
+	defer d.Close()
+	send, _ := d.Enqueue(Send{Agent: "a1", Pane: "%1", Kind: claude.Kind, Text: "hi"})
+	f.settled(t, send.ID, Submitted)
+	if pastes := f.pastes(); len(pastes) != 1 {
+		t.Fatalf("pastes=%q", pastes)
+	}
+}
+
+func TestAStartedAgentTakesItsFirstPromptOnceItsPromptShows(t *testing.T) {
+	f := newFixture(t)
+	f.agents.set(agents.Agent{ID: "a1", Kind: codex.Kind, Pane: "%1", State: agents.Unknown})
+	f.backend.SetScreen("%1", "loading…\n", 0, 0)
+	d := f.deliverer()
+	defer d.Close()
+	send, _ := d.Enqueue(Send{Agent: "a1", Pane: "%1", Kind: codex.Kind, Text: "hi"})
+	if held := f.settled(t, send.ID, Held); held.Reason != "the agent is starting" {
+		t.Fatalf("held=%+v", held)
+	}
+	f.backend.SetScreen("%1", "› \n", 2, 0)
+	d.Wake()
+	f.settled(t, send.ID, Submitted)
+}
+
+func TestTheCauseOfATurnIsTheLastSendTypedBeforeItsRest(t *testing.T) {
+	at := time.Date(2026, 11, 24, 9, 0, 0, 0, time.UTC)
+	book := &memoryBook{ledger: Ledger{Sends: map[string]Send{
+		"m1": {ID: "m1", Agent: "a1", State: Submitted, Starts: 0, Settles: 1, Updated: at},
+		"m2": {ID: "m2", Agent: "a1", State: Submitted, Cause: "again", Starts: 1, Settles: 2, Updated: at.Add(time.Minute)},
+		"m3": {ID: "m3", Agent: "a1", State: Held, Cause: "other", Settles: 3, Updated: at.Add(2 * time.Minute)},
+		"m4": {ID: "m4", Agent: "a2", State: Submitted, Cause: "elsewhere", Settles: 2, Updated: at.Add(3 * time.Minute)},
+	}}}
+	d := New(book, muxtest.New(), &fakeAgents{}, kinds.All(), slog.New(slog.DiscardHandler))
+	cases := []struct {
+		before, starts uint64
+		want           string
+	}{
+		{2, 1, ""},      // the person's m1 started the turn ending at the second rest
+		{3, 2, "again"}, // m2's turn
+		{4, 2, "again"}, // the same turn reported ending twice; m3 was never typed
+		{4, 3, ""},      // a prompt typed by hand into the pane after m2's turn
+		{1, 0, ""},      // before any send
+	}
+	for _, c := range cases {
+		if got := d.CauseOf("a1", c.before, c.starts); got != c.want {
+			t.Errorf("CauseOf(a1, %d, %d) = %q, want %q", c.before, c.starts, got, c.want)
+		}
+	}
+}
+
+// No text a Send carries reaches the pane with a control character that
+// could move the cursor or open an escape sequence.
+func FuzzPrintableLeavesNoControlCharacters(f *testing.F) {
+	for _, seed := range []string{"run the tests", "a\tb\nc", "\x1b[2J\x1b]0;title\x07", "\x9b31m\r\x00\x7f", "é∑\u202e"} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, text string) {
+		out := Printable(text)
+		for _, r := range out {
+			if r != '\n' && r != '\t' && (r < 0x20 || (r >= 0x7f && r <= 0x9f)) {
+				t.Fatalf("Printable(%q) kept %U", text, r)
+			}
+		}
+		if again := Printable(out); again != out {
+			t.Fatalf("Printable is not stable: %q then %q", out, again)
+		}
+	})
+}

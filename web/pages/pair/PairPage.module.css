@@ -1,0 +1,79 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 26rem;
+  margin: 0 auto;
+  padding: calc(env(safe-area-inset-top) + 18vh) var(--gutter) 40px;
+}
+
+.word {
+  color: var(--color-text-strong);
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.lead {
+  color: var(--color-text);
+  font-size: var(--text-lg);
+}
+
+.how {
+  color: var(--color-text-muted);
+}
+
+.how code {
+  padding: 1px 5px;
+  background: var(--color-well);
+  border: 1px solid var(--color-rule);
+  border-radius: 4px;
+  font: 0.8125rem var(--font-mono);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.label {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.input {
+  height: var(--touch);
+  padding: 0 12px;
+  background: var(--color-well);
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-md);
+  font: 1rem var(--font-mono);
+  letter-spacing: 0.04em;
+}
+
+.input:focus-visible {
+  border-color: var(--color-primary);
+  outline: none;
+}
+
+.problem {
+  color: var(--color-danger);
+  font-size: var(--text-sm);
+}
+
+.button {
+  height: var(--touch);
+  margin-top: 4px;
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius-md);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-weight: 600;
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

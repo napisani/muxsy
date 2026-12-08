@@ -1,0 +1,87 @@
+# AREA model  DIR/MODULE CONFIG pass|INVARIANT-IT-MUST-BREAK [finding]
+# AREA guards PACKAGE    GO-TEST-REGEX
+# AREA fuzz   PACKAGE    FUZZ-TARGET [FUZZTIME]
+# AREA e2e    PACKAGE    GO-TEST-REGEX (run with --e2e; PACKAGE in ../e2e)
+# The muxsy-verify skill names what each area covers.
+
+send-delivery model send/SendDelivery Recovery pass
+send-delivery model send/SendDelivery RetryOnCrash NoDuplicatePaste
+send-delivery model send/SendDelivery UnguardedPaste NoPasteOverShownDraft finding
+send-delivery model send/SendDelivery DraftSafety NoPasteOverDraft finding
+send-delivery model send/SendConfirmation IndeterminateHold pass
+send-delivery model send/SendConfirmation DelayedReport SubmissionNeedsItsOwnReport
+send-delivery model wait/WaitTurn Turn pass
+send-delivery model wait/WaitTurn WrongTurn QuestionIsTheSendsTurn
+send-delivery model wait/WaitTurn ReadyIsNoTurnEnd ReachedMeansItsTurnEnded
+send-delivery model wait/WaitStore Store pass
+send-delivery model wait/WaitStore UnstoredAnswer OnlySavedAnswers
+send-delivery model wait/WaitStore FreshAnswerPruned FreshAnswerStays
+send-delivery guards ./internal/agents/delivery ^(TestAPasteIsHeldWhenADraftAppearsAfterTheLastCheck|TestASendLeftSubmittingHoldsTheAgentsLaterSends|TestACrashAtEachStepNeverTypesASendTwice|TestASendReturnsToHeldIfDraftAppearsBeforePaste|TestAnIndeterminateSendHoldsItsAgentAcrossRestartAndExpiry|TestTheNextSendWaitsForTheTurnToStartThoughThePromptCleared|TestAnEmptiedPromptWithNoTurnStartingIsIndeterminate|TestASendNobodyConfirmsIsIndeterminateAndNotTypedAgain|TestAFailedSaveOfTheOutcomeIsRetriedNotRetyped)$
+send-delivery guards ./internal/daemon ^(TestAComingUpReadyAfterTheSendIsNotItsTurnEnding|TestASendIsDeliveredAndItsWaitEndsWithTheTurn|TestAWaitAnswersNeedsInputWhenTheTurnAsksSomething|TestTheFirstAnswerDecidedStands|TestAnAnswerThatCannotBeSavedIsAskedForAgain)$
+send-delivery guards ./internal/mux/tmux ^(TestAGuardedWriteLandsOnlyOnTheScreenItRead|TestTmuxKeepsTheMultiplexerContract)$
+send-delivery guards ./internal/mux/muxtest ^TestTheTestBackendKeepsTheMultiplexerContract$
+send-delivery guards ./internal/store/sqlite ^(TestWaitsGetAnIdKeepTheirAnswerAndPruneWhatNothingWillAskAbout|TestAFreshWaitAnswerSurvivesAnOldDeadline)$
+send-delivery e2e ./orchestrate ^(TestALateStartReportCannotConfirmTheNextSend|TestAWaitOnAFinishedSendDoesNotSeeTheNextTurnsQuestion|TestAnApprovalTheAgentAsksForIsNeedsInputUntilAnswered|TestAnAgentIsSpawnedTakesMessagesAndAnswers)$
+
+worktrees model worktree-removal/WorktreeRemoval Removal pass
+worktrees model worktree-removal/WorktreeRemoval LostLinePolicy KeepRequestedLine
+worktrees model worktree-removal/WorktreeRemoval SkippedSessionCheck RecoveryRespectsLiveSessions
+worktrees model worktree-removal/WorktreeRemoval SessionDuringRemoval NoDeleteUnderSession
+worktrees model worktree-removal/WorktreeRemoval EditBeforeMove NoLostEdits
+worktrees guards ./internal/worktrees ^TestARemovalResumedAtStartKeepsACheckoutASessionUses$
+worktrees guards ./internal/vcs/git ^(TestRemoveChecksTheMovedCheckoutAndPutsItBackOnARefusal|TestRemoveRefusesChangesUnlessForcedAndFreesThePathAtOnce)$
+worktrees e2e ./worktrees ^(TestASessionOpenedDuringTeardownKeepsTheWorktree|TestAnInterruptedRemovalPreservesTheLineAndAnyLiveWorktree|TestAWorktreeWithChangesOrAFailingTeardownIsKept|TestRemovingTheLastSessionReleasesTheWorktree)$
+
+automations model automation-admission/AutomationAdmission Admission pass
+automations model automation-admission/AutomationAdmission StaleSendCheck NoRunWhilePriorSendPending
+automations model automation-cause/AutomationCause Cause pass
+automations model automation-cause/AutomationCause ExactCount NoSelfTrigger
+automations model automation-cause/AutomationCause PersonsTurn NoMissedTrigger
+automations guards ./internal/automations ^(TestAnOccurrenceCannotActOnAnOutdatedSendCheck|TestAnOccurrenceWhileThePreviousPromptWaitsIsSkipped|TestARunStillRunningHoldsBackTheNext|TestAWaitingPromptOutlastsManySkipsAndARestart|TestAnEventItsOwnPromptCausedDoesNotTriggerTheAutomation|TestARunTheDaemonStoppedDuringIsInterrupted|TestReenablingSkipsMissedSchedulesWithoutDroppingHistory|TestReenablingHonorsAMissedOccurrenceFromBeforeSuspension)$
+automations guards ./internal/store/sqlite ^TestAutomationSuspensionKeepsItsFirstTimestampUntilCleared$
+automations guards ./internal/agents/delivery ^TestTheCauseOfATurnIsTheLastSendTypedBeforeItsRest$
+automations e2e ./automations ^(TestAnEventTriggerFollowsATurnButNotTheTurnItStarted|TestATurnTypedByHandAfterTheAutomationsTurnTriggersIt)$
+
+agents model agent-observation/AgentObservation Observe pass
+agents model agent-observation/AgentObservation StaleFinding NewReportStands
+agents model agent-input/AgentInput Input pass
+agents model agent-input/AgentInput NoLock KeysOnlyOnTheShownScreen
+agents model agent-input/AgentInput UnguardedKeys KeysOnlyOnTheShownScreen finding
+agents model agent-input/AgentInput UndrawnMove KeysOnlyOnTheScreenSeen finding
+agents guards ./internal/agents ^(TestAnOldScreenCannotSettleANewTurn|TestAnOldPIDCheckCannotExitAnAgentThatReportedANewPID|TestAnInputsScreenKeepsTheAgentBlocked)$
+agents guards ./internal/daemon ^(TestKeysAreHeldWhenTheDialogMovesAfterTheCheck|TestTwoInputsOnOneScreenAnswerOnce|TestAnInputAnswersAWaitingAgentOnTheScreenTheCallerSaw|TestAnAgentMayNotAnswerAnotherAgent)$
+
+pairing model pairing/Pairing Revocation pass
+pairing model pairing/Pairing CheckThenRegister NoConnectionAfterRevoke
+pairing guards ./internal/daemon ^(TestARevocationDuringTheCheckClosesTheConnection|TestAConnectionCannotOpenAfterItsPairingIsRevoked|TestRevokingAPairingClosesItsConnections|TestRevokingAPairingClosesItsTerminals|TestAHostRevokingItsOwnPairingGetsTheAnswerFirst)$
+pairing guards ./internal/auth ^(TestATicketOpensOneConnectionWhileItsPairingStands|TestACodePairsOnceAndOnlyBeforeItExpires)$
+pairing guards ./internal/store/sqlite ^TestTypedPairingUpgradeKeepsUnrelatedState$
+pairing e2e ./hosts ^TestListenerAdmitsOnlyTheConfiguredNetworkRoles$
+
+sessions model session-removal/SessionRemoval Removal pass
+sessions model session-removal/SessionRemoval BlockDuringHook ObservedBlockKeepsSession
+sessions model session-removal/SessionRemoval BlockAfterCheck BlockAtKillKeepsSession
+sessions guards ./internal/lifecycle ^(TestABlockSetDuringAKillWaitsForIt|TestASessionBlockedDuringItsRemovingHookIsKept|TestSessionRemovalBlockRefusesBeforeClientHandoff|TestARemovalRefreshesAndReportsItsHooksVeto)$
+
+layouts model layout-pin/LayoutPin Pin pass
+layouts model layout-pin/LayoutPin LateCapture PinBelongsToPreviousBoot
+layouts guards ./internal/restore ^(TestALateCaptureCannotReplaceThePinFromThePreviousBoot|TestARestartedServerPinsTheLastLayoutAndCannotOverwriteIt|TestALayoutSeenOnAnotherBootStartsItsWaitAgain|TestAnEmptyServerOrNoServerSavesNothing|TestAChangeThatDoesNotStandStillIsNotSaved)$
+layouts e2e ./restore .
+
+clients model picker-reconnect/PickerReconnect Reconnect pass
+clients model picker-reconnect/PickerReconnect HiddenReplay VisibleAfterReplay
+clients model picker-reconnect/PickerReconnect HiddenSnapshot VisibleAfterSnapshot
+clients model picker-reply/PickerReply Reply pass
+clients model picker-reply/PickerReply ChangedRecipient SendStaysWithRecipient
+clients model picker-reply/PickerReply LateFailure DraftStaysInItsEditor
+clients guards ./internal/ui/picker ^TestTheFeedShowsChangesWhenTheFirstReconnectSucceeds$
+clients guards ./internal/ui/picker/core ^(TestAnOpenReplyCannotBeSentToAReplacementAgent|TestALateFailedReplyDoesNotFillAnotherAgentsEditor)$
+clients guards ./internal/daemon ^(TestEveryCursorAcrossRingWrapCanRebuildTheCurrentLocalList|TestPastTheRingASubscriberGetsASnapshot|TestResumingReplaysOnlyTheMissedEvents)$
+
+functions fuzz ./internal/mux FuzzLayoutHoldsEveryPaneOnce
+functions fuzz ./api/apiclient FuzzAMirrorRebuildsTheNextList
+functions fuzz ./internal/agents/delivery FuzzPrintableLeavesNoControlCharacters
+functions fuzz ./internal/agents/delivery FuzzAnEnvelopeKeepsTheBodyBetweenItsFences
+functions fuzz ./internal/agents FuzzAttentionKeepsAnAskingAgentInView
+functions fuzz ./internal/automations FuzzTheNextTimeIsLaterThanNowAndOnTheSchedule
+functions fuzz ./internal/store/sqlite FuzzAShortIDIsNeverReused

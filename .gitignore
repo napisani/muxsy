@@ -1,0 +1,7 @@
+/muxsy
+/dist/
+/result
+coverage.out
+/internal/webui/dist/*
+!/internal/webui/dist/.gitkeep
+/web/node_modules/

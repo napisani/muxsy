@@ -1,0 +1,538 @@
+// Package delivery types messages into agents' panes, one at a time per
+// pane, only when the agent is at rest with no dialog or draft on screen,
+// and confirms each one landed. A send whose outcome is unclear is never
+// typed again: every move toward the pane is saved before it is made, so a
+// crash cannot repeat one. Its agent takes no further sends, since a late
+// report could be mistaken for their confirmation.
+package delivery
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/napisani/muxsy/internal/agents"
+	"github.com/napisani/muxsy/internal/mux"
+)
+
+// State is where a send stands.
+type State string
+
+const (
+	// Queued is accepted and saved; Held is queued behind a busy agent, a
+	// dialog or a draft.
+	Queued State = "queued"
+	Held   State = "held"
+	// Submitting is the paste under way: saved before any byte is written.
+	Submitting State = "submitting"
+	Submitted  State = "submitted"
+	// Indeterminate may or may not have reached the agent; it is never
+	// typed again.
+	Indeterminate State = "indeterminate"
+	// Dropped never reached the agent and never will.
+	Dropped State = "dropped"
+)
+
+// Pending reports whether the send still waits to be delivered.
+func (s State) Pending() bool { return s == Queued || s == Held }
+
+// Done reports whether the send's delivery is over, however it went.
+func (s State) Done() bool { return s == Submitted || s == Indeterminate || s == Dropped }
+
+// Send is one message for one agent.
+type Send struct {
+	ID     string      `json:"id"`
+	Agent  string      `json:"agent"`
+	Pane   mux.PaneID  `json:"pane"`
+	Kind   agents.Kind `json:"kind"`
+	Text   string      `json:"text"`
+	State  State       `json:"state"`
+	Reason string      `json:"reason,omitempty"`
+	// From is the agent that sent it, empty for a person.
+	From string `json:"from,omitempty"`
+	// Cause names the automation that sent it, so the turn it starts does
+	// not trigger that automation again.
+	Cause   string    `json:"cause,omitempty"`
+	Created time.Time `json:"created"`
+	Updated time.Time `json:"updated"`
+	// The agent's counts when delivery began; the turn this send started
+	// ends when the agent next ends a turn.
+	Starts     uint64 `json:"starts,omitempty"`
+	Settles    uint64 `json:"settles,omitempty"`
+	TurnsEnded uint64 `json:"turns_ended,omitempty"`
+}
+
+// Ledger is every send kept, and the number of the next.
+type Ledger struct {
+	Sends map[string]Send `json:"sends,omitempty"`
+	Next  uint64          `json:"next,omitempty"`
+}
+
+// Book keeps the Ledger durably: Update returns once the change is on disk.
+type Book interface {
+	Ledger() Ledger
+	Update(change func(*Ledger) error) error
+}
+
+// Agents is what delivery reads about agents. *agents.Tracker is one.
+type Agents interface {
+	Get(id string) (agents.Agent, bool)
+}
+
+const (
+	// pasteSettle keeps an Enter from reading as part of the paste; some
+	// agents take one within 50 ms of it as a line break.
+	pasteSettle = 100 * time.Millisecond
+	// confirmTimeout is how long a send may go without a sign it was
+	// submitted before it is indeterminate.
+	confirmTimeout = 10 * time.Second
+	confirmPoll    = 150 * time.Millisecond
+	// writeTimeout bounds one write to a pane.
+	writeTimeout = 10 * time.Second
+	// recheck is how often held sends look at their agent again, since a
+	// draft cleared or a dialog closed raises no event.
+	recheck = time.Second
+	// keptDone is how long finished sends stay for send-status and waits.
+	keptDone = 24 * time.Hour
+)
+
+// Deliverer runs delivery.
+type Deliverer struct {
+	book     Book
+	backend  mux.Backend
+	agents   Agents
+	programs agents.Programs
+	logger   *slog.Logger
+	now      func() time.Time
+	// step, when set, runs after each saved move of a send; an error stops
+	// that pane's delivery there, as a crash would.
+	step func(stage string, send Send) error
+	// confirmTimeout is how long a typed send may go unconfirmed.
+	confirmTimeout time.Duration
+
+	mu      sync.Mutex
+	working map[mux.PaneID]bool
+	closed  bool
+	// done closes with the deliverer, ending retries of a failed save.
+	done    chan struct{}
+	workers sync.WaitGroup
+}
+
+func New(book Book, backend mux.Backend, tracked Agents, programs agents.Programs, logger *slog.Logger) *Deliverer {
+	return &Deliverer{
+		book: book, backend: backend, agents: tracked, programs: programs, logger: logger, now: time.Now,
+		confirmTimeout: confirmTimeout, working: make(map[mux.PaneID]bool), done: make(chan struct{}),
+	}
+}
+
+// Restore readies sends left by a daemon that stopped: one caught writing
+// may have landed, so it is indeterminate, never typed again; held ones are
+// queued, to be looked at afresh.
+func (d *Deliverer) Restore() error {
+	return d.book.Update(func(ledger *Ledger) error {
+		now := d.now()
+		for id, send := range ledger.Sends {
+			switch send.State {
+			case Submitting:
+				send.State, send.Reason, send.Updated = Indeterminate, "the daemon stopped while typing it", now
+			case Held:
+				send.State, send.Updated = Queued, now
+			default:
+				continue
+			}
+			ledger.Sends[id] = send
+		}
+		return nil
+	})
+}
+
+// Enqueue saves send as queued, giving it an id, and starts its pane's
+// delivery.
+func (d *Deliverer) Enqueue(send Send) (Send, error) {
+	err := d.book.Update(func(ledger *Ledger) error {
+		ledger.Next++
+		now := d.now()
+		send.ID, send.State, send.Created, send.Updated = "m"+strconv.FormatUint(ledger.Next, 10), Queued, now, now
+		if ledger.Sends == nil {
+			ledger.Sends = make(map[string]Send)
+		}
+		d.prune(ledger, now)
+		ledger.Sends[send.ID] = send
+		return nil
+	})
+	if err != nil {
+		return Send{}, err
+	}
+	d.wake(send.Pane)
+	return send, nil
+}
+
+func (d *Deliverer) prune(ledger *Ledger, now time.Time) {
+	maps.DeleteFunc(ledger.Sends, func(_ string, send Send) bool {
+		if !send.State.Done() || now.Sub(send.Updated) <= keptDone {
+			return false
+		}
+		if send.State == Indeterminate {
+			// Expiring the record must not make a late report attributable again.
+			_, tracked := d.agents.Get(send.Agent)
+			return !tracked
+		}
+		return true
+	})
+}
+
+// Get is the send with id.
+func (d *Deliverer) Get(id string) (Send, bool) {
+	send, ok := d.book.Ledger().Sends[id]
+	return send, ok
+}
+
+// CauseOf is the automation whose send was the last typed into the agent
+// before it had come to rest before times, having begun starts turns, or
+// empty when that send was a person's or an agent's, or another turn began
+// after the send's own, as a prompt typed by hand into the pane. An agent
+// may report one turn's end twice, its hooks being separate processes, so
+// the latest send decides rather than an exact count. A send that may not
+// have landed counts, so a doubtful turn never triggers the automation that
+// may have caused it.
+func (d *Deliverer) CauseOf(agent string, before, starts uint64) string {
+	var latest Send
+	for _, send := range d.book.Ledger().Sends {
+		typed := send.State == Submitting || send.State == Submitted || send.State == Indeterminate
+		if send.Agent != agent || !typed || send.Settles >= before {
+			continue
+		}
+		if send.Settles > latest.Settles || (send.Settles == latest.Settles && send.Updated.After(latest.Updated)) {
+			latest = send
+		}
+	}
+	if starts > latest.Starts+1 {
+		return ""
+	}
+	return latest.Cause
+}
+
+// Wake looks at every pane with sends waiting, as when an agent changed.
+func (d *Deliverer) Wake() {
+	panes := make(map[mux.PaneID]bool)
+	for _, send := range d.book.Ledger().Sends {
+		if send.State.Pending() {
+			panes[send.Pane] = true
+		}
+	}
+	for pane := range panes {
+		d.wake(pane)
+	}
+}
+
+// Run looks at held sends again every second until ctx ends.
+func (d *Deliverer) Run(ctx context.Context) {
+	ticker := time.NewTicker(recheck)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			d.Wake()
+		}
+	}
+}
+
+// Close stops starting deliveries and waits for those under way.
+func (d *Deliverer) Close() {
+	d.mu.Lock()
+	if !d.closed {
+		d.closed = true
+		close(d.done)
+	}
+	d.mu.Unlock()
+	d.workers.Wait()
+}
+
+// wake starts pane's worker unless one runs: one writer per pane.
+func (d *Deliverer) wake(pane mux.PaneID) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed || d.working[pane] {
+		return
+	}
+	d.working[pane] = true
+	d.workers.Add(1)
+	go func() {
+		defer d.workers.Done()
+		d.work(pane)
+		d.mu.Lock()
+		delete(d.working, pane)
+		d.mu.Unlock()
+	}()
+}
+
+// work delivers pane's sends oldest first until none is left or the next
+// must wait.
+func (d *Deliverer) work(pane mux.PaneID) {
+	for {
+		send, ok := d.next(pane)
+		if !ok {
+			return
+		}
+		if err := d.deliver(send); err != nil {
+			if !errors.Is(err, errHeld) {
+				d.logger.Warn("delivery.stopped", "send", send.ID, "err", err.Error())
+			}
+			return
+		}
+	}
+}
+
+func (d *Deliverer) next(pane mux.PaneID) (Send, bool) {
+	var pending []Send
+	for _, send := range d.book.Ledger().Sends {
+		if send.Pane == pane && send.State.Pending() {
+			pending = append(pending, send)
+		}
+	}
+	if len(pending) == 0 {
+		return Send{}, false
+	}
+	slices.SortFunc(pending, func(a, b Send) int { return compareIDs(a.ID, b.ID) })
+	return pending[0], true
+}
+
+func compareIDs(a, b string) int {
+	left, _ := strconv.ParseUint(strings.TrimPrefix(a, "m"), 10, 64)
+	right, _ := strconv.ParseUint(strings.TrimPrefix(b, "m"), 10, 64)
+	return int(left) - int(right)
+}
+
+// errHeld stops a pane's worker until something changes.
+var errHeld = errors.New("held")
+
+func (d *Deliverer) deliver(send Send) error {
+	agent, ok := d.agents.Get(send.Agent)
+	if !ok || agent.Pane != send.Pane || agent.State == agents.Exited {
+		return d.move(send, Dropped, "the agent is gone", "dropped")
+	}
+	reason := d.priorUnclearReason(send)
+	if reason == "" {
+		reason, _ = d.hold(agent)
+	}
+	if reason != "" {
+		if send.State == Held && send.Reason == reason {
+			return errHeld
+		}
+		if err := d.move(send, Held, reason, "held"); err != nil {
+			return err
+		}
+		return errHeld
+	}
+	return d.typeIn(send, agent)
+}
+
+// priorUnclearReason is why send waits behind an earlier one to its agent
+// that may have reached it: indeterminate, or left submitting by a daemon
+// that stopped and could not mark it so. A late report of that one could
+// otherwise confirm send.
+func (d *Deliverer) priorUnclearReason(send Send) string {
+	var latest string
+	for _, earlier := range d.book.Ledger().Sends {
+		unclear := earlier.State == Indeterminate || earlier.State == Submitting
+		if earlier.Agent == send.Agent && unclear &&
+			compareIDs(earlier.ID, send.ID) < 0 && compareIDs(earlier.ID, latest) > 0 {
+			latest = earlier.ID
+		}
+	}
+	if latest == "" {
+		return ""
+	}
+	return "send " + latest + " may have reached the agent; use a new agent to send again"
+}
+
+// hold is why agent cannot take a message now, or empty when it can, and
+// the screen it read to tell.
+func (d *Deliverer) hold(agent agents.Agent) (string, mux.View) {
+	switch {
+	case agent.State.Asking():
+		return "the agent is waiting on someone", mux.View{}
+	// An agent muxsy started is ready once its prompt shows, which it may
+	// not report: Codex reports nothing before its first prompt.
+	case agent.State != agents.Settled && agent.State != agents.Unknown:
+		return "the agent is busy", mux.View{}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
+	defer cancel()
+	view, err := d.backend.View(ctx, agent.Pane)
+	if err != nil {
+		return "cannot read the agent's screen: " + err.Error(), mux.View{}
+	}
+	composer := d.composer(agent.Kind, view)
+	watcher, watches := d.programs[agent.Kind].(agents.ScreenWatcher)
+	switch {
+	case composer.Dialog:
+		return "a dialog is on screen", mux.View{}
+	case !composer.Found && agent.State == agents.Unknown:
+		return "the agent is starting", mux.View{}
+	case !composer.Found:
+		return "no composer on screen", mux.View{}
+	case composer.Draft:
+		return "a draft is in the composer", mux.View{}
+	case watches && watcher.ReadScreen(view.Screen).Busy:
+		return "the agent is busy", mux.View{}
+	}
+	return "", view
+}
+
+// composer reads the composer of an agent of kind; muxsy finds none on the
+// screen of a program it does not know.
+func (d *Deliverer) composer(kind agents.Kind, view mux.View) agents.Composer {
+	program, ok := d.programs[kind]
+	if !ok {
+		return agents.Composer{}
+	}
+	return program.Composer(view)
+}
+
+// typeIn pastes the send, presses Enter and confirms it. Each move toward the
+// pane is saved first, and nothing is retried once any byte may have left.
+func (d *Deliverer) typeIn(send Send, agent agents.Agent) error {
+	send.Starts, send.Settles, send.TurnsEnded = agent.Starts, agent.Settles, agent.TurnsEnded
+	if err := d.move(send, Submitting, "", "submitting"); err != nil {
+		return err
+	}
+	send.State = Submitting
+	// Saving Submitting leaves time for the composer to change.
+	reason, seen := d.hold(agent)
+	ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
+	defer cancel()
+	if reason == "" {
+		pasted, err := d.paste(ctx, send, seen)
+		if err != nil {
+			return d.finishAttempt(send, Indeterminate, "pasting failed: "+err.Error(), "indeterminate")
+		}
+		if !pasted {
+			reason = "the screen changed before the paste"
+		}
+	}
+	if reason != "" {
+		if err := d.finishAttempt(send, Held, reason, "held"); err != nil {
+			return err
+		}
+		return errHeld
+	}
+	if err := d.check("pasted", send); err != nil {
+		return err
+	}
+	time.Sleep(pasteSettle)
+	if err := d.backend.Submit(ctx, send.Pane); err != nil {
+		return d.finishAttempt(send, Indeterminate, "pressing Enter failed: "+err.Error(), "indeterminate")
+	}
+	if err := d.check("entered", send); err != nil {
+		return err
+	}
+	if d.confirmed(send) {
+		return d.finishAttempt(send, Submitted, "", "submitted")
+	}
+	return d.finishAttempt(send, Indeterminate, "the agent reported no turn starting", "indeterminate")
+}
+
+// paste pastes send's text, only onto the screen seen when the multiplexer
+// can check that and paste in one step, and reports whether it pasted.
+func (d *Deliverer) paste(ctx context.Context, send Send, seen mux.View) (bool, error) {
+	text := Printable(send.Text)
+	guarded, err := mux.GuardedOf(d.backend)
+	if err != nil {
+		return true, d.backend.Paste(ctx, send.Pane, []byte(text))
+	}
+	return guarded.WriteIfShown(ctx, send.Pane, seen, []mux.Input{{Text: text, Bracketed: true}})
+}
+
+// Until the outcome is saved, a restart must treat Submitting as ambiguous.
+func (d *Deliverer) finishAttempt(send Send, state State, reason, stage string) error {
+	for pause := time.Second; ; pause = min(2*pause, 30*time.Second) {
+		err := d.save(send, state, reason)
+		if err == nil {
+			send.State, send.Reason = state, reason
+			return d.check(stage, send)
+		}
+		if errors.Is(err, errGone) {
+			return err
+		}
+		d.logger.Warn("delivery.save", "send", send.ID, "state", string(state), "err", err.Error())
+		select {
+		case <-d.done:
+			return err
+		case <-time.After(pause):
+		}
+	}
+}
+
+// confirmed waits for the agent to report a turn starting. An emptied
+// prompt is not enough: the report can lag Enter, and until it lands the
+// agent still looks settled, so the next send would be typed into this turn.
+func (d *Deliverer) confirmed(send Send) bool {
+	deadline := d.now().Add(d.confirmTimeout)
+	for {
+		if agent, ok := d.agents.Get(send.Agent); ok && (agent.Starts > send.Starts || agent.State == agents.Working) {
+			return true
+		}
+		if d.now().After(deadline) {
+			return false
+		}
+		time.Sleep(confirmPoll)
+	}
+}
+
+// move saves send in state, then runs the test step for stage.
+func (d *Deliverer) move(send Send, state State, reason, stage string) error {
+	if err := d.save(send, state, reason); err != nil {
+		return err
+	}
+	send.State, send.Reason = state, reason
+	return d.check(stage, send)
+}
+
+// errGone is a send no longer in the ledger.
+var errGone = errors.New("the send is gone")
+
+func (d *Deliverer) save(send Send, state State, reason string) error {
+	return d.book.Update(func(ledger *Ledger) error {
+		current, ok := ledger.Sends[send.ID]
+		if !ok {
+			return fmt.Errorf("send %s: %w", send.ID, errGone)
+		}
+		current.State, current.Reason, current.Updated = state, reason, d.now()
+		current.Starts, current.Settles, current.TurnsEnded = send.Starts, send.Settles, send.TurnsEnded
+		ledger.Sends[send.ID] = current
+		return nil
+	})
+}
+
+func (d *Deliverer) check(stage string, send Send) error {
+	if d.step == nil {
+		return nil
+	}
+	return d.step(stage, send)
+}
+
+// Printable is text without the control characters that would move the
+// cursor or open an escape sequence in the pane, the C1 range included;
+// newlines and tabs are the message's own shape, and a bracketed paste keeps
+// a newline from submitting it early.
+func Printable(text string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' {
+			return r
+		}
+		if r < 0x20 || (r >= 0x7f && r <= 0x9f) {
+			return -1
+		}
+		return r
+	}, text)
+}

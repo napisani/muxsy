@@ -1,0 +1,18 @@
+{
+ "comment": "Read by internal/ui/picker/core's create form test and web/pages/new/createForm.test.ts: the fields each answer shows, the name a session left unnamed takes, and the session each form makes or what it still needs.",
+ "repos": [{"name": "monorepo", "root": "/code/monorepo"}],
+ "agents": {"default": "claude", "installed": ["claude", "pi"]},
+ "cases": [
+  {"name": "home needs a name", "answers": {}, "fields": ["host", "repo", "name", "prompt"], "default": "", "needs": "name"},
+  {"name": "home", "answers": {"name": "scratch"}, "fields": ["host", "repo", "name", "prompt"], "default": "", "request": {"name": "scratch", "dir": "~"}},
+  {"name": "home with a prompt", "answers": {"name": "scratch", "prompt": "go"}, "fields": ["host", "repo", "name", "prompt", "agent", "model"], "default": "", "request": {"name": "scratch", "dir": "~", "prompt": "go", "kind": "claude"}},
+  {"name": "a root takes its repo's name", "answers": {"repo": true}, "fields": ["host", "repo", "start", "worktree", "name", "prompt"], "default": "monorepo", "request": {"name": "monorepo", "dir": "/code/monorepo", "unique": true}},
+  {"name": "a named root", "answers": {"repo": true, "name": "review"}, "fields": ["host", "repo", "start", "worktree", "name", "prompt"], "default": "monorepo", "request": {"name": "review", "dir": "/code/monorepo"}},
+  {"name": "a worktree needs a name", "answers": {"repo": true, "worktree": true, "name": "  "}, "fields": ["host", "repo", "start", "worktree", "name", "prompt"], "default": "", "needs": "name"},
+  {"name": "a worktree on the named branch", "answers": {"repo": true, "worktree": true, "name": " feat/x "}, "fields": ["host", "repo", "start", "worktree", "name", "prompt"], "default": "", "request": {"name": "feat/x", "dir": "/code/monorepo", "worktree": true}},
+  {"name": "a worktree's agent", "answers": {"repo": true, "worktree": true, "name": "feat", "prompt": "go"}, "fields": ["host", "repo", "start", "worktree", "name", "prompt", "agent", "model"], "default": "", "request": {"name": "feat", "dir": "/code/monorepo", "worktree": true, "prompt": "go", "kind": "claude"}},
+  {"name": "a branch source is required", "answers": {"repo": true, "startFrom": "branch"}, "fields": ["host", "repo", "start", "source", "worktree", "name", "prompt"], "default": "monorepo", "needs": "source"},
+  {"name": "a session on a branch", "answers": {"repo": true, "startFrom": "branch", "source": " origin/release ", "name": "inspect"}, "fields": ["host", "repo", "start", "source", "worktree", "name", "prompt"], "default": "monorepo", "request": {"name": "inspect", "dir": "/code/monorepo", "source": {"branch": "origin/release"}}},
+  {"name": "a new branch from a PR with a prompt", "answers": {"repo": true, "worktree": true, "startFrom": "pull_request", "source": "42", "name": "follow-up", "prompt": "go"}, "fields": ["host", "repo", "start", "source", "worktree", "name", "prompt", "agent", "model"], "default": "", "request": {"name": "follow-up", "dir": "/code/monorepo", "worktree": true, "source": {"pull_request": "42"}, "prompt": "go", "kind": "claude"}}
+ ]
+}

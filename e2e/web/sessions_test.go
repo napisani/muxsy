@@ -1,0 +1,181 @@
+package web_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mxschmitt/playwright-go"
+
+	"github.com/napisani/muxsy/e2e/browser"
+)
+
+// A link muxsy web prints pairs the browser, which then lists the sessions.
+func TestALinkFromMuxsyWebPairsTheBrowser(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	page := browser.Open(t, s, browser.Desktop, "#/sessions")
+	for _, name := range []string{"alpha", "beta", "gamma"} {
+		page.Expect(name)
+	}
+}
+
+// Revoking the browser's pairing closes its connection, and the page asks
+// for a new code.
+func TestARevokedBrowserIsAskedToPairAgain(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	page := browser.Open(t, s, browser.Desktop, "#/sessions")
+	page.Expect("alpha")
+	if result := s.Muxsy("host", "revoke", "browser"); result.Code != 0 {
+		t.Fatalf("revoke: %s", result.Stderr)
+	}
+	page.Expect("pairing was revoked")
+}
+
+// The filter narrows the list, and a row opens its session beside it.
+func TestTheFilterNarrowsTheSessionsAndOneOpens(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	page := browser.Open(t, s, browser.Desktop, "#/sessions")
+	page.Expect("beta")
+	page.Fill("Filter sessions", "gam")
+	page.ExpectGone("beta")
+	if err := page.Link("gamma").Click(); err != nil {
+		t.Fatal(err)
+	}
+	page.ExpectRoute(sessionRoute(t, s, "gamma"))
+	page.ExpectVisible(page.Role(playwright.AriaRoleHeading, "gamma"), "gamma's panel")
+}
+
+// categoryTab is the tab of the category called name.
+func categoryTab(page *browser.Page, name string) playwright.Locator {
+	return page.Playwright().GetByRole(*playwright.AriaRoleNavigation, playwright.PageGetByRoleOptions{Name: "Categories"}).
+		GetByRole(*playwright.AriaRoleButton).Filter(playwright.LocatorFilterOptions{HasText: name}).First()
+}
+
+func TestASessionMovesToAnotherCategoryAndItsTab(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	page := browser.Open(t, s, browser.Desktop, sessionRoute(t, s, "beta"))
+	page.Choose("Category", "PR")
+	page.Expect("Moved beta to PR")
+	s.Eventually(5*time.Second, func() (bool, string) {
+		got := session(t, s, "beta").Category
+		return got == "PR", "beta's category is " + got
+	})
+	page.Goto("#/sessions")
+	page.Expect("gamma")
+	page.ExpectGone("beta")
+	if err := categoryTab(page, "PR").Click(); err != nil {
+		t.Fatal(err)
+	}
+	page.Expect("beta")
+	page.ExpectGone("gamma")
+}
+
+func TestTheSortOrderAndTabAreRememberedForTheNextLaunch(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	page := browser.Open(t, s, browser.Desktop, "#/sessions")
+	page.Click(playwright.AriaRoleButton, "Recent: change the sort order")
+	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Branch: change the sort order"), "the branch sort")
+	if err := categoryTab(page, "PR").Click(); err != nil {
+		t.Fatal(err)
+	}
+	s.Eventually(5*time.Second, func() (bool, string) {
+		settings, err := s.Client().UIGet(context.Background(), "web")
+		return err == nil && settings["sort"] == "branch" && settings["category"] == "PR", "web settings: " + strings.Join([]string{settings["sort"], settings["category"]}, ", ")
+	})
+	page.Reload()
+	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Branch: change the sort order"), "the branch sort after a reload")
+	if pressed, err := categoryTab(page, "PR").GetAttribute("aria-pressed"); err != nil || pressed != "true" {
+		t.Fatalf("the PR tab is not the one shown after a reload: %q %v", pressed, err)
+	}
+}
+
+func TestRemovingASessionKillsIt(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	page := browser.Open(t, s, browser.Desktop, sessionRoute(t, s, "gamma"))
+	page.Click(playwright.AriaRoleButton, "Remove…")
+	page.Expect("Remove gamma and what runs in it?")
+	page.Click(playwright.AriaRoleButton, "Remove")
+	page.ExpectRoute("#/sessions")
+	page.ExpectGone("gamma")
+	if err := s.Command("tmux", "has-session", "-t", "=gamma").Run(); err == nil {
+		t.Fatal("gamma is still in tmux")
+	}
+}
+
+func TestARemovalInitLuaRefusesShowsItsReason(t *testing.T) {
+	t.Parallel()
+	s := world(t, `on("session.removing", function(ev)
+  if ev.session.name == "gamma" then return false, "gamma is precious" end
+end, { mode = "blocking" })`)
+	page := browser.Open(t, s, browser.Desktop, sessionRoute(t, s, "gamma"))
+	page.Click(playwright.AriaRoleButton, "Remove…")
+	page.Click(playwright.AriaRoleButton, "Remove")
+	page.Expect("gamma is precious")
+	if err := s.Command("tmux", "has-session", "-t", "=gamma").Run(); err != nil {
+		t.Fatal("gamma was removed")
+	}
+}
+
+func TestASessionsAlertShowsOnThePage(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	if result := s.Muxsy("session", "set", "beta", "alert", "tests failed"); result.Code != 0 {
+		t.Fatalf("set alert: %s", result.Stderr)
+	}
+	page := browser.Open(t, s, browser.Desktop, "#/sessions")
+	page.Expect("tests failed")
+}
+
+// A session's windows unfold under it, and one opens on its own screen.
+func TestAWindowRowOpensThatWindow(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	s.Tmux("new-window", "-d", "-t", "beta:", "-n", "logs")
+	s.Tmux("send-keys", "-t", "beta:logs", "echo in-the-logs-window", "Enter")
+	page := browser.Open(t, s, browser.Desktop, "#/sessions")
+	page.Click(playwright.AriaRoleButton, "Show the 2 windows of beta")
+	windows := page.Playwright().GetByRole(*playwright.AriaRoleList, playwright.PageGetByRoleOptions{Name: "Windows of beta"})
+	if err := windows.GetByRole(*playwright.AriaRoleLink).Filter(playwright.LocatorFilterOptions{HasText: "logs"}).First().Click(); err != nil {
+		t.Fatal(err)
+	}
+	page.ExpectVisible(page.Role(playwright.AriaRoleHeading, "beta · logs"), "the logs window's panel")
+	page.ExpectIn(page.Role(playwright.AriaRoleRegion, "beta · logs's terminal"), "in-the-logs-window", "the logs window's terminal")
+}
+
+// The live terminal types into a session's pane, which takes the page's size
+// while typing and gives it back after.
+func TestTheLiveTerminalTypesIntoAPaneAndFitsIt(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	page := browser.Open(t, s, browser.Desktop, sessionRoute(t, s, "alpha"))
+	terminal := page.Role(playwright.AriaRoleRegion, "alpha's terminal")
+	page.ExpectVisible(terminal, "alpha's terminal")
+	page.Expect("Live · select Type to use the pane")
+	if err := terminal.Click(); err != nil {
+		t.Fatal(err)
+	}
+	page.Expect("Typing into the pane")
+	page.Type("echo typed-from-the-web")
+	page.Press("Enter")
+	s.Eventually(10*time.Second, func() (bool, string) {
+		screen := s.Tmux("capture-pane", "-p", "-t", "=alpha:")
+		return strings.Count(screen, "typed-from-the-web") >= 2, "alpha's screen:\n" + screen
+	})
+	page.ExpectIn(terminal, "typed-from-the-web", "alpha's terminal")
+	s.Eventually(5*time.Second, func() (bool, string) {
+		pinned := s.Tmux("show-options", "-w", "-v", "-t", "=alpha:", "window-size")
+		return pinned == "manual", "while typing, alpha's window-size is " + pinned
+	})
+	page.Click(playwright.AriaRoleButton, "Stop typing")
+	s.Eventually(5*time.Second, func() (bool, string) {
+		pinned := s.Tmux("show-options", "-w", "-v", "-t", "=alpha:", "window-size")
+		return pinned == "", "after typing, alpha's window-size is " + pinned
+	})
+}

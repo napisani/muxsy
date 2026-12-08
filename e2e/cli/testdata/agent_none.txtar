@@ -1,0 +1,18 @@
+# With no agent running, the agent commands say so.
+exec tmux new-session -d -s main -x 120 -y 40
+exec muxsy agent list
+! stdout .
+exec muxsy agent list --json
+stdout '^\[\]$'
+! exec muxsy agent send a9 hello
+stderr 'no agent or session "a9"'
+! exec muxsy agent read main
+stderr 'session main has no agent'
+! exec muxsy agent input --screen 0123 a9 Enter
+stderr 'no agent or session "a9"'
+! exec muxsy agent wait --timeout 0 m9
+stderr 'm9'
+# The log keeps what agents did, and every input a person gave one.
+exec muxsy agent log
+stdout 'a person agent.input a9: keys Enter \[failed: no agent or session "a9"\]'
+! stdout 'agent.send'

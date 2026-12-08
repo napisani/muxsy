@@ -1,0 +1,608 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"slices"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"github.com/napisani/muxsy/api"
+	"github.com/napisani/muxsy/api/apiclient"
+	"github.com/napisani/muxsy/internal/agents"
+	"github.com/napisani/muxsy/internal/agents/delivery"
+	"github.com/napisani/muxsy/internal/agents/kinds"
+	"github.com/napisani/muxsy/internal/auth"
+	"github.com/napisani/muxsy/internal/automations"
+	"github.com/napisani/muxsy/internal/category"
+	"github.com/napisani/muxsy/internal/command"
+	"github.com/napisani/muxsy/internal/config"
+	"github.com/napisani/muxsy/internal/daemon"
+	"github.com/napisani/muxsy/internal/enrich"
+	"github.com/napisani/muxsy/internal/enrich/project"
+	"github.com/napisani/muxsy/internal/enrich/pullrequest"
+	"github.com/napisani/muxsy/internal/github/ghcli"
+	"github.com/napisani/muxsy/internal/hook"
+	"github.com/napisani/muxsy/internal/host"
+	"github.com/napisani/muxsy/internal/lifecycle"
+	"github.com/napisani/muxsy/internal/mux"
+	"github.com/napisani/muxsy/internal/relay"
+	"github.com/napisani/muxsy/internal/restore"
+	"github.com/napisani/muxsy/internal/snapshot"
+	"github.com/napisani/muxsy/internal/spawn"
+	"github.com/napisani/muxsy/internal/store"
+	"github.com/napisani/muxsy/internal/store/sqlite"
+	"github.com/napisani/muxsy/internal/vcs/git"
+	"github.com/napisani/muxsy/internal/webui"
+	"github.com/napisani/muxsy/internal/worktrees"
+)
+
+// maxDaemonLog is the size at which the daemon starts a fresh log, keeping
+// one previous file.
+const maxDaemonLog = 10 << 20
+
+func runDaemon(args []string, env environment) int {
+	paths, err := apiclient.DefaultPaths()
+	if err != nil {
+		_, _ = fmt.Fprintln(env.stderr, err)
+		return 1
+	}
+	switch {
+	case len(args) == 0:
+	case len(args) == 1 && args[0] == "stop":
+		return runDaemonStop(paths, env)
+	case len(args) == 1 && args[0] == "reset-state":
+		return runResetState(paths, env)
+	case len(args) >= 1 && args[0] == "ensure":
+		return runEnsure(paths, env, args[1:])
+	default:
+		usage(env.stderr)
+		return 2
+	}
+	if err := paths.Prepare(); err != nil {
+		_, _ = fmt.Fprintln(env.stderr, err)
+		return 1
+	}
+	logger, closeLog, err := openDaemonLog(paths.Log())
+	if err != nil {
+		_, _ = fmt.Fprintln(env.stderr, err)
+		return 1
+	}
+	defer func() { _ = closeLog() }()
+	// Unset, so the commands the daemon runs do not inherit it.
+	onDemand := os.Getenv(onDemandVariable) == "1"
+	_ = os.Unsetenv(onDemandVariable)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var live *config.Live
+	var database *sqlite.DB
+	err = daemon.Run(ctx, paths, func() (*daemon.Server, error) {
+		stateDir, err := store.DefaultDir()
+		if err != nil {
+			return nil, err
+		}
+		// Starting with an empty database would lose every id and setting.
+		db, err := sqlite.Open(ctx, store.DatabasePath(stateDir))
+		if err != nil {
+			return nil, err
+		}
+		database = db
+		runner := command.Logged(command.Local{}, logger, string(host.Local))
+		server, configured, err := newServer(ctx, runner, env.configPath, db, paths.Dir, logger, onDemand)
+		if err != nil {
+			return nil, err
+		}
+		live = configured
+		return server, nil
+	})
+	if database != nil {
+		_ = database.Close()
+	}
+	if live != nil && live.Close(daemon.DrainGrace) {
+		logger.Warn("config.hooks_abandoned", "grace", daemon.DrainGrace.String())
+	}
+	if errors.Is(err, daemon.ErrRunning) {
+		// A service and an on-demand start may race; the loser's exit is success.
+		_, _ = fmt.Fprintln(env.stderr, err)
+		return 0
+	}
+	if err != nil {
+		logger.Error("daemon.exit", "err", err.Error())
+		_, _ = fmt.Fprintln(env.stderr, err)
+		return 1
+	}
+	logger.Info("daemon.stopped")
+	return 0
+}
+
+// defaultListen keeps the network listener on this machine; other hosts
+// reach it through an ssh tunnel, or init.lua opts into a wider address.
+const defaultListen = "127.0.0.1:0"
+
+// configCheckInterval is how often the daemon looks for an edited init.lua.
+const configCheckInterval = 5 * time.Second
+
+// newServer wires the daemon: the local Host, init.lua reloaded as it
+// changes, the snapshot it filters and the lifecycle its hooks run around.
+func newServer(ctx context.Context, runner command.Runner, configPath string, db *sqlite.DB, runtimeDir string, logger *slog.Logger, onDemand bool) (*daemon.Server, *config.Live, error) {
+	// init.lua's hooks reach the local host only when they run, by when it
+	// exists; the host's multiplexer comes from init.lua.
+	var local *host.CommandHost
+	self := host.SelfName()
+	live := config.NewLive(configPath, config.Deps{
+		Host: self,
+		Runner: func(name host.Name) (command.Runner, error) {
+			if name != host.Local {
+				return nil, fmt.Errorf("unknown host %q", name)
+			}
+			return local, nil
+		},
+		Logger:   logger,
+		Events:   configEvents(),
+		Settings: configSettings(),
+	})
+	if problem := live.Problem(); problem != "" {
+		return nil, nil, fmt.Errorf("cannot start with invalid configuration: %s", problem)
+	}
+	capabilities := configuredCapabilities(live)
+	var automationStore store.Automations
+	if !capabilities.Automations {
+		if err := db.Automations().RecordDisabled(ctx, time.Now()); err != nil {
+			return nil, nil, fmt.Errorf("record that automations are disabled: %w", err)
+		}
+	} else {
+		automationStore = db.Automations()
+	}
+	multiplexer, _ := multiplexerSetting.Get(live)
+	newBackend, err := backendFor(multiplexer)
+	if err != nil {
+		return nil, nil, err
+	}
+	backend := newBackend(runner)
+	local = host.NewCommandHost(host.Local, runner, newBackend)
+	logger.Info("daemon.multiplexer", "instance", string(backend.Instance()))
+	// Rex brings its own sessions back after a restart, so a Rex host keeps
+	// no layouts to restore.
+	var layouts restore.Snapshots
+	if multiplexer == multiplexerRex {
+		capabilities.RestoreSnapshots = false
+	}
+	if capabilities.RestoreSnapshots {
+		layouts = db.Layouts()
+	}
+	configuredHosts := func() []host.Config {
+		if !capabilities.FederationDial {
+			return nil
+		}
+		configs, _ := host.Setting.Get(live)
+		return configs
+	}
+	programs := kinds.All()
+	tracked, deliverer, err := agentRuntime(ctx, db, backend, programs, capabilities, logger)
+	if err != nil {
+		return nil, nil, err
+	}
+	categories := func() []string { names, _ := category.Setting.Get(live); return names }
+	sessions := daemon.NewSessions(db.Sessions(), backend.Instance(), categories)
+	loader := snapshot.NewLocalLoader(sessions.Source(local), logger)
+	loader.SetHooks(live)
+	viewers := daemon.NewViewers(backend, db.Viewers(), logger)
+	pullRequests := ghcli.New(runner)
+	spawner := &spawn.Spawner{
+		Backend: backend, Hooks: live, Settings: live, Programs: programs, Agents: tracked,
+		LaunchDisabled: !capabilities.AgentLaunch, Find: command.Find,
+		ModelCatalog: agents.NewModelCatalog(runner, time.Now),
+		SkillCatalog: agents.NewSkillCatalog(agentSetup(), time.Now),
+	}
+	if deliverer != nil && capabilities.AgentSend {
+		spawner.Deliver = deliverer.Enqueue
+	}
+	if capabilities.InstallMCP {
+		spawner.MCP = mcpServer(runtimeDir)
+	}
+	names := lifecycle.NewNames(backend)
+	spawner.Names = names
+	trees := worktrees.New(worktrees.Deps{
+		VCS: git.New(runner), Worktrees: db.Worktrees(), RepoTrust: db.RepoTrust(), Backend: backend, Hooks: live, Settings: live, Layouts: live, Forge: pullRequests,
+		Agents: spawner, Names: names, Runner: runner, Self: selfCommand(), Host: string(self), Logger: logger,
+		MutationsDisabled: !capabilities.Worktrees, AgentLaunchDisabled: !capabilities.AgentLaunch,
+	})
+	if !capabilities.Worktrees {
+		if err := trees.SuspendRemovals(ctx); err != nil {
+			return nil, nil, fmt.Errorf("keep pending worktree removals: %w", err)
+		}
+	}
+	spawner.Worktrees = trees
+	sessionLifecycle := lifecycle.NewManager(lifecycle.Deps{
+		Multiplexer: backend, Snapshots: loader, Hooks: live, Logger: logger,
+		Blocks: sessions, Viewers: viewers, Worktrees: trees, Names: names,
+	})
+	enrichers := []enrich.Enricher{project.New()}
+	if capabilities.ReviewMetadata {
+		enrichers = append(enrichers, pullrequest.New(pullRequests))
+	}
+	// The relay publishes into the server it is part of, made just below.
+	var server *daemon.Server
+	var links *relay.Relay
+	var relayErr error
+	if capabilities.FederationDial {
+		links, relayErr = newRelay(self, db.Peers(), runtimeDir, logger, func(events []api.Event) { server.PublishRelayed(events) })
+	}
+	// configureErr is the last hosts setting the relay refused, or empty.
+	var configureErr atomic.Pointer[string]
+	relayProblem := func() string {
+		if relayErr != nil && len(configuredHosts()) > 0 {
+			return relayErr.Error()
+		}
+		if problem := configureErr.Load(); problem != nil {
+			return *problem
+		}
+		return ""
+	}
+	var web http.Handler
+	var webApps []api.WebApp
+	webConfig, _ := webui.Setting.Get(live)
+	if capabilities.Web {
+		web, webApps = webui.Mount(webConfig)
+	}
+	listen := capabilityListener(live, self, capabilities)
+	server = daemon.New(daemon.Deps{
+		Backend: backend, Snapshots: loader, Lifecycle: sessionLifecycle,
+		Sessions: sessions, Self: self, Problem: live.Problem, Logger: logger, Version: Version,
+		PollInterval: func() time.Duration {
+			if interval, ok := daemon.PollIntervalSetting.Get(live); ok {
+				return interval
+			}
+			return daemon.DefaultPollInterval
+		},
+		NotifyCommand:   notifyCommand,
+		Listen:          listen,
+		Capabilities:    &capabilities,
+		Pairings:        auth.New(db.Pairings(), time.Now),
+		Agents:          tracked,
+		AgentStore:      db.Agents(),
+		AutomationStore: automationStore,
+		UIStore:         db.UISettings(),
+		UIConfig:        live,
+		WaitStore:       db.Waits(),
+		Relay:           links,
+		Viewers:         viewers,
+		Windows:         daemon.NewWindows(backend, self, windowCommand(configuredHosts, logger)),
+		CheckoutState:   local.CheckoutState,
+		CheckoutChanges: git.WorktreeChanges,
+		Enrichers:       enrichers,
+		Deliverer:       deliverer,
+		Audit:           db.AuditLog(),
+		Spawner:         spawner,
+		Layouts:         layouts,
+		AgentPrograms:   programs,
+		RestorePrograms: func() map[string]restore.Program {
+			configured, _ := restore.Setting.Get(live)
+			return configured
+		},
+		Worktrees:           trees,
+		Hooks:               live,
+		AutomationFunctions: live,
+		Commands:            runner,
+		AutomationConfig: func() []automations.Automation {
+			configured, _ := automations.Setting.Get(live)
+			return configured
+		},
+		CapabilityChecks: func() []api.Check {
+			requested := configuredCapabilities(live)
+			checks := capabilityChecks(capabilities, requested, multiplexer == multiplexerRex)
+			checks = append(checks, policyCheck("listen", listen, capabilityListener(live, self, requested)))
+			if config, _ := webui.Setting.Get(live); capabilities.Web && requested.Web && !webConfig.Equal(config) {
+				checks = append(checks, api.Check{Area: api.AreaConfig, Subject: "web", Status: api.HealthWarn,
+					Summary: "the configured web UI mounts differ from the running mounts", Fix: "restart the daemon to apply the requested mounts"})
+			}
+			return checks
+		},
+		OnDemand:     onDemand,
+		AgentSetup:   agentSetup(),
+		RelayProblem: relayProblem,
+		Web:          web,
+		WebApps:      webApps,
+		Multiplexer: func() string {
+			if name, _ := multiplexerSetting.Get(live); name != "" {
+				return name
+			}
+			return multiplexerTmux
+		},
+	})
+	configure := func() {
+		if links == nil {
+			return
+		}
+		problem := ""
+		if err := links.Configure(ctx, configuredHosts()); err != nil {
+			logger.Warn("relay.hosts", "err", err.Error())
+			problem = err.Error()
+		}
+		configureErr.Store(&problem)
+	}
+	configure()
+	go live.Watch(ctx, configCheckInterval, func() {
+		configure()
+		server.Refresh()
+		server.ConfigureAutomations()
+	})
+	return server, live, nil
+}
+
+func agentRuntime(ctx context.Context, db *sqlite.DB, backend mux.Backend, programs agents.Programs, policy api.Capabilities, logger *slog.Logger) (*agents.Tracker, *delivery.Deliverer, error) {
+	if !policy.AgentTrack {
+		return nil, nil, nil
+	}
+	saved, err := db.Agents().Load(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read the saved agents: %w", err)
+	}
+	tracked := agents.NewTracker(programs, saved.Agents, saved.Next, time.Now)
+	book, err := daemon.NewStoreBook(ctx, db.Deliveries(), tracked)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read the saved deliveries: %w", err)
+	}
+	deliverer := delivery.New(book, backend, tracked, programs, logger)
+	if policy.AgentSend {
+		if err := deliverer.Restore(); err != nil {
+			logger.Warn("delivery.restore", "err", err.Error())
+		}
+	}
+	return tracked, deliverer, nil
+}
+
+// newRelay links to the other hosts over ssh, or says why it cannot: there
+// is no private directory for ssh's connection sockets.
+func newRelay(self host.Name, peers store.Peers, tunnelDir string, logger *slog.Logger, publish func([]api.Event)) (*relay.Relay, error) {
+	controlDir, err := privateControlDir()
+	if err != nil {
+		logger.Warn("relay.disabled", "err", err.Error())
+		return nil, err
+	}
+	transport := func(config host.Config) relay.Transport { return relay.NewSSH(config, controlDir, tunnelDir) }
+	return relay.New(self, storeTokens{peers}, transport, publish, logger), nil
+}
+
+// storeTokens keeps peers' tokens in the daemon's database.
+type storeTokens struct{ peers store.Peers }
+
+func (t storeTokens) Token(ctx context.Context, peer host.Config) (string, error) {
+	saved, ok, err := t.peers.Get(ctx, string(peer.Name))
+	if err != nil || !ok || saved.Target != peer.Target {
+		return "", err
+	}
+	return saved.Token, nil
+}
+
+func (t storeTokens) SetToken(ctx context.Context, peer host.Config, token string) error {
+	return t.peers.Put(ctx, string(peer.Name), store.Peer{Token: token, Target: peer.Target})
+}
+
+// selfCommand starts this binary by absolute path, as a pane's shell may not
+// have it on PATH.
+func selfCommand() []string {
+	self, err := os.Executable()
+	if err != nil {
+		return []string{"muxsy"}
+	}
+	return []string{self}
+}
+
+// notifyCommand is what tmux's hooks run: this binary, by absolute path,
+// since the tmux server's PATH may not hold it.
+func notifyCommand(socket string) []string {
+	self, err := os.Executable()
+	if err != nil {
+		return nil
+	}
+	return []string{self, "internal", "notify", socket}
+}
+
+// runNotify tells the daemon on socket that the multiplexer changed. A tmux
+// hook runs it, and tmux reports a hook's failure in the status line, so it
+// says nothing and always succeeds.
+func runNotify(socket string) int {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_ = apiclient.Notify(ctx, socket)
+	return 0
+}
+
+// runEnsure starts the daemon unless it runs and reports how to reach it,
+// for a host that runs it over ssh before tunnelling to its port.
+func runEnsure(paths apiclient.Paths, env environment, args []string) int {
+	asJSON := len(args) == 1 && args[0] == "--json"
+	if len(args) > 1 || (len(args) == 1 && !asJSON) {
+		usage(env.stderr)
+		return 2
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
+	defer cancel()
+	client, err := apiclient.Connect(ctx, paths, startDaemon(paths))
+	var hello api.Hello
+	if err == nil {
+		_ = client.Close()
+		hello, err = apiclient.FetchHello(ctx, paths.Socket())
+	}
+	if err != nil {
+		_, _ = fmt.Fprintln(env.stderr, err)
+		return 1
+	}
+	if asJSON {
+		_ = json.NewEncoder(env.stdout).Encode(apiclient.Reach{Port: hello.Port, Proto: hello.Protocol.String(), Caps: hello.Caps, Host: hello.Host, Multiplexer: hello.Multiplexer, Capabilities: hello.Capabilities})
+		return 0
+	}
+	_, _ = fmt.Fprintf(env.stdout, "muxsy daemon %d on %s, protocol %s, port %d\n", hello.PID, hello.Host, hello.Protocol, hello.Port)
+	return 0
+}
+
+// runResetState moves the state file aside so the next daemon starts empty.
+// It refuses while a daemon runs, which would write the file again.
+func runResetState(paths apiclient.Paths, env environment) int {
+	if err := paths.Prepare(); err != nil {
+		_, _ = fmt.Fprintln(env.stderr, err)
+		return 1
+	}
+	lock, err := apiclient.TryLock(paths.DaemonLock())
+	if err != nil {
+		_, _ = fmt.Fprintln(env.stderr, "a muxsy daemon is running; stop it first with `muxsy daemon stop`")
+		return 1
+	}
+	defer lock.Close()
+	stateDir, err := store.DefaultDir()
+	var moved string
+	if err == nil {
+		moved, err = sqlite.Reset(store.DatabasePath(stateDir), time.Now())
+	}
+	if err != nil {
+		_, _ = fmt.Fprintln(env.stderr, err)
+		return 1
+	}
+	if moved != "" {
+		_, _ = fmt.Fprintf(env.stdout, "moved the database to %s\n", moved)
+	}
+	return 0
+}
+
+func openDaemonLog(path string) (*slog.Logger, func() error, error) {
+	if info, err := os.Stat(path); err == nil && info.Size() > maxDaemonLog {
+		_ = os.Rename(path, path+".1")
+	}
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, nil, fmt.Errorf("open the daemon log: %w", err)
+	}
+	return slog.New(slog.NewTextHandler(file, &slog.HandlerOptions{Level: slog.LevelInfo})), file.Close, nil
+}
+
+// stopTimeout covers a daemon draining calls and hooks for DrainGrace each,
+// and removing its tmux hooks.
+const stopTimeout = 40 * time.Second
+
+// runDaemonStop asks the running daemon to exit and waits until it has.
+func runDaemonStop(paths apiclient.Paths, env environment) int {
+	ctx, cancel := context.WithTimeout(context.Background(), stopTimeout)
+	defer cancel()
+	// The pid to signal comes from the socket, so the socket must be this user's.
+	err := paths.Prepare()
+	var hello api.Hello
+	if err == nil {
+		hello, err = apiclient.FetchHello(ctx, paths.Socket())
+	}
+	if errors.Is(err, apiclient.ErrNoDaemon) {
+		return 0
+	}
+	if err == nil && hello.PID <= 0 {
+		err = fmt.Errorf("the daemon reported pid %d", hello.PID)
+	}
+	if err == nil {
+		err = syscall.Kill(hello.PID, syscall.SIGTERM)
+	}
+	// The socket closes first; the daemon still drains and removes its hooks.
+	for err == nil {
+		if syscall.Kill(hello.PID, 0) != nil {
+			return 0
+		}
+		select {
+		case <-ctx.Done():
+			err = fmt.Errorf("daemon %d did not stop", hello.PID)
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	_, _ = fmt.Fprintln(env.stderr, err)
+	return 1
+}
+
+// onDemandVariable marks a daemon a client started, for muxsy doctor.
+const onDemandVariable = "MUXSY_ON_DEMAND"
+
+// agentSetup is where the agents' config files are; without a home there is
+// nothing to check.
+func agentSetup() agents.SetupEnv {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return agents.SetupEnv{}
+	}
+	return agents.SetupEnv{Home: home, Getenv: os.Getenv}
+}
+
+// startDaemon runs this binary as a detached daemon. It drops the variables
+// that name the caller's tmux client or Rex block and session, which the
+// daemon must never inherit.
+func startDaemon(paths apiclient.Paths) apiclient.Starter {
+	return func() (<-chan error, error) {
+		self, err := os.Executable()
+		if err != nil {
+			return nil, err
+		}
+		return command.StartDetached(self, []string{"daemon"}, paths.Log(), []string{onDemandVariable + "=1"}, "TMUX", "TMUX_PANE", "REX_BLOCK", "REX_CLIENT", "REX_SESSION")
+	}
+}
+
+// connectTimeout bounds reaching the daemon, including a cold start.
+const connectTimeout = 8 * time.Second
+
+// windowCommand is the program a window onto a peer runs: muxsy's reconnect
+// loop around ssh, or mosh, to `muxsy internal attach-client` there.
+func windowCommand(hosts func() []host.Config, logger *slog.Logger) func(host.Name, string) ([]string, error) {
+	return func(peer host.Name, id string) ([]string, error) {
+		configs := hosts()
+		index := slices.IndexFunc(configs, func(config host.Config) bool { return config.Name == peer })
+		if index < 0 {
+			return nil, fmt.Errorf("%s is not in the hosts list", peer)
+		}
+		config := configs[index]
+		controlDir, err := privateControlDir()
+		if err != nil {
+			return nil, err
+		}
+		self, err := os.Executable()
+		if err != nil {
+			return nil, err
+		}
+		remote := config.Muxsy
+		if remote == "" {
+			remote = "muxsy"
+		}
+		ssh := command.NewSSH(config.Target, controlDir)
+		var connector host.Connector = host.SSHConnector{SSH: ssh}
+		if config.Attach == host.AttachMosh {
+			if _, err := command.Find("mosh"); err == nil {
+				connector = host.MoshConnector{SSH: ssh}
+			} else {
+				logger.Warn("windows.mosh", "peer", string(peer), "err", "mosh is not installed; attaching over ssh")
+			}
+		}
+		attach := connector.Command(remote, "internal", "attach-client", "--id", id)
+		return append([]string{self, "internal", "host-window", string(peer), "--"}, attach...), nil
+	}
+}
+
+func capabilityListener(settings hook.Settings, self host.Name, policy api.Capabilities) string {
+	if !policy.Web && !policy.FederationAccept {
+		return ""
+	}
+	return listenAddress(settings, self)
+}
+
+// listenAddress is this host's own entry's listen in init.lua's hosts list,
+// else init.lua's listen, else defaultListen: one init.lua opens a listener
+// only on the hosts that name one.
+func listenAddress(settings hook.Settings, self host.Name) string {
+	configs, _ := host.Setting.Get(settings)
+	if own, ok := host.Own(configs, self); ok && own.Listen != "" {
+		return own.Listen
+	}
+	if address, ok := daemon.ListenSetting.Get(settings); ok {
+		return address
+	}
+	return defaultListen
+}

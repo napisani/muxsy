@@ -1,0 +1,541 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/napisani/muxsy/api"
+	"github.com/napisani/muxsy/api/apiclient"
+	"github.com/napisani/muxsy/internal/ui/present"
+)
+
+// The exit codes of `muxsy agent wait`, one per answer, so a script can branch on
+// them; 1 is an error and 2 bad usage, as for every command.
+const (
+	exitTimedOut   = 3
+	exitNeedsInput = 4
+	exitExited     = 5
+)
+
+// maxMessage is the longest message send takes, well inside one RPC message.
+const maxMessage = api.MaxMessageBytes / 2
+
+// orchestrateTimeout bounds one call to the daemon from these commands.
+const orchestrateTimeout = 30 * time.Second
+
+// runAgents lists the coding agents the daemon knows: one line each, or the
+// daemon's records with --json.
+func runAgents(env Env, args []string) int {
+	asJSON := len(args) == 1 && args[0] == "--json"
+	if len(args) > 1 || (len(args) == 1 && !asJSON) {
+		env.Usage()
+		return 2
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
+	defer cancel()
+	client, err := env.Connect(ctx)
+	var list api.SessionList
+	if err == nil {
+		defer func() { _ = client.Close() }()
+		list, err = client.ListSessions(ctx)
+	}
+	if err != nil {
+		_, _ = fmt.Fprintln(env.Stderr, err)
+		return 1
+	}
+	if asJSON {
+		_ = json.NewEncoder(env.Stdout).Encode(append([]api.Agent{}, list.Agents...))
+		return 0
+	}
+	for _, line := range formatAgentRows(list) {
+		_, _ = fmt.Fprintln(env.Stdout, line)
+	}
+	return 0
+}
+
+// formatAgentRows is one tab-separated line per agent: its id, kind, the
+// session showing its pane, the pane, its state and where the state came
+// from. Another host's agent and session are named with that host.
+func formatAgentRows(list api.SessionList) []string {
+	placement := present.Place(list.All)
+	lines := make([]string, 0, len(list.Agents))
+	for _, agent := range list.Agents {
+		state := string(agent.State)
+		if agent.Outcome != "" {
+			state += "/" + string(agent.Outcome)
+		}
+		if agent.Restored {
+			state += " (restored)"
+		}
+		var session string
+		if shown := placement.SessionOf(agent); shown != nil {
+			session = present.Qualified(shown.Host, shown.Name)
+		}
+		id := present.Qualified(present.AgentHost(agent), agent.ID)
+		lines = append(lines, strings.Join([]string{id, agent.Kind, session, agent.Pane, state, agent.Source}, "\t"))
+	}
+	return lines
+}
+
+// runSend queues a message for an agent: `muxsy agent send AGENT TEXT`,
+// where TEXT "-" is read from stdin. It prints the send's id and state.
+func runSend(env Env, args []string) int {
+	set := flags(env, "send")
+	asJSON := set.Bool("json", false, "print the send as JSON")
+	if set.Parse(args) != nil || set.NArg() < 2 {
+		_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent send [--json] AGENT TEXT|-")
+		return 2
+	}
+	text, err := messageText(env, set.Args()[1:])
+	if err != nil {
+		return fail(env, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), orchestrateTimeout)
+	defer cancel()
+	client, err := env.Connect(ctx)
+	if err != nil {
+		return fail(env, err)
+	}
+	defer client.Close()
+	sent, err := client.Send(ctx, api.SendParams{Agent: set.Arg(0), Text: text})
+	if err != nil {
+		return fail(env, err)
+	}
+	if *asJSON {
+		printJSON(env, sent)
+		return 0
+	}
+	_, _ = fmt.Fprintln(env.Stdout, describeSend(sent))
+	return 0
+}
+
+// messageText is a message given as arguments, or "-" for stdin.
+func messageText(env Env, args []string) (string, error) {
+	text := strings.Join(args, " ")
+	if text != "-" {
+		return text, nil
+	}
+	if env.Stdin == nil {
+		return "", errors.New("no standard input to read the message from")
+	}
+	read, err := io.ReadAll(io.LimitReader(env.Stdin, maxMessage+1))
+	if err != nil {
+		return "", err
+	}
+	if len(read) > maxMessage {
+		return "", fmt.Errorf("the message is over %d bytes", maxMessage)
+	}
+	return string(read), nil
+}
+
+func describeSend(sent api.Send) string {
+	line := sent.ID + " " + sent.State
+	if sent.Reason != "" {
+		line += ": " + sent.Reason
+	}
+	return line
+}
+
+// runWait waits for the turn a send started, or an agent's turn by its own
+// id: `muxsy agent wait SEND` or `muxsy agent wait --turn TURN AGENT`. With
+// --timeout 0 it answers at once, saying where a send that has not gone
+// stands. The daemon keeps the wait, so it survives the daemon restarting.
+func runWait(env Env, args []string) int {
+	set := flags(env, "wait")
+	turn := set.String("turn", "", "wait for this turn of AGENT, by the agent's own turn id")
+	timeout := set.Duration("timeout", 10*time.Minute, "give up after this long")
+	asJSON := set.Bool("json", false, "print the answer as JSON")
+	if set.Parse(args) != nil || set.NArg() != 1 {
+		_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent wait [--timeout DURATION] [--json] SEND | --turn TURN AGENT")
+		return 2
+	}
+	seconds := timeout.Seconds()
+	params := api.WaitParams{TimeoutSeconds: &seconds}
+	if *turn != "" {
+		params.Agent, params.Turn = set.Arg(0), *turn
+	} else {
+		params.Send = set.Arg(0)
+	}
+	result, err := waitThrough(env, params, *timeout)
+	if err != nil {
+		return fail(env, err)
+	}
+	if *asJSON {
+		printJSON(env, result)
+	} else {
+		_, _ = fmt.Fprintln(env.Stdout, describeWait(result))
+	}
+	switch result.Result {
+	case api.WaitReached:
+		return 0
+	case api.WaitTimedOut:
+		return exitTimedOut
+	case api.WaitNeedsInput:
+		return exitNeedsInput
+	case api.WaitExited:
+		return exitExited
+	}
+	return 1
+}
+
+// describeWait is the answer, and while a send has not gone, its state and
+// why: "timed_out: held (a draft is in the composer)".
+func describeWait(result api.WaitResult) string {
+	line := result.Result
+	if result.Result == api.WaitTimedOut && result.State != "" {
+		line += ": " + result.State
+		if result.Reason != "" {
+			line += " (" + result.Reason + ")"
+		}
+	}
+	return line
+}
+
+// reconnectPause spaces attempts to reach a daemon that went away mid-wait.
+const reconnectPause = time.Second
+
+// waitThrough calls the wait again while it is pending, and after a lost
+// connection, until it answers. Its own deadline, a minute past the wait's,
+// covers a daemon that never comes back.
+func waitThrough(env Env, params api.WaitParams, timeout time.Duration) (api.WaitResult, error) {
+	deadline := time.Now().Add(timeout + time.Minute)
+	var client *apiclient.Client
+	defer func() {
+		if client != nil {
+			_ = client.Close()
+		}
+	}()
+	var lastErr error
+	for time.Now().Before(deadline) {
+		if client == nil {
+			ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
+			connected, err := env.Connect(ctx)
+			cancel()
+			if err != nil {
+				lastErr = err
+				time.Sleep(reconnectPause)
+				continue
+			}
+			client = connected
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), orchestrateTimeout+15*time.Second)
+		result, err := client.Wait(ctx, params)
+		cancel()
+		var rpcErr *api.Error
+		switch {
+		case errors.As(err, &rpcErr):
+			return api.WaitResult{}, err
+		case err != nil:
+			lastErr = err
+			_ = client.Close()
+			client = nil
+			time.Sleep(reconnectPause)
+			continue
+		case result.Result == api.WaitPending:
+			params = api.WaitParams{WaitID: result.WaitID}
+			continue
+		}
+		return result, nil
+	}
+	return api.WaitResult{}, fmt.Errorf("the daemon stopped answering the wait: %w", lastErr)
+}
+
+// runRead prints an agent's screen, or with --last-reply its latest answer:
+// `muxsy agent read [--lines N] [--last-reply] AGENT`.
+func runRead(env Env, args []string) int {
+	set := flags(env, "read")
+	lines := set.Int("lines", 0, "also print this much scrollback")
+	reply := set.Bool("last-reply", false, "print the agent's latest answer from its session file")
+	asJSON := set.Bool("json", false, "print the result as JSON")
+	if set.Parse(args) != nil || set.NArg() != 1 {
+		_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent read [--lines N] [--last-reply] [--json] AGENT")
+		return 2
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), orchestrateTimeout)
+	defer cancel()
+	client, err := env.Connect(ctx)
+	if err != nil {
+		return fail(env, err)
+	}
+	defer client.Close()
+	result, err := client.Read(ctx, api.ReadParams{Agent: set.Arg(0), Lines: *lines, LastReply: *reply})
+	if err != nil {
+		return fail(env, err)
+	}
+	switch {
+	case *asJSON:
+		printJSON(env, result)
+	case *reply:
+		// An agent's own text could carry escapes meant for this terminal.
+		_, _ = fmt.Fprintln(env.Stdout, present.Printable(result.Reply))
+	default:
+		_, _ = fmt.Fprint(env.Stdout, result.Screen)
+		// On stderr, so the screen on stdout stays the screen alone.
+		_, _ = fmt.Fprintln(env.Stderr, "screen "+result.ScreenHash)
+	}
+	return 0
+}
+
+// runInput answers a waiting agent by pressing keys, or typing text, in its
+// pane: `muxsy agent input --screen HASH AGENT KEY...` or `--text TEXT`.
+// HASH is the screen agent read printed, which must still be on screen. It
+// prints the screen the input left, and its hash on stderr for the next.
+func runInput(env Env, args []string) int {
+	set := flags(env, "input")
+	screen := set.String("screen", "", "the hash agent read printed for the screen you saw")
+	text := set.String("text", "", "type this text rather than pressing keys")
+	asJSON := set.Bool("json", false, "print the result as JSON")
+	if set.Parse(args) != nil || set.NArg() < 1 || *screen == "" || (set.NArg() > 1) == (*text != "") {
+		_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent input --screen HASH [--json] AGENT KEY... | --text TEXT AGENT")
+		_, _ = fmt.Fprintln(env.Stderr, "keys: "+strings.Join(api.InputKeys, " ")+", or single characters")
+		return 2
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), orchestrateTimeout)
+	defer cancel()
+	client, err := env.Connect(ctx)
+	if err != nil {
+		return fail(env, err)
+	}
+	defer client.Close()
+	result, err := client.Input(ctx, api.InputParams{Agent: set.Arg(0), ScreenHash: *screen, Keys: set.Args()[1:], Text: *text})
+	if now, changed := api.ScreenNow(err); changed {
+		printScreen(env, now)
+		return fail(env, err)
+	}
+	if err != nil {
+		return fail(env, err)
+	}
+	if *asJSON {
+		printJSON(env, result)
+		return 0
+	}
+	printScreen(env, result)
+	if !result.Changed {
+		_, _ = fmt.Fprintln(env.Stderr, "the screen did not change")
+	}
+	return 0
+}
+
+// printScreen prints an input's screen without its colors, which an agent
+// could fill with escapes meant for this terminal, and its hash on stderr.
+func printScreen(env Env, result api.InputResult) {
+	_, _ = fmt.Fprintln(env.Stdout, strings.TrimRight(present.Printable(ansi.Strip(result.Screen)), "\n "))
+	_, _ = fmt.Fprintln(env.Stderr, "screen "+result.ScreenHash)
+}
+
+// runLog prints what agents did through muxsy, from the audit log:
+// `muxsy agent log [--agent ID] [--action NAME] [--since DURATION] [--limit N]`.
+func runLog(env Env, args []string) int {
+	set := flags(env, "log")
+	agent := set.String("agent", "", "only this agent's actions")
+	action := set.String("action", "", "only this action, such as agent.send, or a prefix such as session")
+	since := set.Duration("since", 0, "only actions this recent")
+	limit := set.Int("limit", 50, "at most this many, the newest")
+	asJSON := set.Bool("json", false, "print the entries as JSON")
+	if set.Parse(args) != nil || set.NArg() != 0 {
+		_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent log [--agent ID] [--action NAME] [--since DURATION] [--limit N] [--json]")
+		return 2
+	}
+	filter := api.AuditFilter{Agent: *agent, Action: *action, Limit: *limit}
+	if *since > 0 {
+		filter.Since = time.Now().Add(-*since)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), orchestrateTimeout)
+	defer cancel()
+	client, err := env.Connect(ctx)
+	if err != nil {
+		return fail(env, err)
+	}
+	defer client.Close()
+	entries, err := client.AuditQuery(ctx, filter)
+	if err != nil {
+		return fail(env, err)
+	}
+	if *asJSON {
+		printJSON(env, entries)
+		return 0
+	}
+	for _, entry := range entries {
+		_, _ = fmt.Fprintln(env.Stdout, describeEntry(entry))
+	}
+	return 0
+}
+
+// describeEntry is an audit entry on one line. Its detail is an agent's
+// text, which could carry escapes meant for this terminal.
+func describeEntry(entry api.AuditEntry) string {
+	who := entry.Agent + " (" + entry.Kind + ")"
+	if entry.Agent == "" {
+		who = "a person"
+	}
+	line := fmt.Sprintf("%s %s %s", entry.Time.Local().Format("2006-01-02 15:04:05"), who, entry.Action)
+	if entry.Target != "" {
+		line += " " + entry.Target
+	}
+	if entry.Detail != "" {
+		line += ": " + strings.Join(strings.Fields(present.Printable(entry.Detail)), " ")
+	}
+	if entry.Error != "" {
+		line += " [failed: " + entry.Error + "]"
+	}
+	return line
+}
+
+// runModels lists the models an agent kind can start on, one a line with
+// the efforts it takes: `muxsy agent models [--host HOST] [--json] KIND`.
+func runModels(env Env, args []string) int {
+	set := flags(env, "agent models")
+	on := hostFlag(set)
+	asJSON := set.Bool("json", false, "print the models as JSON")
+	if set.Parse(args) != nil || set.NArg() != 1 {
+		_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent models [--host HOST] [--json] KIND")
+		return 2
+	}
+	return withClient(env, time.Minute, func(ctx context.Context, client *apiclient.Client) error {
+		models, err := client.AgentModels(ctx, api.AgentModelsParams{Host: *on, Kind: set.Arg(0)})
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			printJSON(env, models)
+			return nil
+		}
+		for _, model := range models.Models {
+			line := present.Line(model.ID)
+			if len(model.Efforts) > 0 {
+				line += "\t" + present.Line(strings.Join(model.Efforts, ","))
+			}
+			_, _ = fmt.Fprintln(env.Stdout, line)
+		}
+		return nil
+	})
+}
+
+// addTuningFlags adds --model and --effort, which tune the agent a command
+// starts.
+func addTuningFlags(set *flag.FlagSet) (model, effort *string) {
+	model = set.String("model", "", "the model the agent starts on, as its own --model takes it; init.lua's for its kind by default")
+	effort = set.String("effort", "", "how hard it reasons, in the agent's own word: muxsy agent models lists each model's")
+	return model, effort
+}
+
+// runSpawn starts an agent: `muxsy agent spawn [--name NAME | --in SESSION]
+// [--dir DIR] [--worktree NAME [start flags]] KIND [PROMPT|-]`. It prints the
+// agent's id and, with a prompt, the send that carries it once the agent is
+// ready.
+func runSpawn(env Env, args []string) int {
+	set := flags(env, "spawn")
+	on := hostFlag(set)
+	name := set.String("name", "", "name the new session")
+	in := set.String("in", "", "start in a new window of this session instead")
+	dir := set.String("dir", "", "start here, such as an existing worktree; the current directory by default, or another host's home")
+	worktree := set.String("worktree", "", "start in a new worktree on this line, of the directory's repo")
+	model, effort := addTuningFlags(set)
+	start := addStartFlags(set)
+	asJSON := set.Bool("json", false, "print what started as JSON")
+	const spawnUsage = "usage: muxsy agent spawn [--host HOST] [--name NAME | --in SESSION] [--dir DIR] [--model MODEL] [--effort LEVEL] [--worktree NAME [--base REV | --existing | --remote REMOTE | --pr N] [--profile P] [--open-if-exists] [--no-files] [--no-setup]] [--json] KIND [PROMPT|-]"
+	if set.Parse(args) != nil || set.NArg() < 1 || (*name != "" && *in != "") {
+		_, _ = fmt.Fprintln(env.Stderr, spawnUsage)
+		return 2
+	}
+	params := api.SpawnParams{Host: *on, Kind: set.Arg(0), AgentTuning: api.AgentTuning{Model: *model, Effort: *effort}, Name: *name, In: *in}
+	if *worktree != "" || *start.pr > 0 {
+		create, err := start.create(*worktree)
+		if err != nil {
+			_, _ = fmt.Fprintln(env.Stderr, err)
+			return 2
+		}
+		params.Worktree = &api.WorktreeTarget{Create: &create}
+	}
+	prompt, err := messageText(env, set.Args()[1:])
+	if err != nil {
+		return fail(env, err)
+	}
+	params.Prompt = prompt
+	ctx, cancel := context.WithTimeout(context.Background(), api.WorktreeTimeout)
+	defer cancel()
+	client, err := env.Connect(ctx)
+	if err != nil {
+		return fail(env, err)
+	}
+	defer client.Close()
+	target := *on
+	if target == "" {
+		if target, err = client.HostOf(ctx, *in); err != nil {
+			return fail(env, err)
+		}
+	}
+	// Another host's agent starts in its home directory unless --dir names one.
+	params.Dir = *dir
+	if target == "" {
+		if params.Dir, err = directory("", *dir); err != nil {
+			return fail(env, err)
+		}
+	}
+	started, err := client.Spawn(ctx, params)
+	warn(env, started.Warnings)
+	if err != nil {
+		return fail(env, err)
+	}
+	if *asJSON {
+		printJSON(env, started)
+		return 0
+	}
+	// The agent's host answers for the result, so its text is made safe to print.
+	line := fmt.Sprintf("%s started in %s", present.Printable(started.Agent), present.Printable(started.Dir))
+	if started.Send != "" {
+		line += "; first prompt " + present.Printable(started.Send) + ", sent once it is ready"
+	}
+	_, _ = fmt.Fprintln(env.Stdout, line)
+	return 0
+}
+
+// runFork starts a new agent on a copy of an agent's conversation: `muxsy
+// agent fork [--name NAME] [--here] AGENT [PROMPT|-]`. It goes in a new
+// worktree branched from the agent's line, or with --here in a new session
+// in the agent's own directory, on the agent's host either way.
+func runFork(env Env, args []string) int {
+	set := flags(env, "fork")
+	name := set.String("name", "", "name the new worktree and session, not an existing branch; the agent's session's with -fork, or the next free -N, by default")
+	here := set.Bool("here", false, "start in a new session in the agent's own directory, not a new worktree")
+	asJSON := set.Bool("json", false, "print what started as JSON")
+	if set.Parse(args) != nil || set.NArg() < 1 {
+		_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent fork [--name NAME] [--here] [--json] AGENT [PROMPT|-]")
+		return 2
+	}
+	prompt, err := messageText(env, set.Args()[1:])
+	if err != nil {
+		return fail(env, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), api.WorktreeTimeout)
+	defer cancel()
+	client, err := env.Connect(ctx)
+	if err != nil {
+		return fail(env, err)
+	}
+	defer client.Close()
+	started, err := client.Fork(ctx, api.ForkParams{Agent: set.Arg(0), Name: *name, Here: *here, Prompt: prompt})
+	warn(env, started.Warnings)
+	if err != nil {
+		return fail(env, err)
+	}
+	if *asJSON {
+		printJSON(env, started)
+		return 0
+	}
+	// The agent's host answers for the result, so its text is made safe to print.
+	line := fmt.Sprintf("%s forked from %s in %s", present.Printable(started.Agent), present.Printable(set.Arg(0)), present.Printable(started.Dir))
+	if started.Send != "" {
+		line += "; first prompt " + present.Printable(started.Send) + ", sent once it is ready"
+	}
+	_, _ = fmt.Fprintln(env.Stdout, line)
+	return 0
+}

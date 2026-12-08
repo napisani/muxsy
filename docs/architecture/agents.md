@@ -1,0 +1,326 @@
+# Agents
+
+muxsy tracks the coding agents running in tmux panes (Claude Code, Codex,
+Pi), turns what they report into one state per agent, types messages into
+them safely, waits on their turns, starts new ones, and serves all of it to
+agents themselves over MCP. The states, sends and waits are defined in
+[`../domain/agents.md`](../domain/agents.md).
+
+```mermaid
+flowchart LR
+  subgraph pane["agent's pane"]
+    agent["claude / codex / pi"] --> adapter["hooks → muxsy internal agent-event<br/>or Pi's extension"]
+  end
+  adapter --> |"POST /v1/agent<br/>(unix socket)"| ev["serveAgentEvents"]
+  ev --> tracker["agents.Tracker"]
+  refresh["refresh: Reconcile<br/>panes · pids · screens"] --> tracker
+  tracker --> changes["Changes → moments"]
+  changes --> hooks["agent.settled / asked / exited<br/>hooks"]
+  changes --> autos["event-triggered automations"]
+  tracker --> deliverer["delivery.Deliverer"]
+  deliverer --> |"paste, submit, view"| pane
+  send["agent.send"] --> deliverer
+  wait["agent.wait"] --> tracker
+```
+
+## Agent programs
+
+An agent program is a package under `internal/agents/` (`claude`, `codex`,
+`pi`) implementing the interfaces in `internal/agents/program.go`, registered
+in `internal/agents/kinds`:
+
+| Interface | Required | Answers |
+| --- | --- | --- |
+| `Reporter` | yes | folds one report from its adapter into the agent's state |
+| `Prompt` | yes | reads from the screen whether a message can be typed: idle, a draft, a dialog |
+| `Replies` | yes | the latest answer, from its session file |
+| `Adapter` | yes | the hooks or extension `muxsy agent adapter <kind>` prints |
+| `Hooks` | optional | turns a command hook's stdin into a report |
+| `ScreenWatcher` | optional | what hooks miss: Claude's interrupted turn or denied action |
+| `Launcher` | optional | the command that starts it (init.lua's `agents` setting may replace it) |
+| `MCPServer` | optional | arguments that give one run of it muxsy's MCP server |
+| `Tuner` | optional | the efforts it takes, and the arguments that start it on a model and effort, which `init.lua`'s `agents` and a spawn choose |
+| `ModelLister` | optional | the models it can start on, each with its efforts when it says, by running its program; `agents.ModelCatalog` keeps each list six hours and lists again the first time it is needed after that |
+| `SetupChecker` | optional | for `muxsy doctor`, from its own config files: its adapter installed and current, muxsy's MCP server registered, settings muxsy needs |
+| `SkillLister` | optional | filesystem skill metadata and the text to insert, without starting the agent |
+
+Nothing outside these packages names an agent. A new agent is a package and
+a line in `kinds`, plus its fake in `e2e/agents` (a test fails until both
+exist). See [ADR 0010](../adr/0010-agent-state-from-the-agents-own-hooks.md).
+
+## Skill catalog
+
+`agent.skills` reads skill frontmatter on the target host and caches it by
+program and working directory for one minute. A running agent selects its
+pane directory. For a new worktree, a client can ask about the source
+checkout before the destination exists. Adapters decide how to format a
+selection (`/skill:name` for Pi, `/name` for Claude Code, `$name` for Codex).
+
+Muxsy scans these directories:
+
+- [Pi](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/skills.md):
+  `~/.pi/agent/skills` (or `$PI_CODING_AGENT_DIR/skills`), `~/.agents/skills`,
+  the working directory's `.pi/skills`, and project `.agents/skills`. Pi 1.7.0
+  also checks ancestors for `.agents/skills` outside Git; muxsy does not.
+- [Claude Code](https://code.claude.com/docs/en/skills#choose-where-skills-load):
+  `~/.claude/skills` (or `$CLAUDE_CONFIG_DIR/skills`) and project
+  `.claude/skills`. Claude Code 2.1.333 does not discover `.agents/skills`
+  directly, in a checkout or at home. A skill directory symlinked into
+  `.claude/skills` is discoverable. Muxsy omits `user-invocable: false` skills.
+- [Codex](https://developers.openai.com/codex/skills): `~/.agents/skills`,
+  project `.agents/skills`, and `~/.codex/skills` (or `$CODEX_HOME/skills`),
+  including its on-disk `.system` skills. Codex 0.172.0 recognizes the
+  `.codex/skills` compatibility path; the catalog does not scan Codex's
+  documented admin directory, `/etc/codex/skills`.
+
+Muxsy checks project paths from the working directory up to its Git checkout
+root, or only at the working directory outside Git. This is a filesystem
+inventory, not an agent's effective command menu. It does not consult
+plugins, package declarations, skills not on disk, settings overrides or the
+agent's trust state, and never runs hooks or reads skill instructions into
+the catalog. Each scan has a shared budget across its roots. Exceeding it
+or encountering an I/O error fails the request instead of caching a partial
+list. A refresh cannot be overwritten by a scan that began earlier.
+
+## Reports
+
+Claude Code and Codex hooks run `muxsy internal agent-event <kind>`, which
+reads the hook's stdin, makes a report with the `Hooks` interface, and posts
+it to `/v1/agent` on the daemon's socket. Pi's extension posts the same JSON
+line itself. A report names the pane (`$TMUX_PANE`, else a Rex terminal's `$REX_BLOCK`), the agent's own session
+id, its pid and the event, with a turn id, tool, transcript path and reply
+when the event carries one.
+
+`serveAgentEvents` believes a report only when the process that connected
+runs inside the pane it names: it compares the connecting process's ancestry
+(`SO_PEERCRED`/`LOCAL_PEERPID`, read at accept) with the pane's root process.
+This is why Codex's shared hook server, whose environment names the first
+Codex's pane, is refused. A report from an agent nested inside the pane's
+agent, such as Claude Code serving Pi a model, is dropped: the pane's agent is
+the outermost.
+
+## The tracker
+
+`agents.Tracker` holds one `Agent` per pane:
+
+- **`Observe`** folds a report in through the program's `Reporter`. A new
+  agent session id in a pane replaces the agent there with a new id (`a7`).
+- **`Reserve` and `Spawned`** give an agent muxsy starts its id before it
+  reports, through `MUXSY_AGENT` in its environment. Its first report joins
+  that record.
+- **`Reconcile`**, on every refresh, forgets agents whose pane is gone, exits
+  those whose process is, and lets a `ScreenWatcher` read the screen. The
+  checks run without the tracker's lock, so a slow capture holds up no report.
+  A result is discarded if the agent was replaced or reported while the
+  check was running, even when the report did not change its visible state.
+- **`blocked`.** `Reconcile` also hands every agent not waiting on a report
+  to `Agent.Look`, at most once a second each, which needs no program's
+  knowledge beyond its `Prompt`. An agent whose screen (text and cursor)
+  stood still for `BlockedAfter` (10 s) while working, or which shows a
+  dialog, or no composer once it has reported, between turns, is `Blocked`,
+  remembering the state it was in. Each program redraws a spinner or a timer
+  while it works, so a still screen means it waits on something no hook
+  named. A turn's block ends when the screen moves by itself; a block between
+  turns when the composer is back with no dialog, whether the screen moved or
+  not, since an answer can leave an idle screen that never moves again. Any
+  report ends either, before the program's `Reporter` reads it, and the
+  screen must then stand still afresh. `Tracker.Typing` and `Typed` bracket
+  an input: no look reads the screen while one is under way, nor one begun
+  before it ended. `Changes` tells `agent.asked` once per block in a turn,
+  however often its screen moves under the dialog.
+- **Counts.** `Starts` and `Settles` count turns begun and rests reached;
+  `Ended` keeps the latest finished turn ids. Waits and the automation loop
+  guard measure against them.
+- **Restarts.** Agents are saved to the store and read back marked
+  `Restored` until they report again.
+
+### Agent events
+
+`Tracker.Changes` returns what agents did since the last call: a turn ended
+(`agent.settled`, with its outcome, told by the rest count rising even if the
+next turn has already begun), a wait for an approval or answer
+(`agent.asked`), or an exit (`agent.exited`). Agents read back at start count
+as already heard of, so a restart reports nothing they did before it.
+
+The daemon turns each change into a `Moment` after every refresh: the
+host, the session the pane is in, the time the state changed, and the
+automation that caused the turn. Moments are queued (256 at most; past that
+they are dropped and logged) to one goroutine that fires the hook event and
+then starts the automations it triggers. Hooks of these events run in the
+background unless one asks to block, and each automation run is its own
+goroutine, so only the order they start in is fixed. See
+[automations.md](automations.md).
+
+## Attention
+
+`Agent.Attention(now)` (`internal/agents/attention.go`) derives what an agent
+needs from a person: a status and a reason from its state, outcome and `Since`,
+then the person's hiding. The marks are five fields (`Marks`: seen, settled,
+snoozed at and until, pinned) embedded in `Agent`, so they are saved with the
+agent by the existing flow (`Tracker.Unsaved`, the `agents` table's JSON body)
+and go with the record ([ADR 0025](../adr/0025-attention-is-derived-from-the-agent-and-a-persons-marks-live-on-it.md)).
+`wireAgents` derives it for every list, so it rides on `api.Agent` in
+`session.list`, `list.changed` and a peer's `host.changed`
+([ADR 0026](../adr/0026-attention-rides-on-the-agent-list.md)). It holds
+statuses and times only, so `api.Diff` is quiet until something happens, and a
+snooze ending is noticed by the next poll, within `DefaultPollInterval`.
+
+`agent.mark` (`internal/daemon/mark.go`) is routed to the owning host like
+`agent.read`. `prepareMark` refuses an agent, a forwarded agent and a command
+the daemon runs, where the call arrives and where it is applied, as
+`prepareInput` does ([ADR 0027](../adr/0027-only-a-person-marks-an-agent.md)).
+`Tracker.Mark` applies the action under the tracker's lock and bumps the
+version; `Changes: true` refreshes the list. A person's `session.switch`
+(`seenOnSwitch`, the agents in the window it shows), `agent.send` and
+`agent.input` (as of the moment of the answer) mark the agent seen through
+`Tracker.MarkSeen` and `Tracker.Mark`, when `byPerson` says the call is a
+person's at this socket: not an agent's, not a hook's or automation's, and not
+over the network. The relay passes a peer's attention on,
+dropping one whose status it does not know. `present.Inbox`
+(`internal/ui/present/inbox.go`) is the one grouping and ordering every client
+shares.
+
+## Delivery
+
+`internal/agents/delivery` types messages into panes, one at a time per pane
+([ADR 0011](../adr/0011-delivery-only-between-turns.md)):
+
+1. `Enqueue` saves the send as `queued` and wakes its pane's worker.
+2. The worker holds it (`held`, with a reason) until the agent is settled (or
+   still `unknown`, as a just-spawned agent is), no dialog is on screen, and
+   the composer is empty, reading the screen
+   through the program's `Prompt`. It rechecks every second, since a draft
+   cleared or a dialog closed raises no event.
+3. It saves `submitting` with the agent's turn counts, then reads the screen
+   again. If the composer is no longer clear or the screen cannot be read,
+   it saves `held` without writing to the pane. Otherwise it pastes onto that
+   screen only (`mux.Guarded`), holding the send if the screen changed, waits
+   100 ms so Enter is not read as part of the paste, and presses Enter.
+4. It confirms within 10 s that the agent began a turn: `submitted`.
+   Otherwise the send is `indeterminate` and never typed again. An earlier
+   send that may have reached the agent (indeterminate, or left `submitting`
+   by a daemon that could not restore it) holds later sends for the same
+   agent. The ledger keeps that send while the agent is tracked, including
+   across restart.
+5. A send to an agent that left is `dropped`.
+
+A send to an agent observed waiting on someone (`State.Asking`: an approval,
+a question or `blocked`) is held. On tmux the final check and the paste are
+one step, so a draft the agent has drawn always holds the send; a key it has
+read and not yet drawn cannot be seen, and Rex has no such step.
+
+Every move is saved before it touches the pane (`delivery.Book`, kept in the
+database by `daemon.StoreBook`). On start, `Restore` makes a send caught
+`submitting` indeterminate and puts held sends back in the queue. A send
+records `From` (the sending agent) and `Cause` (the automation), which the
+loop guard reads back through `CauseOf`.
+
+### Who is sending
+
+The daemon tells which agent made a call from the connecting process, never
+from the call's params (`callerAgent`): the nearest agent among the process's
+ancestors. A forwarded call names its agent in `from`, believed only on a
+paired peer's connection (`peerSender`). A message from an agent is wrapped
+in an envelope (`delivery.Envelope`) naming the sender and saying how to
+answer, between fences carrying a token the sender cannot know.
+
+## Waits and reads
+
+`agent.wait` waits for the turn a send started (its turn ends when the agent
+ends a turn past the count recorded with the send, even if it starts another;
+coming up ready ends no turn) or for an agent's turn by its own id.
+It answers `reached`, `needs_input` (a question or approval), `exited` or
+`timed_out`. Each call holds at most 25 s and answers `pending` with a wait id
+when still running, so it never outlives a call timeout. The wait is kept in
+the database with its deadline (10 minutes by default), so a caller resumes
+it after a restart. Its first answer is saved before it is given, and stands:
+a later call, or another caller on the same wait, gets that one, and an
+answer the database could not save is not given, so the call answers
+`pending` to be asked again (`internal/daemon/waits.go`). An indeterminate
+send cannot be waited on, since no turn is known to be its.
+
+`agent.read` returns an agent's screen as text, or with `last_reply` the
+answer its latest turn ended with: the reply a Claude or Codex hook reported,
+else the program's session file, read through the daemon's reply cache.
+
+## Answering a waiting agent
+
+`agent.input` (`internal/daemon/input.go`, [ADR 0020](../adr/0020-a-person-answers-an-agents-dialogs.md))
+is how a person answers what an agent waits on, from the picker's answer mode
+or `muxsy agent input`. It is routed to the agent's host like `agent.read`,
+and in order:
+
+1. **Caller.** `prepareInput` refuses a call made by an agent, found from
+   the process's ancestry or a forwarded call's `from`, where it arrives and
+   again where it is answered, and one from a command the daemon itself runs
+   for a hook or automation (its pid among the caller's ancestors). Text must
+   be printable: a newline would press Enter after the one screen check.
+2. **State.** The agent must be asking (`State.Asking`).
+3. **Screen.** The pane's `mux.View` must hash (`View.Hash`: text and
+   cursor, not colors) to the `screen` the caller names, the hash of the
+   screen it was last shown. A changed screen refuses with the screen now.
+4. **Input.** Named keys are pressed together, characters and text typed
+   through a buffer without bracketing, since tmux splits `send-keys`
+   arguments at a trailing `;`. All of them go in one guarded write
+   (`mux.Guarded`), only onto the screen just checked; a screen that moved
+   since refuses as in 3. One input runs at a time.
+5. **Receipt.** It reads the pane every 25 ms until the screen stands still
+   for 100 ms, at most a second, ends the input with that screen
+   (`Tracker.Typed`), and answers with it and its hash for the next input.
+
+The hash chain means a key reaches only a screen its sender saw: once a
+dialog closes, the agent's spinner moves the screen and the next key is
+refused. Every input is audited, a person's too (`AuditPeople`), with the
+method's own `Detail`: keys by name, characters and text only counted, since
+a person may type a secret.
+
+## Spawn
+
+`internal/spawn` starts an agent in a new session, a new window of an
+existing session, or a worktree's session:
+
+1. pick the command for the requested kind: init.lua's `agents` profile, else
+   the program's `Launcher`. Spawn needs a kind; clients default it from
+   `agent.kinds` (init.lua's `default_agent`, else the first installed), as an
+   automation recipe without one does;
+2. add muxsy's MCP server for that run when the program is an `MCPServer`;
+3. fire `spawn.creating` (a hook may veto), reserve the agent id, and start
+   the pane with `MUXSY_AGENT` set;
+4. record the agent, fire `spawn.created`, and queue the first prompt as an
+   ordinary send, which waits until the agent is ready.
+
+With a new worktree, spawn hands the request to the worktree manager, which
+opens the worktree's session with the agent in its layout's agent pane. The
+first prompt then also waits for setup ([worktrees.md](worktrees.md)).
+
+A fork (`agent.fork`, `internal/daemon/fork.go`) is a spawn of the agent's
+kind with `spawn.Request.Fork` set to its conversation, in a new worktree
+whose line starts at the one the agent's pane has checked out, or with
+`here` in a new session in the pane's directory. The worktree's line is new:
+`worktrees.Manager.ForkStart` refuses a name the repo has as a line, or with
+no name given takes the first free `-N`, since checking out an existing line
+would not start from the agent's. Spawn asks the program's
+`Forker` for the command, before tuning and MCP arguments: Claude Code
+`--resume ID --fork-session`, Codex `fork ID`, Pi `--fork FILE`. Claude Code
+finds a session only in the project of the directory it runs in
+(anthropics/claude-code#5768), so its `Fork` first copies the session file
+into the new directory's project, replacing an earlier copy, and renames it
+into place whole so a failed copy leaves nothing behind. In a new worktree the conversation goes to
+the first agent pane only, as the first prompt does.
+
+## MCP
+
+`muxsy agent mcp` (`internal/ui/mcp`) is a stdio MCP server whose tools each
+make one call to the local daemon, named noun first as the CLI's commands are:
+`session_*` (list, kill, set), `agent_*` (list, read, send, send_status, wait,
+spawn, models; no input, which only a person gives), `worktree_*` and `automation_*`, each noun's tools in their own file of
+`internal/ui/mcp`. It connects
+afresh for each call, so it outlives a daemon restart. MCP clients time tool
+calls out, so `agent_wait` returns within the 25 s hold and the agent calls it again
+with the wait id ([ADR 0012](../adr/0012-agents-reach-muxsy-through-stdio-mcp.md)).
+The server's `Instructions` (`internal/ui/mcp/instructions.go`), sent to every
+agent when it connects, teach how the tools fit together: handing off a task,
+replying to an envelope, worktrees and automations. Each tool's description
+carries its parameters, states and outcomes. Nothing else needs installing in
+an agent. The tool list and descriptions are held by the golden file
+`e2e/mcp/testdata/tools.json`.

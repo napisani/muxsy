@@ -1,0 +1,118 @@
+package daemon
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net"
+	"testing"
+	"time"
+)
+
+// fakeConn is a connection from address.
+type fakeConn struct {
+	net.Conn
+	address net.Addr
+	closed  *bool
+}
+
+func (c fakeConn) RemoteAddr() net.Addr { return c.address }
+func (c fakeConn) Close() error         { *c.closed = true; return nil }
+
+// queue is a listener that hands out its connections, then fails.
+type queue struct {
+	net.Listener
+	conns []net.Conn
+}
+
+func (q *queue) Accept() (net.Conn, error) {
+	if len(q.conns) == 0 {
+		return nil, errors.New("no more")
+	}
+	conn := q.conns[0]
+	q.conns = q.conns[1:]
+	return conn, nil
+}
+
+func TestAWideListenerDropsPeersOutsideTrustedNetworks(t *testing.T) {
+	var outsiderClosed, tailnetClosed bool
+	outsider := fakeConn{address: &net.TCPAddr{IP: net.ParseIP("8.8.8.8"), Port: 5000}, closed: &outsiderClosed}
+	tailnet := fakeConn{address: &net.TCPAddr{IP: net.ParseIP("100.100.1.2"), Port: 5000}, closed: &tailnetClosed}
+	listener := trustedListener{Listener: &queue{conns: []net.Conn{outsider, tailnet}}, logger: slog.New(slog.DiscardHandler)}
+	accepted, err := listener.Accept()
+	if err != nil || accepted.RemoteAddr().String() != "100.100.1.2:5000" {
+		t.Fatalf("accepted=%v err=%v", accepted, err)
+	}
+	if !outsiderClosed || tailnetClosed {
+		t.Fatalf("outsider closed=%v tailnet closed=%v", outsiderClosed, tailnetClosed)
+	}
+}
+
+// A revocation that arrives while a connection checks its pairing waits for
+// the connection to be recorded, then closes it.
+func TestARevocationDuringTheCheckClosesTheConnection(t *testing.T) {
+	var c connections
+	paired := true
+	revoked := make(chan struct{})
+	check := func(string) (bool, error) {
+		stands := paired
+		go func() {
+			_, _, _ = c.revoke(func() (string, error) { paired = false; return "p1", nil }, 0)
+			close(revoked)
+		}()
+		select {
+		case <-revoked:
+		case <-time.After(100 * time.Millisecond):
+		}
+		return stands, nil
+	}
+	closed := false
+	_, opened, err := c.track("p1", func() { closed = true }, check)
+	<-revoked
+	if err != nil || (opened && !closed) {
+		t.Fatalf("a connection outlived its pairing: opened=%v closed=%v err=%v", opened, closed, err)
+	}
+}
+
+func TestAConnectionCannotOpenAfterItsPairingIsRevoked(t *testing.T) {
+	var c connections
+	paired := map[string]bool{"p1": true}
+	stillPaired := func(id string) (bool, error) { return paired[id], nil }
+	closed := map[int]bool{}
+	keyFor := func() int {
+		key, ok, err := c.track("p1", nil, stillPaired)
+		if err != nil || !ok {
+			t.Fatal("refused while paired")
+		}
+		return key
+	}
+	first, caller := keyFor(), keyFor()
+	c.open["p1"][first] = func() { closed[first] = true }
+	c.open["p1"][caller] = func() { closed[caller] = true }
+
+	id, closeCaller, err := c.revoke(func() (string, error) { delete(paired, "p1"); return "p1", nil }, caller)
+	if err != nil || id != "p1" || !closed[first] || closed[caller] {
+		t.Fatalf("id=%q closed=%v err=%v", id, closed, err)
+	}
+	closeCaller()
+	if !closed[caller] {
+		t.Fatal("the caller's connection stayed open")
+	}
+	if _, ok, _ := c.track("p1", nil, stillPaired); ok {
+		t.Fatal("a connection opened after its pairing was revoked")
+	}
+}
+
+// A call another host forwards, or a paired client makes, carries no
+// provenance beyond an agent it names, so the daemon marks nothing seen for
+// it: that client marks with agent.mark, which is checked where it starts.
+func TestACallOverTheNetworkIsNotAPersonsAtThisSocket(t *testing.T) {
+	s := &Server{}
+	if !s.byPerson(context.Background(), nil) {
+		t.Fatal("a call on the socket from no agent is a person's")
+	}
+	network := context.WithValue(context.Background(), connectionKey{}, 1)
+	if s.byPerson(network, nil) {
+		t.Fatal("a call over the network counted as a person's here")
+	}
+}

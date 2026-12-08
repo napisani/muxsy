@@ -1,0 +1,11 @@
+# With no multiplexer restart since the last save there is nothing pinned: a
+# restore says so and fails, a dry run too, and discarding is not an error.
+! exec muxsy restore
+stderr 'nothing to restore'
+! exec muxsy restore --dry-run
+stderr 'nothing to restore'
+exec muxsy restore --discard
+! exec muxsy restore --discard --dry-run
+stderr 'usage: muxsy restore'
+! exec muxsy restore stray
+stderr 'usage: muxsy restore'

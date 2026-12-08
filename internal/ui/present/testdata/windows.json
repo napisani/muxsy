@@ -1,0 +1,14 @@
+{
+ "comment": "Read by internal/ui/present's test and web/model/present.test.ts: a window or pane named after its process takes its agent's kind, as both clients show it.",
+ "agents": [
+  {"id": "a1", "kind": "pi", "pane": "%1", "state": "working", "source": "hook", "session": "", "since": "2026-12-01T10:00:00Z"},
+  {"id": "a2", "kind": "claude", "host": "supermicro", "pane": "%2", "state": "working", "source": "hook", "session": "", "since": "2026-12-01T10:00:00Z"}
+ ],
+ "cases": [
+  {"name": "tmux's name for an agent's runtime", "host": "local", "window": {"id": "@1", "index": 0, "name": "node", "active": true, "panes": [{"id": "%1", "active": true, "program": "node"}]}, "window_name": "pi", "program": "pi"},
+  {"name": "a window someone named", "host": "local", "window": {"id": "@1", "index": 0, "name": "agent", "active": true, "panes": [{"id": "%1", "active": true, "program": "node"}]}, "window_name": "agent", "program": "pi"},
+  {"name": "no agent in it", "host": "local", "window": {"id": "@3", "index": 0, "name": "node", "active": true, "panes": [{"id": "%3", "active": true, "program": "node"}]}, "window_name": "node", "program": "node"},
+  {"name": "another host's agent", "host": "supermicro", "window": {"id": "@2", "index": 1, "name": "node", "active": true, "panes": [{"id": "%2", "active": true, "program": "node"}]}, "window_name": "claude", "program": "claude"},
+  {"name": "the same pane id on another host", "host": "local", "window": {"id": "@2", "index": 1, "name": "node", "active": true, "panes": [{"id": "%2", "active": true, "program": "node"}]}, "window_name": "node", "program": "node"}
+ ]
+}

@@ -1,0 +1,45 @@
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  background: var(--color-scrim);
+}
+
+.sheet {
+  position: absolute;
+  inset: calc(env(safe-area-inset-top) + 12px) 0 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--color-panel);
+  animation: rise 240ms var(--ease-out);
+}
+
+.sheet:focus-visible {
+  outline: none;
+}
+
+.close {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: var(--touch);
+  height: var(--touch);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--color-text-muted);
+}
+
+@keyframes rise {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}

@@ -1,0 +1,206 @@
+# Testing
+
+muxsy is tested end to end. The rules for writing a test are in muxsy's
+`AGENTS.md`; this page is how the harness works. A test builds the real `muxsy` binary and runs
+it against a real tmux server, real ssh, real git and real terminals, then
+asserts on what a person or a script would see. Unit tests stay for pure
+logic: parsers, state machines, the picker's core. Behaviour gets an end-to-end
+test on the surface that shows it.
+
+Only two things are replaced:
+
+- **Agent programs** (Claude Code, Codex, Pi), because running them costs
+  inference. Fakes reproduce what muxsy observes of them.
+- **Other hosts**, which run in a container instead of on another machine.
+  The container is a real host: sshd, tmux, git, mosh and a Linux muxsy.
+
+## The harness
+
+The suite is its own Go module, `pub/muxsy/e2e`, on the same Go version as
+muxsy (1.26, which tui-test's Go binding needs). tui-test bundles prebuilt
+native engines (about 54 MB); a module of its own keeps them out of muxsy's
+vendor directory and its Nix build. The module reaches muxsy through a
+`replace` of `github.com/napisani/muxsy` to `..`, and uses its `api` and
+`apiclient` packages as any client would.
+
+Package `e2e/sandbox` gives every test its own world:
+
+- **The real binary,** built once per test process from `cmd/muxsy`.
+- **Private directories:** home, XDG directories, state directory, config
+  (`init.lua`), and a runtime directory under a short `/tmp` path, since a
+  unix socket path is limited to about 100 bytes.
+- **A private tmux server.** A `tmux` shim first on `PATH` adds
+  `-L <socket> -f /dev/null` to every call, and `TMUX_TMPDIR` points into
+  the sandbox. The daemon, spawn and attach all run `tmux` by name, so they
+  all reach the test server. `TMUX` and `TMUX_PANE` are unset: `$TMUX`
+  overrides `TMUX_TMPDIR`, and a test must never reach the user's server.
+- **Cleanup that checks itself:** it stops the daemon and the tmux server,
+  and fails the test when a process started in the sandbox outlives it.
+- **Evidence on failure:** the daemon's log, and for terminal tests
+  tui-test's trace and recording.
+
+`make e2e` runs the suite; the monorepo runs it as the `test-e2e` task
+(`make test-e2e FILTER=muxsy`). It is not part of `make check`.
+
+## One driver per surface
+
+| Surface | Driver | Asserts on |
+| --- | --- | --- |
+| Daemon | `apiclient` against the real daemon process | method results, the event stream, the database, tmux |
+| CLI | [testscript](https://pkg.go.dev/github.com/rogpeppe/go-internal/testscript) scripts (`.txtar`) running `muxsy` | stdout, stderr, exit codes |
+| MCP | the MCP go-sdk client over `CommandTransport`, running `muxsy agent mcp` | the tool list (golden file), each tool's results |
+| Picker and other terminal UIs | [tui-test](https://github.com/microsoft/tui-test)'s Go binding running a real tmux client; the picker opens as a popup through a real key binding | the screen, through waiting text locators and snapshots, and the daemon's state through the API |
+| Web page | [Playwright](https://playwright.dev)'s Chromium through playwright-go, a fresh browser context per test, paired with the sandbox's daemon through the link `muxsy web` prints | the page, through role, label and text locators that wait, its address, and tmux and the daemon's state |
+
+Terminal tests run a 200×50 terminal, a laptop's, in which the picker's
+popup opens at half size as dotfiles binds it. They wait for screen states
+and never sleep: typing only queues input, and a closing picker clears its
+screen before its popup goes, so a test waits for the process to exit
+before pressing the next key. They pin the terminal size and `TERM`, send named keys for controls,
+and normalize volatile cells (times, ids) before comparing snapshots. A tmux
+`display-popup` started from a command does not return until the popup
+closes, so the harness runs it in the background, or presses the bound key.
+
+The web page's tests run in a 1280×800 window, or a 390×844 phone with touch.
+The daemon serves the page built into it, so `make e2e` builds the page first,
+and `browser.Main` refuses to run without it. Playwright's Chromium (the
+headless shell) installs on first use; a test's config starts with
+`browser.Listen` so its daemon serves the page on loopback. The picker's
+switching, closing, help and quick-jump tags have no counterpart on the page,
+so those tests have none.
+
+The picker and web suites also run the [example clients](../../examples/).
+Both leave the client open through a daemon restart and check that it drops
+old rows, loads the new `ui_config` title, and keeps receiving session changes.
+The web test builds the board and its shared browser module with
+`make web-example`, then runs it at a custom mount using the original pairing.
+The terminal test also previews and switches in the sandbox's tmux server.
+
+## Packages
+
+| Package | Covers |
+| --- | --- |
+| `e2e/daemon` | the API: list, set, remove, events, `ui.get`/`ui.set` |
+| `e2e/cli` | the command line, as testscript scripts in `cli/testdata` |
+| `e2e/picker` | the picker in a real terminal |
+| `e2e/web` | the web page in a real browser: what the picker's tests cover where the page does it too (filtering, categories, sort, removal, creating, agents' states and views, replies, answering, the inbox, automations), and the page's own: pairing and revoking, the live terminal, marks and forking |
+| `e2e/mcp` | the MCP server and its golden tool list |
+| `e2e/orchestrate` | spawning, messaging and waiting on agents, once per fake |
+| `e2e/worktrees` | making, setting up, merging and removing worktrees in real git repos, with a fake `gh` for pull requests |
+| `e2e/restore` | a layout saved, pinned and restored across a real tmux server's restart, with allowlisted programs and agents resumed |
+| `e2e/automations` | runtime programs and event triggers prompting real fakes, and the loop guard |
+| `e2e/agents` | the fakes' screens and hooks against the recorded real programs |
+| `e2e/hosts` | other hosts over ssh and mosh, in containers |
+| `e2e/conformance` | the fakes' scenarios against the real programs, on request |
+| `e2e/sandbox`, `e2e/tui`, `e2e/browser`, `e2e/remote` | the harness: sandboxes, terminals, browsers, containers |
+
+## Fake agents
+
+Each agent program has a package of its own under `e2e/agents`, as in
+muxsy's `internal/agents`: `e2e/agents/claude`, `codex` and `pi`, each
+implementing `agents.Agent` and registered in `e2e/agents/fakes`, as muxsy's
+programs implement `agents.Program` and are registered in `kinds`. A test
+holds the registry to the programs muxsy can start, so a new agent cannot
+ship without one.
+
+`agents.Agent` is everything a test may know of one program: its fake, where
+it loads muxsy's adapter, the MCP server its arguments register, whether it
+reports a failed turn, and the recorded states its fake must match. What
+only some programs do is an optional interface, as in muxsy: `Approver` (asks
+approval, and the command that makes the real one ask), `Truster` (asks to
+trust a new directory) and `Recorder` (keeps session records in the user's
+home). Tests ask these; none names a program to decide what to expect.
+
+The sandbox builds one binary, `agents/fake`, and links it under each
+program's command name, first on `PATH`, shadowing the user's own; it runs
+the fake its name says. It installs the adapters where each `AdapterPath`
+says, as dotfiles does.
+
+Package `agents` is also what the fakes share: the terminal, keys and
+bracketed paste, and turns. Each fake reproduces only what muxsy observes:
+
+1. **The screen:** idle, draft, working, approval and question dialogs, the
+   done line ending a turn, as the real program draws them.
+2. **Reports:** the Claude Code and Codex fakes run the hooks their settings
+   configure, with the payloads the real programs pass. The Pi fake runs the
+   installed extension itself, in Node, as Pi does.
+3. **Session files** in each program's format, from which muxsy reads an
+   agent's last reply after a restart.
+4. **Arguments:** each writes the arguments it ran with to
+   `$MUXSY_E2E_AGENTS`, such as Claude's `--mcp-config`.
+
+A prompt tells a fake how to answer: `[slow 3s]` works three seconds,
+`[ask]` asks approval first (Enter approves, Escape denies), `[question]`
+asks a question, `[fail]` ends the turn with an error; anything else gets
+`ok: ` and the prompt's first line.
+
+### Recordings, and keeping the fakes honest
+
+The real programs' screens and hook payloads are recorded in
+`internal/agents/<agent>/testdata`, beside the code that reads them, with
+the version recorded: Claude Code 2.1.308 (with vim mode on), Codex 0.164.0
+and Pi 1.4.0. muxsy's own unit tests read them, and
+`e2e/agents/fidelity_test.go` drives each fake into the same states and
+checks that muxsy's parsers read the fake's screen as they read the
+recording. Every hook a fake runs is kept in `$MUXSY_E2E_AGENTS`, and the
+same test checks muxsy reads each one as it reads that hook in the
+recorded `hooks.jsonl`.
+
+`e2e/conformance` runs the fakes' scenarios against the real programs. It
+costs inference, so it runs only when asked: `MUXSY_E2E_REAL_AGENTS=1` for
+every agent, or a list such as `claude,pi`. Its sandbox
+(`sandbox.RealAgents`) uses the user's home directory, where their logins
+and dotfiles' adapters are, and keeps tmux, the daemon and its files
+private.
+
+To record a new version of an agent, run it in a scratch tmux server
+(`tmux -L muxsy-rec`) with `MUXSY_RUNTIME_DIR` pointing at a directory where
+a small server takes `POST /v1/agent` on `daemon.sock`, so its reports reach
+that server rather than the user's daemon. Give it extra hooks that append their
+stdin to a file: Claude Code through `claude --settings <file>`, Codex through
+a copy of `~/.codex` named by `CODEX_HOME`, holding its `auth.json`,
+`config.toml` and a `hooks.json`. Capture each state with `tmux capture-pane
+-e -p` and the cursor with `display -p '#{cursor_x} #{cursor_y}'` into
+`<state>.txt` and `<state>.cursor`, replace the user's home in paths, and run
+the fidelity test: where it fails, the fake or muxsy's reading needs to
+follow the new version.
+
+## Other hosts
+
+`e2e/remote` starts another host with
+[testcontainers-go](https://github.com/testcontainers/testcontainers-go): an
+image (`e2e/remote/Dockerfile`) with sshd, tmux, git and mosh, into which each
+container gets a Linux build of muxsy and the test's ssh key. A Linux host
+also stands for supermicro. The sandbox's daemon links to it over real ssh;
+`e2e/hosts` covers pairing, the merged list, changing and creating sessions
+there, a host whose daemon stops, a host window over ssh and over mosh, and a
+window reconnecting after its connection drops.
+
+OpenSSH reads `~/.ssh/config` from the user database, not from `$HOME`, so
+`Sandbox.AddSSHHost` puts an `ssh` shim first on `PATH` that adds
+`-F <sandbox config>` (host alias, port, key, known hosts) and passes
+everything else to the real ssh. muxsy keeps its ssh connections open for
+reuse in its runtime directory; the sandbox closes them when it closes.
+Tests that need a container skip when no Docker is running (Docker Desktop,
+OrbStack or colima locally; GitHub's ubuntu runners have one), and the mosh
+test skips without `mosh` here (`nix shell nixpkgs#mosh -c make e2e`). The
+mosh test publishes UDP port 60001 as itself, so it runs alone.
+
+## Model checking
+
+The [verification sweep](../../verification/README.md) records which
+invariants the TLA+ models check and which counterexamples are reproduced in
+Go. The model checker runs separately from the Go suite; replay a
+counterexample against the implementation before treating it as a bug.
+`verification/verify.sh` runs every check with a pinned TLC, and the
+`muxsy-verify` skill says which area covers which code and how to read a
+failure.
+
+## CI
+
+`.github/workflows/check-muxsy.yml` runs vet, build and the unit tests on
+Linux and macOS, and `make e2e` on Linux with tmux, mosh, Node and Docker.
+CI installs Chromium with its system libraries through playwright-go's
+`playwright install --with-deps`. A failed run keeps `e2e/artifacts`, the
+terminal traces of the failed picker and host tests and the screenshots and
+Playwright traces of the failed web tests; the daemon logs are in the test output.

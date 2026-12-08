@@ -1,0 +1,267 @@
+/* The header and the views' tabs stay put; what is under them scrolls, so a
+   list's own toolbar can stick to the top of it. */
+.shell {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+.skip {
+  position: absolute;
+  left: 8px;
+  top: -40px;
+  padding: 8px 12px;
+  background: var(--color-raised);
+  border-radius: var(--radius-sm);
+  z-index: 10;
+}
+
+.skip:focus-visible {
+  top: 8px;
+}
+
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: env(safe-area-inset-top) 0 0;
+  background: var(--color-ground);
+  border-bottom: 1px solid var(--color-rule);
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--touch);
+  padding: 0 var(--gutter);
+}
+
+.word {
+  color: var(--color-text-strong);
+  font-size: var(--text-xl);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.hosts {
+  display: none;
+  gap: 12px;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.host {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.hostDown {
+  color: var(--color-text-faint);
+}
+
+.offline:empty {
+  display: none;
+}
+
+.offline {
+  font-size: var(--text-xs);
+}
+
+/* A down host's dot is hollow, so its state does not hang on red alone. */
+.dotUp,
+.dotDown {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.dotUp {
+  background: var(--color-lamp-done);
+}
+
+.dotDown {
+  border: 2px solid var(--color-lamp-fail);
+}
+
+.hostsNarrow {
+  position: relative;
+  margin-left: auto;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.hostsNarrow summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--touch);
+  list-style: none;
+  cursor: pointer;
+}
+
+.hostsNarrow summary::-webkit-details-marker {
+  display: none;
+}
+
+.hostMenu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 220px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-panel);
+  color: var(--color-text);
+  white-space: nowrap;
+}
+
+.hostMenu .offline {
+  margin-left: auto;
+  padding-left: 12px;
+}
+
+@media (min-width: 768px) {
+  .hosts {
+    display: flex;
+  }
+
+  .hostsNarrow {
+    display: none;
+  }
+}
+
+.summary {
+  padding: 0 var(--gutter) 8px;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.summary b {
+  color: var(--color-lamp-ask);
+  font-weight: 600;
+}
+
+.banner {
+  padding: 8px var(--gutter);
+  border-top: 1px solid var(--color-rule);
+  background: var(--color-ask-tint);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+}
+
+.main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+@media (min-width: 768px) {
+  /* The list and what is open each scroll on their own. */
+  .main {
+    overflow-y: hidden;
+  }
+}
+
+@media (width < 56rem) {
+  .inboxDetail :is(.top, .summary, .bottomNav) {
+    display: none;
+  }
+}
+
+.bottomNav {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--color-panel);
+  border-top: 1px solid var(--color-rule);
+}
+
+.wideNav {
+  display: none;
+}
+
+.nav {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+
+.tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 50px;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  text-decoration: none;
+}
+
+.tab[aria-current="page"] {
+  color: var(--color-text-strong);
+}
+
+.badge {
+  position: absolute;
+  top: 3px;
+  left: calc(50% + 6px);
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--color-lamp-ask);
+  color: var(--color-on-primary);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+@media (min-width: 768px) {
+  .bottomNav {
+    display: none;
+  }
+
+  .wideNav {
+    display: block;
+    margin-left: 12px;
+  }
+
+  .wideNav .nav {
+    gap: 20px;
+  }
+
+  .wideNav .tab {
+    flex-direction: row;
+    gap: 6px;
+    min-height: var(--touch);
+    font-size: var(--text-md);
+    border-bottom: 2px solid transparent;
+  }
+
+  .wideNav .tab[aria-current="page"] {
+    border-bottom-color: var(--color-primary);
+  }
+
+  .wideNav .badge {
+    position: static;
+  }
+
+}

@@ -1,0 +1,2 @@
+ALTER TABLE worktrees ADD COLUMN fork_pr INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE worktrees ADD COLUMN fork_reviewed INTEGER NOT NULL DEFAULT 0 CHECK (fork_reviewed IN (0, 1));

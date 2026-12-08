@@ -1,0 +1,2283 @@
+[
+  {
+    "description": "Start a new agent of an agent's kind on a copy of its conversation, leaving that agent as it is, on its host. By default the copy gets a new worktree called name, branched from the line the agent has checked out, and that worktree's session; here starts it in a new session in the agent's own directory instead. name defaults to the agent's session's with -fork, or the next free -N; a name the repo already has as a branch is refused. prompt is its first message, held until it is ready; agent_wait on the returned send. Fails when the agent has reported no conversation yet.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "description": "the agent whose conversation to copy, as agent_list names it",
+          "type": "string"
+        },
+        "here": {
+          "description": "start in a new session in the agent's own directory instead of a new worktree",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "the new worktree's and session's name; the agent's session's with -fork by default",
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent"
+      ],
+      "type": "object"
+    },
+    "name": "agent_fork",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "dir": {
+          "type": "string"
+        },
+        "pane": {
+          "type": "string"
+        },
+        "send": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        },
+        "session_name": {
+          "type": "string"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "worktree": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent",
+        "session",
+        "pane",
+        "dir"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "List the coding agents running in every host's sessions: each one's id, kind, session and state (working, awaiting_approval, awaiting_input, blocked, settled, unknown, exited; blocked is a dialog on its screen that no report named), with the outcome of its last turn when settled.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "name": "agent_list",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "agents": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "description": "what agent_send, agent_read and agent_wait take; host/id for another host's",
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "outcome": {
+                "type": "string"
+              },
+              "session": {
+                "description": "the session it runs in, host/name for another host's",
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "state"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "agents"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "The models an agent kind (claude, codex or pi) can start on, as its model flag takes them, each with the efforts it takes when the agent says; host asks another linked host. Pass one to agent_spawn's model, and an effort to its effort.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "description": "a linked host to ask; this one by default",
+          "type": "string"
+        },
+        "kind": {
+          "description": "claude, codex or pi",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "name": "agent_models",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "listed_at": {
+          "type": "string"
+        },
+        "models": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "efforts": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "models",
+        "listed_at"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "Read an agent's screen as text, or with last_reply its latest answer. agent is an id from agent_list, its pane, or a session with one agent; host/id for another host's.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "last_reply": {
+          "description": "the agent's latest answer instead of its screen",
+          "type": "boolean"
+        },
+        "lines": {
+          "description": "also this much scrollback",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "agent"
+      ],
+      "type": "object"
+    },
+    "name": "agent_read",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "reply": {
+          "type": "string"
+        },
+        "screen": {
+          "type": "string"
+        },
+        "screen_hash": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "Queue a message for an agent. It returns a send id and its state, not the agent's reply: the message is typed into the agent's prompt only between turns, when nothing is half-typed there, and is never typed twice. States: queued, held (the agent cannot take it yet: busy, waiting on a person, a draft or starting, as reason says; it goes once that clears, and never answers a dialog), submitting, submitted (typed, and the agent began its turn), indeterminate (typed but no turn began: it may or may not have arrived; never retried, so read the agent's screen before sending again), dropped (the agent is gone). Your message carries an envelope naming you; the receiver answers in its reply. Follow it with agent_wait, then agent_read with last_reply.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent",
+        "text"
+      ],
+      "type": "object"
+    },
+    "name": "agent_send",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "id": {
+          "description": "the send id agent_wait and agent_send_status take",
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "agent",
+        "state"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "Where a send stands now: its state, and while held the reason.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "send": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "send"
+      ],
+      "type": "object"
+    },
+    "name": "agent_send_status",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "id": {
+          "description": "the send id agent_wait and agent_send_status take",
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "agent",
+        "state"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "Start an agent (kind claude, codex or pi) in a new session, or a window of an existing one (in), in dir (this server's directory by default). worktree puts it in a worktree of dir's repo instead: create makes one (start sets exactly one of new {line, from}, existing {line}, remote {remote, line} or pull_request {number}) and opens its session laid out by the repo, with the agent in its agent pane; existing names one (repo/name, a name, or a path). prompt is its first message, held until the agent is ready, and until the worktree's setup is done; agent_wait on the returned send. host starts it on another linked host, with that host's paths (~ is its home). An untrusted repo is error 1012: ask the user to run muxsy repo trust.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "dir": {
+          "type": "string"
+        },
+        "effort": {
+          "description": "how hard it reasons, in the agent's own word; agent_models lists each model's",
+          "type": "string"
+        },
+        "host": {
+          "description": "a linked host to act on; this one by default",
+          "type": "string"
+        },
+        "in": {
+          "description": "a session to add a window to, instead of a new session",
+          "type": "string"
+        },
+        "kind": {
+          "description": "claude, codex or pi",
+          "type": "string"
+        },
+        "model": {
+          "description": "the model to start on, as the agent's own --model takes it; the host's default for the kind when empty",
+          "type": "string"
+        },
+        "name": {
+          "description": "the new session's name",
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "worktree": {
+          "additionalProperties": false,
+          "description": "a worktree to create, or an existing one",
+          "properties": {
+            "create": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "no_files": {
+                  "type": "boolean"
+                },
+                "no_setup": {
+                  "type": "boolean"
+                },
+                "open_if_exists": {
+                  "type": "boolean"
+                },
+                "profile": {
+                  "type": "string"
+                },
+                "start": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "derive": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "line": {
+                          "type": "string"
+                        },
+                        "source": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "branch": {
+                              "type": "string"
+                            },
+                            "pull_request": {
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "line",
+                        "source"
+                      ],
+                      "type": [
+                        "null",
+                        "object"
+                      ]
+                    },
+                    "existing": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "line": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "line"
+                      ],
+                      "type": [
+                        "null",
+                        "object"
+                      ]
+                    },
+                    "new": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "from": {
+                          "type": "string"
+                        },
+                        "line": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "line"
+                      ],
+                      "type": [
+                        "null",
+                        "object"
+                      ]
+                    },
+                    "pull_request": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "line": {
+                          "type": "string"
+                        },
+                        "number": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "number"
+                      ],
+                      "type": [
+                        "null",
+                        "object"
+                      ]
+                    },
+                    "remote": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "line": {
+                          "type": "string"
+                        },
+                        "remote": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "remote",
+                        "line"
+                      ],
+                      "type": [
+                        "null",
+                        "object"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "required": [
+                "start"
+              ],
+              "type": [
+                "null",
+                "object"
+              ]
+            },
+            "existing": {
+              "type": "string"
+            }
+          },
+          "type": [
+            "null",
+            "object"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "name": "agent_spawn",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "dir": {
+          "type": "string"
+        },
+        "pane": {
+          "type": "string"
+        },
+        "send": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        },
+        "session_name": {
+          "type": "string"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "worktree": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent",
+        "session",
+        "pane",
+        "dir"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "Wait for the turn a send started (send), or an agent's turn by its own id (agent and turn). result is reached (the turn ended; agent_read its last_reply), needs_input (the agent waits on an approval, a question or a dialog, which only a person answers; tell the user which agent waits), exited (its process or pane is gone), timed_out, or pending: each call returns within about 25 seconds, so call again with the wait_id it gave while the result is pending. timeout_seconds bounds the whole wait, 600 by default. A wait on an indeterminate send is an error: no turn is known to be its.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "send": {
+          "type": "string"
+        },
+        "timeout_seconds": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "turn": {
+          "description": "the agent's own id for its turn, with agent",
+          "type": "string"
+        },
+        "wait_id": {
+          "description": "a pending wait to go on with",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "agent_wait",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "result": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "wait_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "wait_id",
+        "result"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "Add an automation on a host (this one by default) that runs on a schedule (exactly one of every \"30m\", daily \"09:00\" with weekdays [\"mon\"], at \"2026-12-01 15:00\", in the host's zone) or on an event of that host's agents (on agent.settled, agent.asked or agent.exited, narrowed by session, kind and outcome). It does one of two things. run is a Lua program, the body of function(occ, muxsy): muxsy.prompt(session, text), muxsy.spawn(recipe, name, text), muxsy.run_command(host, argv), muxsy.alert(session, text), muxsy.skip(reason), muxsy.sessions(), muxsy.agents() and muxsy.last_reply(agent) are all it can reach. Or prompt is sent to target.session's agent, started from target's dir and kind when the session is gone, or to a new session per run named by target.new. A run lasts timeout (60s), never waits on an agent, and is skipped while its previous prompt is still queued; prompts it sends never trigger it again. It pauses after cap runs in an hour (20) or 3 failures in a row. You are recorded as its creator.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "automation": {
+          "additionalProperties": false,
+          "properties": {
+            "cap": {
+              "type": "integer"
+            },
+            "event": {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "type": "string"
+                },
+                "on": {
+                  "type": "string"
+                },
+                "outcome": {
+                  "type": "string"
+                },
+                "session": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "on"
+              ],
+              "type": [
+                "null",
+                "object"
+              ]
+            },
+            "missed": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "prompt": {
+              "type": "string"
+            },
+            "run": {
+              "type": "string"
+            },
+            "schedule": {
+              "additionalProperties": false,
+              "properties": {
+                "at": {
+                  "type": "string"
+                },
+                "daily": {
+                  "type": "string"
+                },
+                "every": {
+                  "type": "string"
+                },
+                "weekdays": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                }
+              },
+              "type": [
+                "null",
+                "object"
+              ]
+            },
+            "target": {
+              "additionalProperties": false,
+              "properties": {
+                "dir": {
+                  "type": "string"
+                },
+                "effort": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "new": {
+                  "type": "string"
+                },
+                "profile": {
+                  "type": "string"
+                },
+                "session": {
+                  "type": "string"
+                },
+                "worktree": {
+                  "type": "string"
+                }
+              },
+              "type": [
+                "null",
+                "object"
+              ]
+            },
+            "timeout": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "type": "object"
+        },
+        "host": {
+          "description": "the host that runs it; this one by default",
+          "type": "string"
+        }
+      },
+      "required": [
+        "automation"
+      ],
+      "type": "object"
+    },
+    "name": "automation_add",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "cap": {
+          "type": "integer"
+        },
+        "creator": {
+          "additionalProperties": false,
+          "properties": {
+            "agent": {
+              "type": "string"
+            },
+            "agent_kind": {
+              "type": "string"
+            },
+            "host": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string"
+            },
+            "pairing": {
+              "type": "string"
+            },
+            "session": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        "event": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "on": {
+              "type": "string"
+            },
+            "outcome": {
+              "type": "string"
+            },
+            "session": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "on"
+          ],
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "failures": {
+          "type": "integer"
+        },
+        "host": {
+          "type": "string"
+        },
+        "last_run": {
+          "additionalProperties": false,
+          "properties": {
+            "calls": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  },
+                  "exit": {
+                    "type": [
+                      "null",
+                      "integer"
+                    ]
+                  },
+                  "fn": {
+                    "type": "string"
+                  },
+                  "send": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "fn"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "due": {
+              "type": "string"
+            },
+            "ended": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "outcome": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "started": {
+              "type": "string"
+            },
+            "trigger": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "trigger",
+            "due",
+            "started"
+          ],
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "missed": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "next_due": {
+          "type": "string"
+        },
+        "pause": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "run": {
+          "type": "string"
+        },
+        "schedule": {
+          "additionalProperties": false,
+          "properties": {
+            "at": {
+              "type": "string"
+            },
+            "daily": {
+              "type": "string"
+            },
+            "every": {
+              "type": "string"
+            },
+            "weekdays": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            }
+          },
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "source": {
+          "type": "string"
+        },
+        "target": {
+          "additionalProperties": false,
+          "properties": {
+            "dir": {
+              "type": "string"
+            },
+            "effort": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string"
+            },
+            "model": {
+              "type": "string"
+            },
+            "new": {
+              "type": "string"
+            },
+            "profile": {
+              "type": "string"
+            },
+            "session": {
+              "type": "string"
+            },
+            "worktree": {
+              "type": "string"
+            }
+          },
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "timeout": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "address",
+        "host",
+        "name",
+        "source",
+        "creator",
+        "missed",
+        "cap",
+        "timeout"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "List every host's automations: each one's address (host/name), trigger, what it does, who added it, its next run, its pause (user, cap, shadowed or failing) and its last run.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "name": "automation_list",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "automations": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "address": {
+                "type": "string"
+              },
+              "cap": {
+                "type": "integer"
+              },
+              "creator": {
+                "additionalProperties": false,
+                "properties": {
+                  "agent": {
+                    "type": "string"
+                  },
+                  "agent_kind": {
+                    "type": "string"
+                  },
+                  "host": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string"
+                  },
+                  "pairing": {
+                    "type": "string"
+                  },
+                  "session": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              },
+              "event": {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "on": {
+                    "type": "string"
+                  },
+                  "outcome": {
+                    "type": "string"
+                  },
+                  "session": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "on"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "failures": {
+                "type": "integer"
+              },
+              "host": {
+                "type": "string"
+              },
+              "last_run": {
+                "additionalProperties": false,
+                "properties": {
+                  "calls": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "exit": {
+                          "type": [
+                            "null",
+                            "integer"
+                          ]
+                        },
+                        "fn": {
+                          "type": "string"
+                        },
+                        "send": {
+                          "type": "string"
+                        },
+                        "target": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "fn"
+                      ],
+                      "type": "object"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
+                  "due": {
+                    "type": "string"
+                  },
+                  "ended": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "outcome": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "started": {
+                    "type": "string"
+                  },
+                  "trigger": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "trigger",
+                  "due",
+                  "started"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "missed": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "next_due": {
+                "type": "string"
+              },
+              "pause": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "string"
+              },
+              "run": {
+                "type": "string"
+              },
+              "schedule": {
+                "additionalProperties": false,
+                "properties": {
+                  "at": {
+                    "type": "string"
+                  },
+                  "daily": {
+                    "type": "string"
+                  },
+                  "every": {
+                    "type": "string"
+                  },
+                  "weekdays": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  }
+                },
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "source": {
+                "type": "string"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "dir": {
+                    "type": "string"
+                  },
+                  "effort": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string"
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "new": {
+                    "type": "string"
+                  },
+                  "profile": {
+                    "type": "string"
+                  },
+                  "session": {
+                    "type": "string"
+                  },
+                  "worktree": {
+                    "type": "string"
+                  }
+                },
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "timeout": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "address",
+              "host",
+              "name",
+              "source",
+              "creator",
+              "missed",
+              "cap",
+              "timeout"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "automations"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "Pause an automation by host/name.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "automation": {
+          "description": "host/name, or a name of this host's",
+          "type": "string"
+        }
+      },
+      "required": [
+        "automation"
+      ],
+      "type": "object"
+    },
+    "name": "automation_pause",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "cap": {
+          "type": "integer"
+        },
+        "creator": {
+          "additionalProperties": false,
+          "properties": {
+            "agent": {
+              "type": "string"
+            },
+            "agent_kind": {
+              "type": "string"
+            },
+            "host": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string"
+            },
+            "pairing": {
+              "type": "string"
+            },
+            "session": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        "event": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "on": {
+              "type": "string"
+            },
+            "outcome": {
+              "type": "string"
+            },
+            "session": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "on"
+          ],
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "failures": {
+          "type": "integer"
+        },
+        "host": {
+          "type": "string"
+        },
+        "last_run": {
+          "additionalProperties": false,
+          "properties": {
+            "calls": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  },
+                  "exit": {
+                    "type": [
+                      "null",
+                      "integer"
+                    ]
+                  },
+                  "fn": {
+                    "type": "string"
+                  },
+                  "send": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "fn"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "due": {
+              "type": "string"
+            },
+            "ended": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "outcome": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "started": {
+              "type": "string"
+            },
+            "trigger": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "trigger",
+            "due",
+            "started"
+          ],
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "missed": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "next_due": {
+          "type": "string"
+        },
+        "pause": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "run": {
+          "type": "string"
+        },
+        "schedule": {
+          "additionalProperties": false,
+          "properties": {
+            "at": {
+              "type": "string"
+            },
+            "daily": {
+              "type": "string"
+            },
+            "every": {
+              "type": "string"
+            },
+            "weekdays": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            }
+          },
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "source": {
+          "type": "string"
+        },
+        "target": {
+          "additionalProperties": false,
+          "properties": {
+            "dir": {
+              "type": "string"
+            },
+            "effort": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string"
+            },
+            "model": {
+              "type": "string"
+            },
+            "new": {
+              "type": "string"
+            },
+            "profile": {
+              "type": "string"
+            },
+            "session": {
+              "type": "string"
+            },
+            "worktree": {
+              "type": "string"
+            }
+          },
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "timeout": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "address",
+        "host",
+        "name",
+        "source",
+        "creator",
+        "missed",
+        "cap",
+        "timeout"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "Remove an automation added through the API, by host/name; init.lua's cannot be.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "automation": {
+          "description": "host/name, or a name of this host's",
+          "type": "string"
+        }
+      },
+      "required": [
+        "automation"
+      ],
+      "type": "object"
+    },
+    "name": "automation_remove",
+    "outputSchema": {
+      "additionalProperties": false,
+      "type": "object"
+    }
+  },
+  {
+    "description": "Resume a paused automation by host/name, starting its run cap and failure count afresh.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "automation": {
+          "description": "host/name, or a name of this host's",
+          "type": "string"
+        }
+      },
+      "required": [
+        "automation"
+      ],
+      "type": "object"
+    },
+    "name": "automation_resume",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "cap": {
+          "type": "integer"
+        },
+        "creator": {
+          "additionalProperties": false,
+          "properties": {
+            "agent": {
+              "type": "string"
+            },
+            "agent_kind": {
+              "type": "string"
+            },
+            "host": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string"
+            },
+            "pairing": {
+              "type": "string"
+            },
+            "session": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        "event": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "on": {
+              "type": "string"
+            },
+            "outcome": {
+              "type": "string"
+            },
+            "session": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "on"
+          ],
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "failures": {
+          "type": "integer"
+        },
+        "host": {
+          "type": "string"
+        },
+        "last_run": {
+          "additionalProperties": false,
+          "properties": {
+            "calls": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  },
+                  "exit": {
+                    "type": [
+                      "null",
+                      "integer"
+                    ]
+                  },
+                  "fn": {
+                    "type": "string"
+                  },
+                  "send": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "fn"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "due": {
+              "type": "string"
+            },
+            "ended": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "outcome": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "started": {
+              "type": "string"
+            },
+            "trigger": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "trigger",
+            "due",
+            "started"
+          ],
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "missed": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "next_due": {
+          "type": "string"
+        },
+        "pause": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "run": {
+          "type": "string"
+        },
+        "schedule": {
+          "additionalProperties": false,
+          "properties": {
+            "at": {
+              "type": "string"
+            },
+            "daily": {
+              "type": "string"
+            },
+            "every": {
+              "type": "string"
+            },
+            "weekdays": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            }
+          },
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "source": {
+          "type": "string"
+        },
+        "target": {
+          "additionalProperties": false,
+          "properties": {
+            "dir": {
+              "type": "string"
+            },
+            "effort": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string"
+            },
+            "model": {
+              "type": "string"
+            },
+            "new": {
+              "type": "string"
+            },
+            "profile": {
+              "type": "string"
+            },
+            "session": {
+              "type": "string"
+            },
+            "worktree": {
+              "type": "string"
+            }
+          },
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "timeout": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "address",
+        "host",
+        "name",
+        "source",
+        "creator",
+        "missed",
+        "cap",
+        "timeout"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "Run an automation now, by host/name, under the same rules as a due run. It returns the run as it began; see automation_runs for how it went.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "automation": {
+          "description": "host/name, or a name of this host's",
+          "type": "string"
+        }
+      },
+      "required": [
+        "automation"
+      ],
+      "type": "object"
+    },
+    "name": "automation_run",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "calls": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "error": {
+                "type": "string"
+              },
+              "exit": {
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              },
+              "fn": {
+                "type": "string"
+              },
+              "send": {
+                "type": "string"
+              },
+              "target": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "fn"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "due": {
+          "type": "string"
+        },
+        "ended": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "started": {
+          "type": "string"
+        },
+        "trigger": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "trigger",
+        "due",
+        "started"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "An automation's latest runs, newest last: when, what triggered it, its outcome (done, skipped, failed, interrupted) and reason, and each muxsy function it called.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "automation": {
+          "description": "host/name, or a name of this host's",
+          "type": "string"
+        },
+        "limit": {
+          "description": "only the latest this many; 20 at most",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "automation"
+      ],
+      "type": "object"
+    },
+    "name": "automation_runs",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "runs": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "calls": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "exit": {
+                      "type": [
+                        "null",
+                        "integer"
+                      ]
+                    },
+                    "fn": {
+                      "type": "string"
+                    },
+                    "send": {
+                      "type": "string"
+                    },
+                    "target": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "fn"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "due": {
+                "type": "string"
+              },
+              "ended": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "outcome": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "started": {
+                "type": "string"
+              },
+              "trigger": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "trigger",
+              "due",
+              "started"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "runs"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "Remove a session by name or short id (host/name for another host's), as the picker does: its removal hooks may refuse, and the reason is the error.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session"
+      ],
+      "type": "object"
+    },
+    "name": "session_kill",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "description": "List the terminal sessions on every host muxsy links, most recently used first: each one's name (host/name for another host's), short id, category and alert. agent_list lists the agents in them.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "name": "session_list",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "sessions": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "alert": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "id": {
+                "description": "its short id",
+                "type": "string"
+              },
+              "name": {
+                "description": "host/name for another host's",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "id"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "sessions"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "Set a session's category, alert or remove-blocked text; an empty value clears it. A remove-blocked text stops the session's removal.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "setting": {
+          "description": "category, alert or remove-blocked",
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session",
+        "setting",
+        "value"
+      ],
+      "type": "object"
+    },
+    "name": "session_set",
+    "outputSchema": {
+      "additionalProperties": false,
+      "type": "object"
+    }
+  },
+  {
+    "description": "List the worktrees muxsy knows, of one repo or every one: each one's line, base (what it merges into), state (creating, setting_up, ready, setup_failed, merging, removing, kept) and reason.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "description": "a linked host to act on; this one by default",
+          "type": "string"
+        },
+        "repo": {
+          "description": "one repo's name; every repo's when empty",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "worktree_list",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "worktrees": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "base": {
+                "type": "string"
+              },
+              "line": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "origin": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "profile": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "repo": {
+                "type": "string"
+              },
+              "repo_root": {
+                "type": "string"
+              },
+              "sessions": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "state": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "repo",
+              "repo_root",
+              "name",
+              "path",
+              "origin",
+              "state"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "worktrees"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "Merge a worktree's line (the one holding this server's directory by default) into its base, or into. strategy is merge, rebase or squash; a squash needs message. Commit first: a worktree with changes is refused. A conflict is error 1015 naming the files, and nothing was merged; after a rebase they are left in the worktree: resolve them, git rebase --continue, and merge again. Unless keep, the worktree and its merged line are then removed, closing its sessions.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "description": "a linked host to act on; this one by default",
+          "type": "string"
+        },
+        "into": {
+          "description": "the line to merge into; the worktree's base by default",
+          "type": "string"
+        },
+        "keep": {
+          "description": "keep the worktree and its line after merging",
+          "type": "boolean"
+        },
+        "message": {
+          "description": "the squash commit's message, which a squash requires",
+          "type": "string"
+        },
+        "no_checks": {
+          "description": "skip the repo's merge checks",
+          "type": "boolean"
+        },
+        "strategy": {
+          "description": "merge, rebase or squash; the repo's setting by default",
+          "type": "string"
+        },
+        "worktree": {
+          "description": "repo/name, a name, or a path; on this host, the one holding this server's directory when empty",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "worktree_merge",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "type": "string"
+        },
+        "into": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "removed": {
+          "additionalProperties": false,
+          "properties": {
+            "closed_sessions": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "line": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "warnings": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "into",
+        "commit"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "Remove a worktree: close its sessions, run the repo's teardown, discard it. One with changes is kept unless force, which loses them: ask the user first. line is keep, delete_merged or delete, overriding the repo's policy.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "force": {
+          "description": "discard its changes and go on past a failing teardown",
+          "type": "boolean"
+        },
+        "host": {
+          "description": "a linked host to act on; this one by default",
+          "type": "string"
+        },
+        "line": {
+          "description": "keep, delete_merged or delete",
+          "type": "string"
+        },
+        "worktree": {
+          "description": "repo/name, a name, or a path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "worktree"
+      ],
+      "type": "object"
+    },
+    "name": "worktree_remove",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "closed_sessions": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "line": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    }
+  }
+]

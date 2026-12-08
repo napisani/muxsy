@@ -1,0 +1,103 @@
+/* The live terminal sits in the same well as a polled screen. */
+.terminal {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--color-well);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-md);
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px 0 10px;
+  border-bottom: 1px solid var(--color-rule);
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+}
+
+.status {
+  margin-right: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.action {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.action:hover {
+  background: var(--color-raised);
+  color: var(--color-text-strong);
+}
+
+.action[aria-pressed="true"] {
+  background: var(--color-ask-tint);
+  color: var(--color-primary);
+}
+
+/* A pane wider than the page at the smallest font scrolls sideways. */
+.frame {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 6px 8px;
+}
+
+.screen,
+.endedScreen {
+  width: max-content;
+}
+
+.endedScreen {
+  opacity: 0.5;
+}
+
+.keys {
+  display: none;
+  gap: 4px;
+  padding: 4px;
+  border-top: 1px solid var(--color-rule);
+  overflow-x: auto;
+}
+
+.keys button {
+  flex: 1 0 auto;
+  min-width: var(--touch);
+  min-height: var(--touch);
+  padding: 0 8px;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-sm);
+  background: var(--color-raised);
+  color: var(--color-text);
+  font: 600 var(--text-sm) / 1 var(--font-mono);
+}
+
+.keys button[aria-pressed="true"] {
+  border-color: var(--color-ask-edge);
+  background: var(--color-ask-tint);
+  color: var(--color-primary);
+}
+
+@media (any-pointer: coarse) {
+  .keys {
+    display: flex;
+  }
+
+  .action {
+    min-height: var(--touch);
+  }
+}

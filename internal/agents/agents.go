@@ -1,0 +1,367 @@
+// Package agents turns what coding agents report about themselves into one
+// state per agent. It knows no agent by name: each agent program is a
+// package implementing the small interfaces in program.go.
+package agents
+
+import (
+	"slices"
+	"time"
+
+	"github.com/napisani/muxsy/internal/host"
+	"github.com/napisani/muxsy/internal/mux"
+)
+
+// Kind names an agent program, as its adapter reports it.
+type Kind string
+
+// State is what an agent is doing.
+type State string
+
+const (
+	Working          State = "working"
+	AwaitingApproval State = "awaiting_approval"
+	AwaitingInput    State = "awaiting_input"
+	// Settled is idle and ready; Outcome says how the last turn ended.
+	Settled State = "settled"
+	Unknown State = "unknown"
+	Exited  State = "exited"
+	// Blocked is an agent its screen shows waiting on something no report
+	// named, such as a plugin's dialog; see Agent.Look.
+	Blocked State = "blocked"
+)
+
+// Asking reports whether an agent in state waits on someone: an approval,
+// a question, or what its screen shows.
+func (s State) Asking() bool { return s == AwaitingApproval || s == AwaitingInput || s == Blocked }
+
+// Outcome is how a settled agent's last turn ended; empty before any turn.
+type Outcome string
+
+const (
+	OK      Outcome = "ok"
+	Aborted Outcome = "aborted"
+	Errored Outcome = "errored"
+)
+
+// Source is what the current state was learned from. Screen and liveness are
+// less certain than the agent's own hooks.
+type Source string
+
+const (
+	Hook         Source = "hook"
+	ScreenSource Source = "screen"
+	Liveness     Source = "liveness"
+	// Started is an agent muxsy started that has not reported yet.
+	Started Source = "started"
+)
+
+// EventVersion is the adapters' wire format.
+const EventVersion = 1
+
+// Event is one report from an adapter: one JSON line.
+type Event struct {
+	V     int  `json:"v"`
+	Agent Kind `json:"agent"`
+	// Session is the agent's own session id.
+	Session string     `json:"session"`
+	Pane    mux.PaneID `json:"pane"`
+	PID     int        `json:"pid,omitempty"`
+	// Event is the agent's own name for what happened, which its program's
+	// Reporter reads.
+	Event string `json:"event"`
+	// Turn is the agent's own id for the turn.
+	Turn string `json:"turn,omitempty"`
+	Tool string `json:"tool,omitempty"`
+	// Detail qualifies Event, such as a notification's type, a session
+	// start's source or a turn's outcome.
+	Detail string `json:"detail,omitempty"`
+	// Subagent is the id of the subagent the event is about.
+	Subagent string `json:"subagent,omitempty"`
+	// Transcript is the agent's session file, for its last reply.
+	Transcript string `json:"transcript,omitempty"`
+	// Reply is the answer a turn ended with, when the report carries it.
+	Reply string `json:"reply,omitempty"`
+	// Prompt is the text a turn was submitted with, when the report
+	// carries it.
+	Prompt string `json:"prompt,omitempty"`
+}
+
+// Agent is what the daemon knows about one agent process.
+type Agent struct {
+	ID string `json:"id"`
+	// Host is the host the agent runs on, set on agents relayed from
+	// another host's daemon.
+	Host    host.Name  `json:"host,omitempty"`
+	Kind    Kind       `json:"kind"`
+	Session string     `json:"session"`
+	Pane    mux.PaneID `json:"pane"`
+	PID     int        `json:"pid,omitempty"`
+	State   State      `json:"state"`
+	Outcome Outcome    `json:"outcome,omitempty"`
+	// TurnOutcome is how the agent last came to rest, kept while its next
+	// turn runs; empty when it last came up ready rather than ending a turn.
+	TurnOutcome Outcome   `json:"turn_outcome,omitempty"`
+	Source      Source    `json:"source"`
+	Since       time.Time `json:"since"`
+	// Restored is set for an agent read back after a daemon restart, until
+	// it reports again.
+	Restored bool `json:"restored,omitempty"`
+	// Turns are the turns started and not yet ended; Subagents the subagents
+	// still running. Either keeps the agent from settling.
+	Turns     []string `json:"turns,omitempty"`
+	Subagents []string `json:"subagents,omitempty"`
+	// Tool is the last tool the agent called, which tells a permission
+	// request for a question from one for an action.
+	Tool string `json:"tool,omitempty"`
+	// Interrupts and IdleScreens are kept for a ScreenWatcher: the notices
+	// on screen when the current turn began, and the polls in a row that
+	// found a working agent's screen idle.
+	Interrupts  int `json:"interrupts,omitempty"`
+	IdleScreens int `json:"idle_screens,omitempty"`
+	// Starts counts the turns the agent began and Settles the times it came
+	// to rest; a wait compares them with their values when a send began.
+	Starts  uint64 `json:"starts,omitempty"`
+	Settles uint64 `json:"settles,omitempty"`
+	// TurnsEnded counts the rests that ended a turn; coming up ready is
+	// a rest but ends none.
+	TurnsEnded uint64 `json:"turns_ended,omitempty"`
+	// Ended are the ids of the agent's latest finished turns, newest last.
+	Ended []string `json:"ended,omitempty"`
+	// Transcript is the session file its adapter last reported.
+	Transcript string `json:"transcript,omitempty"`
+	// Reply is the answer of its latest turn that reported one. It is kept
+	// in memory only: after a restart the session file answers instead.
+	Reply string `json:"-"`
+	// Prompt is the text its latest turn was submitted with, which a
+	// ScreenWatcher may find put back in the composer. Kept in memory only.
+	Prompt string `json:"-"`
+	// Unblocked is the state a Blocked agent returns to.
+	Unblocked State `json:"unblocked,omitempty"`
+	// ScreenHash is the screen last seen, and ScreenSince when it was first
+	// seen: how long it has stood still. LookedAt is the last look.
+	ScreenHash  string    `json:"screen_hash,omitempty"`
+	ScreenSince time.Time `json:"screen_since,omitempty"`
+	// Marks are what a person set on the agent; they go with the record.
+	Marks
+	LookedAt time.Time `json:"-"`
+	// typing is an input under way, whose screen changes are a person's.
+	typing bool
+	// Reconcile must not apply a finding across a report, even a state-preserving one.
+	reportVersion uint64
+}
+
+// BlockedAfter is how long an agent's screen must stand still, in a turn or
+// with a dialog between turns, before the agent counts as blocked. Each
+// program redraws a spinner or a timer while it works.
+const BlockedAfter = 10 * time.Second
+
+// Look folds in a look at the agent's screen, begun at looked. A screen
+// standing still in a turn, or showing a dialog between turns, blocks the
+// agent. A turn's block ends when the screen moves by itself; a block between
+// turns, when the dialog is gone. It reports whether the state changed.
+func (a *Agent) Look(prompt Prompt, view mux.View, looked, now time.Time) bool {
+	// A screen recorded after the look began, as an input records it, is
+	// newer than the look.
+	if a.typing || a.ScreenSince.After(looked) {
+		return false
+	}
+	moved := view.Hash() != a.ScreenHash
+	if moved {
+		a.ScreenHash, a.ScreenSince = view.Hash(), now
+	}
+	switch {
+	case a.State == Blocked && a.Unblocked != Working:
+		// An answer can leave an idle screen that never moves again, and a
+		// resize moves one that still asks.
+		if dialogShown(prompt, view, a.Unblocked) {
+			return false
+		}
+	case a.State == Blocked:
+		if !moved {
+			return false
+		}
+	case moved || now.Sub(a.ScreenSince) < BlockedAfter:
+		return false
+	case a.State == Working || ((a.State == Settled || a.State == Unknown) && dialogShown(prompt, view, a.State)):
+		a.Unblocked, a.State = a.State, Blocked
+		a.Source, a.Since = ScreenSource, now
+		return true
+	default:
+		return false
+	}
+	a.unblock()
+	a.Source, a.Since = ScreenSource, now
+	return true
+}
+
+// dialogShown reports whether view shows a dialog between turns: one the
+// program's composer reader recognizes, or no composer at all once the agent
+// has reported. An agent still starting draws no composer yet, nor does a
+// worktree agent's pane while setup runs.
+func dialogShown(prompt Prompt, view mux.View, state State) bool {
+	composer := prompt.Composer(view)
+	return composer.Dialog || (!composer.Found && state == Settled)
+}
+
+// Typing marks an input to the agent under way; Typed ends it, recording the
+// screen it left so the change it made is not read as the agent moving on,
+// or keeping the screen last seen when hash is empty, as for a failed input.
+func (a *Agent) Typing() { a.typing = true }
+
+func (a *Agent) Typed(hash string, now time.Time) {
+	a.typing = false
+	if hash != "" {
+		a.ScreenHash, a.ScreenSince = hash, now
+	}
+}
+
+// unblock returns a Blocked agent to the state it was blocked in.
+func (a *Agent) unblock() {
+	a.State, a.Unblocked = a.Unblocked, ""
+	if a.State == "" {
+		a.State = Unknown
+	}
+}
+
+// endedKept is how many finished turn ids an agent keeps for waits.
+const endedKept = 32
+
+// Apply folds event into agent through its program's reporter and reports
+// whether it changed what the agent is doing.
+func (a *Agent) Apply(reporter Reporter, event Event, now time.Time) bool {
+	before, restored := a.summary(), a.Restored
+	a.Restored, a.IdleScreens = false, 0
+	// A report is news the screen did not have: a blocked agent goes back to
+	// what it was doing before the reporter reads it, and any agent's screen
+	// must stand still afresh, as one still while it started may not have
+	// drawn its composer yet.
+	if a.State == Blocked {
+		a.unblock()
+	}
+	a.ScreenSince = now
+	if event.PID != 0 {
+		a.PID = event.PID
+	}
+	if event.Transcript != "" {
+		a.Transcript = event.Transcript
+	}
+	starts := a.Starts
+	reporter.Report(a, event)
+	// A new turn's answer is unknown until it reports one, so an earlier
+	// turn's never stands in for it.
+	if a.Starts > starts {
+		a.Reply = ""
+	}
+	if event.Reply != "" {
+		a.Reply = event.Reply
+	}
+	if a.summary() == before {
+		// A report confirms a restored agent, which then shows as current.
+		return restored
+	}
+	a.Source, a.Since = Hook, now
+	return true
+}
+
+type summary struct {
+	state   State
+	outcome Outcome
+}
+
+func (a *Agent) summary() summary { return summary{a.State, a.Outcome} }
+
+// Set moves the agent to state, counting each time it comes to rest.
+func (a *Agent) Set(state State, outcome Outcome) {
+	if state == Settled && a.State != Settled {
+		a.Settles++
+		a.TurnOutcome = outcome
+		if outcome != "" {
+			a.TurnsEnded++
+		}
+	}
+	a.State, a.Outcome = state, outcome
+}
+
+// Start begins a turn; turns already open stay open, as a prompt queued
+// while busy runs after the current one. A turn reported twice, as by two
+// copies of an adapter, counts once.
+func (a *Agent) Start(turn string) {
+	if turn == "" || !slices.Contains(a.Turns, turn) {
+		a.Starts++
+	}
+	if turn != "" && !slices.Contains(a.Turns, turn) {
+		a.Turns = append(a.Turns, turn)
+	}
+	a.Set(Working, "")
+}
+
+// End closes turn, or every turn when it is empty, and settles with outcome
+// once nothing is left running.
+func (a *Agent) End(turn string, outcome Outcome) {
+	if turn == "" {
+		for _, open := range a.Turns {
+			a.Finished(open)
+		}
+		a.Turns = nil
+	} else {
+		a.Turns = slices.DeleteFunc(a.Turns, func(open string) bool { return open == turn })
+		a.Finished(turn)
+	}
+	a.SettleIfIdle(outcome)
+}
+
+// Finished records turn as over, for a wait on it.
+func (a *Agent) Finished(turn string) {
+	if turn == "" || slices.Contains(a.Ended, turn) {
+		return
+	}
+	a.Ended = append(a.Ended, turn)
+	if len(a.Ended) > endedKept {
+		a.Ended = a.Ended[len(a.Ended)-endedKept:]
+	}
+}
+
+// SettleIfIdle settles with outcome when no turn or subagent runs, and
+// else keeps the agent working.
+func (a *Agent) SettleIfIdle(outcome Outcome) {
+	if len(a.Turns) == 0 && len(a.Subagents) == 0 {
+		a.Set(Settled, outcome)
+		return
+	}
+	a.Set(Working, "")
+}
+
+// Ready marks a fresh session: nothing runs in it yet.
+func (a *Agent) Ready() {
+	a.Turns, a.Subagents = nil, nil
+	a.Set(Settled, "")
+}
+
+// Resume returns from a dialog to what was running.
+func (a *Agent) Resume() {
+	if len(a.Turns) > 0 || len(a.Subagents) > 0 {
+		a.Set(Working, "")
+		return
+	}
+	a.Set(Settled, a.Outcome)
+}
+
+// Waiting is a permission request: a question to answer when the last tool
+// is one of questions, else an action to approve.
+func (a *Agent) Waiting(questions ...string) {
+	if slices.Contains(questions, a.Tool) {
+		a.Set(AwaitingInput, "")
+		return
+	}
+	a.Set(AwaitingApproval, "")
+}
+
+// Exit marks an agent whose process or pane is gone.
+func (a *Agent) Exit(now time.Time) bool {
+	if a.State == Exited {
+		return false
+	}
+	a.Set(Exited, "")
+	a.Source, a.Since, a.Restored = Liveness, now, false
+	return true
+}

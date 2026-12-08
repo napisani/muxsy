@@ -1,0 +1,280 @@
+# Seams
+
+muxsy adds an abstraction only where it removes duplication that exists, or
+where a second implementation is planned. The interfaces that result fall into
+two kinds:
+
+- **Extension seams** are where muxsy is meant to grow: another multiplexer,
+  another agent, another source-control system, another store, another client.
+  Each has a written contract, a place new implementations go, and a test or
+  lint rule that keeps the rest of muxsy on its side of the seam.
+- **Internal ports** are small interfaces a module declares for what it needs
+  from another, so the two compile apart and the module tests without tmux,
+  git or a daemon. They are not extension points: each has one production
+  implementation, usually an adapter in `internal/daemon`, plus test fakes.
+
+When you need a new seam, record why. A new extension seam is a decision
+worth an ADR; a new port needs only a comment saying what it decouples.
+
+## Extension seams
+
+| Seam | Interface | Implementations | Kept honest by |
+| --- | --- | --- | --- |
+| [Multiplexer](#multiplexer) | `mux.Backend` + optional groups | `mux/tmux`, `mux/rex`; `mux/muxtest` (tests) | each knows only its multiplexer; `muxtest.Contract`, which all three pass; compile-time assertions |
+| [Agent programs](#agent-programs) | `agents.Program` + optional interfaces | `agents/claude`, `codex`, `pi` | the registry in `agents/kinds`; `e2e/agents` fakes registry and `TestEveryProgramMuxsyStartsHasAFake`; fidelity tests |
+| [Source control](#source-control) | `vcs.VCS` | `vcs/git` | `internal/vcs/git/boundary_test.go`: nothing else runs git |
+| [Store](#store) | the repositories of `internal/store` | `store/sqlite` | `internal/store/boundary_test.go`: nothing else imports `database/sql` or the driver |
+| [Layout snapshots](#layout-snapshots) | `restore.Snapshots` | `store/sqlite` (`Layouts`) | `restore` holds no multiplexer id; the daemon depends on the interface only |
+| [Clients](#clients) | the API: `api`, `api/apiclient` | picker, CLI, MCP | `internal/ui/boundary_test.go`; `api/doc_test.go` |
+| [Enrichers](#enrichers) | `enrich.Enricher` | `enrich/project`, `enrich/pullrequest` | `enrich` imports only `snapshot` and `metadata` (import cycles forbid the rest) |
+| [Forge](#forge) | `github.PullRequestFinder`, `worktrees.Forge` | `github/ghcli` | |
+| [Reaching other hosts](#reaching-other-hosts) | `command.Runner`, `host.Connector`, `relay.Transport` | `command.Local`, `command.SSH`, `host.CommandHost`; `SSHConnector`, `MoshConnector`; `relay.SSH` | only `internal/command` imports `os/exec` |
+| [Config points](#config-points) | `hook.Event`, `hook.Setting`, `hook.Callback`; `hook.Runner`, `Settings`, `Caller` | declared by their owners; run by `config.Engine`, `config.Live` | the engine names no point; `cmd/muxsy/testdata/muxsy-types.lua` golden |
+| [Automation functions](#automation-functions) | the `allowed` list, `program.Functions`, `program.Config` | `daemon.programFunctions`; `config.Engine` | `cmd/muxsy/automations_test.go` |
+
+### Multiplexer
+
+`internal/mux` is everything muxsy asks of a terminal multiplexer
+([ADR 0007](../adr/0007-tmux-behind-a-multiplexer-seam.md)). `internal/mux/tmux`
+and `internal/mux/rex` implement it; init.lua's `multiplexer` picks a host's
+([ADR 0028](../adr/0028-rex-is-a-second-multiplexer-picked-per-host.md)).
+
+- **The floor**, `mux.Backend`, is what every multiplexer must do: `Snapshot`
+  (the server's `mux.Topology`: sessions, their windows and their panes, each
+  with its facts, and each window's layout; a server not running has no
+  sessions and is no error), `Spawn`, `Close`, `Paste` (one
+  bracketed paste, no Enter), `Submit` (Enter, separately), `Keys` (named
+  keys) and `Type` (text as keystrokes, unbracketed), `Capture`,
+  `View` (screen rows and cursor together), `Preview` (an active pane's screen
+  with colors) and `Process` (the pane's root pid). `Instance` names the
+  server, and `Caps` declares the optional groups.
+- **Optional groups**, each reached through a function that returns
+  `ErrUnsupported` when the backend lacks it (`KeeperOf` reports it with a
+  bool, since keeping clients attached is best effort):
+
+  | Group | Function | What needs it |
+  | --- | --- | --- |
+  | `Sessions` | `SessionsOf` | create, kill, rename checks, pane paths, restoring sessions |
+  | `ClientSwitcher` | `SwitcherOf` | switching clients, selecting windows, listing clients; a client's current session, which Rex leaves empty |
+  | `Splitter` | `SplitterOf` | worktree layouts, restoring a window's panes |
+  | `Attacher` | `AttacherOf` | another host's window attaching here |
+  | `HostWindows` | `HostWindowsOf` | windows onto other hosts |
+  | `PeerSessions` | `PeerSessionsOf` | showing another host's sessions in this host's clients, which reach its server themselves (Rex) |
+  | `Events` | `EventsOf` | change hooks or a change stream, so refreshes need not wait for the poll: a `mux.Change` carries a command to run and a function to call |
+  | `BootID` | `BootIDOf` | telling a restarted server from the old one, for hooks and for pinning the saved layout |
+  | `ClientKeeper` | `KeeperOf` | keeping clients attached when a session dies |
+  | `Terminals` | `TerminalsOf` | streaming a pane to the browser's live terminal and typing into it: tmux through a control-mode client, Rex through its data connection. A stream is never one of `Clients`; it sizes its pane's window only while the browser types (`Fit`) |
+  | `Guarded` | `GuardedOf` | writing to a pane only while it shows the screen the caller read, checked and written in one step of the multiplexer: delivery's paste and `agent.input`. tmux evaluates an `if-shell -F` condition on the cursor and on each distinct line's row; Rex has none, and those writes go unguarded |
+
+- **Rules.** Nothing outside `internal/mux/<name>` knows that multiplexer's
+  commands, formats or option names, nor where its executable is. No shell strings cross the seam. muxsy stores
+  nothing in the multiplexer: state lives in the store, because not every
+  multiplexer has per-pane storage.
+- **Adding one.** Write `internal/mux/<name>` implementing `Backend` and
+  whichever groups it can, declare them in `Caps`, add `var _ mux.Backend =
+  (*Backend)(nil)`, run `muxtest.Contract` against it on a private server,
+  and add it to `backendFor` and init.lua's `multiplexer` in
+  `cmd/muxsy/multiplexer.go`. A feature missing a group fails with
+  `ErrUnsupported`. Keep `mux/muxtest` implementing every group and passing
+  `muxtest.Contract` as tmux does, since the daemon's tests run on it: a
+  behaviour the contract does not check, muxtest may simplify. Two parts of
+  the seam live outside it, and another multiplexer must meet them: the
+  calling pane, and the multiplexer it is in, come from `$TMUX_PANE`, else
+  `$REX_BLOCK` (`api.CallerFrom`, Pi's extension), so an agent reports from a
+  pane only where such a variable names it, and a daemon refuses a caller of
+  another multiplexer; and the multiplexer's boot id and events are what pinning a layout
+  and prompt refreshes need.
+- **What the topology must hold.** `Snapshot` builds the `mux.Topology` in
+  whatever way the multiplexer's commands allow. A session's `Created`
+  tells a reused id apart; one that cannot report it leaves it empty, and an
+  id it reuses is then taken for the session that had it. Pane `Rect`s need
+  only place panes in cells, touching or with a border between them. A window's
+  `Tree`, when the multiplexer has a native one, must hold each of the
+  window's panes exactly once, or `Window.Layout()` ignores it and derives one
+  from the rectangles, else an even row.
+
+### Agent programs
+
+`internal/agents/program.go` is what muxsy needs of a coding agent
+([ADR 0010](../adr/0010-agent-state-from-the-agents-own-hooks.md)):
+
+| Interface | | Contract |
+| --- | --- | --- |
+| `Reporter` | required | fold one report into the agent's state: begin and end turns, wait on approvals and questions, exit |
+| `Prompt` | required | from a screen `View`, whether a message can be typed: idle, a draft, a dialog |
+| `Replies` | required | the latest answer, read from the program's session file |
+| `Adapter` | required | the hooks or extension, printed by `muxsy agent adapter` |
+| `Hooks` | optional | a command hook's stdin as a report, for `muxsy internal agent-event` |
+| `ScreenWatcher` | optional | what reports leave out, read from the screen, labelled as screen-sourced |
+| `Launcher` | optional | the command that starts it, for spawn |
+| `MCPServer` | optional | arguments giving one run of it muxsy's MCP server |
+| `Tuner` | optional | its effort levels, in its own words, and its model and effort flags |
+| `ModelLister` | optional | its models and their efforts, read from its own program's listing |
+| `SkillLister` | optional | skills discoverable from the host's files for a directory, with native insertion text; no program or extension runs |
+| `SetupChecker` | optional | for `muxsy doctor`, whether its own config files report to muxsy and register its MCP server |
+| `Resumer` | optional | its command rewritten to resume a conversation (`agents.Conversation`: its session id and session file), for restore; `agents.CanResume` asks whether it can |
+| `Forker` | optional | its command rewritten to start a copy of a conversation in a directory, after putting in place what it needs to find it there, for a fork |
+
+- **Rules.** Agent-specific knowledge (event names, tool names, screen text,
+  session-file formats) lives only in that agent's package. Code elsewhere asks
+  an interface, or an optional one with a type assertion, and never branches on
+  `Kind`. A program that differs gets a method in its package.
+- **Adding one.**
+  1. Write `internal/agents/<name>` with its adapter file and recordings of the
+     real program in `testdata`, and add a line to `internal/agents/kinds`.
+  2. Write `e2e/agents/<name>` implementing `agents.Agent` (its fake, adapter
+     path, MCP arguments, recorded states), and add it to `e2e/agents/fakes`.
+     `TestEveryProgramMuxsyStartsHasAFake` fails until this exists.
+  3. `e2e/agents/fidelity_test.go` checks the fake reads as the recording.
+  4. Document installation in the [user guide](../user-guide.md#agent-state).
+
+### Source control
+
+`vcs.VCS` speaks in Repo, Worktree and Line terms: find a checkout, read its
+state, tell whether a line exists, resolve what to check out, add and remove
+working copies, list them, check for changes, delete lines, merge and rebase
+([ADR 0015](../adr/0015-muxsy-owns-worktrees.md)). Git is the only
+implementation. A jj implementation is the case the seam was shaped for, but no
+registry exists until a second system does.
+
+- **Rules.** Only `internal/vcs/git` runs git, enforced by
+  `internal/vcs/git/boundary_test.go`. Callers use `vcs` types; "branch" stays
+  inside the git package. The implementation runs none of a repository's own
+  hooks. Conflicts come back as `vcs.ConflictError`.
+- **Adding one.** Write `internal/vcs/<name>`, with a `Kind`. Where muxsy picks
+  the implementation, choose by what `Find` reports for the directory.
+
+### Store
+
+`internal/store` declares one small repository interface per aggregate
+(`Sessions`, `Pairings`, `Worktrees`, …), and `internal/store/sqlite` implements
+them over one SQLite database
+([ADR 0024](../adr/0024-state-lives-in-sqlite-behind-repositories.md),
+[store.md](store.md)).
+
+- **Contract a replacement keeps.** A write is atomic and durable before it
+  returns. Ids and counters are never reused. A record that is gone is
+  `store.ErrNotFound` where the interface says so. Every call takes a context.
+- **Adding one.** Implement the interfaces in a package of its own, as
+  `internal/store/sqlite` does, and wire them in `cmd/muxsy/daemon.go` and
+  `daemontest.DepsFrom`. Tests of a package that `sqlite` imports, such as
+  `restore` and `worktrees`, use an in-memory fake instead.
+
+### Layout snapshots
+
+`restore.Snapshots` keeps the layouts a host saves: `Save` the current boot's,
+`Current` it, `Pin` it as the last run's when the multiplexer restarts,
+`Previous` and `Discard` that pin
+([ADR 0021](../adr/0021-layouts-are-saved-in-their-own-file-and-the-last-boots-is-pinned.md),
+[restore.md](restore.md)). The database keeps them as two rows of its `layouts`
+table.
+
+- **Contract a replacement keeps.** Each write is atomic and durable. `Pin` moves
+  the current layout aside, replacing any earlier pin, and leaves none current;
+  `Save` never touches the pin. A layout that cannot be read is an error naming
+  it, never an empty layout.
+- **Adding one.** Implement the five methods and choose it in
+  `cmd/muxsy/daemon.go`.
+
+### Clients
+
+The API is the seam between the daemon and everything that shows or drives
+it ([ADR 0002](../adr/0002-clients-require-the-daemon.md),
+[api.md](../api.md)). A new client is a package under `internal/ui` that uses
+only `api` and `api/apiclient`, or, as the web page in `web/` is, a program
+that speaks the same API over the network listener. A client that needs
+more gets a new API method, which is a protocol change.
+`internal/ui/boundary_test.go` holds the import rule, and `api/doc_test.go`
+holds `api.md` to every method.
+
+The CLI and the MCP tools mirror the daemon's methods on purpose, noun first
+(`muxsy agent send`, `agent_send`, `agent.send`), but not one for one: each
+leaves out what is not its audience's, such as pairing over MCP or the
+picker's lookups anywhere. `cmd/muxsy/parity_test.go` holds the three
+together. It has one row per daemon method, naming the commands (from
+`cli.Commands`) and tools that call it, or why a side has none. It fails when
+a method, command or tool is in no row, or a row names one that does not
+exist, so any gap is deliberate and says why. `TestEveryCommandIsInTheUsage`
+holds the usage text to `cli.Commands`.
+
+### Enrichers
+
+An `enrich.Enricher` adds data the raw tmux row lacks, looked up per session
+on the session's host. Its answer writes only the data it owns, so Enrichers
+merge independently and one failing leaves the others' data alone. Enrichers
+of one lookup share slow reads through `enrich.Shared`. `enrich` imports only
+`snapshot` and `metadata`, so any package can define one, and only the
+composition root (`newServer`) lists them. An answer that must be there at
+startup arrives through the session's cached settings, never by widening the
+tmux snapshot.
+
+### Forge
+
+`github.PullRequestFinder` finds a branch's or number's pull request, with its
+checks, review and stack position, for enrichment. `worktrees.Forge` looks up
+what checking out a pull request needs. `github/ghcli` implements both through
+the `gh` CLI. GitHub is the only forge, and other forges would implement the
+same two interfaces.
+
+### Reaching other hosts
+
+- **`command.Runner`** runs a command and returns its output. An
+  `InputRunner` can also pass stdin without putting it in argv.
+  A `Converser` holds a conversation with a long-running command, writing
+  its stdin while reading its lines, as a tmux control-mode client needs.
+  `command.Local` runs it here, `command.SSH` through a shared ssh control
+  connection, and `host.CommandHost` on a named host. Only `internal/command`
+  imports `os/exec`.
+- **`host.Connector`** builds the command that gives another host's program
+  this terminal: `SSHConnector`, or `MoshConnector`, which falls back to ssh
+  when mosh cannot start there.
+- **`relay.Transport`** is how a relay link reaches a peer's daemon: `Ensure`
+  it runs, mint a pairing `Code`, and `Tunnel` to its port. `relay.SSH` is the
+  only one. A tailnet-direct transport would be another.
+
+### Config points
+
+The places init.lua changes muxsy are declared by the package that owns
+them, with `hook.NewEvent`, `hook.NewSetting` and `hook.NewCallback`, and listed
+in `cmd/muxsy/config.go` ([config.md](config.md),
+[ADR 0014](../adr/0014-lua-config-runs-in-the-daemon.md)). Packages fire events
+through `hook.Runner`, read settings through `hook.Settings` and call
+callbacks through `hook.Caller`. `config.Engine` and `config.Live`
+implement all three, and a nil runner has no hooks, which is what tests use.
+`internal/hook` imports nothing of muxsy's, so any package can declare a
+point without depending on the engine.
+
+### Automation functions
+
+What a Lua program can reach is the `allowed` list in
+`internal/automations/program/functions.go`: each entry is a Lua name, its
+call, and its signature and description for `muxsy config types`. The list
+calls `program.Functions`, which `daemon.programFunctions` implements over the
+daemon's routes, so cross-host calls route as clients' do. A config program is
+called through `program.Config` (`config.Engine.CallFunction`). Adding a
+function takes an entry, a method on `Functions` and its daemon
+implementation. `cmd/muxsy/automations_test.go` requires the configuration
+reference and MCP `automation_add` description to name it
+([automations.md](automations.md)).
+
+## Internal ports
+
+Each is declared by the module that needs it. The daemon's adapters implement
+them in production, and test fakes implement them in that module's tests.
+
+| Port | Declared by | For | Implemented by |
+| --- | --- | --- | --- |
+| `delivery.Book`, `delivery.Agents` | delivery | the send ledger, saved before each step; agent state | `daemon.StoreBook`; `agents.Tracker` |
+| `automations.Book` | automations | saving the engine's state | a store update in `daemon.newAutomations` |
+| `lifecycle.Blocks`, `Viewers`, `Worktrees`, `SnapshotLoader` | lifecycle | what a removal checks, parks and releases | `daemon.Sessions`, `daemon.Viewers`, `worktrees.Manager`, `snapshot.Loader` |
+| `spawn.Worktrees` | spawn | creating and finding worktrees | `worktrees.Manager` |
+| `worktrees.Launcher`, `worktrees.Sessions` | worktrees | starting agents in panes it lays out; removing and filing sessions | `spawn.Spawner`; `daemon.WorktreeSessions` |
+| `snapshot.TopologySource`, `snapshot.Source` | snapshot | one host's multiplexer; it with the settings kept for its sessions | `host.CommandHost`; `daemon.Sessions.Source` over it |
+| `metadata.ValueStore`, `SessionHost`, `gitidentity.Facts` | metadata, gitidentity | a session's cached settings and checkout state | the daemon's host adapters |
+| `daemon.waitSends`, `daemon.waitAgents` | the daemon's waiter | what a wait reads of sends and agents, so its lifecycle tests without a Server | `delivery.Deliverer`, `agents.Tracker` |
+| `daemon.Snapshots`, `daemon.Lifecycle`, `daemon.peers` | daemon | the snapshot, session operations, the relay | `snapshot.Loader`, `lifecycle.Manager`, `relay.Relay` |
+| `relay.Tokens`, `relay.Caller` | relay | peer tokens; one call to a peer | `cmd/muxsy.storeTokens`; `apiclient.Client` |
+| `core.Daemon`, `core.PullRequestOpener` | picker core | everything the picker asks the daemon; opening a PR | `picker.daemonAPI` over `apiclient`; `ghcli`. `coretest` fakes the daemon. |
+
+A port gains a second production implementation only by becoming an
+extension seam, with the contract and enforcement above.

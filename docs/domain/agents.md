@@ -1,0 +1,201 @@
+# Agents, sends and waits
+
+An **Agent** is a coding agent (Claude Code, Codex or Pi) running in a pane,
+with an id such as `a3`. A pane has at most one: the outermost agent process in
+it. A **Send** is a message queued for an agent (`m7`); a **Wait** waits for a
+turn (`w2`). An **Input** is a person's keys or text answering what an agent
+waits on.
+
+## Agent states
+
+```mermaid
+stateDiagram-v2
+  [*] --> Unknown: spawned, before its first report
+  [*] --> Settled: comes up ready
+  Unknown --> Settled
+  Settled --> Working: a turn begins
+  Working --> Settled: the turn ends (ok · aborted · errored)
+  Working --> AwaitingApproval: asks to run an action
+  Working --> AwaitingInput: asks a question
+  AwaitingApproval --> Working: answered
+  AwaitingInput --> Working: answered
+  AwaitingApproval --> Settled: denied
+  Working --> Blocked: its screen stands still
+  Settled --> Blocked: a dialog where the composer was
+  Unknown --> Blocked: a dialog before its first report
+  Blocked --> Working: its screen moves, or it reports
+  Blocked --> Settled: the dialog is gone, or it reports
+  Settled --> Exited
+  Working --> Exited
+  AwaitingApproval --> Exited
+  AwaitingInput --> Exited
+  Exited --> [*]: its pane is gone
+```
+
+- **Settled** carries the outcome of the last turn: `ok`, `aborted` or
+  `errored`, or none when the agent only came up ready.
+- **Every state records its source:** `hook` (the agent's own report), `screen`
+  (read from the pane), `liveness` (its process is gone) or `started` (muxsy
+  started it and no report has arrived).
+- **Restored.** An agent read back after a daemon restart is shown as
+  restored until it reports again.
+- **Pane gone.** An agent whose pane is gone is forgotten from whatever state
+  it was in, and `agent.exited` is reported for it.
+- **Not settled while work remains.** An agent with an open turn or a running
+  subagent stays working.
+- **Blocked** is a wait no report named, read from the screen: a turn whose
+  screen stood still for ten seconds, or a dialog between turns. It returns to
+  the state it interrupted: a turn's once its screen moves by itself, one
+  between turns once the dialog is gone, either on a report. With
+  `AwaitingApproval` and `AwaitingInput` it is an **asking** state.
+
+### Agent events
+
+Three moments are told to hooks and automations, at most once each, after
+they happen. A burst beyond the daemon's queue is dropped and logged rather
+than delayed:
+
+| Event | When |
+| --- | --- |
+| `agent.settled` | a turn ended, with its outcome; coming up ready is not one |
+| `agent.asked` | the agent waits on an approval, a question or a dialog (`blocked`, told once per block) |
+| `agent.exited` | the agent's process or pane is gone |
+
+Each names the host, agent, kind, session, pane and state, and the
+**cause**: the automation whose prompt started the turn, if one did. A restarted daemon does
+not report what agents did while it was down.
+
+## Attention
+
+An agent's **attention** is what it needs from a person: a status, a reason,
+and four marks a person sets. The daemon derives it, as a pure function of the
+agent's record and the time, and stores none of it
+([ADR 0025](../adr/0025-attention-is-derived-from-the-agent-and-a-persons-marks-live-on-it.md)).
+
+| Status | The agent |
+| --- | --- |
+| `needs_you` | asks (`asking`), or its last turn errored and has not been seen (`failed`) |
+| `unread` | came to rest after a turn that ended well (`finished`), or exited (`exited`), since it was seen |
+| `working` | works, or muxsy started it and it has not reported |
+| `idle` | has nothing to look at: rested and seen, a turn the person aborted, or ready with no turn yet |
+| `snoozed` | is hidden until a time, unless it asks or fails again after the snooze began |
+| `settled` | is hidden until it next changes state |
+
+- **Marks are times, compared with `Since`.** The agent's `Since` is when it
+  last changed state, and is its `returned_at`. *Seen* is the latest time a
+  person saw it: unread means it came to rest after that. A *snooze* records
+  when it was set and when it ends. A *settle* hides the agent until `Since`
+  moves past it. A *pin* is a flag that orders an item first. Marking changes no
+  state.
+- **Every turn counts.** A turn an automation or another agent started is
+  unread like any other: separating them is left until it is needed.
+- **Seen by looking.** At the host's own socket, a person's `session.switch`
+  marks the agents in the window it shows seen, and their `agent.send` to or
+  `agent.input` for an agent marks it seen as of that moment. A call over the
+  network, such as another host's or a paired client's, marks nothing: that
+  client marks with `agent.mark seen` and the `returned_at` it showed. A client
+  attached to a terminal nobody watches is not looking.
+- **Only a person marks.** An agent, a call another host forwards for an agent
+  and a command muxsy runs for a hook or automation are refused
+  ([ADR 0027](../adr/0027-only-a-person-marks-an-agent.md)).
+- **Marks go with the record.** A new session id in the pane, a closed pane, or
+  an agent started again by a restore begins unmarked. An item lives only
+  while its agent does.
+- **An asking agent is not settled away.** A settle never hides one that asks.
+  A snooze hides one already asking until its time, or until it asks again
+  after the snooze began.
+
+## Sends
+
+```mermaid
+stateDiagram-v2
+  [*] --> Queued
+  Queued --> Held: busy, asking, a draft, or an earlier indeterminate Send
+  Held --> Submitting: clear again
+  Held --> Queued: the daemon restarted
+  Queued --> Submitting: saved before touching the pane
+  Submitting --> Held: the final check could not confirm a clear composer
+  Submitting --> Submitted: pasted, Enter pressed, the agent began a turn
+  Submitting --> Indeterminate: no sign within 10 s, the paste or Enter failed, or the daemon stopped mid-paste
+  Queued --> Dropped: the agent is gone
+  Held --> Dropped: the agent is gone
+  Submitted --> [*]
+  Indeterminate --> [*]
+  Dropped --> [*]
+```
+
+- **One at a time per pane,** in order, and only when the agent is settled
+  (or still unknown, as a just-spawned agent is) with no dialog and an empty
+  composer. The daemon checks the screen again after saving `submitting`,
+  and on tmux pastes in the same step as that check, only onto the screen it
+  read. A key the agent has read and not yet drawn cannot be seen.
+- **Never typed twice.** Every step is saved before it touches the pane, and
+  an indeterminate send is never retried, since it may have landed. It,
+  or one a stopped daemon left `submitting`, holds later sends for the same
+  agent: a late report cannot tell muxsy
+  which send started the turn. Sends for an agent that goes away are
+  dropped, not delivered to a replacement.
+- **From and Cause.** A send records the agent that sent it (`from`, empty for
+  a person) and the automation that sent it (`cause`). A message from an agent
+  arrives in an envelope naming the sender and saying how to answer.
+- **Kept a day.** A finished send is kept 24 hours for status checks and
+  waits. An indeterminate send also stays while its agent is tracked, so
+  expiry cannot clear the hold.
+
+## Waits
+
+A wait waits for the turn a send started, or for an agent's turn by its own
+id, until a deadline (10 minutes by default, 24 hours at most). It answers:
+
+| Result | Meaning |
+| --- | --- |
+| `reached` | the turn ended |
+| `needs_input` | the agent waits on an approval, a question or a dialog, which a person answers |
+| `exited` | the agent is gone, or the send was dropped |
+| `timed_out` | the deadline passed |
+| `pending` | still waiting; call again with the wait id |
+
+A wait outlives a lost connection and a daemon restart: it is kept with its
+deadline, and the caller resumes it by id. Its answer is decided once: every
+call after the first answer, from any caller, gets the same one. A wait on an indeterminate send
+fails with its own error, since no turn is known to be that send's.
+
+## Invariants
+
+- A report counts only when the reporting process runs in the pane it names.
+- A send's turn is the first turn that ends after the send was typed,
+  measured from the agent's turn counts saved with the send.
+- An agent can neither pass for a person nor for another agent: the caller is
+  found from its process, never from what a call says.
+- An agent may act on any session or agent, its own or not; what it does is
+  recorded in the audit log. It may not answer another agent's dialog, or
+  mark one.
+- An agent's attention is derived from its record and the time, never stored.
+
+## Resuming
+
+`muxsy restore` starts an agent again on the conversation it was in: the
+session id and session file its hooks last reported, saved with the layout
+([restore.md](../architecture/restore.md)). The id follows the agent onto a
+new conversation after `/clear`, `/new` or `/resume`, since a report with
+another session id on the same pane replaces the agent's record. An agent that
+has exited is not saved, and an agent whose conversation its program cannot
+resume, or whose session file is gone, comes back as a shell, never as a fresh
+agent. A resumed agent is a new agent with a new id, tracked as any spawned
+one is.
+
+## Inputs
+
+A person answers a waiting agent with inputs: keys, such as `Down` and
+`Enter`, or text, typed into its pane. Each input names the screen its
+sender last saw, by hash, and returns the screen it left:
+
+- **Only on the screen seen.** An input to a screen that changed since is
+  refused and types nothing, so a key never lands in another dialog or, once
+  the dialog closed, in the composer. On tmux the check and the keys are one
+  step; a dialog the agent has changed and not yet drawn cannot be seen.
+- **Only to a waiting agent,** and only from a person, never an agent or a
+  command muxsy runs for a hook or automation; a message is a send.
+- **Text is printable,** with no newline: Enter is a key, pressed on purpose.
+- **Never retried,** and recorded in the audit log with the keys named and
+  only how many characters were typed.

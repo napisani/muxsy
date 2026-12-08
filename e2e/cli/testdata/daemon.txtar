@@ -1,0 +1,23 @@
+# The daemon reports how other hosts reach it, mints pairing codes, and
+# stops; its state can be reset only while it is stopped.
+cp init.lua $MUXSY_CONFIG
+exec muxsy daemon ensure --json
+stdout '"proto":"[0-9]+\.[0-9]+"'
+stdout '"multiplexer":"tmux"'
+stdout '"port":[1-9]'
+exec muxsy host pair laptop
+stdout 'pairing code for laptop'
+exec muxsy host pairings
+! stdout .
+! exec muxsy host revoke laptop
+stderr 'laptop'
+
+! exec muxsy daemon reset-state
+stderr 'stop it first'
+exec muxsy daemon stop
+exec muxsy daemon reset-state
+stdout 'moved the database'
+
+-- init.lua --
+capabilities = { federation = { accept = true } }
+listen = "127.0.0.1:0"

@@ -1,0 +1,15 @@
+{
+ "comment": "Read by internal/ui/present's test and web/model/present.test.ts: both clients show an agent's state with the same icon.",
+ "cases": [
+  {"agent": {"state": "working"}, "icon": "🤖"},
+  {"agent": {"state": "awaiting_approval"}, "icon": "✋"},
+  {"agent": {"state": "awaiting_input"}, "icon": "💬"},
+  {"agent": {"state": "blocked"}, "icon": "⏸"},
+  {"agent": {"state": "unknown"}, "icon": "❔"},
+  {"agent": {"state": "settled", "outcome": "ok"}, "icon": "✅"},
+  {"agent": {"state": "settled", "outcome": "aborted"}, "icon": "⏹"},
+  {"agent": {"state": "settled", "outcome": "errored"}, "icon": "❌"},
+  {"agent": {"state": "working", "restored": true}, "icon": "❔"},
+  {"agent": {"state": "exited"}, "icon": ""}
+ ]
+}

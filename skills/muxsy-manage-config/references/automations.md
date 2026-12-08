@@ -1,0 +1,115 @@
+# Automations in init.lua
+
+An automation runs on a schedule, or when one of its host's agents finishes a
+turn, asks something or exits. It either prompts an agent (the shorthand) or
+runs a short Lua program. init.lua's `automations` maps a name to an entry:
+
+```lua
+automations = {
+  -- shorthand: a prompt for a session's agent, started from the recipe when gone
+  ["deps-report"] = {
+    host = "supermicro",
+    schedule = { daily = "09:00", weekdays = { "mon", "tue", "wed", "thu", "fri" } },
+    target = { session = "deps", dir = "~/code/app", kind = "claude", model = "sonnet" },
+    prompt = "List outdated dependencies. Do not change any file.",
+  },
+  -- a program
+  ["fix-ci"] = {
+    host = "supermicro",
+    schedule = { every = "30m" },
+    run = function(occ, muxsy)
+      local r = muxsy.run_command(occ.host, { "gh", "pr", "checks", "--json", "state" })
+      if not r or not r.stdout:find("FAILURE") then return muxsy.skip("checks pass") end
+      muxsy.prompt("impl", "CI failed:\n" .. r.stdout)
+    end,
+  },
+  -- an event trigger that acts on another host
+  ["review-impl"] = {
+    host = "supermicro",
+    event = { on = "agent.settled", session = "impl", outcome = "ok" },
+    run = function(occ, muxsy) muxsy.prompt("mac/review", "impl finished; review its changes") end,
+  },
+}
+```
+
+## Entry keys
+
+A name is lowercase letters, digits, `.`, `_` and `-`, starting with a letter
+or digit. Names are one namespace per host.
+
+| Key | Values |
+|---|---|
+| `host` | required: the host that runs it, never `"local"` (every host shares the file). A daemon runs the automations naming it: a key of `hosts`, or its own name, the hostname lowercased without its domain (`"host"` in `muxsy daemon ensure --json`). One naming no host loads without error and runs nowhere |
+| `schedule` | exactly one of `every = "30m"` (a duration, at least `1m`), `daily = "09:00"` with optional `weekdays = { "mon", ... }`, or `at = "2026-12-01 15:00"` (once). In the host's time zone |
+| `event` | `on` = `agent.settled`, `agent.asked` or `agent.exited`, narrowed by `session`, `kind` and, for `agent.settled` only, `outcome` (`ok`, `aborted`, `errored`). Only this host's own agents |
+| `run` | a program: `function(occ, muxsy) ... end` |
+| `prompt` | instead of `run`: the text to send, with `target` |
+| `target` | for `prompt`: exactly one of `session` (the same session every run) or `new` (a new session per run, named from a template), plus the recipe that starts its agent: `dir`, `kind`, `model`, `effort`, `worktree` (a line template; the agent then works in that worktree), `profile` |
+| `missed` | `"skip"` (default) or `"once"`: what an occurrence due while the host was down does |
+| `cap` | runs allowed within an hour before it pauses; default 20 |
+| `timeout` | how long one run may take, `1s` to `10m`; default `60s` |
+
+An entry has exactly one of `schedule` and `event`, and exactly one of `run`
+and `prompt`. Breaking any rule stops init.lua's load, like any other setting.
+
+**Templates.** `{date}` (`2026-12-01`), `{time}` (`1504`), `{name}` (the
+automation's) and, for event triggers, `{session}` and `{agent}` fill
+`prompt`, `target.new` and `target.worktree`. An unknown placeholder stays as
+written.
+
+**The shorthand's target.** With `target.session`, a session on this host
+without an agent gets one started from the recipe, and a missing session is
+made, but only when `target.dir` is set. Without `dir`, a run whose session
+has no agent fails. `kind` defaults to the host's default agent.
+
+## Programs
+
+`occ` describes the occurrence: `automation`, `host`, `trigger` (`schedule`,
+`event` or `manual`), `due` (RFC 3339), `late` (due while the host was down)
+and, for events, `event` with `name`, `host`, `agent`, `kind`, `session`,
+`pane`, `outcome` and `cause`.
+
+`muxsy` is everything a program can reach:
+
+| Function | Does |
+|---|---|
+| `muxsy.prompt(session, text)` | sends text to a session's agent, `"impl"` on this host or `"host/impl"` on another; returns the send's id |
+| `muxsy.spawn(recipe, name, text)` | starts an agent in a new session `name` with text as its first prompt; `recipe` is `{ host?, dir, kind?, model?, effort?, worktree?, profile? }`; returns the send's id |
+| `muxsy.run_command(host, argv, options)` | as `run_command` in hooks, this host only; returns `{code, stdout, stderr}` or `nil, message, kind` |
+| `muxsy.alert(session, text)` | rings a session's bell in the picker; no text clears it |
+| `muxsy.skip(reason)` | ends the run as skipped |
+| `muxsy.sessions(host)` | a host's sessions, or every host's with no argument: `{host, name, category, alert}` |
+| `muxsy.agents(host)` | a host's agents, or every host's: `{id, host, kind, session, pane, state, outcome}` |
+| `muxsy.last_reply(agent)` | an agent's latest answer, `""` before it has one |
+
+A program in init.lua can call init.lua's own local functions, but it runs in
+one of a pool of Lua states, so a global it sets may be gone next run. Keep
+lasting state in a file (through `run_command`) or a session.
+
+## How runs behave
+
+- A run lasts at most its timeout and never waits for an agent's answer. For
+  a next step, write another automation with an event trigger on that agent.
+- An occurrence is skipped while the prompt the previous run sent is still
+  waiting to be typed.
+- A turn the automation's own prompt started never triggers it again.
+- What a run already did stands when it fails later. Three failed runs in a
+  row pause it (`failing`), and so do `cap` runs within an hour (`cap`).
+  `muxsy automation resume HOST/NAME` restarts it.
+- A run the daemon's stop cut off is `interrupted` and never run again.
+
+## Checking
+
+- `muxsy automation list`: every host's automations, with state and next and
+  last runs. One missing from it names a host no daemon answers to.
+- `muxsy automation run HOST/NAME`: run one now (`trigger = "manual"`).
+- `muxsy automation runs HOST/NAME`: its latest runs and every call each made.
+
+## Runtime automations
+
+People, scripts and agents can also add automations without init.lua, through
+`muxsy automation add` or MCP's `automation_add`. These live in the daemon's
+state, not in a file, and `muxsy automation remove` deletes them. An init.lua
+automation can only be paused at runtime; change or remove it by editing
+init.lua. A name init.lua takes later pauses the runtime automation of that
+name as `shadowed`, so pick a name `muxsy automation list` does not show.

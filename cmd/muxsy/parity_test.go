@@ -1,0 +1,193 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"slices"
+	"strings"
+	"testing"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/napisani/muxsy/api"
+	"github.com/napisani/muxsy/api/apiclient"
+	"github.com/napisani/muxsy/internal/ui/cli"
+	"github.com/napisani/muxsy/internal/ui/mcp"
+)
+
+// surface is how one daemon method reaches people or agents: the commands or
+// tools that call it, or why none does.
+type surface struct {
+	names   []string
+	omitted string
+}
+
+func on(names ...string) surface { return surface{names: names} }
+
+func omit(why string) surface { return surface{omitted: why} }
+
+// parity is every daemon method, with the CLI commands and MCP tools that
+// call it. A method one of them leaves out says why, so a gap is a choice
+// someone made rather than drift.
+var parity = []struct {
+	method   string
+	cli, mcp surface
+}{
+	{api.MethodSessionList, on("session list", "agent list"), on("session_list", "agent_list")},
+	{api.MethodSessionSwitch, omit("the picker moves a person's terminal"), omit("an agent never moves a person's terminal")},
+	{api.MethodSessionCreate, omit("sessions come from tmux, agent spawn or worktree create"), omit("agent_spawn makes an agent's session")},
+	{api.MethodSessionRemove, on("session kill"), on("session_kill")},
+	{api.MethodSessionSet, on("session set"), on("session_set")},
+	{api.MethodSessionEnrich, omit("the picker's project and pull request lookups"), omit("the picker's project and pull request lookups")},
+	{api.MethodSessionPreview, omit("the picker's preview; agent read shows an agent's screen"), omit("agent_read shows an agent's screen")},
+	{api.MethodSessionChanges, omit("web-only diff review"), omit("web-only diff review")},
+	{api.MethodSubscribe, omit("a stream for long-lived clients: the picker and other hosts' daemons"), omit("a stream for long-lived clients")},
+	{api.MethodUIConfig, omit("read directly by UI clients"), omit("read directly by UI clients")},
+	{api.MethodUIGet, omit("a client's own settings, kept for it"), omit("a client's own settings, kept for it")},
+	{api.MethodUISet, omit("a client's own settings, kept for it"), omit("a client's own settings, kept for it")},
+	{api.MethodPairCreate, on("host pair", "web"), omit("pairing a host or a browser is a person's decision")},
+	{api.MethodPairList, on("host pairings"), omit("pairing a host is a person's decision")},
+	{api.MethodPairRevoke, on("host revoke"), omit("pairing a host is a person's decision")},
+	{api.MethodSessionGit, omit("serves other hosts' daemons"), omit("serves other hosts' daemons")},
+	{api.MethodSessionCache, omit("serves other hosts' daemons"), omit("serves other hosts' daemons")},
+	{api.MethodClientRegister, omit("muxsy internal attach-client calls it for a host window"), omit("host windows only")},
+	{api.MethodClientSwitch, omit("one daemon asks another"), omit("one daemon asks another")},
+	{api.MethodSend, on("agent send"), on("agent_send")},
+	{api.MethodSendStatus, omit("agent wait --timeout 0 says where a send stands"), on("agent_send_status")},
+	{api.MethodWait, on("agent wait"), on("agent_wait")},
+	{api.MethodRead, on("agent read"), on("agent_read")},
+	{api.MethodInput, on("agent input"), omit("a person answers an agent's dialogs; agents may not (ADR 0020)")},
+	{api.MethodMark, on("agent mark"), omit("a person's triage of their inbox: an agent never marks its user's agents (ADR 0027)")},
+	{api.MethodSpawn, on("agent spawn"), on("agent_spawn")},
+	{api.MethodFork, on("agent fork"), on("agent_fork")},
+	{api.MethodAgentKinds, omit("agent spawn takes the kind; the picker offers the list"), omit("agent_spawn takes the kind and its description lists them")},
+	{api.MethodAgentModels, on("agent models"), on("agent_models")},
+	{api.MethodAgentSkills, omit("catalog for prompt completion"), omit("an agent discovers its own skills")},
+	{api.MethodAuditQuery, on("agent log"), omit("the audit log is a person's record of what agents did")},
+	{api.MethodRepoList, on("repo list"), omit("an agent names a repo by its directory")},
+	{api.MethodRepoStatus, on("repo status"), omit("reviewing a repo's .muxsy.lua is a person's job")},
+	{api.MethodRepoTrust, on("repo trust"), omit("trusting a repo's code is a person's decision")},
+	{api.MethodRepoOpen, omit("the New forms open a separate session with a checkout fallback"), omit("agents request an explicit worktree with agent_spawn")},
+	{api.MethodWorktreeList, on("worktree list"), on("worktree_list")},
+	{api.MethodWorktreeCreate, on("worktree create"), omit("agent_spawn with worktree.create makes one with its agent")},
+	{api.MethodWorktreeRemove, on("worktree remove"), on("worktree_remove")},
+	{api.MethodWorktreeMerge, on("worktree merge"), on("worktree_merge")},
+	{api.MethodWorktreeAdopt, on("worktree adopt"), omit("adopting worktrees made elsewhere is a person's housekeeping")},
+	{api.MethodWorktreePrune, on("worktree prune"), omit("pruning worktrees is a person's housekeeping")},
+	{api.MethodWorktreeSetup, omit("muxsy worktree setup, in cmd/muxsy, runs it in this terminal"), omit("setup runs in the worktree's own pane")},
+	{api.MethodWorktreeSetupDone, omit("muxsy internal worktree-setup reports it"), omit("setup runs in the worktree's own pane")},
+	{api.MethodAutomationAdd, on("automation add"), on("automation_add")},
+	{api.MethodAutomationRemove, on("automation remove"), on("automation_remove")},
+	{api.MethodAutomationSet, on("automation pause", "automation resume"), on("automation_pause", "automation_resume")},
+	{api.MethodAutomationRun, on("automation run"), on("automation_run")},
+	{api.MethodAutomationList, on("automation list"), on("automation_list")},
+	{api.MethodAutomationRuns, on("automation runs"), on("automation_runs")},
+	{api.MethodRestoreRun, on("restore"), omit("rebuilding a host's sessions is a person's decision, and an agent runs in a pane the restore would not have made")},
+	{api.MethodRestoreDiscard, on("restore"), omit("a person decides which saved layout to keep")},
+	{api.MethodHostCheck, on("doctor"), omit("checking muxsy's setup is a person's job; an agent can run muxsy doctor")},
+}
+
+func TestEveryMethodCommandAndToolIsInTheParityTable(t *testing.T) {
+	commands := make(map[string]bool)
+	for _, command := range cli.Commands {
+		commands[command.Name()] = true
+	}
+	tools := mcpTools(t)
+	covered := map[string]map[string]bool{"command": {}, "tool": {}}
+	methods := make(map[string]bool)
+	for _, row := range parity {
+		if methods[row.method] {
+			t.Errorf("%s has two rows", row.method)
+		}
+		methods[row.method] = true
+		for kind, side := range map[string]surface{"command": row.cli, "tool": row.mcp} {
+			exists := commands
+			if kind == "tool" {
+				exists = tools
+			}
+			switch {
+			case len(side.names) == 0 && side.omitted == "":
+				t.Errorf("%s names no %s and says no reason", row.method, kind)
+			case len(side.names) > 0 && side.omitted != "":
+				t.Errorf("%s names a %s and also omits one", row.method, kind)
+			}
+			for _, name := range side.names {
+				if !exists[name] {
+					t.Errorf("%s names the %s %q, which does not exist", row.method, kind, name)
+				}
+				covered[kind][name] = true
+			}
+		}
+	}
+	for _, method := range api.Methods {
+		if !methods[method] {
+			t.Errorf("the daemon method %s has no row: add one, with the command and tool that call it or why none does", method)
+		}
+	}
+	for method := range methods {
+		if !slices.Contains(api.Methods, method) {
+			t.Errorf("the row for %s names no daemon method", method)
+		}
+	}
+	for command := range commands {
+		if !covered["command"][command] {
+			t.Errorf("the command `muxsy %s` is in no row: name it beside the method it calls", command)
+		}
+	}
+	for tool := range tools {
+		if !covered["tool"][tool] {
+			t.Errorf("the MCP tool %s is in no row: name it beside the method it calls", tool)
+		}
+	}
+}
+
+// The usage text is what a person reads to find a command.
+func TestEveryCommandIsInTheUsage(t *testing.T) {
+	var text bytes.Buffer
+	usage(&text)
+	for _, command := range cli.Commands {
+		found := false
+		for line := range strings.SplitSeq(text.String(), "\n") {
+			rest, ok := strings.CutPrefix(strings.TrimSpace(line), command.Noun+" ")
+			if command.Noun == "" {
+				rest, ok = strings.TrimSpace(line), true
+			}
+			if !ok {
+				continue
+			}
+			verbs, _, _ := strings.Cut(rest, " ")
+			if slices.Contains(strings.Split(verbs, "|"), command.Verb) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("the usage does not show `muxsy %s`", command.Name())
+		}
+	}
+}
+
+// mcpTools are the MCP server's tools, by name.
+func mcpTools(t *testing.T) map[string]bool {
+	t.Helper()
+	connect := func(context.Context) (*apiclient.Client, error) { return nil, context.Canceled }
+	serverEnd, clientEnd := sdk.NewInMemoryTransports()
+	ctx := context.Background()
+	server, _ := mcp.Server(connect, "test", t.TempDir(), api.Caller{}, api.MCPControl)
+	if _, err := server.Connect(ctx, serverEnd, nil); err != nil {
+		t.Fatal(err)
+	}
+	client, err := sdk.NewClient(&sdk.Implementation{Name: "test"}, nil).Connect(ctx, clientEnd, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	listed, err := client.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := make(map[string]bool)
+	for _, tool := range listed.Tools {
+		tools[tool.Name] = true
+	}
+	return tools
+}

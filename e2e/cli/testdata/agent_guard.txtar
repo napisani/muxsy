@@ -1,0 +1,5 @@
+# The sandbox's agents are the fakes, first on PATH, never the real ones.
+exec sh -c 'for program in claude codex pi; do command -v $program; done'
+stdout '/mxe[^/]*/bin/claude$'
+stdout '/mxe[^/]*/bin/codex$'
+stdout '/mxe[^/]*/bin/pi$'

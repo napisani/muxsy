@@ -1,0 +1,207 @@
+{
+ "comment": "Read by internal/ui/picker/core's test and web/pages/sessions/sessions.test.ts: the filter and sort orders agree. Quick-jump tags, which the web page leaves out, play no part.",
+ "sessions": [
+  {
+   "host": "local",
+   "short_id": "s-a",
+   "id": "$a",
+   "name": "a",
+   "last_attached": "300",
+   "metadata": {
+    "pull_request": {
+     "found": false
+    },
+    "branch": "zeta"
+   },
+   "freshness": 0,
+   "scanned_at": "0001-01-01T00:00:00Z",
+   "windows": [
+    {
+     "id": "@a",
+     "index": 0,
+     "name": "main",
+     "active": true,
+     "panes": [
+      {
+       "id": "%1"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "host": "local",
+   "short_id": "s-b",
+   "id": "$b",
+   "name": "b",
+   "last_attached": "100",
+   "metadata": {
+    "pull_request": {
+     "found": true,
+     "number": 12
+    }
+   },
+   "freshness": 0,
+   "scanned_at": "0001-01-01T00:00:00Z",
+   "windows": [
+    {
+     "id": "@b",
+     "index": 0,
+     "name": "main",
+     "active": true,
+     "panes": [
+      {
+       "id": "%1"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "host": "local",
+   "short_id": "s-c",
+   "id": "$c",
+   "name": "c",
+   "last_attached": "200",
+   "metadata": {
+    "pull_request": {
+     "found": true,
+     "number": 7
+    },
+    "branch": "alpha"
+   },
+   "freshness": 0,
+   "scanned_at": "0001-01-01T00:00:00Z",
+   "windows": [
+    {
+     "id": "@c",
+     "index": 0,
+     "name": "main",
+     "active": true,
+     "panes": [
+      {
+       "id": "%1"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "host": "local",
+   "short_id": "s-d",
+   "id": "$d",
+   "name": "d",
+   "last_attached": "",
+   "metadata": {
+    "pull_request": {
+     "found": false
+    }
+   },
+   "freshness": 0,
+   "scanned_at": "0001-01-01T00:00:00Z",
+   "windows": [
+    {
+     "id": "@d",
+     "index": 0,
+     "name": "main",
+     "active": true,
+     "panes": [
+      {
+       "id": "%1"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "host": "supermicro",
+   "short_id": "s-db",
+   "id": "$db",
+   "name": "db",
+   "last_attached": "250",
+   "metadata": {
+    "pull_request": {
+     "found": true,
+     "number": 4127
+    }
+   },
+   "freshness": 0,
+   "scanned_at": "0001-01-01T00:00:00Z",
+   "windows": [
+    {
+     "id": "@db",
+     "index": 0,
+     "name": "main",
+     "active": true,
+     "panes": [
+      {
+       "id": "%1"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "cases": [
+  {
+   "order": "recency",
+   "query": "",
+   "want": [
+    "a",
+    "db",
+    "c",
+    "b",
+    "d"
+   ]
+  },
+  {
+   "order": "branch",
+   "query": "",
+   "want": [
+    "c",
+    "b",
+    "d",
+    "db",
+    "a"
+   ]
+  },
+  {
+   "order": "pr-number",
+   "query": "",
+   "want": [
+    "c",
+    "b",
+    "db",
+    "d",
+    "a"
+   ]
+  },
+  {
+   "order": "recency",
+   "query": "SUPER",
+   "want": [
+    "db"
+   ]
+  },
+  {
+   "order": "recency",
+   "query": "41",
+   "want": [
+    "db"
+   ]
+  },
+  {
+   "order": "recency",
+   "query": "d",
+   "want": [
+    "db",
+    "d"
+   ]
+  },
+  {
+   "order": "recency",
+   "query": "local",
+   "want": []
+  }
+ ]
+}

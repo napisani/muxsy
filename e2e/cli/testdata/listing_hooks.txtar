@@ -1,0 +1,21 @@
+# init.lua hides sessions from the list, which --all still shows, and can
+# refuse a removal with its reason.
+cp init.lua $MUXSY_CONFIG
+exec tmux new-session -d -s main -x 120 -y 40
+exec tmux new-session -d -s _popup_x -x 120 -y 40
+exec tmux new-session -d -s keep -x 120 -y 40
+exec muxsy session list
+stdout '^main$'
+! stdout _popup_x
+exec muxsy session list --all
+stdout '^_popup_x$'
+
+! exec muxsy session kill keep
+stderr 'kept by init.lua'
+exec tmux has-session -t =keep
+
+-- init.lua --
+on("session.listing", function(ev) return ev.session.name:sub(1, 7) ~= "_popup_" end)
+on("session.removing", function(ev)
+  if ev.session.name == "keep" then return false, "kept by init.lua" end
+end, { mode = "blocking" })

@@ -1,0 +1,130 @@
+package daemon
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/napisani/muxsy/api"
+	"github.com/napisani/muxsy/internal/agents"
+	"github.com/napisani/muxsy/internal/mux"
+	"github.com/napisani/muxsy/internal/restore"
+)
+
+// layoutSettle is how long a layout stands still before it is saved.
+const layoutSettle = 3 * time.Second
+
+// keepLayout saves the layout the multiplexer has now, unless this daemon
+// saves none or the multiplexer has no boot id to tell its runs apart.
+func (s *Server) keepLayout() {
+	if s.layouts == nil {
+		return
+	}
+	booted, err := mux.BootIDOf(s.deps.Backend)
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
+	defer cancel()
+	takenAt := time.Now()
+	boot, err := booted.BootID(ctx)
+	if err != nil {
+		s.deps.Logger.Warn("daemon.layout", "err", err.Error())
+		return
+	}
+	read, err := s.deps.Backend.Snapshot(ctx)
+	if err != nil {
+		s.deps.Logger.Warn("daemon.layout", "err", err.Error())
+		return
+	}
+	read.Sessions = slices.DeleteFunc(read.Sessions, func(session mux.Session) bool {
+		return strings.HasPrefix(session.Name, OwnPrefix)
+	})
+	stored, err := s.deps.Sessions.mine(ctx)
+	if err != nil {
+		s.deps.Logger.Warn("daemon.layout", "err", err.Error())
+		return
+	}
+	settings := func(id mux.SessionID) restore.Settings {
+		kept := stored[id]
+		return restore.Settings{Category: kept.Category, RemoveBlocked: kept.RemoveBlocked}
+	}
+	agentIn := func(pane mux.PaneID) *restore.SavedAgent {
+		if s.deps.Agents == nil {
+			return nil
+		}
+		agent, ok := s.deps.Agents.OnPane(pane)
+		if !ok || agent.State == agents.Exited {
+			return nil
+		}
+		return &restore.SavedAgent{Kind: agent.Kind, Conversation: agent.Session, Transcript: agent.Transcript}
+	}
+	if err := s.layouts.Keep(ctx, restore.Capture(read, boot, takenAt, settings, agentIn)); err != nil {
+		s.deps.Logger.Warn("daemon.layout", "err", err.Error())
+	}
+}
+
+// restoreDeps is what a restore of this host's sessions works with.
+func (s *Server) restoreDeps() restore.Deps {
+	deps := restore.Deps{
+		Backend: s.deps.Backend, Snapshots: s.deps.Layouts, Agents: s.deps.AgentPrograms,
+		Programs: s.deps.RestorePrograms, Settle: s.settleSession, Logger: s.deps.Logger,
+	}
+	// A nil *spawn.Spawner in the interface would not compare equal to nil.
+	if s.deps.Spawner != nil && s.canLaunch() {
+		deps.Launcher = s.deps.Spawner
+	}
+	return deps
+}
+
+// settleSession gives the session made for a saved one its settings.
+func (s *Server) settleSession(ctx context.Context, id mux.SessionID, saved restore.SavedSession) error {
+	// Loading mints the session's short id, which its settings are kept under.
+	if _, err := s.deps.Snapshots.Load(); err != nil {
+		return err
+	}
+	short, ok, err := s.deps.Sessions.shortOf(ctx, id)
+	if err != nil || !ok {
+		return err
+	}
+	for setting, value := range map[Setting]string{SettingCategory: saved.Category, SettingRemoveBlocked: saved.RemoveBlocked} {
+		if value == "" {
+			continue
+		}
+		if err := s.deps.Sessions.Set(ctx, short, setting, value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Server) noRestoreSnapshots() error {
+	if s.hello.Multiplexer == "rex" {
+		return &api.Error{Code: api.CodeUnsupported, Message: "Rex restores its own sessions"}
+	}
+	return &api.Error{Code: api.CodeDisabled, Message: "restore snapshots are disabled on this host"}
+}
+
+func (s *Server) restoreRun(ctx context.Context, params api.RestoreRunParams) (api.RestoreReport, error) {
+	if s.deps.Layouts == nil {
+		return api.RestoreReport{}, s.noRestoreSnapshots()
+	}
+	// Two restores at once would each make a session the other skips.
+	s.restoring.Lock()
+	defer s.restoring.Unlock()
+	// A restart the next refresh has not seen yet has not pinned its layout.
+	s.keepLayout()
+	report, err := s.restoreDeps().Run(ctx, params.DryRun)
+	if err != nil {
+		return api.RestoreReport{}, err
+	}
+	return wireRestoreReport(report), nil
+}
+
+func (s *Server) restoreDiscard(ctx context.Context, _ api.RestoreDiscardParams) error {
+	if s.deps.Layouts == nil {
+		return s.noRestoreSnapshots()
+	}
+	return s.deps.Layouts.Discard(ctx)
+}

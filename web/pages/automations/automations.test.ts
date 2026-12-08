@@ -1,0 +1,41 @@
+import { describe, expect, it } from "vitest";
+import type { Automation } from "../../api/contracts.ts";
+import { creatorText, does, lastText, matches, nextText, stateLabel, targetText, trigger } from "./automations.ts";
+
+const now = Date.parse("2026-12-02T12:00:00Z");
+
+function automation(fields: Partial<Automation>): Automation {
+  return {
+    address: "mbp/review", host: "mbp", name: "review", source: "runtime", creator: { kind: "person" },
+    missed: "skip", cap: 6, timeout: "60s", ...fields,
+  };
+}
+
+describe("an automation in words", () => {
+  it("says when it runs and what it does, as the picker does", () => {
+    expect(trigger(automation({ event: { on: "agent.settled", session: "impl", outcome: "ok" } }))).toBe("on agent.settled impl ok");
+    expect(trigger(automation({ schedule: { daily: "09:00", weekdays: ["mon", "fri"] } }))).toBe("daily 09:00 mon,fri");
+    expect(trigger(automation({ schedule: { every: "30m", weekdays: [] } }))).toBe("every 30m");
+    expect(does(automation({ run: "function" }))).toBe("runs its init.lua program");
+    expect(does(automation({ target: { new: "triage" } }))).toBe("prompts a new triage");
+    expect(targetText(automation({ target: { session: "review", kind: "claude" } }))).toBe("session review · agent claude");
+  });
+
+  it("says where it stands, when it next runs and how it last ran", () => {
+    const run = { id: "r1", trigger: "schedule", started: "2026-12-02T11:00:00Z", ended: "2026-12-02T11:01:00Z", outcome: "done", calls: [] };
+    expect(stateLabel(automation({ pause: "user" }))).toBe("⏸ paused");
+    expect(stateLabel(automation({ last_run: { ...run, ended: undefined } }))).toBe("⟳ running");
+    expect(nextText(automation({ next_due: "2026-12-02T12:30:00Z" }), now)).toBe("in 30m");
+    expect(nextText(automation({ next_due: "2026-12-02T12:30:00Z", pause: "user" }), now)).toBe("—");
+    expect(lastText(run, now)).toBe("✓ done 1h ago");
+    expect(lastText(undefined, now)).toBe("never");
+    expect(lastText({ ...run, started: "2026-12-02T11:59:40Z" }, now)).toBe("✓ done just now");
+  });
+
+  it("names who made it and filters by address, trigger or deed", () => {
+    expect(creatorText(automation({ source: "config" }))).toBe("init.lua on mbp");
+    expect(creatorText(automation({ creator: { kind: "agent", agent: "a3", agent_kind: "claude", session: "impl" } }))).toBe("agent a3 (claude) in impl");
+    expect(matches(automation({ schedule: { every: "30m", weekdays: [] } }), "30M")).toBe(true);
+    expect(matches(automation({}), "deploy")).toBe(false);
+  });
+});

@@ -1,0 +1,235 @@
+package daemon
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/napisani/muxsy/api"
+	"github.com/napisani/muxsy/internal/host"
+	"github.com/napisani/muxsy/internal/metadata"
+	"github.com/napisani/muxsy/internal/mux"
+	"github.com/napisani/muxsy/internal/snapshot"
+	"github.com/napisani/muxsy/internal/store"
+)
+
+// Setting names a per-session setting `muxsy session set` changes.
+type Setting string
+
+const (
+	SettingCategory      Setting = api.SettingCategory
+	SettingAlert         Setting = api.SettingAlert
+	SettingRemoveBlocked Setting = api.SettingRemoveBlocked
+)
+
+// Sessions keeps what the daemon knows about its multiplexer's sessions in
+// the Store: the short id it minted for each, and each one's settings.
+type Sessions struct {
+	store    store.Sessions
+	instance mux.InstanceID
+	// categories is the categories list from init.lua.
+	categories func() []string
+
+	// reading orders reads with the ids they reconcile: an older read applied
+	// after a newer one would forget a session that just appeared.
+	reading sync.Mutex
+}
+
+func NewSessions(stored store.Sessions, instance mux.InstanceID, categories func() []string) *Sessions {
+	return &Sessions{store: stored, instance: instance, categories: categories}
+}
+
+// Source reads source's multiplexer and attaches each session's short id and
+// settings, as the snapshot interprets them.
+//
+// CONTRACT: a decorator of snapshot.Source, which its callers hold.
+func (s *Sessions) Source(source snapshot.TopologySource) snapshot.Source {
+	return storedSource{source: source, sessions: s}
+}
+
+type storedSource struct {
+	source   snapshot.TopologySource
+	sessions *Sessions
+}
+
+// OwnPrefix starts the names of the sessions the daemon makes for itself,
+// which no list shows.
+const OwnPrefix = "_muxsy_"
+
+func (r storedSource) Read() (snapshot.Reading, error) {
+	r.sessions.reading.Lock()
+	defer r.sessions.reading.Unlock()
+	topology, err := r.source.Topology()
+	if err != nil {
+		return snapshot.Reading{}, err
+	}
+	topology.Sessions = slices.DeleteFunc(topology.Sessions, func(session mux.Session) bool {
+		return strings.HasPrefix(session.Name, OwnPrefix)
+	})
+	ctx, cancel := storeContext()
+	defer cancel()
+	live := make(map[mux.SessionID]string, len(topology.Sessions))
+	for _, session := range topology.Sessions {
+		live[session.ID] = session.Created
+	}
+	ids, err := r.sessions.store.Reconcile(ctx, r.sessions.instance, live)
+	if err != nil {
+		return snapshot.Reading{}, err
+	}
+	all, err := r.sessions.store.List(ctx)
+	if err != nil {
+		return snapshot.Reading{}, err
+	}
+	stored := make(map[string]store.Session, len(all))
+	for _, session := range all {
+		stored[session.ShortID] = session
+	}
+	settings := make(map[mux.SessionID]snapshot.Settings, len(topology.Sessions))
+	for _, session := range topology.Sessions {
+		short := ids[session.ID]
+		kept := stored[short]
+		settings[session.ID] = snapshot.Settings{
+			ShortID: short, Category: kept.Category, Alert: kept.Alert,
+			Project: kept.Project, PullRequest: kept.PullRequest,
+		}
+	}
+	return snapshot.Reading{Topology: topology, Settings: settings, Categories: r.sessions.categories()}, nil
+}
+
+// Resolve finds the Session address names in current: `id`, `name`, or
+// either after this host's name or `local/`. An id is matched before a name;
+// any other prefix is part of a name, since names may contain "/".
+func (s *Sessions) Resolve(address string, current snapshot.Snapshot, self host.Name) (snapshot.Session, error) {
+	key := address
+	if prefix, rest, ok := strings.Cut(address, "/"); ok && (host.Name(prefix) == host.Local || host.Name(prefix) == self) {
+		key = rest
+	}
+	var named []snapshot.Session
+	for _, session := range current.All {
+		if session.Host != host.Local {
+			continue
+		}
+		if session.ShortID == key {
+			return session, nil
+		}
+		if session.Name == key {
+			named = append(named, session)
+		}
+	}
+	switch len(named) {
+	case 0:
+		return snapshot.Session{}, &api.Error{Code: api.CodeNoSession, Message: fmt.Sprintf("no session %q", address)}
+	case 1:
+		return named[0], nil
+	}
+	ids := make([]string, len(named))
+	for index, session := range named {
+		ids[index] = session.ShortID
+	}
+	return snapshot.Session{}, &api.Error{Code: api.CodeAmbiguous, Message: fmt.Sprintf("%q names %d sessions (%s); use an id", address, len(named), strings.Join(ids, ", "))}
+}
+
+// Set changes one setting of the session with short id; an empty value
+// clears it.
+func (s *Sessions) Set(ctx context.Context, short string, setting Setting, value string) error {
+	var field store.SessionField
+	switch setting {
+	case SettingCategory:
+		field = store.SessionCategory
+	case SettingAlert:
+		field = store.SessionAlert
+	case SettingRemoveBlocked:
+		field = store.SessionRemoveBlocked
+	default:
+		return fmt.Errorf("unknown setting %q; use category, alert or remove-blocked", setting)
+	}
+	if err := s.store.Set(ctx, short, field, value); err != nil {
+		return noSession(short, err)
+	}
+	return nil
+}
+
+// noSession names the session a store call found gone.
+func noSession(short string, err error) error {
+	if errors.Is(err, store.ErrNotFound) {
+		return fmt.Errorf("no session %q", short)
+	}
+	return err
+}
+
+// Cached is a lookup's answer kept for the session with short id; a session
+// the store does not know has none.
+func (s *Sessions) Cached(ctx context.Context, short string, key metadata.Key) (string, error) {
+	session, _, err := s.store.Get(ctx, short)
+	if key == metadata.ProjectKey {
+		return session.Project, err
+	}
+	return session.PullRequest, err
+}
+
+// Cache keeps a lookup's answer for the session with short id.
+func (s *Sessions) Cache(ctx context.Context, short string, key metadata.Key, value string) error {
+	var field store.SessionField
+	switch key {
+	case metadata.ProjectKey:
+		field = store.SessionProject
+	case metadata.PRKey:
+		field = store.SessionPullRequest
+	default:
+		return fmt.Errorf("cannot cache %q", key)
+	}
+	return noSession(short, s.store.Set(ctx, short, field, value))
+}
+
+// clearAlert clears the alert of the session with multiplexer id, if the
+// store knows it.
+func (s *Sessions) clearAlert(ctx context.Context, id mux.SessionID) error {
+	short, ok, err := s.shortOf(ctx, id)
+	if err != nil || !ok {
+		return err
+	}
+	return s.Set(ctx, short, SettingAlert, "")
+}
+
+func (s *Sessions) shortOf(ctx context.Context, id mux.SessionID) (string, bool, error) {
+	return s.store.ShortID(ctx, s.instance, id)
+}
+
+// RemovalBlocked is the reason stored to refuse the removal of the session
+// with multiplexer id, empty when it may go.
+func (s *Sessions) RemovalBlocked(ctx context.Context, id mux.SessionID) (string, error) {
+	short, ok, err := s.shortOf(ctx, id)
+	if err != nil || !ok {
+		return "", err
+	}
+	session, _, err := s.store.Get(ctx, short)
+	return session.RemoveBlocked, err
+}
+
+// mine are the stored sessions of this daemon's multiplexer, by their
+// multiplexer id.
+func (s *Sessions) mine(ctx context.Context) (map[mux.SessionID]store.Session, error) {
+	all, err := s.store.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	found := make(map[mux.SessionID]store.Session, len(all))
+	for _, session := range all {
+		if session.Instance == s.instance {
+			found[session.MuxID] = session
+		}
+	}
+	return found, nil
+}
+
+// storeTimeout bounds a call to the store made where no request gives it a
+// context: reading the multiplexer, or a hook of another package's.
+const storeTimeout = 10 * time.Second
+
+func storeContext() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), storeTimeout)
+}

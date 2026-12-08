@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Muxsy session board</title>
+  <link rel="stylesheet" href="board.css">
+  <script type="module" src="board.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1 id="title">Session board</h1>
+      <p id="status" role="status">Connecting to Muxsy…</p>
+    </header>
+    <form id="pair" hidden>
+      <label for="code">Pairing code</label>
+      <input id="code" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+      <button>Pair</button>
+    </form>
+    <ul id="sessions" aria-label="Sessions"></ul>
+  </main>
+</body>
+</html>

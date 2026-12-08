@@ -1,0 +1,135 @@
+/* A page-sized form: one column of labelled fields, readable on a phone. */
+.page {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 20px var(--gutter) 40px;
+}
+
+.page h1 {
+  color: var(--color-text-strong);
+  font-size: var(--text-xl);
+  font-weight: 600;
+}
+
+.lead {
+  margin-top: 4px;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 20px;
+}
+
+.field {
+  display: flex;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field > span,
+.field > label,
+.field > legend {
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.field small {
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+}
+
+.field input,
+.field select,
+.field textarea {
+  min-height: var(--touch);
+  padding: 8px 10px;
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-well);
+  color: var(--color-text-strong);
+  font: inherit;
+  font-size: var(--text-md);
+}
+
+.field textarea {
+  min-height: 120px;
+  resize: vertical;
+}
+
+.field input:focus-visible,
+.field select:focus-visible,
+.field textarea:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.choice label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--touch);
+  padding: 0 12px;
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+}
+
+.choice label:has(input:checked) {
+  border-color: var(--color-ask-edge);
+  background: var(--color-ask-tint);
+  color: var(--color-primary);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.submit {
+  min-height: var(--touch);
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-weight: 700;
+}
+
+.submit:disabled {
+  border: 1px solid var(--color-rule-strong);
+  background: none;
+  color: var(--color-text-faint);
+}
+
+.cancel {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.note {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.problem {
+  color: var(--color-danger);
+  font-size: var(--text-sm);
+}

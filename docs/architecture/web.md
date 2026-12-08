@@ -1,0 +1,229 @@
+# The web page
+
+`web/` is muxsy's browser client: the inbox and sessions of every host, built
+mobile first ([ADR 0029](../adr/0029-the-browser-client-is-served-by-the-daemon-and-pairs-like-a-host.md)).
+Vite builds it into `internal/webui/dist`, which the binary embeds and the
+daemon serves on its network listener. Its conventions are in
+[`web/AGENTS.md`](../../web/AGENTS.md); its look is in `PRODUCT.md` and the
+surface brief under `.impeccable/`.
+
+## Reaching the daemon
+
+Browser admission is opt-in with `capabilities.web = true`. It neither
+needs nor enables inbound federation. Browser and peer credentials have
+different purposes even when they share the listener. The separate
+`web.default_web_ui = true` setting mounts the embedded build at `/`. Client layout
+and preferences are not daemon policy.
+
+```mermaid
+sequenceDiagram
+  participant CLI as muxsy web
+  participant D as daemon
+  participant B as browser
+  CLI->>D: pair.create {label: browser}
+  CLI-->>B: http://ADDRESS/#pair=CODE
+  B->>D: GET / (the page)
+  B->>D: POST /v1/pair {code}
+  D-->>B: {id, token}, kept in localStorage
+  B->>D: POST /v1/ticket, Bearer token
+  D-->>B: {ticket}
+  B->>D: GET /v1/rpc?ticket=T&protocol=3.21 (WebSocket)
+  B->>D: ui.config web, ui.get web, events.subscribe
+  D-->>B: the list, then events.event notifications
+```
+
+- `api/client.ts` is the React-free browser module used by the bundled page
+  and the static session board. `BrowserClient` owns pairing, ticket exchange,
+  subscription replay and bounded reconnects. The transport parses incoming
+  messages with `contracts.ts` and applies events with `mirror.ts` as
+  `apiclient.Mirror` does. `DaemonStore` is the bundled page's adapter: it reads
+  preferences, updates the React snapshot and reloads the page after an upgrade.
+- A reconnect to a daemon of another version reloads the page: the page is
+  built into the daemon, so an upgraded daemon serves a newer one.
+- A refused ticket forgets the token and shows the pairing page. A socket that
+  does not open, or a call not answered, within its deadline closes the
+  socket. The client also probes the open socket every 30 seconds with a
+  read-only call. If the probe has no reply within five seconds, the client
+  reconnects without waiting for the old socket's close handshake.
+- `muxsy web` prints a link, with a QR code, for each way to reach the
+  computer: its `.local` name on the local network when that resolves to one
+  of its addresses, its Tailscale name from a reverse lookup on a tailnet, each
+  else the address, and loopback. Each link carries its own code, since a code
+  pairs once and a browser pairs per name. The page is plain HTTP, so the local
+  network's link says the code and token cross it unencrypted.
+
+## Hosting other bundles
+
+[ADR 0034](../adr/0034-the-daemon-hosts-trusted-browser-builds-at-named-paths.md)
+adds named static builds from `web.apps`. Muxsy mounts a build at
+`/ui/<name>/` and serves its `index.html` for client-side routes. The build
+owns its asset prefix and router base. Set both in the build or app;
+the content security policy blocks HTML `<base>` elements and permits only
+same-origin external scripts. A mount does not change `/v1/` or its
+authentication. The daemon reports each mount's name and entry path in
+`Hello.web_apps`; `muxsy web <name>` adds `#pair=CODE` to that entry path.
+
+A custom app reads that fragment and exchanges the code at `POST /v1/pair`,
+then clears it from the address. Use the token for `POST /v1/ticket` with
+`Authorization: Bearer TOKEN`, then open `/v1/rpc` with the ticket and
+protocol query parameters. See the [wire contract](../api.md).
+Builds share a browser origin and trust level, including access to
+origin-wide storage. An app can read its configuration with `ui.config`
+using its own client ID. Muxsy serves only files in each build's directory,
+not files outside it reached through a symlink. The [client quickstart](../client-quickstart.md)
+walks through mounting and pairing a runnable example that uses no bundled UI code.
+
+## Live terminals
+
+Where the hello says `terminals`, the Terminal view of one of this host's
+agents, and a session's screen where no agent runs, are the pane live
+([ADR 0030](../adr/0030-a-browser-streams-its-own-hosts-panes-live.md)): an
+xterm.js terminal (`components/Terminal/`) in a chunk of its own that loads
+when one opens, fed by `api/terminal.ts`, which opens `/v1/terminal` with a
+ticket and opens it again when it drops. Another host's panes stay polled.
+The pane is drawn at its own size with the font scaled to fit, from 13px down
+to 7px, then scrolling sideways, and pinned to its end until the person scrolls
+up. Keys go to the pane only once the person clicks or taps the terminal, or
+presses Type, which focuses it within the tap so a phone opens its keyboard.
+While they type, the pane is fitted to the panel at 13px (12px on a phone) and
+fitted again when the panel resizes; stopping, or leaving, gives the size back.
+A phone then gets Esc, Tab, a sticky Ctrl and arrows that follow the program's cursor
+key mode. The terminal swallows the queries a program asks its terminal, whose
+answers the pane's own terminal gives. Its styles are inline elements, so the
+page's policy allows inline styles; scripts stay its own.
+
+## What it ports from the picker
+
+The page decides how facts look, as every client does, with the picker's rules
+so the two agree: the inbox's sections and order (`pages/inbox/inbox.ts`, from
+`present.Inbox`), an agent's state in words and the session showing its pane
+(`model/present.ts`), the category tabs, filter and sort orders
+(`pages/sessions/sessions.ts`, from the picker's core), and a screen's colors,
+of which only SGR is drawn (`model/screen.ts`, as `present.Colors`). The
+inbox order, the filter and sort orders, the mirror, agents' state icons and
+the inbox marks are each tested on one fixture both clients read:
+`internal/ui/present/testdata/inbox.json`,
+`internal/ui/picker/core/testdata/order.json`,
+`api/apiclient/testdata/mirror.json`, `internal/ui/present/testdata/icons.json`,
+`internal/ui/picker/core/testdata/marks.json`,
+`internal/ui/present/testdata/windows.json` (windows and programs named for
+their agent) and `internal/ui/picker/core/testdata/createform.json` (the new
+session form's fields, default names and requests). Change a rule on both sides together. It leaves out quick-jump tags.
+
+## Layout
+
+Rows of two lines, led by each agent's state as the picker draws it
+(`stateIcon`, `statusIcons`: 🤖 working, ✋ approval, 💬 a question, ⏸
+blocked, ✅ ⏹ ❌ how its turn ended, ❔ unconfirmed), from
+`internal/ui/present/testdata/icons.json`, which both clients read. An open
+agent offers the inbox's marks (`model/marks.ts`, from `core.MarkAgent`):
+seen while unread, settle, snooze for an hour and pin, each undoing itself.
+An open session offers remove, after a confirm, its category, a refresh of its
+project and pull request, and restoring its host's sessions; Sessions unfolds
+every session's windows at once. Sessions' New opens the picker's create form
+(`#/new`, rules in `pages/new/createForm.ts` from `core.CreateForm`), with a
+single Name for the session or worktree. An open agent's Fork… opens its fork
+form (`#/fork/<agent>`); each form opens the session it
+made once the list holds it (`useOpenWhenListed`). Automations (`#/automations`)
+is the picker's automations screen: every host's automations with a filter,
+each one's definition or latest runs, and pause, resume, run now and remove,
+read again on each `automation.changed` event. The Text view's reply box sends on Enter, and
+Shift and Enter starts a new line, as pi's editor does. New, Fork, and Reply
+share `PromptInput`. `/` at the caret looks up the selected agent's skills
+on the target host; Tab or tapping a suggestion replaces only that token.
+A waiting agent's answer box uses the same input without completion.
+The fragment names the view and what is
+open in it, each part one encoded segment (`#/inbox/supermicro%2Fa3`,
+`#/sessions/local%2Fs4/%4012` for a session's window), so back closes it.
+Sessions is a tree: a disclosure leads a session's row and folds its windows,
+each of which opens on its own agent or screen; the category tabs, filter and
+sort stick to the top while the rows scroll. Names are drawn without the
+private-use characters only a Nerd Font has (`displayName`). A row's second line says
+where the session is (another host, its project and branch) and what its
+agents do, with `stateWord`'s "unconfirmed" for one not heard from since the
+daemon restarted; the open agent spells that out. A session whose host is
+offline says when it was last seen. The header lists every host's link by
+name on a wide screen and as "1 of 3 hosts online" that opens the list on a
+narrow one; a down host's dot is hollow and the host says "offline".
+The Inbox follows the [responsive web guidelines](responsive-web.md). Below
+56rem it shows the list or the routed agent detail full screen, with **Back
+to Inbox**. From 56rem it puts a 17rem list beside the detail; from 75rem the
+list widens with the window. The same toolbar and detail stay mounted across
+these widths. The Inbox restores list scroll and focus when returning from
+compact detail. Sessions and Automations still use `Split`: side by side
+from 768px and a `Sheet` on narrower screens. The app's tabs move from the
+bottom into the header at 768px and hide during full-screen Inbox detail.
+
+## An open agent
+
+The Inbox-wide Text/Terminal switch uses `inbox_view` (Text by default),
+separate from Sessions' `view` (Terminal by default). The modes are mutually
+exclusive in both views. Text renders the last reply as markdown
+(`agent.read` with `last_reply`, every 2 s), shows a waiting question as
+plain text, and keeps the composer below the output scroller. Terminal
+streams the pane when the host supports it or polls a colored screen; it
+mounts neither the text output nor the composer.
+
+Both modes start at the bottom. Scrolling up pauses following; **Jump to
+latest** returns to the bottom and resumes it. In Text, an answer goes
+through `agent.input` against the hash of the screen the question came from.
+Enter follows only if it still waits, since typing a menu's number can
+answer by itself. A changed screen is refused. If it no longer waits, the
+message goes through `agent.send` as usual.
+
+## Changes
+
+An agent or pane's **Changes** link opens a web-only review at
+`#/changes/<session>/<pane>`. The owning daemon resolves the pane directory
+and reads its Git checkout against `HEAD`. The browser never supplies a
+filesystem path. Refresh rereads staged, unstaged and non-ignored untracked
+changes; it does not write the checkout or run diff drivers or clean filters.
+
+A phone alternates between the changed-file tree and one unified diff. A
+wider pane keeps the tree beside the diff; desktop can show split code or
+set the agent's last reply alongside a unified diff. Select a file or use
+Previous/Next to move through the filtered list. Viewed marks are stored in
+this browser by host, checkout, and patch fingerprint. Content search runs
+on the owning daemon. Large reviews keep their file lists and load deferred
+patches when selected. Changed token and Hide viewed only check patches
+already included in the list response; they don't scan deferred diffs.
+
+## Annotations
+
+In Text, selecting any part of the rendered reply offers **Annotate** beside
+the selection. The waiting-question preview is not part of the reply.
+In Changes for an agent's pane, either gutter opens the same annotation
+editor. A range stays on one side of one diff hunk. On narrow screens the
+editor is a bottom sheet and the draft opens above the composer. With room,
+the draft sits beside the source.
+
+Text and diff annotations and the message compose one draft per agent in the
+current browser tab. The draft survives navigation and Text/Terminal
+switches and re-pairing in the same tab, but not reloads. Terminal has no
+annotation UI. A source link
+shows the selected text or diff lines again if they still match; the draft
+keeps the original excerpt if they don't.
+
+Send appends the excerpts and annotations to one ordinary `agent.send`
+message. No change is sent before Send, and a failure keeps the draft.
+Text answers still go through the existing answer flow without attachments.
+Changes doesn't offer an answer box or send annotations while the agent
+waits for an answer.
+
+## Local UI preview
+
+`make web-mock` starts Vite at `http://127.0.0.1:5174` with hot reload.
+Mock mode disables the daemon proxy and supplies the React app with the
+in-memory store in `web/preview/`. It seeds Inbox, Sessions and Automations,
+including automation definitions and run history. The Checkout accessibility
+session also has sample Changes. The preview simulates marks and
+messages, and uses terminal snapshots rather than streams. Automation
+controls do not run or change anything in the preview. Reload to reset.
+The production bundle does not import the mock store.
+
+## Tests
+
+Pure rules are unit tests beside them (`npm test`). What a person does on the
+page is tested end to end in `e2e/web`, in Playwright's Chromium against a
+real daemon, tmux server and fake agents
+([testing](testing.md)); a behaviour the picker shares is tested on both.

@@ -1,0 +1,428 @@
+package picker
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+
+	"github.com/napisani/muxsy/api"
+	"github.com/napisani/muxsy/internal/ui/picker/core"
+	"github.com/napisani/muxsy/internal/ui/picker/icons"
+	"github.com/napisani/muxsy/internal/ui/present"
+)
+
+// inboxScreen is the inbox's state, kept apart from the sessions' so
+// switching back finds both as they were.
+type inboxScreen struct {
+	shown bool
+	// selected is the selected agent's address and cursor its place among the
+	// rows listed; offset is the first line drawn.
+	selected string
+	cursor   int
+	offset   int
+	// hidden lists the snoozed and settled agents, which the inbox folds.
+	hidden bool
+}
+
+// inboxLine is one line of the inbox's list: a group's heading or a note
+// (row is -1), or the row'th agent.
+type inboxLine struct {
+	text string
+	row  int
+}
+
+// openInbox shows the inbox, or the sessions again.
+func (m Model) openInbox() (Model, tea.Cmd) {
+	m.core.ShowScreen(core.ScreenInbox)
+	m.previewScroll = 0
+	m.say("", footerNormal)
+	m.previewLoop++
+	if m.core.Screen() != core.ScreenInbox {
+		m.clampViewport()
+		return m, tea.Batch(m.loadPreview(), m.lookupSelected(), m.tickIfPreview())
+	}
+	m.reconcileInbox()
+	return m, tea.Batch(m.loadPreview(), m.tickIfPreview())
+}
+
+// tickIfPreview starts the preview's refresh when it is shown.
+func (m Model) tickIfPreview() tea.Cmd {
+	if !m.core.PreviewShown() {
+		return nil
+	}
+	return m.tickPreview()
+}
+
+// inboxRows are the agents listed: all but the snoozed and settled ones,
+// unless they are asked for.
+func (m Model) inboxRows() []present.InboxRow {
+	all := m.core.Inbox()
+	if m.inbox.hidden {
+		return all
+	}
+	rows := make([]present.InboxRow, 0, len(all))
+	for _, row := range all {
+		if row.Section != api.AttentionSnoozed && row.Section != api.AttentionSettled {
+			rows = append(rows, row)
+		}
+	}
+	return rows
+}
+
+// inboxFolded counts the snoozed and settled agents the inbox folds.
+func (m Model) inboxFolded() int {
+	if m.inbox.hidden {
+		return 0
+	}
+	return len(m.core.Inbox()) - len(m.inboxRows())
+}
+
+func (m Model) selectedInboxRow() (present.InboxRow, bool) {
+	rows := m.inboxRows()
+	if len(rows) == 0 {
+		return present.InboxRow{}, false
+	}
+	return rows[min(max(m.inbox.cursor, 0), len(rows)-1)], true
+}
+
+// inboxEntry is the Entry of the selected agent, which the preview, a reply
+// and an answer work on.
+func (m Model) inboxEntry() (core.Entry, bool) {
+	row, ok := m.selectedInboxRow()
+	if !ok {
+		return core.Entry{}, false
+	}
+	return core.InboxEntry(row)
+}
+
+// reconcileInbox keeps the selection on the same agent as the list changes,
+// else on the row under the cursor.
+func (m *Model) reconcileInbox() {
+	rows := m.inboxRows()
+	if len(rows) == 0 {
+		m.inbox.selected, m.inbox.cursor, m.inbox.offset = "", 0, 0
+		return
+	}
+	for index, row := range rows {
+		if core.InboxAddress(row) == m.inbox.selected {
+			m.inbox.cursor = index
+			m.clampInbox()
+			return
+		}
+	}
+	m.inbox.cursor = min(max(m.inbox.cursor, 0), len(rows)-1)
+	m.inbox.selected = core.InboxAddress(rows[m.inbox.cursor])
+	m.clampInbox()
+}
+
+func (m *Model) moveInbox(to int) {
+	rows := m.inboxRows()
+	if len(rows) == 0 {
+		return
+	}
+	m.inbox.cursor = min(max(to, 0), len(rows)-1)
+	m.inbox.selected = core.InboxAddress(rows[m.inbox.cursor])
+	m.previewScroll = 0
+	m.clampInbox()
+}
+
+// inboxLines are the list's lines: each group under its heading, then a note
+// of how many agents are folded.
+func (m Model) inboxLines(rows []present.InboxRow) []inboxLine {
+	var lines []inboxLine
+	counts := map[api.AttentionStatus]int{}
+	for _, row := range rows {
+		counts[row.Section]++
+	}
+	if len(rows) == 0 {
+		lines = append(lines, inboxLine{text: "Nothing needs you", row: -1})
+	}
+	var section api.AttentionStatus
+	for index, row := range rows {
+		if index == 0 || row.Section != section {
+			section = row.Section
+			lines = append(lines, inboxLine{text: fmt.Sprintf("%s (%d)", inboxTitles[section], counts[section]), row: -1})
+		}
+		lines = append(lines, inboxLine{row: index})
+	}
+	if folded := m.inboxFolded(); folded > 0 {
+		lines = append(lines, inboxLine{text: fmt.Sprintf("%d snoozed or settled folded away", folded), row: -1})
+	}
+	return lines
+}
+
+// inboxTitles name the groups.
+var inboxTitles = map[api.AttentionStatus]string{
+	api.AttentionNeedsYou: "NEEDS YOU", api.AttentionUnread: "UNREAD", api.AttentionWorking: "WORKING",
+	api.AttentionIdle: "IDLE", api.AttentionSnoozed: "SNOOZED", api.AttentionSettled: "SETTLED",
+}
+
+// clampInbox scrolls the list to show the selected agent, and the heading
+// above it when it is the group's first.
+func (m *Model) clampInbox() {
+	lines := m.inboxLines(m.inboxRows())
+	page, _ := m.layout(len(lines))
+	at := 0
+	for index, line := range lines {
+		if line.row == m.inbox.cursor {
+			at = index
+		}
+	}
+	want := at
+	if want > 0 && lines[want-1].row < 0 {
+		want--
+	}
+	if want < m.inbox.offset {
+		m.inbox.offset = want
+	}
+	if at >= m.inbox.offset+page {
+		m.inbox.offset = at - page + 1
+	}
+	m.inbox.offset = min(max(m.inbox.offset, 0), max(len(lines)-page, 0))
+}
+
+// updateInbox handles a key of the inbox.
+func (m Model) updateInbox(msg tea.KeyPressMsg) (Model, tea.Cmd) {
+	action, bound := m.keymap.Lookup(core.ModeInbox, msg.String())
+	if key, merged := escaped(msg); merged && !bound {
+		return m.updateInbox(key)
+	}
+	if !bound || m.core.Blocked(action) {
+		return m, nil
+	}
+	row, selected := m.selectedInboxRow()
+	switch action {
+	case core.SelectionUp:
+		m.moveInbox(m.inbox.cursor - 1)
+	case core.SelectionDown:
+		m.moveInbox(m.inbox.cursor + 1)
+	case core.SelectionFirst:
+		m.moveInbox(0)
+	case core.SelectionLast:
+		m.moveInbox(len(m.inboxRows()) - 1)
+	case core.SessionSwitch:
+		if !selected {
+			return m, nil
+		}
+		task := m.core.OpenAgent(row)
+		if task == nil {
+			m.say("No session shows that agent", footerWarning)
+			return m, nil
+		}
+		return m, run(task)
+	case core.AgentReply:
+		return m.openReply()
+	case core.InboxSeen, core.InboxSettle, core.InboxSnooze, core.InboxPin:
+		if !selected {
+			return m, nil
+		}
+		task, err := m.core.MarkAgent(action, row)
+		if err != nil {
+			m.say(sentence(err.Error()), footerWarning)
+			return m, nil
+		}
+		return m, run(task)
+	case core.InboxHidden:
+		m.inbox.hidden = !m.inbox.hidden
+		m.reconcileInbox()
+	case core.InboxToggle:
+		return m.openInbox()
+	case core.ScreenSwitch:
+		return m.openAutomations()
+	case core.PreviewToggle:
+		return m.togglePreview()
+	case core.PreviewText:
+		return m.togglePreviewText()
+	case core.PreviewScrollUp:
+		m.scrollPreview(1)
+	case core.PreviewScrollDown:
+		m.scrollPreview(-1)
+	case core.HelpToggle:
+		m.openHelp()
+	case core.PickerClose:
+		return m, tea.Quit
+	}
+	return m, nil
+}
+
+// markedMessage says what a mark came to, in the footer.
+func markedMessage(marked core.AgentMarked) (string, footerTone) {
+	if marked.Err != nil {
+		return failure("mark "+marked.Address, marked.Err), footerError
+	}
+	verbs := map[api.MarkAction]string{
+		api.MarkSeen: "Marked seen", api.MarkSnooze: "Snoozed for an hour", api.MarkUnsnooze: "Snooze ended",
+		api.MarkSettle: "Settled", api.MarkUnsettle: "Brought back", api.MarkPin: "Pinned", api.MarkUnpin: "Unpinned",
+	}
+	return verbs[marked.Action] + ": " + marked.Address, footerSuccess
+}
+
+// inboxView draws the inbox: its groups, and under them the selected agent's
+// preview, as the sessions' view does.
+func (m Model) inboxView(width int) tea.View {
+	styles := m.activeStyles()
+	rows := m.inboxRows()
+	body := m.inboxLines(rows)
+	page, box := m.layout(len(body))
+	listWidth, previewWidth := m.columns()
+	lines := []string{
+		styles.Header.Render(fitCell("muxsy · Inbox", width)),
+		m.inboxSummary(width, m.inboxScrolled(body, page)),
+		styles.Heading.Render(fitCell(" "+padCell("STATE", 7)+padCell("AGENT", inboxAgentWidth+2)+padCell("SESSION", inboxSessionColumn(listWidth)+2)+"WHAT", listWidth)),
+	}
+	end := min(m.inbox.offset+page, len(body))
+	for _, line := range body[min(m.inbox.offset, end):end] {
+		if line.row < 0 {
+			lines = append(lines, styles.Heading.Render(fitCell(" "+line.text, listWidth)))
+			continue
+		}
+		rendered := m.inboxRowLine(rows[line.row], listWidth)
+		if line.row == m.inbox.cursor {
+			rendered = selectedLine(rendered, styles)
+		}
+		lines = append(lines, rendered)
+	}
+	switch {
+	case box > 0 && previewWidth > 0:
+		// Beside the list, the box runs from the column headings down.
+		lines = append(lines[:2:2], beside(lines[2:], listWidth, m.previewBox(previewWidth, box))...)
+	case box > 0:
+		for range page - max(end-m.inbox.offset, 1) {
+			lines = append(lines, "")
+		}
+		lines = append(lines, m.previewBox(width, box)...)
+	}
+	return m.screen(lines, m.core.Mode(), width)
+}
+
+const (
+	inboxAgentWidth   = 16
+	inboxSessionWidth = 24
+	// inboxWhatWidth is what the session column gives way to on a narrow
+	// list, such as one beside the preview, down to inboxSessionFloor: what
+	// an agent needs matters more than all of its session's name.
+	inboxWhatWidth    = 20
+	inboxSessionFloor = 10
+)
+
+// inboxSessionColumn is the session column's width in a list width wide:
+// everything before it is 26 cells, and it gives way for WHAT.
+func inboxSessionColumn(width int) int {
+	return min(max(width-26-2-inboxWhatWidth, inboxSessionFloor), inboxSessionWidth)
+}
+
+// inboxSummary counts what needs the person, and says why the inbox is empty
+// when it is.
+func (m Model) inboxSummary(width int, scrolled string) string {
+	styles := m.activeStyles()
+	counts := map[api.AttentionStatus]int{}
+	for _, row := range m.core.Inbox() {
+		counts[row.Section]++
+	}
+	var parts []string
+	if n := counts[api.AttentionNeedsYou]; n > 0 {
+		parts = append(parts, styles.Warning.Render(fmt.Sprintf("%d need you", n)))
+	}
+	if n := counts[api.AttentionUnread]; n > 0 {
+		parts = append(parts, styles.Success.Render(fmt.Sprintf("%d unread", n)))
+	}
+	if n := counts[api.AttentionWorking]; n > 0 {
+		parts = append(parts, styles.Filter.Render(fmt.Sprintf("%d working", n)))
+	}
+	left := styles.Stale.Render("  No agent needs you")
+	if len(parts) > 0 {
+		left = "  " + strings.Join(parts, styles.Stale.Render(" · "))
+	}
+	if scrolled == "" {
+		return left
+	}
+	padding := strings.Repeat(" ", max(width-lipgloss.Width(left)-lipgloss.Width(scrolled)-1, 1))
+	return left + padding + styles.Stale.Render(scrolled)
+}
+
+// inboxScrolled says how many agents are above and below the lines shown, so a
+// list longer than its page is never taken for the whole of it.
+func (m Model) inboxScrolled(body []inboxLine, page int) string {
+	above, below := 0, 0
+	for index, line := range body {
+		switch {
+		case line.row < 0:
+		case index < m.inbox.offset:
+			above++
+		case index >= m.inbox.offset+page:
+			below++
+		}
+	}
+	var marks []string
+	if above > 0 {
+		marks = append(marks, fmt.Sprintf("↑ %d above", above))
+	}
+	if below > 0 {
+		marks = append(marks, fmt.Sprintf("↓ %d more", below))
+	}
+	return strings.Join(marks, " · ")
+}
+
+// inboxRowLine is one agent: its pin and state, its program and address, its
+// session, and what it needs.
+func (m Model) inboxRowLine(row present.InboxRow, width int) string {
+	pin := "  "
+	if row.Agent.Attention != nil && row.Agent.Attention.Pinned {
+		pin = icons.Pinned
+	}
+	session := "(no session shows it)"
+	if row.Session != nil {
+		session = present.Printable(row.Session.Name)
+	}
+	agent := present.Printable(row.Agent.Kind) + " " + core.InboxAddress(row)
+	what, style := m.inboxWhat(row)
+	prefix := " " + pin + " " + padCell(present.Icon(row.Agent), 4) +
+		padCell(agent, inboxAgentWidth) + "  " + padCell(session, inboxSessionColumn(width)) + "  "
+	return prefix + style.Render(fitCell(what, max(width-lipgloss.Width(prefix), 1)))
+}
+
+// inboxWhat is what an agent needs, in words, with how long ago it came back,
+// and the style that sets it apart.
+func (m Model) inboxWhat(row present.InboxRow) (string, lipgloss.Style) {
+	styles := m.activeStyles()
+	attention := row.Agent.Attention
+	if attention == nil {
+		return present.StateText(row.Agent), styles.Stale
+	}
+	age := ago(m.now().Sub(attention.ReturnedAt))
+	switch attention.Status {
+	case api.AttentionNeedsYou:
+		if attention.Reason == api.ReasonFailed {
+			return "its turn failed · " + age, styles.Warning
+		}
+		return present.StateText(row.Agent) + " · " + age, styles.Warning
+	case api.AttentionUnread:
+		if attention.Reason == api.ReasonExited {
+			return "exited · " + age, styles.Success
+		}
+		return "finished · " + age, styles.Success
+	case api.AttentionWorking:
+		return "working · " + age, styles.Text
+	case api.AttentionSnoozed:
+		return "snoozed until " + attention.SnoozedUntil.Local().Format("15:04"), styles.Stale
+	case api.AttentionSettled:
+		return "settled", styles.Stale
+	}
+	return "idle", styles.Stale
+}
+
+// ago is how long since, in the biggest unit that fits.
+func ago(since time.Duration) string {
+	switch {
+	case since < time.Minute:
+		return "now"
+	case since < time.Hour:
+		return fmt.Sprintf("%dm", int(since/time.Minute))
+	case since < 48*time.Hour:
+		return fmt.Sprintf("%dh", int(since/time.Hour))
+	}
+	return fmt.Sprintf("%dd", int(since/(24*time.Hour)))
+}

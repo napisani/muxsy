@@ -1,0 +1,40 @@
+
+[38;2;255;158;59m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m [1m[38;2;255;158;59mUpdate Available[0m
+ [38;2;166;166;156mNew version 1.6.0 is available. Run [38;2;196;167;231mpi update[39m
+ [38;2;166;166;156mChangelog: [38;2;196;167;231mhttps://pi.dev/changelog[39m
+[38;2;255;158;59m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+[39m [38;2;255;158;59mWarning: MCP servers need attention:
+[39m [38;2;255;158;59m  figma: needs sign-in
+[39m [38;2;255;158;59m  sentry: needs sign-in
+[39m [38;2;255;158;59mRun /mcp to fix.[39m
+
+[48;2;40;39;39m
+ [38;2;220;215;186mReply with exactly the word pong and nothing else.[39m
+
+
+[49m pong
+
+[48;2;40;39;39m
+ [38;2;220;215;186mWrite a 300-word story about a lighthouse keeper.[39m
+
+
+[49m Edda Marsh had kept the Skerry Point light for thirty-one winters, and in all that time the sea had never once asked
+ her a question. Tonight it did.
+
+ It began as a knocking, soft and patient, from somewhere below the gallery. She assumed it was a loose shutter and
+ climbed down with her lantern, grumbling at her knees. But every shutter was latched. The knocking came again, from
+ the rocks.
+
+ At the base of the tower, where the tide pooled in a hollow of black stone, a small wooden boat had wedged itself
+ upright. It was
+
+ [38;2;196;167;231m⠏[39m [38;2;166;166;156mWorking[39m
+
+[38;2;196;167;231m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m
+[38;2;196;167;231m────────────────────────────────────────────────────────────────────────────────────────────────────────────────[7m[38;2;166;166;156m INSERT
+[0m[38;2;166;166;156m/home/user/project-pi[39m
+[38;2;166;166;156m↑2 ↓4 W43k CH0.0% 4.3%/1.0M (auto)                                              (claude-bridge) claude-sonnet-5-5 • high
+[39m vantage · 0 open

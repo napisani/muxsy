@@ -1,0 +1,162 @@
+{
+ "comment": "Read by internal/ui/present's test and web/pages/inbox/inbox.test.ts: both clients order the inbox alike.",
+ "list": {
+  "all": [
+   {
+    "host": "local",
+    "short_id": "s-web",
+    "id": "$web",
+    "name": "web",
+    "last_attached": "",
+    "metadata": {
+     "pull_request": {
+      "found": false
+     }
+    },
+    "freshness": 0,
+    "scanned_at": "0001-01-01T00:00:00Z",
+    "windows": [
+     {
+      "id": "@web",
+      "index": 0,
+      "name": "main",
+      "active": true,
+      "panes": [
+       {
+        "id": "%1"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "host": "supermicro",
+    "short_id": "s9",
+    "id": "$db",
+    "name": "db",
+    "last_attached": "",
+    "metadata": {
+     "pull_request": {
+      "found": false
+     }
+    },
+    "freshness": 0,
+    "scanned_at": "0001-01-01T00:00:00Z",
+    "windows": [
+     {
+      "id": "@db",
+      "index": 0,
+      "name": "main",
+      "active": true,
+      "panes": [
+       {
+        "id": "%1"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "categories": [],
+  "host_states": [],
+  "agents": [
+   {
+    "id": "a1",
+    "kind": "claude",
+    "session": "",
+    "pane": "%1",
+    "state": "working",
+    "source": "hook",
+    "since": "2026-12-01T09:00:00Z",
+    "attention": {
+     "status": "needs_you",
+     "returned_at": "2026-12-01T10:00:00Z",
+     "reason": "asking"
+    }
+   },
+   {
+    "id": "a2",
+    "kind": "claude",
+    "session": "",
+    "pane": "%9",
+    "state": "working",
+    "source": "hook",
+    "since": "2026-12-01T09:00:00Z",
+    "attention": {
+     "status": "needs_you",
+     "returned_at": "2026-12-01T10:05:00Z",
+     "reason": "asking"
+    }
+   },
+   {
+    "id": "a3",
+    "kind": "claude",
+    "session": "",
+    "pane": "%1",
+    "state": "working",
+    "source": "hook",
+    "since": "2026-12-01T09:00:00Z",
+    "host": "supermicro",
+    "attention": {
+     "status": "needs_you",
+     "returned_at": "2026-12-01T09:00:00Z",
+     "pinned": true
+    }
+   },
+   {
+    "id": "a4",
+    "kind": "claude",
+    "session": "",
+    "pane": "%4",
+    "state": "working",
+    "source": "hook",
+    "since": "2026-12-01T09:00:00Z"
+   },
+   {
+    "id": "a5",
+    "kind": "claude",
+    "session": "",
+    "pane": "%5",
+    "state": "settled",
+    "source": "hook",
+    "since": "2026-12-01T09:00:00Z",
+    "attention": {
+     "status": "unread",
+     "returned_at": "2026-12-01T10:30:00Z",
+     "reason": "finished"
+    }
+   },
+   {
+    "id": "a6",
+    "kind": "claude",
+    "session": "",
+    "pane": "%6",
+    "state": "settled",
+    "source": "hook",
+    "since": "2026-12-01T09:00:00Z",
+    "attention": {
+     "status": "settled",
+     "returned_at": "2026-12-01T10:40:00Z"
+    }
+   },
+   {
+    "id": "a7",
+    "kind": "claude",
+    "session": "",
+    "pane": "%7",
+    "state": "awaiting_input",
+    "source": "hook",
+    "since": "2026-12-01T09:30:00Z"
+   }
+  ]
+ },
+ "want": [
+  "supermicro/a3",
+  "a2",
+  "a1",
+  "a7",
+  "a5",
+  "a4",
+  "a6"
+ ]
+}

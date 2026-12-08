@@ -1,0 +1,33 @@
+package store
+
+import "github.com/napisani/muxsy/internal/mux"
+
+// Session is one multiplexer session the daemon minted a short id for, and
+// its settings.
+type Session struct {
+	// ShortID is "s" and a number in base 36, never reused on a host.
+	ShortID  string
+	Instance mux.InstanceID
+	MuxID    mux.SessionID
+	// Created is the multiplexer's creation time, which tells a session from
+	// a later one that reuses its id.
+	Created       string
+	Category      string
+	Alert         string
+	RemoveBlocked string
+	// Project and PullRequest are the latest lookups' answers, as
+	// metadata.Hydrate reads them.
+	Project     string
+	PullRequest string
+}
+
+// SessionField names one setting of a Session.
+type SessionField string
+
+const (
+	SessionCategory      SessionField = "category"
+	SessionAlert         SessionField = "alert"
+	SessionRemoveBlocked SessionField = "remove_blocked"
+	SessionProject       SessionField = "project"
+	SessionPullRequest   SessionField = "pull_request"
+)

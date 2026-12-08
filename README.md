@@ -1,0 +1,325 @@
+# muxsy
+
+![muxsy logo](./logo.jpg)
+
+## Agent awareness and orchestration for your multiplexer
+
+Keep the sessions you already use. Your multiplexer keeps programs alive
+when you detach, but a running pane can still be blocked on a question or
+approval. Muxsy tells you what your agents are doing and lets you hand off
+work when they're ready.
+
+## What Muxsy is
+
+A [headless daemon](docs/architecture/overview.md) runs per user on each
+host. It watches the multiplexer, gets turn and dialog reports from agent
+adapters, and serves a [public API](docs/api.md) over a private Unix socket.
+The daemon keeps tracking agents and running configured automations
+without a UI open.
+
+The [clients](docs/user-guide.md#clients) are optional: a bundled web UI for
+phone or desktop, a terminal picker, a CLI for scripts, and an MCP adapter
+for agents. You can also build your own web or terminal client on the API.
+
+## What Muxsy does
+
+### Agent awareness and orchestration
+
+See which coding agents are working, finished, or waiting for a person. The
+[API](docs/api.md) can launch or fork an agent, queue a prompt, wait for its
+turn, and read its reply. Use the same operations from a script without
+scraping the terminal.
+
+```bash
+muxsy agent list
+muxsy agent send review "Check the implementation for regressions."
+muxsy agent wait SEND_ID          # Use the ID printed by send.
+muxsy agent read --last-reply review
+```
+
+This example assumes a session named `review` with one tracked agent.
+If the turn needs input or approval, let a person answer before continuing.
+
+### Layout snapshots and restore
+
+On a backend where Muxsy manages snapshots, it records sessions, window
+splits, and working directories. After a reboot, preview what can come
+back before restoring it:
+
+```bash
+muxsy restore --dry-run
+muxsy restore
+```
+
+Configured agent conversations can resume. Arbitrary running processes
+cannot. See [layout restore](docs/architecture/restore.md) for backend
+support and what gets restarted.
+
+### Automations
+
+Queue a prompt or run a short Lua program on a schedule or an agent event.
+This `init.lua` example asks the agent in `review` to check the changes
+after the agent in `implementation` finishes successfully. Both sessions
+are on the host that runs the rule.
+
+```lua
+automations = {
+  ["review-implementation"] = {
+    host = muxsy_host,
+    event = { on = "agent.settled", session = "implementation", outcome = "ok" },
+    target = { session = "review" },
+    prompt = "Review the implementation changes.",
+  },
+}
+```
+
+![Terminal Automations page showing the selected event-triggered review rule and a scheduled status check.](docs/images/picker-automations.webp)
+
+*The picker shows the rule’s trigger, prompt, target, and policy. Switch to run history to see what happened.*
+
+An agent with permission to create automation rules can use
+`automation_add` over MCP. This example adds a separate recurring status
+check; it does not modify the Lua rule:
+
+```json
+{
+  "automation": {
+    "name": "status-check",
+    "schedule": { "every": "30m" },
+    "target": { "session": "test-suite" },
+    "prompt": "Report what remains."
+  }
+}
+```
+
+### MCP for coding agents
+
+Run the optional adapter with `muxsy agent mcp` as a stdio MCP server. It
+gives an agent access to Muxsy without requiring it to write a client:
+
+| Action | Tools |
+| --- | --- |
+| Find sessions and agents | `session_list`, `agent_list`, `agent_models` |
+| Start work and collect a result | `agent_spawn`, `agent_fork`, `agent_send`, `agent_send_status`, `agent_wait`, `agent_read` |
+| Organize sessions and checkouts | `session_set`, `session_kill`, `worktree_list`, `worktree_merge`, `worktree_remove` |
+| Schedule and inspect follow-ups | `automation_list`, `automation_add`, `automation_pause`, `automation_resume`, `automation_run`, `automation_runs`, `automation_remove` |
+
+A coordinator can find a worker, send it a check, wait, and read its last
+reply. The host can make MCP read-only or turn it off. Tools cannot answer
+approval dialogs on a person's behalf.
+
+### Sessions across hosts over SSH
+
+Daemons connect directly to their configured peers over SSH. Each peer
+shares its own session and agent state and handles requests for the work
+it owns. There is no central server.
+
+```mermaid
+flowchart LR
+  Picker["Picker on laptop"] -->|Local API| Laptop["Laptop daemon"]
+  Laptop <-->|SSH tunnel| Build["Build host daemon"]
+  Laptop <-->|SSH tunnel| Lab["Lab host daemon"]
+  Build <-->|SSH tunnel| Lab
+```
+
+For example, the laptop receives sessions from the build host through its
+direct link, and a request for a build session is forwarded to that host.
+Each link needs its own configured peer and permission to connect. A daemon
+does not relay one peer's state to another. See the
+[host setup guide](docs/user-guide.md#every-hosts-sessions).
+
+![Picker listing local implementation and review sessions alongside three buildbox sessions.](docs/images/picker-federated.webp)
+
+*Local and buildbox sessions in one picker. The selected build-logs row previews a pane on the build host.*
+
+### Optional responsive web UI
+
+Use the same web UI on the daemon's machine or a paired device. The desktop
+view keeps the list and details side by side; the phone view gives the
+selected item the full screen.
+
+- See what's waiting in the inbox, read agent replies, and answer questions.
+- Browse sessions and use a live terminal for a pane on the connected host.
+- Review and annotate Git changes. Inspect, pause, or run automations.
+
+Enable the bundled UI in `init.lua`, then restart the daemon:
+
+```lua
+capabilities = { web = true }
+web = { default_web_ui = true }
+```
+
+```bash
+muxsy web                  # Print the pairing link and QR code.
+muxsy host pairings        # List active pairings.
+```
+
+For another device, configure a [reachable, trusted listener](docs/user-guide.md#the-web-page)
+before pairing. Use loopback for local-only access.
+
+![Desktop Inbox showing the waiting review agent next to the search agent's last reply.](docs/images/web-inbox-desktop.webp)
+
+*Desktop: keep the queue in view while reading a completed reply.*
+
+![Phone Inbox with Needs you and Unread groups and navigation at the bottom.](docs/images/web-inbox-phone.webp)
+
+*Phone: spot the agent waiting on you, then tap its row to open the detail.*
+
+### Optional terminal picker
+
+Run the bundled picker inside your multiplexer:
+
+```bash
+muxsy pick
+```
+
+- Filter by session name, host, quick-jump tag, or PR number. Preview a
+  pane before pressing Enter to switch.
+- Press Esc for command mode, then `I` for the inbox or `a` for automations.
+- Press `c` in command mode to create a session in a directory or worktree,
+  with an optional agent and first prompt.
+- Reply or answer an agent from the picker. Press `?` for key help.
+
+![Terminal picker Inbox with a waiting checkout agent and its pane preview.](docs/images/picker-inbox.webp)
+
+*The terminal inbox shows what is waiting and lets you inspect the pane before answering.*
+
+![Terminal New session form selecting a repository, a new worktree, a branch name, and an agent prompt.](docs/images/picker-create.webp)
+
+*Create flow: start a review agent in its own worktree and give it a first prompt.*
+
+### Git worktree management
+
+Coding agents can manage Git worktrees through [MCP](#mcp-for-coding-agents).
+A coordinator can use `agent_spawn` to give a worker its own worktree and
+session, then check its status with `worktree_list`. When host policy allows
+it, `worktree_merge` and `worktree_remove` handle integration and cleanup.
+Muxsy runs only trusted repo setup, and each worker can edit its checkout
+without touching the coordinator's working files.
+
+You can create the same isolated checkout yourself from a repository:
+
+```bash
+muxsy worktree create review-checkout
+muxsy worktree list
+```
+
+### Lua configuration and lifecycle hooks
+
+Use [Lua configuration](docs/configuration.md) for host policy, client
+preferences, and repo rules. A lifecycle hook can keep temporary sessions
+out of the picker without closing them:
+
+```lua
+on("session.listing", function(ev)
+  return not ev.session.name:match("^scratch%-")
+end)
+```
+
+Use `muxsy session list --all` to include hidden sessions.
+
+### Bring your own UI
+
+Build a standalone terminal client or a custom web UI against the
+[public API](docs/api.md). Copy the
+[`muxsy-build-tui`](skills/muxsy-build-tui/SKILL.md) or
+[`muxsy-build-web-ui`](skills/muxsy-build-web-ui/SKILL.md) skill into your
+coding agent's project skills directory. The
+[client quickstart](docs/client-quickstart.md) links both runnable examples.
+
+Package a web UI as a static directory with an `index.html` and its
+JavaScript and CSS assets. Build asset and router paths for the app's
+mount, such as `/ui/ops/`. The shared browser module handles pairing and
+reconnects. Copy the built directory to the daemon host; Muxsy serves it
+without a separate web server. For example:
+
+```lua
+capabilities = { web = true }
+web = { apps = { ops = "~/muxsy-ui/ops/dist" } }
+```
+
+Restart the daemon and run `muxsy web ops` to pair at `/ui/ops/`. The
+bundled web UI is not required. Mount only builds you trust: apps on the
+same browser origin can access the same pairing storage.
+
+## Get started
+
+1. **Install Muxsy.** Use Nix, or download the source and build it. The
+   project does not publish standalone release binaries.
+
+   ```sh
+   nix profile install github:napisani/muxsy
+   ```
+
+   If you manage your system with a NixOS or nix-darwin flake, add this
+   input to your `flake.nix` instead:
+
+   ```nix
+   inputs.muxsy.url = "github:napisani/muxsy";
+   ```
+
+   Add this inline module to your host's `modules` list inside `outputs`.
+   The example assumes you capture the flake inputs as `inputs`, as in
+   `outputs = inputs@{ self, ... }: ...`.
+
+   ```nix
+   ({ pkgs, ... }: {
+     environment.systemPackages = [
+       inputs.muxsy.packages.${pkgs.stdenv.hostPlatform.system}.default
+     ];
+   })
+   ```
+
+   Rebuild and switch as usual. This installs the binary without registering
+   a daemon service.
+
+   To build from source, use Go 1.26, Node 22.18 or later (or Node 24 LTS),
+   and npm. Make sure Go's binary install directory is on your `PATH`.
+
+   ```sh
+   git clone https://github.com/napisani/muxsy.git
+   cd muxsy
+   make install
+   ```
+
+2. **Use your multiplexer.** Check the [backend setup guide](docs/configuration.md#multiplexer)
+   to select a supported backend. To customize Muxsy, create
+   `~/.config/muxsy/init.lua` or add to your existing file. Use
+   `$XDG_CONFIG_HOME/muxsy/init.lua` if `XDG_CONFIG_HOME` is set, or the
+   file named by `MUXSY_CONFIG` if you already use an override.
+
+   ```lua
+   categories = { "Active", "Review", "Parked" }
+   ```
+
+   The file is optional. This example leaves web access and incoming peer
+   connections off. If a daemon is already running, restart it after
+   changing the multiplexer.
+
+3. **Check your sessions.** With your multiplexer running:
+
+   ```sh
+   muxsy session list
+   muxsy doctor
+   ```
+
+   The first command starts the daemon if needed. To track a coding agent,
+   [install its adapter](docs/user-guide.md#agent-state) and run it in a
+   pane. Use `muxsy agent list` to check its state. Run `muxsy pick` in
+   your multiplexer to try the terminal picker.
+
+## Go further
+
+- [Configuration and lifecycle hooks](docs/configuration.md): per-host
+  policy, client settings, hooks, repo settings, and automation examples.
+- [User guide](docs/user-guide.md): agent commands, linked hosts, session
+  recovery, worktrees, and the optional clients.
+- [Client quickstart](docs/client-quickstart.md) and [builder skills](skills/):
+  build your own browser UI or terminal picker.
+- [Architecture](docs/architecture/overview.md) and [API reference](docs/api.md):
+  how the daemon and clients work.
+- [Security](SECURITY.md): pairing grants and how to report a vulnerability.
+
+## License
+
+Muxsy is released under the [MIT License](LICENSE).

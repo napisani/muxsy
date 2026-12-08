@@ -1,0 +1,40 @@
+
+  /init[2m - create an AGENTS.md file with instructions for Codex[0m
+  /status[2m - show current session configuration[0m
+  /permissions[2m - choose what Codex is allowed to do[0m
+  /model[2m - choose what model and reasoning effort to use[0m
+  /review[2m - review any changes and find issues[0m
+
+[1m⚠ Heads up, you have less than 5% of your weekly limit left. Run /status for a breakdown.[0m
+
+
+[1;2m› [0mReply with exactly the word pong and nothing else.
+
+
+[2m• [0mpong
+
+[2m  Worked for 2s • 12:06 PM
+[0m
+
+[1;2m› [0mCreate a file named probe.txt containing the word hello.
+
+
+[2m• [0mI’ll create [38;2;166;227;161mprobe.txt[39m containing [38;2;166;227;161mhello[39m.
+
+[1m[38;2;202;202;202m•[0m [1mRunning[0m [38;2;137;180;250mprintf[38;2;205;214;244m hello [38;2;148;226;213m>[38;2;205;214;244m probe.txt[39m
+
+
+  [1mWould you like to run the following command?[0m
+
+  Environment: [1mlocal[0m
+
+  Reason: [3mMay I create probe.txt containing hello in the workspace?[0m
+
+  $ [38;2;137;180;250mprintf[38;2;205;214;244m hello [38;2;148;226;213m>[38;2;205;214;244m probe.txt[39m
+
+
+[1;7m› 1. Yes, proceed (y)
+[0m  2. Yes, and don't ask again for commands that start with `printf hello > probe.txt` ([1mp[0m)
+  3. No, and tell Codex what to do differently ([1mesc[0m)
+
+  [2mPress [0;1menter[0;2m to confirm or [0;1mesc[0;2m to cancel

@@ -1,0 +1,274 @@
+{
+ "comment": "Read by api/apiclient's test and web/api/mirror.test.ts: both mirrors fold events alike. want is a projection both compute: rows as host/short_id:name:category:freshness.",
+ "list": {
+  "all": [
+   {
+    "host": "local",
+    "short_id": "s1",
+    "id": "$web",
+    "name": "web",
+    "last_attached": "",
+    "metadata": {
+     "pull_request": {
+      "found": false
+     }
+    },
+    "freshness": 0,
+    "scanned_at": "0001-01-01T00:00:00Z",
+    "windows": [
+     {
+      "id": "@web",
+      "index": 0,
+      "name": "main",
+      "active": true,
+      "panes": [
+       {
+        "id": "%1"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "host": "local",
+    "short_id": "s2",
+    "id": "$api",
+    "name": "api",
+    "last_attached": "",
+    "metadata": {
+     "pull_request": {
+      "found": false
+     }
+    },
+    "freshness": 0,
+    "scanned_at": "0001-01-01T00:00:00Z",
+    "windows": [
+     {
+      "id": "@api",
+      "index": 0,
+      "name": "main",
+      "active": true,
+      "panes": [
+       {
+        "id": "%1"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "categories": [
+   "Active"
+  ],
+  "host_states": [
+   {
+    "name": "supermicro",
+    "freshness": 0,
+    "scanned_at": "2026-12-01T09:00:00Z"
+   }
+  ],
+  "agents": [
+   {
+    "id": "a1",
+    "kind": "claude",
+    "session": "",
+    "pane": "%1",
+    "state": "working",
+    "source": "hook",
+    "since": "2026-12-01T09:00:00Z"
+   },
+   {
+    "id": "a9",
+    "kind": "claude",
+    "session": "",
+    "pane": "%1",
+    "state": "working",
+    "source": "hook",
+    "since": "2026-12-01T09:00:00Z",
+    "host": "supermicro"
+   }
+  ]
+ },
+ "seq": 1,
+ "events": [
+  {
+   "seq": 2,
+   "type": "session.changed",
+   "session": {
+    "host": "local",
+    "short_id": "s1",
+    "id": "$web",
+    "name": "web",
+    "last_attached": "",
+    "metadata": {
+     "pull_request": {
+      "found": false
+     }
+    },
+    "freshness": 0,
+    "scanned_at": "0001-01-01T00:00:00Z",
+    "windows": [
+     {
+      "id": "@web",
+      "index": 0,
+      "name": "main",
+      "active": true,
+      "panes": [
+       {
+        "id": "%1"
+       }
+      ]
+     }
+    ],
+    "category": "PR"
+   }
+  },
+  {
+   "seq": 3,
+   "type": "session.added",
+   "session": {
+    "host": "supermicro",
+    "short_id": "s9",
+    "id": "$db",
+    "name": "db",
+    "last_attached": "",
+    "metadata": {
+     "pull_request": {
+      "found": false
+     }
+    },
+    "freshness": 0,
+    "scanned_at": "0001-01-01T00:00:00Z",
+    "windows": [
+     {
+      "id": "@db",
+      "index": 0,
+      "name": "main",
+      "active": true,
+      "panes": [
+       {
+        "id": "%1"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "seq": 4,
+   "type": "session.removed",
+   "session": {
+    "host": "local",
+    "short_id": "s2",
+    "id": "",
+    "name": "",
+    "last_attached": "",
+    "metadata": {
+     "pull_request": {
+      "found": false
+     }
+    },
+    "freshness": 0,
+    "scanned_at": "0001-01-01T00:00:00Z"
+   }
+  },
+  {
+   "seq": 5,
+   "type": "list.changed",
+   "list": {
+    "all": [],
+    "categories": [
+     "Active",
+     "PR"
+    ],
+    "host_states": [],
+    "agents": [
+     {
+      "id": "a2",
+      "kind": "claude",
+      "session": "",
+      "pane": "%2",
+      "state": "working",
+      "source": "hook",
+      "since": "2026-12-01T09:00:00Z"
+     }
+    ]
+   }
+  },
+  {
+   "seq": 6,
+   "type": "host.changed",
+   "list": {
+    "all": [],
+    "categories": [],
+    "host_states": [
+     {
+      "name": "supermicro",
+      "freshness": 2,
+      "scanned_at": "2026-12-01T10:00:00Z"
+     }
+    ],
+    "agents": [
+     {
+      "id": "a8",
+      "kind": "claude",
+      "session": "",
+      "pane": "%8",
+      "state": "working",
+      "source": "hook",
+      "since": "2026-12-01T09:00:00Z",
+      "host": "supermicro"
+     }
+    ]
+   }
+  },
+  {
+   "seq": 6,
+   "type": "session.added",
+   "session": {
+    "host": "local",
+    "short_id": "s-ghost",
+    "id": "$ghost",
+    "name": "ghost",
+    "last_attached": "",
+    "metadata": {
+     "pull_request": {
+      "found": false
+     }
+    },
+    "freshness": 0,
+    "scanned_at": "0001-01-01T00:00:00Z",
+    "windows": [
+     {
+      "id": "@ghost",
+      "index": 0,
+      "name": "main",
+      "active": true,
+      "panes": [
+       {
+        "id": "%1"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "want": {
+  "rows": [
+   "local/s1:web:PR:0",
+   "supermicro/s9:db::2"
+  ],
+  "agents": [
+   "a2",
+   "a8"
+  ],
+  "host_states": [
+   "supermicro:2"
+  ],
+  "categories": [
+   "Active",
+   "PR"
+  ]
+ }
+}

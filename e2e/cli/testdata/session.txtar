@@ -1,0 +1,22 @@
+# The session commands list, change and remove tmux sessions through the
+# daemon, which the first command starts.
+exec tmux new-session -d -s alpha -x 120 -y 40
+exec tmux new-session -d -s beta -x 120 -y 40
+exec muxsy session list
+stdout '^alpha$'
+stdout '^beta$'
+
+exec muxsy session set beta category PR
+exec muxsy session set beta alert 'tests failed'
+! exec muxsy session set beta colour red
+stderr 'unknown setting "colour"'
+! exec muxsy session set nowhere alert x
+stderr 'nowhere'
+
+exec muxsy session kill beta
+! stdout .
+exec muxsy session list
+! stdout beta
+! exec tmux has-session -t =beta
+! exec muxsy session kill beta
+stderr 'session "beta" not found'

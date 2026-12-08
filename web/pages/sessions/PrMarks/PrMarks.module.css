@@ -1,0 +1,56 @@
+.marks {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.number {
+  font-weight: 600;
+}
+
+.open {
+  color: var(--color-pr-open);
+}
+
+.draft {
+  color: var(--color-pr-draft);
+}
+
+.merged {
+  color: var(--color-pr-merged);
+}
+
+.closed {
+  color: var(--color-pr-closed);
+}
+
+.passing {
+  display: inline-flex;
+  color: var(--color-lamp-done);
+}
+
+.failing {
+  display: inline-flex;
+  color: var(--color-lamp-fail);
+}
+
+.pending {
+  display: inline-flex;
+  color: var(--color-lamp-ask);
+}
+
+.stack {
+  color: var(--color-text-muted);
+}
+
+.changes {
+  color: var(--color-lamp-fail);
+  font-weight: 600;
+}
+
+.review {
+  color: var(--color-text-muted);
+  font-weight: 600;
+}

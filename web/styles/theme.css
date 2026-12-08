@@ -1,0 +1,72 @@
+/* Semantic tokens. The palette follows pi-surface's Kanagawa Dragon as a
+   reference; lamps carry agent state, and amber is also the one primary
+   action color. Every other stylesheet is a CSS module beside its component. */
+:root {
+  color-scheme: dark;
+
+  --color-ground: #12120f;
+  --color-panel: #1a1916;
+  --color-raised: #201f1b;
+  --color-well: #0d0c0b;
+  --color-rule: #2a2925;
+  --color-rule-strong: #3a3933;
+  --color-scrim: rgb(0 0 0 / 0.55);
+
+  --color-text: #c8c9c2;
+  --color-text-strong: #e6e4da;
+  --color-text-muted: #a3a197;
+  --color-text-faint: #7f7d74;
+  --color-screen-text: #c9c7bc;
+
+  --color-lamp-ask: #e6c384;
+  --color-lamp-fail: #e46876;
+  --color-lamp-work: #7aa89f;
+  --color-lamp-done: #87a987;
+  --color-lamp-off: #3a3934;
+  --color-ask-tint: #211d14;
+  --color-ask-edge: #4a3f26;
+
+  --color-primary: var(--color-lamp-ask);
+  --color-on-primary: #17140d;
+  --color-danger: var(--color-lamp-fail);
+
+  --color-pr-open: #87a987;
+  --color-pr-draft: #a3a197;
+  --color-pr-merged: #a292c4;
+  --color-pr-closed: #e46876;
+
+  /* A terminal's sixteen colors, in this palette. */
+  --ansi-0: #0d0c0c;
+  --ansi-1: #c4746e;
+  --ansi-2: #8a9a7b;
+  --ansi-3: #c4b28a;
+  --ansi-4: #8ba4b0;
+  --ansi-5: #a292a3;
+  --ansi-6: #8ea4a2;
+  --ansi-7: #c8c093;
+  --ansi-8: #a6a69c;
+  --ansi-9: #e46876;
+  --ansi-10: #87a987;
+  --ansi-11: #e6c384;
+  --ansi-12: #7fb4ca;
+  --ansi-13: #938aa9;
+  --ansi-14: #7aa89f;
+  --ansi-15: #c5c9c5;
+
+  --font-sans: Inter, "SF Pro Text", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.78125rem;
+  --text-md: 0.875rem;
+  --text-lg: 0.9375rem;
+  --text-xl: 1.125rem;
+
+  --radius-sm: 6px;
+  --radius-md: 9px;
+  --radius-lg: 14px;
+
+  --touch: 44px;
+  --gutter: 16px;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}

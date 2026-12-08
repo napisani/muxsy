@@ -1,0 +1,17 @@
+{
+ "comment": "Read by internal/ui/picker/core's inbox test and web/model/marks.test.ts: which mark each inbox key makes, told from the marks the agent carries. 2999 stands for a snooze that has not ended.",
+ "cases": [
+  {"name": "seen", "key": "seen", "attention": {"status": "unread", "returned_at": "2026-11-29T09:00:00Z"}, "want": "seen"},
+  {"name": "seen again is seen", "key": "seen", "attention": {"status": "idle", "returned_at": "2026-11-29T09:00:00Z", "seen_at": "2026-11-29T09:00:00Z"}, "want": "seen"},
+  {"name": "settle", "key": "settle", "attention": {"status": "unread", "returned_at": "2026-11-29T09:00:00Z"}, "want": "settle"},
+  {"name": "settle again", "key": "settle", "attention": {"status": "settled", "returned_at": "2026-11-29T09:00:00Z", "settled_at": "2026-11-29T09:01:00Z"}, "want": "unsettle"},
+  {"name": "settle after the agent changed", "key": "settle", "attention": {"status": "unread", "returned_at": "2026-11-29T09:00:00Z", "settled_at": "2026-11-29T08:59:00Z"}, "want": "settle"},
+  {"name": "snooze", "key": "snooze", "attention": {"status": "unread", "returned_at": "2026-11-29T09:00:00Z"}, "want": "snooze"},
+  {"name": "snooze again", "key": "snooze", "attention": {"status": "snoozed", "returned_at": "2026-11-29T09:00:00Z", "snoozed_until": "2999-01-01T00:00:00Z"}, "want": "unsnooze"},
+  {"name": "snooze that has ended", "key": "snooze", "attention": {"status": "unread", "returned_at": "2026-11-29T09:00:00Z", "snoozed_until": "2026-11-29T09:00:00Z"}, "want": "snooze"},
+  {"name": "pin", "key": "pin", "attention": {"status": "idle", "returned_at": "2026-11-29T09:00:00Z"}, "want": "pin"},
+  {"name": "pin again", "key": "pin", "attention": {"status": "idle", "returned_at": "2026-11-29T09:00:00Z", "pinned": true}, "want": "unpin"},
+  {"name": "snooze under a settle", "key": "snooze", "attention": {"status": "settled", "returned_at": "2026-11-29T09:00:00Z", "settled_at": "2026-11-29T09:00:00Z", "snoozed_until": "2999-01-01T00:00:00Z"}, "want": "unsnooze"},
+  {"name": "settle on an agent that asks", "key": "settle", "attention": {"status": "needs_you", "reason": "asking", "returned_at": "2026-11-29T09:00:00Z", "settled_at": "2026-11-29T09:00:00Z"}, "want": "unsettle"}
+ ]
+}

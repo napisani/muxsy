@@ -1,0 +1,17 @@
+# Every command sits under its noun; anything else prints the usage, which
+# leaves out the internal commands.
+! exec muxsy
+stderr '^usage: muxsy COMMAND'
+! exec muxsy session rename x
+stderr '^usage: muxsy COMMAND'
+! exec muxsy agent nope
+stderr '^usage: muxsy COMMAND'
+! stderr internal
+! exec muxsy agent send
+stderr 'usage: muxsy agent send'
+# agent input takes the screen seen, and keys or text, not both.
+! exec muxsy agent input a1 Enter
+stderr 'usage: muxsy agent input --screen HASH'
+stderr 'keys: Enter Escape'
+! exec muxsy agent input --screen 0123 --text hi a1 Enter
+stderr 'usage: muxsy agent input'

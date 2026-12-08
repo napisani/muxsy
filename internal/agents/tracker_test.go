@@ -1,0 +1,284 @@
+package agents_test
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/napisani/muxsy/internal/agents"
+	"github.com/napisani/muxsy/internal/agents/agentstest"
+	"github.com/napisani/muxsy/internal/agents/claude"
+	"github.com/napisani/muxsy/internal/agents/codex"
+	"github.com/napisani/muxsy/internal/agents/kinds"
+	"github.com/napisani/muxsy/internal/agents/pi"
+	"github.com/napisani/muxsy/internal/mux"
+)
+
+var at = agentstest.At
+
+func newTracker() *agents.Tracker {
+	return agents.NewTracker(kinds.All(), nil, 0, func() time.Time { return at })
+}
+
+func TestOneAgentPerPaneAndANewSessionReplacesIt(t *testing.T) {
+	tracker := newTracker()
+	if changed, created := tracker.Observe(agents.Event{Agent: claude.Kind, Session: "s1", Pane: "%1", Event: "SessionStart", Detail: "startup"}); !changed || !created {
+		t.Fatalf("changed=%v created=%v", changed, created)
+	}
+	if _, created := tracker.Observe(agents.Event{Agent: claude.Kind, Session: "s1", Pane: "%1", Event: "UserPromptSubmit", Turn: "p1"}); created {
+		t.Fatal("the same agent was made again")
+	}
+	tracker.Observe(agents.Event{Agent: codex.Kind, Session: "c1", Pane: "%2", Event: "UserPromptSubmit", Turn: "t1"})
+	tracker.Observe(agents.Event{Agent: pi.Kind, Session: "x", Pane: "%1", Event: "session_start"})
+	listed := tracker.Agents()
+	if len(listed) != 2 || listed[0].ID != "a2" || listed[1].ID != "a3" || listed[1].Kind != pi.Kind || listed[0].State != agents.Working {
+		t.Fatalf("agents=%+v", listed)
+	}
+}
+
+func TestReconcileForgetsGonePanesExitsDeadProcessesAndReadsClaudesScreen(t *testing.T) {
+	tracker := newTracker()
+	tracker.Observe(agents.Event{Agent: claude.Kind, Session: "s1", Pane: "%1", PID: 100, Event: "UserPromptSubmit", Turn: "p1"})
+	tracker.Observe(agents.Event{Agent: codex.Kind, Session: "c1", Pane: "%2", PID: 200, Event: "UserPromptSubmit", Turn: "t1"})
+	tracker.Observe(agents.Event{Agent: pi.Kind, Session: "x", Pane: "%3", PID: 300, Event: "agent_start", Turn: "1"})
+	checks := agents.Checks{
+		Panes:  map[mux.PaneID]bool{"%1": true, "%2": true},
+		Read:   at,
+		Alive:  func(pid int) bool { return pid != 200 },
+		Screen: func(mux.PaneID) (string, bool) { return "esc to interrupt\n" + claude.InterruptNotice, true },
+	}
+	if !tracker.Reconcile(checks) {
+		t.Fatal("nothing changed")
+	}
+	states := map[mux.PaneID]agents.Agent{}
+	for _, agent := range tracker.Agents() {
+		states[agent.Pane] = agent
+	}
+	if len(states) != 2 || states["%2"].State != agents.Exited || states["%2"].Source != agents.Liveness {
+		t.Fatalf("agents=%+v", states)
+	}
+	if claude := states["%1"]; claude.State != agents.Settled || claude.Outcome != agents.Aborted || claude.Source != agents.ScreenSource {
+		t.Fatalf("claude=%+v", claude)
+	}
+	if tracker.Reconcile(checks) {
+		t.Fatal("a second pass changed something")
+	}
+}
+
+func TestAnOldScreenCannotSettleANewTurn(t *testing.T) {
+	tracker := newTracker()
+	event := agents.Event{Agent: claude.Kind, Session: "s1", Pane: "%1", Event: "UserPromptSubmit", Turn: "first"}
+	tracker.Observe(event)
+	tracker.Reconcile(agents.Checks{
+		Panes: map[mux.PaneID]bool{"%1": true},
+		Read:  at,
+		Screen: func(mux.PaneID) (string, bool) {
+			event.Event = "Stop"
+			tracker.Observe(event)
+			event.Event, event.Turn = "UserPromptSubmit", "second"
+			tracker.Observe(event)
+			return claude.InterruptNotice, true
+		},
+	})
+	if got := stateOf(t, tracker); got.State != agents.Working || len(got.Turns) != 1 || got.Turns[0] != "second" {
+		t.Fatalf("the old screen changed the second turn: %+v", got)
+	}
+}
+
+func TestAnOldPIDCheckCannotExitAnAgentThatReportedANewPID(t *testing.T) {
+	tracker := newTracker()
+	event := agents.Event{Agent: claude.Kind, Session: "s1", Pane: "%1", PID: 100, Event: "UserPromptSubmit", Turn: "first"}
+	tracker.Observe(event)
+	tracker.Reconcile(agents.Checks{
+		Panes: map[mux.PaneID]bool{"%1": true},
+		Read:  at,
+		Alive: func(int) bool {
+			event.PID, event.Event = 200, "PreToolUse"
+			tracker.Observe(event)
+			return false
+		},
+	})
+	if got := stateOf(t, tracker); got.PID != 200 || got.State != agents.Working {
+		t.Fatalf("the old PID check exited the current process: %+v", got)
+	}
+}
+
+func TestSavedAgentsComeBackRestoredUntilTheyReport(t *testing.T) {
+	tracker := newTracker()
+	tracker.Observe(agents.Event{Agent: claude.Kind, Session: "s1", Pane: "%1", Event: "UserPromptSubmit", Turn: "p1"})
+	snapshot, ok := tracker.Unsaved()
+	if !ok || snapshot.Next != 1 || len(snapshot.Agents) != 1 {
+		t.Fatalf("snapshot=%+v ok=%v", snapshot, ok)
+	}
+	if _, again := tracker.Unsaved(); !again {
+		t.Fatal("a snapshot never saved was not offered again")
+	}
+	snapshot.Agents["a1"].Turns[0] = "changed"
+	if tracker.Agents()[0].Turns[0] != "p1" {
+		t.Fatal("a snapshot shares its turns with the tracker")
+	}
+	tracker.Saved(snapshot)
+	if _, again := tracker.Unsaved(); again {
+		t.Fatal("offered again after it was saved")
+	}
+	snapshot.Agents["a1"] = agents.Agent{Kind: claude.Kind, Pane: "%1", Session: "s1", State: agents.Working, Turns: []string{"p1"}}
+	resumed := agents.NewTracker(kinds.All(), snapshot.Agents, snapshot.Next, func() time.Time { return at })
+	if agent := resumed.Agents()[0]; !agent.Restored || agent.State != agents.Working || agent.ID != "a1" {
+		t.Fatalf("restored=%+v", agent)
+	}
+	if changed, _ := resumed.Observe(agents.Event{Agent: claude.Kind, Session: "s1", Pane: "%1", Event: "PreToolUse", Turn: "p1", Tool: "Bash"}); !changed {
+		t.Fatal("confirming a restored agent changed nothing visible")
+	}
+	resumed.Observe(agents.Event{Agent: claude.Kind, Session: "s1", Pane: "%1", Event: "Stop", Turn: "p1"})
+	if agent := resumed.Agents()[0]; agent.Restored || agent.State != agents.Settled {
+		t.Fatalf("after a report=%+v", agent)
+	}
+	if err := agents.Validate("a9", agents.Agent{Kind: claude.Kind, Pane: "%1"}, 1); err == nil {
+		t.Fatal("an id past the counter was accepted")
+	}
+}
+
+func TestAReportFromAnUnknownProgramChangesNothing(t *testing.T) {
+	tracker := newTracker()
+	if changed, created := tracker.Observe(agents.Event{Agent: "vim", Session: "s", Pane: "%1", Event: "Stop"}); changed || created || len(tracker.Agents()) != 0 {
+		t.Fatalf("changed=%v created=%v agents=%+v", changed, created, tracker.Agents())
+	}
+}
+
+func TestAStartedAgentKeepsItsReservedIDWhenItFirstReports(t *testing.T) {
+	tracker := newTracker()
+	tracker.Observe(agents.Event{Agent: claude.Kind, Session: "s1", Pane: "%1", Event: "SessionStart", Detail: "startup"})
+	id := tracker.Reserve()
+	if id != "a2" {
+		t.Fatalf("id=%q", id)
+	}
+	tracker.Spawned(id, codex.Kind, "%2")
+	if agent, _ := tracker.Get(id); agent.State != agents.Unknown || agent.Source != agents.Started || agent.Session != "" {
+		t.Fatalf("started=%+v", agent)
+	}
+	if _, created := tracker.Observe(agents.Event{Agent: codex.Kind, Session: "c9", Pane: "%2", Event: "UserPromptSubmit", Turn: "t1"}); created {
+		t.Fatal("the first report made a new agent")
+	}
+	if agent, ok := tracker.Get(id); !ok || agent.Session != "c9" || agent.State != agents.Working || agent.Starts != 1 {
+		t.Fatalf("after its first report=%+v", agent)
+	}
+	// Another program in that pane is another agent.
+	if _, created := tracker.Observe(agents.Event{Agent: pi.Kind, Session: "x", Pane: "%2", Event: "session_start"}); !created {
+		t.Fatal("a different program took over the started agent's record")
+	}
+}
+
+func TestAReportBeforeTheSpawnIsRecordedKeepsWhatItSaid(t *testing.T) {
+	tracker := newTracker()
+	id := tracker.Reserve()
+	// The agent started and reported before Spawned ran.
+	tracker.Observe(agents.Event{Agent: claude.Kind, Session: "s1", Pane: "%7", Event: "SessionStart", Detail: "startup"})
+	tracker.Spawned(id, claude.Kind, "%7")
+	list := tracker.Agents()
+	if len(list) != 1 || list[0].ID != id || list[0].Session != "s1" || list[0].State != agents.Settled || list[0].Source != agents.Hook {
+		t.Fatalf("agents=%+v", list)
+	}
+}
+
+func TestReconcileKeepsAnAgentStartedAfterThePanesWereListed(t *testing.T) {
+	now := at
+	tracker := agents.NewTracker(kinds.All(), nil, 0, func() time.Time { return now })
+	checks := agents.Checks{
+		Panes:  map[mux.PaneID]bool{},
+		Read:   at,
+		Alive:  func(int) bool { return true },
+		Screen: func(mux.PaneID) (string, bool) { return "", false },
+	}
+	now = at.Add(time.Second)
+	id := tracker.Reserve()
+	tracker.Spawned(id, claude.Kind, "%9")
+	tracker.Reconcile(checks)
+	if _, ok := tracker.Get(id); !ok {
+		t.Fatal("an agent started after the panes were listed was forgotten")
+	}
+	checks.Read = now
+	tracker.Reconcile(checks)
+	if _, ok := tracker.Get(id); ok {
+		t.Fatal("an agent whose pane a later list lacks was kept")
+	}
+}
+
+// clocked is a tracker whose clock the test moves.
+func clocked(saved map[string]agents.Agent, next uint64) (*agents.Tracker, *time.Time) {
+	now := at
+	return agents.NewTracker(kinds.All(), saved, next, func() time.Time { return now }), &now
+}
+
+func TestMarksAreSavedWithTheAgentAndGoWithItsRecord(t *testing.T) {
+	tracker, now := clocked(nil, 0)
+	tracker.Observe(agents.Event{Agent: claude.Kind, Session: "s1", Pane: "%1", Event: "SessionStart", Detail: "startup"})
+	if first, ok := tracker.Unsaved(); ok {
+		tracker.Saved(first)
+	}
+	*now = at.Add(time.Minute)
+	marked, err := tracker.Mark("a1", agents.MarkPin, time.Time{}, time.Time{})
+	if err != nil || !marked.Pinned {
+		t.Fatalf("marked=%+v err=%v", marked, err)
+	}
+	snapshot, ok := tracker.Unsaved()
+	if !ok || !snapshot.Agents["a1"].Pinned {
+		t.Fatalf("a mark was not offered to be saved: ok=%v %+v", ok, snapshot.Agents)
+	}
+	tracker.Saved(snapshot)
+	if _, ok := tracker.Unsaved(); ok {
+		t.Fatal("nothing changed since the save")
+	}
+
+	resumed, _ := clocked(snapshot.Agents, snapshot.Next)
+	if got, ok := resumed.Get("a1"); !ok || !got.Pinned {
+		t.Fatalf("a restart lost the mark: %+v", got)
+	}
+
+	// A new session in the pane is a new record, and starts unmarked.
+	tracker.Observe(agents.Event{Agent: claude.Kind, Session: "s2", Pane: "%1", Event: "SessionStart", Detail: "startup"})
+	if _, err := tracker.Mark("a1", agents.MarkSeen, time.Time{}, time.Time{}); !errors.Is(err, agents.ErrNoSuchAgent) {
+		t.Fatalf("the replaced agent: %v", err)
+	}
+	if got, ok := tracker.OnPane("%1"); !ok || got.Pinned || got.ID != "a2" {
+		t.Fatalf("the new agent: %+v", got)
+	}
+	if _, err := tracker.Mark("a2", "archive", time.Time{}, time.Time{}); !errors.Is(err, agents.ErrBadMark) {
+		t.Fatalf("a bad action: %v", err)
+	}
+}
+
+func TestAnAgentMuxsyStartedKeepsItsMarksWhenItFirstReports(t *testing.T) {
+	tracker, _ := clocked(nil, 0)
+	id := tracker.Reserve()
+	tracker.Spawned(id, claude.Kind, "%1")
+	if _, err := tracker.Mark(id, agents.MarkPin, time.Time{}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	tracker.Observe(agents.Event{Agent: claude.Kind, Session: "s1", Pane: "%1", Event: "SessionStart", Detail: "startup"})
+	if got, ok := tracker.Get(id); !ok || !got.Pinned || got.Session != "s1" {
+		t.Fatalf("the first report replaced the agent: %+v ok=%v", got, ok)
+	}
+}
+
+func TestASwitchMarksSeenOnlyTheAgentsInItsPanes(t *testing.T) {
+	tracker, now := clocked(nil, 0)
+	for _, pane := range []mux.PaneID{"%1", "%2"} {
+		tracker.Observe(agents.Event{Agent: claude.Kind, Session: "s" + string(pane), Pane: pane, Event: "UserPromptSubmit", Turn: "p1"})
+		tracker.Observe(agents.Event{Agent: claude.Kind, Session: "s" + string(pane), Pane: pane, Event: "Stop", Turn: "p1"})
+	}
+	*now = at.Add(time.Minute)
+	if !tracker.MarkSeen([]mux.PaneID{"%1"}) {
+		t.Fatal("nothing was marked")
+	}
+	if tracker.MarkSeen([]mux.PaneID{"%1"}) {
+		t.Fatal("a second look at the same moment changed something")
+	}
+	first, _ := tracker.OnPane("%1")
+	second, _ := tracker.OnPane("%2")
+	if got := first.Attention(*now); got.Status != agents.StatusIdle {
+		t.Fatalf("the agent in the switched pane: %+v", got)
+	}
+	if got := second.Attention(*now); got.Status != agents.StatusUnread {
+		t.Fatalf("an agent in another pane: %+v", got)
+	}
+}

@@ -1,0 +1,30 @@
+.narrow {
+  padding-bottom: 12px;
+}
+
+.split {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(320px, 420px) minmax(0, 1fr);
+  min-height: 0;
+}
+
+.list {
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 12px;
+  border-right: 1px solid var(--color-rule);
+}
+
+.detail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+@media (min-width: 1200px) {
+  .split {
+    grid-template-columns: 460px minmax(0, 1fr);
+  }
+}

@@ -1,0 +1,60 @@
+.editor {
+  min-width: 0;
+}
+
+.editor textarea {
+  display: block;
+  width: 100%;
+}
+
+.menu {
+  margin-top: 4px;
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-panel);
+}
+
+.note {
+  padding: 4px 8px;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.options {
+  max-block-size: min(13rem, 26dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.options button {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  align-items: baseline;
+  gap: 2px 8px;
+  width: 100%;
+  min-height: var(--touch);
+  padding: 4px 8px;
+  border: 0;
+  border-top: 1px solid var(--color-rule);
+  background: none;
+  color: var(--color-text-strong);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.options button[aria-selected="true"],
+.options button:hover {
+  background: var(--color-raised);
+  box-shadow: inset 2px 0 var(--color-primary);
+}
+
+.options strong {
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.options span {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}

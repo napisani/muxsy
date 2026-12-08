@@ -1,0 +1,991 @@
+# Muxsy user guide
+
+Use this guide once Muxsy is running. The [configuration reference](configuration.md)
+documents Lua settings and hooks; the [client quickstart](client-quickstart.md)
+documents how to build a client.
+
+- [Daemon and Rex](#the-daemon)
+- [Agent state, messages, and spawning](#agent-awareness-and-orchestration)
+- [Automation commands](#automations)
+- [Linked hosts](#every-hosts-sessions)
+- [Sessions, worktrees, and restore](#session-and-repository-workflows)
+- [Picker, browser, CLI, and MCP](#clients)
+- [Logging and diagnostics](#operations)
+
+## The daemon
+
+One daemon runs per user on each host. It watches one multiplexer, tracks
+its sessions and agents, and enforces the host's policy when it acts.
+Local clients use its private Unix socket rather than reading tmux or
+Rex directly. Browser access and incoming peer connections are
+independent opt-ins: either opens the shared TCP listener.
+
+The daemon evaluates `init.lua` and keeps its state in `muxsy.db`, not in the
+multiplexer. The database lives in `MUXSY_STATE_DIR`, or by default in
+`~/Library/Application Support/muxsy` on macOS and `~/.local/state/muxsy`
+elsewhere:
+
+```sh
+muxsy session list --all                  # also the sessions session.listing hooks hide
+muxsy session kill SESSION                # removes like the picker's x
+muxsy session set SESSION category PR     # SESSION: short id, name, or host/either
+muxsy session set SESSION alert "tests failed"    # an empty value clears a setting
+muxsy session set SESSION remove-blocked "agent still running"
+muxsy daemon stop                         # the next client starts a fresh one
+muxsy daemon reset-state                  # with the daemon stopped: move its database aside and start empty
+```
+
+Its categories, and how often it polls for changes tmux's hooks do not report
+(such as a pane's directory), come from `init.lua`, as does the multiplexer it
+watches, read when the daemon starts:
+
+```lua
+categories = { "Active", "PR", "Parked" }
+poll_interval = 5 -- seconds, 1 to 3600; the default is 5
+multiplexer = "tmux" -- or "rex"; see Rex below
+```
+
+The daemon adds its own entries to tmux's global hooks while it runs, beside
+yours, and removes them when it stops. Clients receive updates as sessions
+change. Sessions whose names start with `_muxsy_` belong to the daemon and
+are never listed.
+
+### Rex
+
+On macOS, muxsy can watch [Rex](https://www.superlogical.com/rex) in place of
+tmux. Set it in `init.lua` and restart the daemon (`muxsy daemon stop`);
+`muxsy doctor` warns until you do, and a picker opened in the multiplexer the
+daemon does not watch is refused:
+
+```lua
+multiplexer = "rex"
+```
+
+The daemon finds `rex` in Rex.app, else on `PATH`, and follows Rex's own
+events, including a pane's directory and program changing. Agents report from
+Rex terminals through `$REX_BLOCK` as they do from tmux panes. Open the picker
+from a Rex action that runs `env REX_CLIENT=<ctx.client_id> muxsy pick` in a
+floating layer, so the picker knows which app to switch; dotfiles-nix's
+[`rex.lua`](https://github.com/napisani/dotfiles-nix/blob/main/mods/dotfiles/rex.lua)
+binds one, `muxsy_pick`, to `ctrl+space` `f`.
+
+What differs from tmux:
+
+- Rex restores its own sessions after a restart, so `muxsy restore` has nothing
+  to do on a Rex host.
+- Rex does not say which session the app shows. Removing it leaves the app to
+  pick the next session.
+- Another Rex host's sessions open in the Rex app itself, so add each one to
+  Rex's hosts under its muxsy host name: `rex hosts add NAME ENDPOINT`.
+  `muxsy doctor` warns of one that is missing.
+- A host of the other multiplexer is listed, and its agents, sends, spawns,
+  worktrees and automations work, but its sessions open only from a host of
+  its own multiplexer.
+
+## Agent awareness and orchestration
+
+### Agent state
+
+The daemon tracks Pi, Claude Code and Codex running in its panes: working,
+awaiting approval, awaiting input, blocked, settled (ok, aborted or errored),
+unknown or exited. Each agent reports through a small adapter; the picker shows
+the state as status icons (🤖 working, ✋ approval, 💬 input, ⏸ blocked, ✅ ok,
+⏹ aborted, ❌ errored, ❔ not confirmed since the daemon restarted), and `muxsy agent list` lists
+them. Adapters do nothing outside tmux or Rex, or with no daemon running. Print the
+copy matching your muxsy with `muxsy agent adapter pi|claude|codex`; dotfiles-nix
+installs all three.
+
+- **Pi:** create the extensions directory and save the adapter there:
+
+  ```sh
+  mkdir -p ~/.pi/agent/extensions
+  muxsy agent adapter pi > ~/.pi/agent/extensions/muxsy-agent-state.ts
+  ```
+
+- **Claude Code:** merge the `hooks` of `muxsy agent adapter claude` into
+  `~/.claude/settings.json`, or try it for one session with
+  `claude --settings <(muxsy agent adapter claude)`. Claude runs hooks with the PATH
+  of your login shell, so `muxsy` must be on it.
+- **Codex:** merge the `hooks` of `muxsy agent adapter codex` into
+  `~/.codex/hooks.json`. Codex asks you to review new hooks before it runs
+  them; accept muxsy's on the next launch. The `notify`
+  setting is not needed: muxsy ignores it. By default Codex runs every
+  session's hooks in one shared background server, whose environment names
+  the pane of the Codex that started it, so muxsy cannot tell which pane a
+  report is from and refuses them all. Track Codex by turning that server off
+  in `~/.codex/config.toml` (`[features]` `daemon_auto_start = false`), at the
+  cost of what else uses it. Codex reports nothing until its first prompt, so
+  a new Codex appears after one.
+
+Hooks are the source of state. An agent is **blocked** when its screen says it
+waits on something no hook reported, such as a plugin's dialog: its screen
+stood still for ten seconds in a turn (each agent turns a spinner or a timer
+while it works), or it shows a dialog between turns, as Claude's question
+about trusting a new folder. It counts as waiting, as an approval does, until
+its screen moves by itself or it reports. Two more things only the screen
+shows are read from Claude's pane, and marked as such: a turn interrupted, or an action denied,
+ends with "Interrupted" on screen or an idle screen. An agent killed outright
+is seen exiting when its process is gone. A report counts only when the
+process sending it runs in the pane it names, and an agent run by the pane's
+agent, such as Claude Code serving Pi a model, is not the pane's agent.
+
+### Orchestrating agents
+
+Agents, scripts and you can hand an agent a message, wait for its turn and
+read what it said. AGENT is an agent id as `muxsy agent list` prints it
+(`host/AGENT` for another host's), its pane, or a session with one agent:
+
+```sh
+muxsy agent send AGENT "run the tests"  # prints the send's id and state; TEXT - reads stdin
+muxsy agent wait m3                     # the turn m3 started: reached, timed_out, needs_input or exited
+muxsy agent wait --timeout 0 m3         # where m3 stands now: "timed_out: held (a draft is in the composer)"
+muxsy agent wait --turn TURN AGENT      # an agent's turn by its own id
+muxsy agent read AGENT                  # its screen; --lines N adds scrollback
+muxsy agent read --last-reply AGENT     # its latest answer, from its session file
+muxsy agent log --agent a2 --since 1h   # what agents did through muxsy
+muxsy agent input --screen HASH AGENT Down Enter   # answer what it waits on
+muxsy agent mark AGENT seen             # you looked: its result is no longer unread
+```
+
+A message reaches an agent only between turns. It is typed into the agent's
+prompt when the agent is settled, with no question or dialog on screen and
+nothing half-typed in its prompt. Until then
+the send is `held`. Muxsy pastes it, presses Enter, and marks it `submitted`
+when it observes a turn start. An unconfirmed paste is `indeterminate` and
+never retried. Every step is saved before it touches the pane, so a daemon
+that stops mid-send also leaves it `indeterminate`.
+
+An indeterminate send holds later sends for that agent, even after a daemon
+restart: the terminal cannot tell muxsy which send a late report belongs to.
+To send again, start a new agent and send to it. The old held sends are not
+redirected.
+
+`agent wait` exits 0 when the turn ends, 3 when it times out (`--timeout`, 10
+minutes by default), 4 when the agent asks something and 5 when it exits. The
+daemon keeps the wait with its deadline, so it outlives a daemon restart.
+
+**Answering.** An agent that waits on an approval, a question or a dialog
+takes no message until it is answered, and only a person answers it: in the
+picker (`r`), in its pane, or with `muxsy agent input`. `agent read` prints
+the screen, and on stderr `screen HASH`, its hash; `agent input --screen HASH
+AGENT KEY...` presses keys there (`Enter`, `Escape`, `Tab`, `BTab`, `Space`,
+`BSpace`, `Up`, `Down`, `Left`, `Right`, `Home`, `End`, `PageUp`, `PageDown`, or
+single characters), or `--text TEXT` types text, printable and on one line,
+only while the screen is still the one with that hash. It prints the screen the input left, and its
+hash for the next input; a screen that changed meanwhile is refused, typing
+nothing, with the screen as it is now. A call from an agent, even through its
+shell, or from a command muxsy runs for a hook or automation, is refused, so
+an orchestrator cannot approve what its workers leave to you. The audit log
+keeps the keys named, but of what you typed only how many characters.
+
+**What needs you.** Every agent in `muxsy agent list --json` carries an
+`attention`: `needs_you` when it asks or its last turn failed, `unread` when it
+finished (or exited) since you last looked, `working`, `idle`, and `snoozed` or
+`settled` when you hid it. `muxsy agent mark AGENT ACTION` sets what you mark:
+`seen`, `snooze --until 2h` (up to 30 days), `settle`, `pin`, and `unsnooze`,
+`unsettle` and `unpin`. A snooze ends by itself, or earlier if the agent asks
+again; a settle ends when the agent next changes state. Switching to an
+agent's session, and sending to or answering the agent, mark it seen. Only you
+mark: a call from an agent, or from a command muxsy runs, is refused. The
+marks go with the agent: a new conversation, a closed pane or a restore
+starts it again unmarked. A UI builds its inbox from `attention` with no more
+calls than `session.list`; see [docs/api.md](api.md).
+
+A message an agent sends, from a process it runs, is wrapped in an envelope
+naming the sender. It asks the receiver to answer in its reply, which the
+sender reads with `agent wait` and `agent read --last-reply`, and names the
+`muxsy agent send` that reaches the sender later. `--last-reply`
+gives the answer the turn ended with, as Claude's and Codex's hooks report it,
+or else reads the agent's session file.
+
+Everything an agent does through muxsy (sending, reading, waiting, changing
+sessions), every input a person gives an agent, and every terminal a
+browser opens, is recorded in
+the `audit` table of its database, which keeps the newest 50000
+entries of the last 90 days; `muxsy agent log` filters it by `--agent`, `--action`
+(`agent.send`, or a prefix such as `session`), `--since` and `--limit`.
+
+### Spawning agents
+
+`muxsy agent spawn` starts Claude Code, Codex or Pi in a new session, or in a
+window of an existing one, in the current directory, another one or a new
+worktree, and queues its first prompt:
+
+```sh
+muxsy agent spawn claude "fix the flaky test"            # a new session, here
+muxsy agent spawn --name review codex                    # named, no prompt
+muxsy agent spawn --in api pi "add pagination"           # a window of session api
+muxsy agent spawn --dir ~/src/app__worktrees/feat claude # an existing checkout
+muxsy agent spawn --worktree feat/login --base main claude "build it"
+muxsy agent spawn --model sonnet --effort high claude "review the diff"
+```
+
+It prints the agent's id at once. The agent knows it too, as `MUXSY_AGENT`.
+The first prompt is held until the agent's prompt shows on screen, then goes
+through the same delivery as `agent send`; `agent wait` follows its turn.
+
+`muxsy agent fork` starts a new agent of an agent's kind on a copy of its
+conversation, on the agent's host, leaving the agent as it is: Claude Code
+with `--resume --fork-session`, Codex with `codex fork`, Pi with `--fork`. The
+copy gets a new worktree branched from the line the agent has checked out, or
+with `--here` a new session in its directory. The name defaults to the
+agent's session's with `-fork`, or the next free `-N`; a name the repo
+already has as a branch is refused, since the fork must start from the
+agent's line. A prompt is its first message, as spawn's:
+
+```sh
+muxsy agent fork a3                                  # worktree web-fork, off a3's line
+muxsy agent fork --name try-redis a3 "use redis instead"
+muxsy agent fork --here supermicro/a1                # same checkout, another session
+```
+
+An agent forks once its program has reported its conversation, after its
+first prompt. Uncommitted changes stay in the source's checkout.
+
+With `--worktree LINE`, the agent gets a new worktree of the repo of `--dir`,
+and its session, laid out as the repo says, with the agent in its agent pane;
+the start flags of `worktree create` (`--base`, `--existing`, `--remote`,
+`--pr`, `--profile`, `--open-if-exists`) apply. The first prompt then also
+waits for the worktree's setup. See [Repos and worktrees](#repos-and-worktrees).
+
+```lua
+agents = {
+  claude = { model = "opus", effort = "high" },
+  pi     = { model = "anthropic/claude-opus", effort = "high" },
+  codex  = { command = { "codex", "--search" } },  -- the default is the program's name
+}
+default_agent = "pi"  -- the agent a client starts when it names none
+```
+
+`--model` and `--effort` start an agent on a model and a reasoning effort of
+its own; without them it starts on its kind's `model` and `effort` in
+`agents`, else its own config's. The model is what the agent's own flag takes
+(`claude --model opus`, `codex -m …`, `pi --model provider/id`), and the
+effort the agent's own word for it. `worktree create --agent`, an automation's
+target and `muxsy.spawn`'s recipe take a `model` and an `effort` too.
+
+Each agent lists its models itself, and muxsy keeps a host's list six hours,
+asking the agent again the first time it is needed after that: Codex from its
+catalog (`codex debug models`), with each model's efforts; Pi from `pi
+--list-models`; Claude Code, which cannot list them, offers its model
+aliases. An effort a listed model, or else the agent, does
+not take is refused before the agent starts; a model no list has is passed
+on for the agent to judge.
+
+```sh
+muxsy agent models codex                 # each model, and the efforts it takes
+muxsy agent models --host supermicro pi
+```
+
+Without `default_agent`, a host's default is the first agent installed there
+(claude, codex, pi, in that order). `--host` starts an agent on another host.
+
+## Automations
+
+An automation runs a prompt or a short Lua program on a schedule or an
+agent event. For declarations, trigger filters, and the Lua API, see the
+[configuration reference](configuration.md#configure-automations).
+
+Automations can also be added at runtime, by you, scripts or agents. An
+agent's is recorded as its creator, and its prompts to other agents carry
+that agent's envelope, as a message it sent would. Names are one namespace per host; a name
+`init.lua` takes later pauses the runtime one as `shadowed`.
+
+```sh
+muxsy automation list                                   # every host's, with next and last runs
+muxsy automation add --name nudge --host supermicro --every 2h --session impl "status?"
+muxsy automation add --name fix-ci --every 30m --run fix-ci.lua
+muxsy automation add --name review --on agent.settled --from-session impl --outcome ok --session review "review impl's changes"
+muxsy automation pause|resume|run|remove supermicro/nudge
+muxsy automation runs supermicro/nudge                  # its latest runs and each call they made
+```
+
+Over MCP the same are `automation_list`, `automation_add`,
+`automation_remove`, `automation_pause`, `automation_resume`,
+`automation_run` and `automation_runs`.
+
+In the picker, `a` in normal mode shows every host's automations, kept
+current as they change: their state, trigger, next run and last run, and the
+selected one's definition under them, or with `t` its latest runs and the
+calls each made. `Space` pauses or resumes, `r` runs now, `x` removes one
+added through the CLI or MCP (an init.lua one can only be paused there), `/`
+filters, `v` hides the detail and `Ctrl-U` / `Ctrl-D` page it, and `a` goes
+back to the sessions.
+
+## Every host's sessions
+
+List your machines in `init.lua`, the same list on each; a daemon skips its
+own entry. Each host accepting incoming peers must opt in:
+
+```lua
+capabilities = { federation = { accept = true } }
+
+hosts = {
+  supermicro = "nick@supermicro",
+  omarchylab = { ssh = "nick@omarchylab.local", muxsy = "/home/nick/.nix-profile/bin/muxsy", attach = "mosh" },
+}
+```
+
+An entry whose daemon turns out to be this one, as an alias whose name and
+address differ from the hostname, is skipped too. Each daemon then links to
+every other host: over ssh it runs `muxsy daemon
+ensure --json` there, pairs on first contact (keeping that host's token in
+its database), holds an ssh tunnel to the host's daemon and subscribes to
+its sessions and agents. They appear as `host/name`, and stay listed, marked
+stale, while the host cannot be reached; the link retries with backoff.
+`muxsy session set`, `muxsy session kill`, metadata lookups, sending to its
+agents, and creating its sessions, agents, repos' trust and worktrees are
+carried out by that host's daemon. A host whose muxsy is too old for a call
+refuses it, naming the host to upgrade. Each daemon passes on only its own host's
+sessions, so a host is never shown twice. ssh runs non-interactively
+(`BatchMode`), so each host must accept your key without a prompt. Pairing
+needs ssh access, so a host you revoke with `muxsy host revoke` pairs again
+while it lists this one and can ssh to it: take it out of `hosts` there, or
+take away its ssh access.
+
+Enter on another host's session shows it in your window onto that host: one
+hidden local session per host and terminal, running `muxsy internal attach-client` there
+over ssh, which becomes a tmux client of that host's server. Picking another
+session on the same host moves that client, so there is one connection per
+host. The window has no prefix and no status bar, and its key table
+`muxsy-remote` passes every key to the other host's tmux; bind the local picker
+and the prefix pass-through in that table:
+
+```tmux
+bind -T muxsy-remote C-Space switch-client -T muxsy-remote-prefix
+bind -T muxsy-remote-prefix f display-popup -E "muxsy pick"
+bind -T muxsy-remote-prefix Any send-keys C-Space \; send-keys
+```
+
+A dropped connection says so in the window and reconnects with backoff, to the
+session it showed; keys typed while it was down are dropped. Before a session a
+window shows is removed, the window moves to that host's landing session, which
+says the session ended; a session killed outside muxsy sends it there too.
+Windows close when their terminal detaches or their host leaves `hosts`. Set
+`attach = "mosh"` in a host's entry to attach over mosh instead, which needs
+`mosh` here and `mosh-server` there; without `mosh` here the window uses ssh.
+Window sizes follow tmux's default `window-size latest`: a session shown in two
+terminals takes the size of the one used last.
+
+Other hosts reach a daemon over the network once paired. The listener binds
+to 127.0.0.1 by default, so an SSH tunnel brings them there. A peer pairing
+is separate from a browser pairing. It authenticates the peer; the daemon
+still enforces its host policy. The receiving daemon stores only a hash of
+the token:
+
+```sh
+muxsy daemon ensure --json        # start the daemon if needed; print its port, protocol and caps
+muxsy host pair nicks-mbp         # a code the other host exchanges for its token, valid 5 minutes
+muxsy host pairings
+muxsy host revoke nicks-mbp       # by name or id; closes that host's open connections
+```
+
+To listen on a LAN or tailnet address instead, set it in `init.lua`; the
+listener then still accepts only loopback, private and tailnet peers. One
+`init.lua` serves every host, so name the address in a host's own `hosts`
+entry to open the listener on that host alone; a top-level `listen` applies to
+every host without one:
+
+```lua
+hosts = {
+  supermicro = "nick@supermicro",
+  ["nicks-mbp"] = { ssh = "nick@nicks-mbp.local", listen = "0.0.0.0:7323" },
+}
+listen = "100.64.0.7:7323" -- every other host; an IP and port, read when the daemon starts
+```
+
+A daemon finds its own entry by its name or by its ssh destination's host, the
+entry it skips as a peer.
+
+## Session and repository workflows
+
+Muxsy works with existing sessions. The daemon can also manage worktrees
+and rebuild saved tmux layouts; neither requires a particular UI.
+
+### Branch-to-PR association
+
+PR lookup uses Git and GitHub, without a launcher manifest or workspace purpose.
+A configured `branch.<name>.merge=refs/pull/<N>/head` resolves by PR number against
+that branch's remote. A tracked `refs/heads/<name>` resolves by upstream branch,
+including the fork owner when it differs from the target repository. Branches
+without tracking retain local branch-name lookup. Ambiguous open PR matches
+produce a warning rather than choosing an unrelated PR.
+
+Metadata refresh does not assign categories or infer lifecycle policy.
+
+### Session removal blocks
+
+An owner can block a Session's removal with a nonempty reason:
+`muxsy session set SESSION remove-blocked "agent still running"`. The picker displays
+that reason and refuses removal before switching clients, running removal
+hooks, or killing the Session. It does not interpret the reason. Clear it with
+an empty value to allow ordinary removal. Category and PR association do not
+affect eligibility. Commands run outside muxsy, such as tmux's own, bypass
+this guard.
+
+### Saving and restoring sessions
+
+The daemon saves each host's sessions as they change: their windows, how each
+window is split, the directory of each pane, the program running in it, and
+the agent muxsy tracks there. When tmux restarts, which a reboot does, the
+layout of the run before is kept apart as the one to restore, and nothing a
+new, empty server saves can replace it. A [Rex](#rex) host saves nothing, since
+Rex restores its own sessions.
+
+```sh
+muxsy restore --dry-run     # what would come back, changing nothing
+muxsy restore               # rebuild the sessions the restart lost
+muxsy restore --host work   # the same on another host
+muxsy restore --discard     # forget that layout, once you are done with it
+```
+
+A session whose name is live is skipped, so you may run it twice. A restored
+session is a new session: it keeps its category and removal block, and gets a
+new id.
+
+Every pane comes back as a shell in its saved directory, and **only what you
+list in `restore.programs` starts again**, agents included:
+
+```lua
+restore = {
+  programs = {
+    claude = true,             -- an agent kind resumes on its conversation
+    pi = true,
+    nvim = "nvim .",           -- any other program: this is typed into its pane
+    ["npm"] = "npm run dev",
+  },
+}
+```
+
+An agent kind (`claude`, `codex`, `pi`) takes `true`; any other name is the
+program as the pane showed it, and takes the command to type. A name written
+as `false` or `""` is left out. An agent whose conversation cannot be resumed,
+because muxsy never learned its id or its session file is gone, comes back as a
+shell, and `muxsy restore` says so; it never starts a fresh agent in its place.
+muxsy runs only commands you wrote.
+
+The layout is kept in the daemon's database, with the pinned one beside it; a
+layout is saved once it has
+stood still a few seconds. Pane sizes come back as percentages, so nested
+layouts are close, not exact. See
+[restore.md](architecture/restore.md).
+
+### Repos and worktrees
+
+A **repo** is a source-controlled codebase: any directory in it, or in one of
+its worktrees, names it. A **worktree** is another working copy of a repo, in
+a directory of its own, on a **line** of work (with Git, a branch). muxsy
+makes worktrees, sets them up, opens a session in each laid out for the work,
+merges their lines and removes them. Git is the only source control it
+drives. Each host's daemon manages its own repos and worktrees: `--host
+supermicro` on any `repo` or `worktree` command (and on `agent spawn`) does
+it there, its paths that host's, `~` its home directory.
+
+```sh
+muxsy worktree create feat/login                 # a new line from the repo's base, its session opened
+muxsy worktree create feat/login --base release  # from another revision
+muxsy worktree create fix --existing             # a line that exists
+muxsy worktree create topic --remote upstream    # fetched from a remote, tracking it
+muxsy worktree create --pr 123 --profile review  # a pull request's head; its base is recorded
+muxsy worktree create feat --agent claude --prompt "build it"
+muxsy worktree list
+muxsy worktree merge feat-login --squash --message "feat: login"
+muxsy worktree remove feat-login --delete-line
+```
+
+**Repos to offer.** The picker's create form and `muxsy repo list` offer the
+repos `init.lua` names:
+
+```lua
+repos = {
+  roots = { "~/code" },  -- main checkouts holding a .muxsy.lua, one or two levels down
+  dirs = { "~/notes" },  -- repos with or without one
+}
+```
+
+`~` is the home directory of the host reading it, so one setting serves every
+host. A linked worktree holding the committed file is not offered, and a
+`dirs` entry that is not a git checkout is left out with a line in the daemon
+log. A repo not offered still works from the command line.
+
+A worktree goes in `<repo>__worktrees/<name>` beside the repo's main checkout,
+named after its line with `/` as `-`, and its session takes that name. Nothing
+from the repository runs while it is made, its git hooks included; what runs
+is what the repo's `.muxsy.lua` says, once you trust it.
+
+**Repo configuration.** Put `.muxsy.lua` in the main checkout and inspect
+it with `muxsy repo status`. Use `muxsy repo trust` after reviewing a new or
+changed file. The [repo reference](configuration.md#configure-a-repo)
+covers setup, teardown, and profiles; the
+[layout reference](configuration.md#lay-out-worktree-sessions) covers
+`prepare_layout`. If setup fails, review the output and retry with
+`muxsy worktree setup WORKTREE`. Add `--files` if you want to copy configured
+files again first.
+
+**Removing.** `muxsy worktree remove` closes the worktree's sessions, runs the
+teardown and discards it; a worktree with changes is kept unless `--force`.
+Its line stays, unless the repo's `on_remove_line` or `--delete-line` (a merged
+line; with `--force`, any) says otherwise. Removing the last session of a
+worktree muxsy made or adopted removes the worktree the same way, in the
+background. muxsy never removes a repo's main checkout, nor a worktree a
+`worktree.creating` hook supplied. `muxsy worktree adopt [--all]` takes over
+worktrees made elsewhere; `muxsy worktree prune --gone` removes those whose
+line's upstream was deleted, deleting their lines when merged (a squash-merged
+line has unmerged commits, so it stays; delete it with `git branch -D`).
+For a pull request from a fork, muxsy starts a shell or the agent you
+explicitly requested. The configured layout, setup, and copied files wait
+until you have reviewed it and run `muxsy worktree setup --files <name>`.
+
+**Merging.** `muxsy worktree merge [WORKTREE]` merges the worktree's line into
+its base (recorded when it was made; a pull request's target), or `--into
+LINE`, by `--merge`, `--rebase` (onto the target, then a fast-forward) or
+`--squash`, which needs `--message`. The repo's `merge.commands` run first, in
+the worktree. It never commits for you, so a worktree with changes is refused,
+and it never switches a checkout's line: a target checked out nowhere is merged
+in a temporary worktree. A conflict leaves the target as it was; a rebase's is
+left in the worktree to resolve. Then the worktree and its merged line are
+removed, unless `--keep` or the repo's `merge.remove_after = false`.
+Worktrees created from a remote branch source need an explicit local
+`--into LINE`; they never silently merge into the repo default.
+
+## Clients
+
+Every client is optional. They all talk to the same daemon through the
+[public API](api.md) and decide how to present its state.
+
+| Client | Use it to |
+| --- | --- |
+| [Terminal picker](#picker-controls) | Switch sessions, preview panes, and respond to agents without leaving your multiplexer. |
+| [Paired browser](#the-web-page) | Handle the inbox, review changes, or work in a terminal on desktop or phone. |
+| [CLI](#commands) | Query sessions, send work, and script agent workflows. |
+| [MCP adapter](#agents-over-mcp) | Give coding agents inspection or control tools, subject to the host's policy. |
+| [Your own client](client-quickstart.md) | Build a standalone TUI or host a custom web app. Start with the [examples](../examples/) or [client-building agent skills](../skills/). |
+
+Clients have their own preferences. See [Client configuration](configuration.md#configure-clients-with-ui_config)
+for Lua settings a supported client reads on launch or reconnect.
+
+### Picker controls
+
+**Switch jobs without leaving tmux.** Run `muxsy pick` inside tmux or
+open it from a [Rex action](#rex). Find a session by name, jump tag, PR,
+or host; preview a pane and press Enter to switch.
+
+The picker's top line sums up every host: its sessions, how many agents run
+and how many wait on you, and any host whose link is down, with the category
+tabs on the right. Under the list, the status line shows the latest message
+(`✗` an error, `⚠` a warning, `✓` done), else the selected session's alert and
+pull request; errors and warnings stay until a newer message, the rest clear
+after a few seconds. The key line under it shows the keys that apply to the
+selected row in the current mode, the most used first; `?` opens the help:
+every key, what each mark in the list means, and this launch's warnings and
+errors.
+
+The picker has two modes, as Vim does. It opens in **insert mode**, typing
+into the filter; `Esc` goes to **normal mode**, where single keys are
+commands and the filter stays as it was, and `/` goes back to the filter.
+The filter line shows `NORMAL` in normal mode. A key typed just after `Esc`
+counts even if tmux merges the two into an `Alt` key.
+
+In insert mode:
+
+- Type to filter session names, quick-jump tags, PR numbers, and remote host
+  names in the displayed category; `Backspace` deletes
+- `↑` / `↓` to select, `Enter` to switch
+- `Ctrl-N` / `Ctrl-L` / `→` and `Ctrl-P` / `Ctrl-H` / `←` to cycle forward/backward through the configured categories
+- `Esc` for normal mode, `Ctrl-C` to close
+
+In normal mode:
+
+- `j` / `k` or `↑` / `↓` to select, `g` / `G` for the first and last row
+- `n` / `l` / `→` and `p` / `h` / `←` (or the insert-mode `Ctrl` keys) to
+  cycle through the categories
+- `/` to type into the filter again
+- `Enter` to switch, to the window itself on a window's row
+- `Tab` to list the selected session's windows under it, or fold them; a
+  session of several windows shows how many beside its name (`web ▸3`), and
+  `*` marks the window it shows. `w` lists or folds every session's windows
+- `v` to show or hide the preview, and `t` to switch it between the
+  terminal and the agent's last reply, rendered as markdown. Both are kept
+  for the next launch. `Ctrl-U` / `Ctrl-D` (or `PgUp` / `PgDn`, `Shift-↑` /
+  `Shift-↓`) page the preview back and forth; its border says how much is
+  above or below
+- `r` to reply to the selected row's agent: on a window's row, the
+  window's agent; on a session's row, its only agent, else the one in the
+  window it shows. Type or paste the message, with `Alt-Enter` or `Ctrl-J`
+  for a new line; the text wraps at the end of a line, as the new
+  session form's prompt does, which takes a paste and the same new-line keys.
+  `↑` / `↓` still move the selection, and the reply goes to
+  the agent of the row selected when `Enter` sends it. The picker stays open,
+  and the footer says whether the message went in or waits: a busy agent
+  takes it once it can, as `agent send` delivers it. `Esc` closes the reply.
+  On an agent that waits on you (✋ an approval, 💬 a question, ⏸ a dialog on
+  its screen), `r` answers it instead: its screen fills the box under the
+  list, and every key goes to the agent, `Esc` included, until it stops
+  waiting or `Ctrl-]` stops answering. A paste is typed on one line. Each key goes only to the screen you
+  saw; one pressed as the screen changed by itself is dropped, with keys
+  typed after it, and the footer says to look again
+- `c` to create a session and switch to it. The form opens on the
+  selected row's host and repo with the prompt focused; `Tab` / `Shift-Tab`
+  (or `↓` / `↑`) move between fields and `←` / `→` choose, or type a letter to
+  jump to a choice. After picking a repo, **Start from** accepts a branch,
+  a PR number or GitHub PR URL for that repo, or **Default**. Use `origin/name`
+  to fetch the current remote branch even when a local branch has the same
+  name. **New session** reuses a matching checkout or creates an isolated
+  worktree without switching another checkout. For a PR, the checkout must
+  be at its fetched head. **New worktree** with a source creates a new branch at
+  that commit without tracking it. With **Default**, a session starts in the
+  repo root (or `~` for the host's home) and a worktree uses the repo's normal
+  base. A prompt starts an agent with
+  it as its first message,
+  the host's default agent unless the Agent field picks another, on the
+  default model and effort unless the Model and Effort fields pick others
+  (type into Model to filter the models the agent lists, `←` / `→` to choose
+  one; Effort offers what that model takes); without one the session is
+  plain (a worktree's layout still starts what it says). At `~`, Name is
+  required. At a repo root, leave it blank to use the repo's name or the first
+  free numbered variant. For a worktree, enter the Git branch in Name:
+  `feat/login` opens a worktree and session called `feat-login`. `Enter`
+  creates, `Esc` cancels. If a source checkout has warnings, read them and
+  press `Enter` again to switch.
+- `F` to fork the selected row's agent, the one `r` would reach: a new agent
+  of its kind on a copy of its conversation, which it leaves as it is. The
+  form asks the name, left empty for the session's with `-fork` (or the next
+  free `-N`); where, a new
+  worktree branched from the line the agent has checked out or `here`, a new
+  session in its directory (`←` / `→` choose); and an optional first prompt.
+  `Enter` forks and switches to the copy's session, `Esc` cancels. Uncommitted
+  changes stay with the source.
+- In New, Fork, and Reply prompts, type `/` at the start of a word for that
+  agent's skills. `↑` / `↓` choose, `Tab` inserts its native command without
+  sending, and `Esc` dismisses the list. In the web app you can also tap a
+  skill. Answering a waiting agent and typing into its live terminal do not
+  use completion.
+- `x` to remove the selected session, from its own row; the status line
+  names what goes with it, and `Enter` or `x` again removes it, `Esc`
+  keeps it
+- `m`, then `h` / `l` or `←` / `→`, to choose a configured category for the selected session, in a
+  line that takes the filter's place under the tabs
+- `U` to restore the sessions the selected session's host lost when tmux
+  restarted (the host of the picker, with no session listed); see
+  [Saving and restoring sessions](#saving-and-restoring-sessions)
+- `?` for the help; `↑` / `↓` or `j` / `k` scroll it, `Esc`, `?` or `q` close it
+- `a` for the automations screen, and `a` again for the sessions (see
+  [Automations](#automations))
+- `I` for the inbox: every agent grouped by what it needs from you, the ones
+  that ask or failed first, then the unread, working and idle ones, each
+  group newest first and pinned agents first. `⏎` opens an agent's window,
+  `r` replies to it or answers what it asks, `e` marks it seen (until its next
+  turn), and `d` settles it, `z` snoozes it for an hour and `p` pins it, each
+  undone by pressing the same key again; `H` shows the snoozed and settled
+  ones, which are folded away. The preview
+  shows the selected agent's terminal or last reply, as on the sessions
+  screen. `I` or `Esc` goes back. See
+  [What needs you](#orchestrating-agents).
+- `R` to force-refresh the selected session's project and pull-request metadata
+- `s` to cycle sorting through recency, branch, and PR number
+- `o` to open the selected session's pull request
+- `q` or `Ctrl-C` to close; `Esc` does nothing in normal mode
+
+The selected Session lazily resolves its Git `origin`, current branch, and
+associated pull request, through the daemon: Git is read on the session's own
+host and GitHub is asked from this one, so a host without `gh` still shows its
+pull requests. Project names and complete PR records—including aggregate CI
+and review status—are kept by the session's daemon, so later picker launches,
+on any host, populate the PROJECT and PR columns immediately. A cached PR is reused for 15 minutes
+when its repository and branch still match. Changed Git identity, expired
+entries, and `R` refresh through the GitHub CLI adapter. The PROJECT column
+assigns each project a distinct theme color. The PR column uses Nerd Font icons
+colored green for open, grey for draft, purple for merged, and red for closed
+pull requests. `C✓` / `C✗` / `C…` report passing, failing, or pending checks;
+`R✓` / `R!` / `R?` report approval, requested changes, or a required review.
+Open PRs whose base/head relationships form a stack add their position, such as
+`● 2/4`. The shape and its color identify the stack: every PR in one stack shares
+them, and different stacks get different shape and color pairings (35 before any
+repeat). Pairings are assigned over all sessions in project/PR order, so they can
+shift when a stack appears or disappears. All enrichment is best effort: GitHub commands time out after five seconds,
+matching cached metadata survives failures and cache schema changes, and an
+unavailable dependency produces a footer warning without blocking the picker.
+
+Selecting an alerted Session surfaces the alert message in the header instead
+of showing only the row's `🔔` indicator.
+
+The preview, in a box beside the list on a popup 120 columns or wider and
+under it on a narrower one, shows the selected row's pane: a
+session's shown window's active pane, or a window's active pane. It refreshes
+every second, and as the selection moves. The terminal keeps its colors, with
+every other escape sequence removed, and its runs of blank lines shrink to
+one, so an agent's padded screen fits. The agent's last reply is read from its
+session file every two seconds and rendered as markdown; it shows its end when
+it is long. It is the reply of the agent `r` reaches from that row; a row
+with no such agent shows its terminal under why. The box title
+names the row's agent and what it is doing. The box needs twelve rows besides
+the picker's two header and three footer lines, and the list takes at most
+half of them.
+
+The filter line always shows the active sort. Recency is the default and preserves
+the existing most-recently-attached ordering. Branch sorting is alphabetical
+and falls back to the Session name until branch metadata is available. PR-number
+sorting is ascending, with Sessions that have no associated PR placed last.
+`s` applies the next sort immediately and the daemon keeps it for the next
+picker launch.
+
+Categories are the ordered `categories` list in `init.lua` (see
+[The daemon](#the-daemon)); the first is the default for sessions without one.
+A session with a removed or unknown category returns to that default view.
+
+While cleanup is running, the picker remains responsive: filter, navigation,
+category movement, and additional `x` removals continue to work. Each
+removal runs independently and its row shows `🗑️`; switching and exit
+remain blocked until every cleanup settles. Failures accumulate by Session and
+are reported together after the final cleanup. Cleanup is limited to two
+minutes; a timeout is reported after tmux state is refreshed.
+
+### The web page
+
+**Answer from your phone.** A paired browser shows an inbox of what needs
+you, plus sessions from the daemon and its linked hosts. To use the bundled
+app, enable browser access and mount the app on the host you will open.
+Use an address reachable from the browser and a fixed port so a bookmark
+keeps working, then restart the daemon:
+
+```lua
+capabilities = { web = true, federation = { dial = false, accept = false } }
+web = { default_web_ui = true }
+listen = "0.0.0.0:7323"
+```
+
+Then pair a browser with a link `muxsy web` prints. It prints one for each way
+to reach the computer, each with a QR code a phone can scan, set well apart so
+you scan the one you mean: on the local network by its `.local` name, over
+Tailscale by its Tailscale name when it is on a tailnet, and on this computer.
+Each link's code works once and expires after a few minutes. Open the link
+on the phone or enter the code manually. The browser app strips the fragment
+from the address and exchanges the code for a token. A browser pairs once
+per origin, so bookmark the address you pair at. The
+page is plain HTTP: on the local network the code and the browser's token
+cross it unencrypted, while Tailscale encrypts the way there.
+
+```sh
+muxsy web                   # http://mbp.local:7323/#pair=..., http://mbp.tail1234.ts.net:7323/#pair=...
+muxsy host pairings         # a paired browser is listed as "browser"
+muxsy host revoke ID        # and revoked like a host
+```
+
+#### Host your own web UI
+
+Point `web.apps` at the static output directories of your builds, not their
+source trees. Each directory must contain `index.html`. Use absolute or
+`~/` paths. Set `default_web_ui = true` to also serve Muxsy's built-in UI.
+
+```lua
+capabilities = { web = true }
+web = {
+  default_web_ui = true,
+  apps = {
+    ops = "~/.local/share/muxsy/ops/dist",
+    review = "/srv/muxsy/review/dist",
+  },
+}
+```
+
+Restart the daemon after changing the mounts. Rebuilding files in an
+existing directory does not require a restart. Build each app for its own
+base path (for example, Vite `base: "/ui/ops/"`) and set its router base in
+the app. Muxsy blocks HTML `<base>` elements. The daemon API remains at
+`/v1/` on the same origin. Scripts must be served from that origin, not
+inlined or loaded from another site. Apps can use the documented
+[browser pairing flow](architecture/web.md#hosting-other-bundles).
+
+`muxsy web ops` prints a pairing link for `/ui/ops/`. Plain `muxsy web`
+selects the bundled UI when configured, otherwise the only configured app.
+If several custom UIs are configured without the bundled one, name the UI
+explicitly.
+
+**Only mount builds you trust.** Path prefixes do not isolate browser
+storage or credentials; all mounted apps have the same browser origin.
+
+For runnable web and terminal examples, see the
+[client quickstart](client-quickstart.md). The [client-building agent skills](../skills/)
+can be copied into a consumer project.
+
+#### Using the bundled UI
+
+The inbox groups agents as the picker's does. On a phone, tap an agent to
+open its detail full screen, and use **Back to Inbox** to return. On a roomy
+tablet or desktop, the Inbox shows the list beside the detail. The Inbox-wide
+**Text / Terminal** switch sits above the list or in the full-screen top
+bar. It defaults to Text and remembers its choice separately from Sessions,
+which defaults to Terminal. Text shows the selected agent's last reply, any
+waiting question in plain text, and an input at the bottom. Terminal shows
+only the pane, without the reply input. Both open at the bottom; scroll up to
+pause, or use **Jump to latest** to follow again. Marks such as seen, settle,
+snooze, and pin sit above the output.
+
+In Text, Enter answers what the agent asks or sends a message between turns;
+Shift and Enter adds a new line. Answers apply only to the screen you saw.
+Sessions has the picker's category tabs, filter and sort orders, kept
+under the page's own settings, and folds each session's windows open, or all
+of them at once; open one to see its agent, or its screen, and to remove it,
+move it to another category, refresh its project and pull request, or restore
+its host's sessions after a restart. New makes a session as the picker's
+create form does, at home, in a repo or in a new worktree, with an agent when
+you give a prompt; Fork… on an open agent starts a copy of its conversation.
+Both open the session they made. Automations lists every host's automations,
+with each one's definition and latest runs, and pauses, resumes, runs or
+removes them.
+
+On the host whose page you opened, Terminal is the pane itself, live, always
+scrolled to its end until you scroll up. Click or tap it, or press Type, and
+the keyboard types into it, as the terminal at your desk would, with Esc, Tab,
+Ctrl and arrow keys under it on a phone. While you type, the pane's window
+takes the browser's size so its text is readable, and your desk shows it at
+that size until you stop typing or close the page. Reading only, it shows the
+pane at its own size, scaled down to fit. Another host's panes are read every
+second or so; open that host's page to type into them. `muxsy agent log
+--action terminal` lists each terminal a browser opened. The listener admits
+only loopback, private and tailnet addresses, and the page loads nothing from
+anywhere else.
+
+#### Review and annotate changes
+
+In the web app, **Changes** on a session or Inbox agent reviews the selected
+pane’s Git worktree against `HEAD`, including staged, unstaged, and untracked
+files Git doesn't ignore. Filter the file tree by name, path glob, current
+contents, changed token, file kind, change type, or Viewed status. Phones
+show one file at a time; tablets keep the tree open; desktop adds split diffs
+and an optional last-reply pane. This view has no terminal-picker counterpart.
+
+Select any text in an agent's reply and choose **Annotate**, or select a line
+number in **Changes**. Both attach to the same draft for that agent. Review,
+edit, or remove them before **Send**; a message is optional. The browser keeps
+the draft while you navigate, until you reload or send it. Terminal views
+don't show annotations.
+
+### Commands
+
+Use the CLI for one-off actions and scripts. Most commands are grouped by
+what they act on. Run `muxsy` with no arguments for the full list.
+
+```sh
+muxsy pick                      # the picker
+muxsy daemon ...                # see The daemon
+muxsy doctor                    # see Checking the setup
+muxsy web                       # print a pairing link for a configured web UI
+muxsy restore                   # see Saving and restoring sessions
+muxsy session list|kill|set     # every host's sessions, other hosts' as host/session
+muxsy agent list|spawn|send|wait|read|log|adapter|mcp   # see Agent state, Orchestrating, Spawning agents and MCP
+muxsy repo list|status|trust    # see Repos and worktrees
+muxsy worktree create|list|remove|merge|adopt|prune|setup
+muxsy host pair|pairings|revoke # see Every host's sessions
+muxsy config types              # see Editor types under Configuration
+muxsy --version
+```
+
+`muxsy internal` holds what only hooks, tmux and ssh run; usage leaves it out.
+
+A name is another host's only when the text before its first `/` is a host in
+`hosts`, so local names containing `/` keep working.
+
+### Agents over MCP
+
+`muxsy agent mcp` serves the agent commands to a coding agent as MCP tools on
+stdio, named as the commands are, noun first: `session_list`, `session_kill`,
+`session_set`; `agent_list`, `agent_spawn`, `agent_send`, `agent_send_status`,
+`agent_wait`, `agent_read`; `worktree_list`, `worktree_merge`,
+`worktree_remove`; and the `automation_*` tools (see
+[Automations](#automations)), each one call to this
+host's daemon, which it starts if needed. muxsy
+tells which agent is calling from its process, so the tools need no setup
+beyond registration. An agent `muxsy agent spawn` starts gets the server for
+that run: Claude Code through `--mcp-config`, Codex through `-c
+mcp_servers.muxsy.*`. dotfiles-nix registers it in every agent's own config;
+elsewhere, register it yourself for agents you start by hand, and for Pi, which
+takes MCP servers only from its config:
+
+```sh
+claude mcp add --scope user muxsy -- muxsy agent mcp
+codex mcp add muxsy -- muxsy agent mcp
+pi mcp add muxsy -- muxsy agent mcp
+```
+
+An `agent_wait` call returns within about 25 seconds, since MCP clients time tool
+calls out (Codex after a minute); while its result is `pending`, the agent
+calls `agent_wait` again with the `wait_id`. The server teaches an agent how the tools
+fit together in its MCP instructions, sent when the agent connects: handing a
+task off, replying to a message, worktrees and automations. Each tool
+describes its own parameters, delivery states and outcomes, so no skill needs
+installing.
+
+An MCP server from an older muxsy keeps working with a newer daemon of the
+same major protocol version; across a major version it fails to connect and
+says which versions it found.
+
+## Operations
+
+### Logging
+
+Set `MUXSY_LOG` to a file path to append the picker's debug log: its switch,
+metadata and removal events. Without it, the picker writes nothing. The daemon
+always logs to `daemon.log` in its runtime directory (`MUXSY_RUNTIME_DIR`, else
+`~/Library/Caches/muxsy` or `~/.cache/muxsy`), and so does `muxsy daemon` run
+by hand.
+
+```tmux
+bind f display-popup -E "MUXSY_LOG=/tmp/muxsy.log muxsy pick"
+```
+
+### Checking the setup
+
+`muxsy doctor` checks this host and every host in `hosts`, and changes
+nothing. Each problem comes with the command or edit that fixes it, and the
+command exits 1 when anything that muxsy relies on does not work:
+
+- **The daemon:** it starts, runs this muxsy's build (one still running from
+  before an upgrade fails), and whether a command started it on demand rather
+  than a login service. A login service restarts only a daemon that failed, so
+  one it runs is restarted through it (`launchctl kickstart -k`, `systemctl
+  --user restart`), not with `muxsy daemon stop`.
+- **Other hosts:** each is reachable and runs the same build; one whose muxsy
+  is too old to check says to upgrade it.
+- **Configuration:** `init.lua` loads, and no repo's `.muxsy.lua` is untrusted
+  or invalid.
+- **Agents:** for each agent installed, its adapter is where the agent loads
+  it and matches this muxsy's, muxsy's MCP server is registered, and Codex runs
+  each session's hooks itself. The daemon reads `CLAUDE_CONFIG_DIR`,
+  `CODEX_HOME` and `PI_CODING_AGENT_DIR` from its own environment, and each
+  finding names the file it read.
+- **Worktrees:** none failed its setup, stopped setting up with no session left
+  to run it, or was kept by a removal.
+
+```sh
+muxsy doctor          # every host's report, each problem with its fix
+muxsy doctor --json   # the same reports as JSON
+```
+
+A build is the flake's version, the source's date and a hash of the source
+tree, so the hosts built from one checkout report the same one.
+
+## Build and preview the bundled UI
+
+Build from the Muxsy module directory (`pub/muxsy/` in the monorepo):
+
+```sh
+make build
+make test
+make vet
+```
+
+### Requirements
+
+- Go 1.26 for development
+- Node 22.18 or later (or Node 24 LTS) and npm for the web page and checks
+- `tmux` at runtime, or [Rex](#rex) on macOS
+- `git` and authenticated `gh` for metadata
+- for other hosts: `ssh` with key-based login, and muxsy, `tmux` and `git` on
+  each host's login `PATH`; `mosh` on both ends for hosts attached over mosh
+
+To review the web UI without building muxsy, run `make web-mock` from the module
+directory and open <http://127.0.0.1:5174>. Vite hot-reloads changes to
+`web/`. The preview seeds Inbox, Sessions, and Automations with sample data.
+Open **Checkout accessibility** and select **Changes** to try the diff viewer
+without a daemon. The preview doesn't pair, run commands, or use tmux.

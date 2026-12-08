@@ -1,0 +1,163 @@
+# Automations
+
+An automation is a trigger and what it does. It runs only in the daemon of the
+host it names ([ADR 0017](../adr/0017-automations-run-in-the-owning-daemon.md)).
+Anyone, agents included, may add one at runtime
+([ADR 0018](../adr/0018-anyone-may-add-an-automation.md)). The user-facing
+reference is [Configure automations](../configuration.md#configure-automations);
+the run policy and states are in the [domain model](../domain/automations.md).
+
+With `capabilities.automations = false`, startup records the suspension
+without loading job definitions or installing the runner. Listing on that
+host refuses local jobs but can still aggregate enabled peers. On re-enable,
+overdue schedules that first came due during suspension advance to the next
+occurrence. An older overdue occurrence follows the job's ordinary `missed`
+policy. The store clears the suspension timestamp in the same transaction
+that saves the schedule state. Definitions and history are retained.
+
+```mermaid
+flowchart TB
+  cfg["init.lua automations"] --> eng["automations.Engine"]
+  api["automation.add / remove / set / run"] --> eng
+  clock["runAutomations loop<br/>(rechecks at least every minute)"] --> |Due| eng
+  moments["agent moments"] --> |OnEvent| eng
+  eng --> |"an occurrence the policy admits"| run["daemon: finishOccurrence"]
+  run --> |shorthand| prompt["automationPrompt / spawnRecipe"]
+  run --> |program| prog["program.Run<br/>muxsy.* allow-list"]
+  prog --> fns["daemon.programFunctions"]
+  fns & prompt --> |"delivery (Cause = name) · spawn · routes"| world["agents, sessions, other hosts"]
+  eng --> store[("store: Automations")]
+```
+
+## Packages
+
+| Package | Owns |
+| --- | --- |
+| `internal/automations` | definitions (`Automation`, `Schedule`, `EventFilter`, `Target`, `Recipe`), the `automations` setting and its checks, schedule maths, and the `Engine`: what is due, the run policy, runs and pauses. It knows nothing of tmux, JSON-RPC or Lua. |
+| `internal/automations/program` | runs a program: a function in init.lua through `Config.CallFunction`, or runtime source in a fresh `luavm` state. Holds the `muxsy.*` allow-list and records each call. |
+| `internal/daemon` (`automations.go`, `programs.go`, `moments.go`) | the clock loop, event triggering, the shorthand prompt and spawn, the allow-list's backing (`programFunctions`), the `automation.*` methods, and their wire types. |
+
+## Definitions
+
+An automation comes from init.lua (`Source` `config`) or the API (`runtime`).
+Both pass through `automations.Entry` and the same checks, so a mistake is
+refused the same way wherever it was written:
+
+- `host` is required. init.lua is shared, so `local` is refused there.
+- Exactly one trigger: `schedule` (`every`, at least 1 minute; `daily` with
+  optional `weekdays`; or `at`, all in the owning host's zone), or `event`
+  (`on` one of the agent events, narrowed by `session`, `kind` and, for
+  `agent.settled`, `outcome`).
+- Exactly one action: `run` (a program), or `prompt` with a `target`
+  (`session` for the same session each run, or `new` for a new session per
+  run, plus a recipe of `dir`, `kind`, `worktree` and `profile`).
+- `missed` (`skip` or `once`), `cap` (runs per hour, 20) and `timeout` (1 s to
+  10 min, 60 s by default).
+
+A runtime program is Lua source, the body of `function(occ, muxsy)`.
+`program.Check` compiles it when it is added, and a syntax error is refused
+with its line. Names are one namespace per host: a runtime add with a taken
+name is refused (code 1017). A name init.lua takes later pauses the runtime
+automation as shadowed, keeping its own pause for when the shadow lifts.
+
+## The engine
+
+`Engine` holds init.lua's automations for this host and the `Saved` state:
+runtime definitions, and per automation (keyed `config/<name>` or
+`runtime/<name>`) its next due time, pause, failure count, the run in
+progress, the sends of its latest acting run, its acting times in the last
+hour, and its last 20 runs. Changes are written through the `Book` before the
+call returns. The one exception is a paused schedule moving to its next time
+with nothing due, which is kept in memory until the next write.
+
+| Method | Does |
+| --- | --- |
+| `Configure` | takes init.lua's automations and settles states: due times for new or changed schedules, shadowing |
+| `Due(now)` | scheduled occurrences due, marking those more than 2 min late; moves each schedule to its next time after now |
+| `OnEvent(ev)` | occurrences for every automation whose filter matches, except one whose own prompt started the turn, or one set up after the event |
+| `Sends(name)` | the latest acting run's sends, for the caller to check without the engine's lock |
+| `Begin(occ, checkedSends, pending, now)` | the policy below; records the run before any program runs |
+| `Sent(name, run, send)` | records a send the moment the run queues it |
+| `Finish` | records the outcome and calls; counts failures and may pause |
+| `Add`, `Remove`, `SetPaused`, `List`, `Get`, `Paused` | the API's operations |
+
+`Begin` skips an occurrence, recording why, when the automation is paused;
+when the occurrence was missed and `missed` is `skip`; while its previous run
+is still running; while a send of its latest acting run is still queued,
+held or being typed; when its Send list changed during the delivery check;
+or when it already acted `cap` times in the past hour,
+which also pauses it. Otherwise the run acts.
+
+## Running
+
+`daemon.finishOccurrence` runs an acting occurrence within its timeout:
+
+- **Shorthand.** `automationPrompt` delivers the prompt to the target
+  session's agent, tagged with `Cause`, the automation's name. With no agent
+  there and a recipe, `spawnRecipe` starts one in that session, or in a new
+  session when the session is gone. A `new` target spawns a new session per
+  run.
+- **Programs.** `program.Run` calls the function with `occ` (automation,
+  host, trigger, due, late, and the event for event triggers) and the `muxsy`
+  table. Each `muxsy.*` call first checks the run is in time and the
+  automation is not paused.
+- **Placeholders.** `{date}`, `{time}` and `{name}`, and for events `{session}`
+  and `{agent}`, fill the prompt, the session template and the worktree line.
+- **Sends** are recorded with `Engine.Sent` as they are queued, so a run cut
+  off still holds back the next occurrence.
+- **Envelopes.** An automation an agent added prompts other agents wrapped in
+  that agent's envelope.
+
+A run cut off by the daemon stopping is left unfinished, and the next start
+marks it `interrupted`. Calls a failed run made stand.
+
+### The allow-list
+
+`allowed` in `program/functions.go` is everything a program can reach. Each
+entry is a Lua name, its call, and its signature and description for `muxsy
+config types`:
+
+| Function | Backed by |
+| --- | --- |
+| `prompt(session, text)` | `automationPrompt`: local delivery, or `agent.send` routed to another host |
+| `spawn(recipe, name, text)` | `spawnRecipe`, or `agent.spawn` routed to `recipe.host` |
+| `run_command(host, argv, options)` | the daemon's command runner, on the owning host only |
+| `alert(session, text)` | `session.set … alert` |
+| `skip(reason)` | ends the run as skipped, even when the program catches it |
+| `sessions(host)`, `agents(host)` | the merged session list, as plain tables |
+| `last_reply(agent)` | `agent.read` with `last_reply` |
+
+Adding a function is one entry here plus its method on `program.Functions`.
+`cmd/muxsy/automations_test.go` checks that the configuration reference and
+MCP `automation_add` description name every function.
+
+## Event triggers and the loop guard
+
+After each refresh the daemon turns agents' changes into moments. For a turn
+that ended or asks, a moment carries its `Cause`: the automation whose send
+started the turn: the cause of the last send typed into the agent before it
+came to rest (`Deliverer.CauseOf`). A person's or an agent's later send clears
+it. The latest send decides rather than an exact turn count, since an agent's
+hooks run as separate processes and may report one turn's end twice. `OnEvent` never triggers the automation named by the
+cause, so an automation reacting to a session's turns never reacts to the turn
+its own prompt started. The cause stays on the host that sent it: a prompt
+forwarded to another host carries none, since that host's automations are not
+this one's.
+
+## API
+
+Protocol 3.5: `automation.add` (routed by `host`), `automation.remove`,
+`automation.set` (pause or resume), `automation.run` (run now under the same
+policy) and `automation.runs` (routed by address), and `automation.list`
+(every host's, each peer asked in turn). Errors: no automation (1016), name
+taken (1017), init.lua's automation (1018). An agent's add records it as the
+creator, with its kind and session; an add forwarded from another host records
+the pairing it came through, and may not claim one of this host's agents. The
+CLI is `muxsy automation …`, and the MCP tools are `automation_*`.
+
+Every change the engine makes passes through its save hook, where the daemon
+also publishes `automation.changed` (3.7) naming its host; peers' notices
+are relayed. The picker's automations screen (`internal/ui/picker`,
+`automations.go`) lists every host's automations when it opens and again on
+each notice, and on a host's link coming back, since notices sent while it was
+down are not resent.

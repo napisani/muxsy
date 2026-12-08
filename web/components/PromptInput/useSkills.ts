@@ -1,0 +1,43 @@
+import { useEffect, useState } from "react";
+import { agentSkillsSchema, Method, type AgentSkill } from "../../api/contracts.ts";
+import { useDaemonStore } from "../../hooks/useDaemon.ts";
+
+export type SkillTarget = { agent: string } | { host: string; kind: string; dir: string };
+type SkillListing = { key: string; state: "ready"; skills: readonly AgentSkill[] } | { key: string; state: "unavailable" };
+
+export function useSkills(target: SkillTarget | undefined, active: boolean) {
+  const store = useDaemonStore();
+  const agent = target && "agent" in target ? target.agent : undefined;
+  const host = target && "host" in target ? target.host : undefined;
+  const kind = target && "kind" in target ? target.kind : undefined;
+  const dir = target && "dir" in target ? target.dir : undefined;
+  const key = JSON.stringify([agent, host, kind, dir]);
+  const [listing, setListing] = useState<SkillListing>();
+  const current = listing?.key === key ? listing : undefined;
+  const needed = active && (agent !== undefined || Boolean(kind)) && !current;
+  useEffect(() => {
+    if (!needed) {
+      return;
+    }
+    let live = true;
+    void store.call(Method.skills, { agent, host, kind, dir }, agentSkillsSchema).then(
+      ({ skills }) => {
+        if (live) {
+          setListing({ key, state: "ready", skills });
+        }
+      },
+      () => {
+        if (live) {
+          setListing({ key, state: "unavailable" });
+        }
+      },
+    );
+    return () => { live = false; };
+  }, [store, needed, key, agent, host, kind, dir]);
+  function clearFailure() {
+    if (current?.state === "unavailable") {
+      setListing(undefined);
+    }
+  }
+  return { listing: current, clearFailure };
+}

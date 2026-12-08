@@ -1,0 +1,21 @@
+# The repo and worktree commands: what they refuse, and the empty answers.
+! exec muxsy worktree nope
+stderr '^usage: muxsy COMMAND'
+! exec muxsy worktree create
+stderr 'name the worktree''s line'
+! exec muxsy worktree create x --base main --existing
+stderr 'give one of --base, --existing, --remote and --pr'
+! exec muxsy worktree merge x --squash
+stderr '--squash needs --message'
+! exec muxsy worktree prune
+stderr 'usage: muxsy worktree prune --gone'
+exec muxsy worktree list --json
+stdout '^\[\]$'
+exec muxsy repo list
+! stdout .
+! exec muxsy repo status $WORK
+stderr 'is not in a repository'
+! exec muxsy worktree remove nope
+stderr 'no such worktree'
+! exec muxsy worktree setup nope
+stderr 'no such worktree'
