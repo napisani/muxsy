@@ -52,7 +52,7 @@ func TestTheMCPServerIsRegisteredWhenAnyServerRunsMuxsyAgentMCP(t *testing.T) {
 	}{
 		"by name":         {map[string]MCPEntry{"m": {Command: "muxsy", Args: []string{"agent", "mcp"}}}, nil, Fine},
 		"by path":         {map[string]MCPEntry{"m": {Command: "/nix/store/x/bin/muxsy", Args: []string{"agent", "mcp"}}}, nil, Fine},
-		"another server":  {map[string]MCPEntry{"m": {Command: "muxsy", Args: []string{"pick"}}}, nil, Warning},
+		"another server":  {map[string]MCPEntry{"m": {Command: "muxsy", Args: []string{"tui"}}}, nil, Warning},
 		"no file":         {nil, os.ErrNotExist, Warning},
 		"unreadable file": {nil, errors.New("bad JSON"), Warning},
 	} {

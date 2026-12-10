@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,7 +21,14 @@ import (
 type Agent struct{}
 
 func (Agent) Program() agents.Program {
-	return agents.Program{Name: "claude", Draw: draw, Report: report, Record: record, Interrupted: interrupted}
+	return agents.Program{Name: "claude", Draw: draw, Report: report, Record: record, Interrupted: interrupted, Resume: resume, QuitCtrlD: 2}
+}
+
+func resume(args []string) (string, string) {
+	if at := slices.Index(args, "--resume"); at >= 0 && at+1 < len(args) && !slices.Contains(args, "--fork-session") {
+		return args[at+1], ""
+	}
+	return "", ""
 }
 
 func (Agent) AdapterPath(home string) string { return filepath.Join(home, ".claude", "settings.json") }

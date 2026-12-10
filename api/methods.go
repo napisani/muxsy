@@ -46,6 +46,7 @@ const (
 	// MethodFork starts a new agent on a copy of an agent's conversation
 	// (3.12).
 	MethodFork       = "agent.fork"
+	MethodRestart    = "agent.restart"
 	MethodAgentKinds = "agent.kinds"
 	// MethodAgentModels lists the models an agent kind can start on (3.7).
 	MethodAgentModels = "agent.models"
@@ -68,7 +69,7 @@ var Methods = []string{
 	MethodUIConfig, MethodUIGet, MethodUISet,
 	MethodPairCreate, MethodPairList, MethodPairRevoke,
 	MethodSessionGit, MethodSessionCache, MethodClientRegister, MethodClientSwitch,
-	MethodSend, MethodSendStatus, MethodWait, MethodRead, MethodInput, MethodMark, MethodSpawn, MethodFork, MethodAgentKinds, MethodAgentModels, MethodAgentSkills, MethodAuditQuery,
+	MethodSend, MethodSendStatus, MethodWait, MethodRead, MethodInput, MethodMark, MethodSpawn, MethodFork, MethodRestart, MethodAgentKinds, MethodAgentModels, MethodAgentSkills, MethodAuditQuery,
 	MethodRepoList, MethodRepoStatus, MethodRepoTrust, MethodRepoOpen,
 	MethodWorktreeList, MethodWorktreeCreate, MethodWorktreeRemove, MethodWorktreeMerge,
 	MethodWorktreeAdopt, MethodWorktreePrune, MethodWorktreeSetup, MethodWorktreeSetupDone,
@@ -471,6 +472,19 @@ type ForkParams struct {
 	Name   string `json:"name,omitempty"`
 	Here   bool   `json:"here,omitempty"`
 	Prompt string `json:"prompt,omitempty"`
+}
+
+// RestartTimeout bounds the stop and resume of an agent in its pane.
+const RestartTimeout = 20 * time.Second
+
+// RestartParams names the exact local run to replace (3.22).
+type RestartParams struct {
+	Run string `json:"run"`
+}
+
+type Restarted struct {
+	Run      string   `json:"run"`
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // AgentKindsParams asks Host which agents it can start; empty is the

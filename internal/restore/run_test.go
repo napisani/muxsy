@@ -59,7 +59,7 @@ func dryRun(t *testing.T, file *memory, live []mux.Session, programs map[string]
 		Backend: splitting{backend}, Snapshots: file, Launcher: noLauncher{}, Agents: kinds.All(),
 		Programs: func() map[string]Program { return programs },
 	}
-	return deps.Run(context.Background(), true)
+	return deps.Run(context.Background(), Options{DryRun: true})
 }
 
 func TestRestoreWithNothingPinnedSaysSo(t *testing.T) {
@@ -112,6 +112,92 @@ func TestAnAgentThatCannotBeResumedBecomesAShellWithAReason(t *testing.T) {
 	}
 }
 
+func TestTwoPinnedPanesCannotResumeTheSameConversation(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	agent := SavedAgent{Kind: "pi", Conversation: "id", Transcript: f.Name()}
+	file := pinned(t, session("first", &SavedPane{Agent: &agent}), session("second", &SavedPane{Agent: &agent}))
+	report, err := dryRun(t, file, nil, map[string]Program{"pi": {Resume: true}})
+	if err != nil || len(report.Started) != 1 || len(report.Fallbacks) != 1 || report.Fallbacks[0].Session != "second" {
+		t.Fatalf("report=%+v err=%v", report, err)
+	}
+}
+
+type claimLauncher struct {
+	vetoFirst bool
+	calls     int
+}
+
+func (l *claimLauncher) Start(starts []worktrees.AgentStart, makePanes worktrees.PaneMaker) ([]worktrees.Started, []string, error) {
+	l.calls++
+	if l.vetoFirst && l.calls == 1 {
+		return nil, nil, errors.New("veto before making panes")
+	}
+	panes, err := makePanes(make([]worktrees.Launch, len(starts)))
+	if err != nil {
+		return nil, nil, err
+	}
+	result := make([]worktrees.Started, len(panes))
+	for i, pane := range panes {
+		result[i] = worktrees.Started{Agent: "resumed", Pane: pane}
+	}
+	return result, nil, nil
+}
+
+func TestRestoreReleasesOnlyConversationsKnownNotToBeRunning(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "session")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	agent := SavedPane{Agent: &SavedAgent{Kind: "pi", Conversation: "id", Transcript: path}}
+	for _, tc := range []struct {
+		name                                     string
+		veto, failCreate, failBuild, failCleanup bool
+		wantAttempts                             int
+	}{
+		{name: "veto before any pane", veto: true, wantAttempts: 2},
+		{name: "session never created", failCreate: true, wantAttempts: 2},
+		{name: "half-made session removed", failBuild: true, wantAttempts: 2},
+		{name: "half-made session still live", failBuild: true, failCleanup: true, wantAttempts: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			backend := muxtest.New()
+			backend.Supports.Split = true
+			backend.Errs = make(map[string]error)
+			backend.NewIDs = []mux.SessionID{"$1", "$2"}
+			first := session("first", &agent)
+			if tc.failCreate {
+				backend.Errs["create name=first"] = errors.New("creation refused")
+			}
+			if tc.failBuild {
+				first.Windows = append(first.Windows, session("extra", &SavedPane{}).Windows[0])
+				backend.Errs["spawn $1"] = errors.New("cannot add second window")
+			}
+			if tc.failCleanup {
+				backend.Errs["kill $1"] = errors.New("still live")
+			}
+			launcher := claimLauncher{vetoFirst: tc.veto}
+			deps := Deps{Backend: splitting{backend}, Snapshots: pinned(t, first, session("second", &agent)), Launcher: &launcher, Agents: kinds.All(), Programs: func() map[string]Program { return map[string]Program{"pi": {Resume: true}} }}
+			report, err := deps.Run(t.Context(), Options{})
+			if err != nil || launcher.calls != tc.wantAttempts || !slices.Contains(report.Restored, "second") {
+				t.Fatalf("attempts=%d report=%+v err=%v", launcher.calls, report, err)
+			}
+			if tc.failCleanup {
+				if len(report.Started) != 0 || len(report.Fallbacks) != 1 || report.Fallbacks[0].Session != "second" {
+					t.Fatalf("duplicate not refused: %+v", report)
+				}
+			} else if len(report.Started) != 1 || report.Started[0].Session != "second" {
+				t.Fatalf("later conversation not resumed: %+v", report)
+			}
+		})
+	}
+}
+
 func TestADamagedSavedLayoutFailsItsSessionAlone(t *testing.T) {
 	broken := SavedSession{Name: "broken", Windows: []SavedWindow{{Name: "w", Layout: PaneNode{Horizontal: true}}}}
 	file := pinned(t, broken, session("web", &SavedPane{}))
@@ -127,7 +213,7 @@ func TestAMultiplexerWithoutSplittingCannotRestore(t *testing.T) {
 	backend.Supports.Split = false
 	deps := Deps{Backend: backend, Snapshots: file}
 	var unsupported mux.ErrUnsupported
-	if _, err := deps.Run(context.Background(), true); !errors.As(err, &unsupported) {
+	if _, err := deps.Run(context.Background(), Options{DryRun: true}); !errors.As(err, &unsupported) {
 		t.Fatalf("err=%v", err)
 	}
 }

@@ -184,7 +184,8 @@ func (m Model) automationEvent(event core.Event) (Model, tea.Cmd) {
 	case core.AutomationActed:
 		m.say(actedText(msg))
 	case core.RunsLoaded:
-		if msg.Err != nil {
+		selected, ok := m.selectedAutomation()
+		if msg.Err != nil && ok && selected.Address == msg.Address && m.auto.runs {
 			m.say(failure("read the runs of "+msg.Address, msg.Err), footerError)
 		}
 	}

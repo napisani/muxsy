@@ -45,6 +45,17 @@
   padding: 10px var(--gutter) 0;
 }
 
+.restore {
+  padding-block: 6px;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.restore button, .restore select {
+  margin: 4px;
+  min-height: 36px;
+}
+
 .filter {
   display: flex;
   align-items: center;

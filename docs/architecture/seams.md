@@ -194,8 +194,8 @@ picker's lookups anywhere. `cmd/muxsy/parity_test.go` holds the three
 together. It has one row per daemon method, naming the commands (from
 `cli.Commands`) and tools that call it, or why a side has none. It fails when
 a method, command or tool is in no row, or a row names one that does not
-exist, so any gap is deliberate and says why. `TestEveryCommandIsInTheUsage`
-holds the usage text to `cli.Commands`.
+exist, so any gap is deliberate and says why. `TestEveryCLICommandHasDiscoverableHelp`
+checks that each registered command is reachable through its parent’s help.
 
 ### Enrichers
 

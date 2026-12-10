@@ -130,6 +130,35 @@ func (f *fixture) pastes() []string {
 	return pasted
 }
 
+func TestRestartAndSendsCannotShareAPane(t *testing.T) {
+	f := newFixture(t)
+	d := f.deliverer()
+	t.Cleanup(d.Close)
+	agent, _ := f.agents.Get("a1")
+	send := Send{Agent: agent.ID, Pane: agent.Pane, Kind: agent.Kind, Text: "hello"}
+	if err := d.WhileIdle(agent, func() error {
+		if _, err := d.Enqueue(send); err == nil {
+			t.Error("a send was accepted during restart")
+		}
+		if err := d.WhileIdle(agent, func() error { t.Error("a second restart entered"); return nil }); err == nil {
+			t.Error("a second restart was accepted")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.book.Update(func(ledger *Ledger) error {
+		send.State = Held
+		ledger.Sends = map[string]Send{"m1": send}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.WhileIdle(agent, func() error { t.Error("restart entered with a pending send"); return nil }); err == nil {
+		t.Fatal("restart accepted a pending send")
+	}
+}
+
 func TestASendToAnAgentAtRestIsPastedEnteredAndConfirmed(t *testing.T) {
 	f := newFixture(t)
 	d := f.deliverer()
@@ -333,6 +362,40 @@ func TestAnIndeterminateSendHoldsItsAgentAcrossRestartAndExpiry(t *testing.T) {
 	}
 	if _, ok := replacement.Get("m1"); ok {
 		t.Error("the expired Send was kept after its agent was gone")
+	}
+}
+
+// Once the agent began and ended a turn after the unclear send was typed, any
+// report that send owed has landed, so it no longer holds the agent; coming
+// to rest alone does not release it.
+func TestAnIndeterminateSendStopsHoldingOnceItsAgentBeganAndEndedATurn(t *testing.T) {
+	f := newFixture(t)
+	f.agents.set(agents.Agent{ID: "a1", Kind: claude.Kind, Pane: "%1", State: agents.Settled, Starts: 2, Settles: 3, TurnsEnded: 3})
+	if err := f.book.Update(func(ledger *Ledger) error {
+		ledger.Next = 1
+		ledger.Sends = map[string]Send{"m1": {
+			ID: "m1", Agent: "a1", Pane: "%1", Kind: claude.Kind, State: Indeterminate,
+			Starts: 2, Settles: 2, TurnsEnded: 2,
+		}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d := f.deliverer()
+	defer d.Close()
+	later, err := d.Enqueue(Send{Agent: "a1", Pane: "%1", Kind: claude.Kind, Text: "after a turn"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.settled(t, later.ID, Held); !strings.Contains(got.Reason, "m1") || len(f.pastes()) != 0 {
+		t.Fatalf("a rest with no turn begun released the hold: %+v, pastes=%v", got, f.pastes())
+	}
+
+	f.agents.set(agents.Agent{ID: "a1", Kind: claude.Kind, Pane: "%1", State: agents.Settled, Starts: 3, Settles: 4, TurnsEnded: 4})
+	d.Wake()
+	f.settled(t, later.ID, Submitted)
+	if old, _ := d.Get("m1"); old.State != Indeterminate {
+		t.Errorf("the unclear send was retyped or rewritten: %+v", old)
 	}
 }
 

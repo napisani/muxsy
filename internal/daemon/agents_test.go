@@ -111,6 +111,43 @@ func TestAgentsSurviveARestartAsRestoredUntilTheyReport(t *testing.T) {
 	}
 }
 
+func TestAnAgentEntryOutlivesItsRun(t *testing.T) {
+	backend := muxtest.New(muxtest.Session("$1", "alpha"), muxtest.Session("$2", "beta"))
+	db := sqlitetest.Open(t)
+	deps := daemontest.DepsFrom(backend, nil, db)
+	paths := daemontest.ShortPaths(t)
+	daemontest.Serve(t, paths, deps)
+	entries := db.AgentEntries()
+	ctx := t.Context()
+
+	report(t, paths, `{"v":1,"agent":"pi","session":"original","pane":"%$1","event":"session_start","transcript":"/tmp/original.jsonl","dir":"/tmp/project"}`)
+	first, ok, err := entries.Find(ctx, pi.Kind, "original")
+	if err != nil || !ok || first.Dir != "/tmp/project" || first.Conversation.Transcript != "/tmp/original.jsonl" {
+		t.Fatalf("first entry=%+v found=%t err=%v", first, ok, err)
+	}
+	run, ok := deps.Agents.OnPane("%$1")
+	if !ok || run.ID == first.ID {
+		t.Fatalf("run=%+v entry=%+v", run, first)
+	}
+
+	report(t, paths, `{"v":1,"agent":"pi","session":"other","pane":"%$1","event":"session_start"}`)
+	if _, found := deps.Agents.Get(run.ID); found {
+		t.Fatal("the old run still exists")
+	}
+	other, ok, err := entries.Find(ctx, pi.Kind, "other")
+	if err != nil || !ok || other.ID == first.ID {
+		t.Fatalf("another conversation in the same pane: entry=%+v found=%t err=%v", other, ok, err)
+	}
+	report(t, paths, `{"v":1,"agent":"pi","session":"original","pane":"%$2","event":"session_start"}`)
+	again, ok, err := entries.Find(ctx, pi.Kind, "original")
+	if err != nil || !ok || again != first {
+		t.Fatalf("resumed entry=%+v found=%t err=%v, want %+v", again, ok, err, first)
+	}
+	if next, ok := deps.Agents.OnPane("%$2"); !ok || next.ID == run.ID {
+		t.Fatalf("resumed conversation did not get a new run: %+v", next)
+	}
+}
+
 func TestAReportFromOutsideItsPaneIsRefused(t *testing.T) {
 	backend := muxtest.New(muxtest.Session("$1", "alpha"), muxtest.Session("$2", "beta"))
 	elsewhere := exec.Command("sleep", "5")
@@ -129,6 +166,9 @@ func TestAReportFromOutsideItsPaneIsRefused(t *testing.T) {
 	list := deps.Agents.Agents()
 	if len(list) != 1 || list[0].Pane != "%$1" {
 		t.Fatalf("agents=%+v", list)
+	}
+	if entry, found, err := deps.AgentEntries.Find(t.Context(), "codex", "s2"); err != nil || found {
+		t.Fatalf("refused report left an entry: %+v found=%t err=%v", entry, found, err)
 	}
 }
 

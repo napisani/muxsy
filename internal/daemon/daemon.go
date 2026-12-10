@@ -94,6 +94,7 @@ type Deps struct {
 	// keeps nothing. Sessions' own are in Sessions, pairings' in Pairings,
 	// and the layouts' in Layouts.
 	AgentStore      store.Agents
+	AgentEntries    store.AgentEntries
 	AutomationStore store.Automations
 	UIStore         store.UISettings
 	UIConfig        hook.Settings
@@ -157,8 +158,9 @@ type Deps struct {
 // Server answers clients from one multiplexer.
 type Server struct {
 	deps Deps
-	// inputs holds one agent.input at a time.
-	inputs sync.Mutex
+	// Inputs and restarts affecting one pane must not overlap.
+	inputs  paneLocks
+	reports paneLocks
 	// unread are the panes whose last read for blocked detection failed.
 	unreadMu sync.Mutex
 	unread   map[mux.PaneID]struct{}

@@ -341,6 +341,10 @@ func (s Spawner) launch(start worktrees.AgentStart) (worktrees.Launch, []string,
 	if registrar, ok := program.(agents.MCPServer); ok && len(s.MCP.Command) > 0 {
 		launch = append(slices.Clone(launch), registrar.MCPArgs(s.MCP.Command, s.MCP.Env)...)
 	}
+	if len(launch) == 1 {
+		// tmux runs a lone argument through a shell; a managed agent must own its pane.
+		launch = []string{"env", "--", launch[0]}
+	}
 	vetoed := SpawnCreating.Fire(s.Hooks, Subject{Kind: kind, Session: session, Dir: dir})[0]
 	if vetoed.Veto != "" {
 		return worktrees.Launch{}, vetoed.Warnings, &hook.VetoError{Reason: vetoed.Veto}

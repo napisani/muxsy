@@ -129,7 +129,10 @@ type Program struct {
 	Interrupted func(s *Session)
 	// Command answers a command that prints and exits, as listing models
 	// does, and reports whether args are one; nil answers none.
-	Command func(args []string) (string, bool)
+	Command   func(args []string) (string, bool)
+	Resume    func(args []string) (id, transcript string)
+	QuitText  string
+	QuitCtrlD int
 }
 
 // Session is one run of a fake.
@@ -137,9 +140,10 @@ type Session struct {
 	program Program
 	// ID is the program's session id; Dir the directory it runs in; Turns
 	// counts the turns submitted.
-	ID    string
-	Dir   string
-	Turns int
+	ID         string
+	Dir        string
+	ResumeFile string
+	Turns      int
 	// Cols and Rows are the terminal's size.
 	Cols, Rows int
 
@@ -178,6 +182,11 @@ func Run(program Program) error {
 	session := &Session{
 		program: program, ID: NewID(), State: Idle, out: os.Stdout,
 		answers: make(chan int, 1), interrupts: make(chan struct{}, 1), exited: make(chan struct{}),
+	}
+	if program.Resume != nil {
+		if id, transcript := program.Resume(os.Args[1:]); id != "" {
+			session.ID, session.ResumeFile = id, transcript
+		}
 	}
 	session.Dir, _ = os.Getwd()
 	session.Cols, session.Rows, _ = term.GetSize(int(os.Stdout.Fd()))
@@ -265,8 +274,23 @@ func (s *Session) press(k key) {
 			prompt := string(s.Draft)
 			s.Draft = nil
 			s.mu.Unlock()
+			if prompt == s.program.QuitText {
+				s.program.Report(s, Event{Name: EventExit})
+				close(s.exited)
+				return
+			}
 			s.submit(prompt)
 			return
+		}
+	case "ctrl+d":
+		if len(s.Draft) == 0 && (s.program.QuitCtrlD == 1 || (s.program.QuitCtrlD == 2 && s.Exiting)) {
+			s.mu.Unlock()
+			s.program.Report(s, Event{Name: EventExit})
+			close(s.exited)
+			return
+		}
+		if len(s.Draft) == 0 && s.program.QuitCtrlD == 2 {
+			s.Exiting = true
 		}
 	case "ctrl+c":
 		if len(s.Draft) > 0 {

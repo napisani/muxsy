@@ -103,10 +103,12 @@ func (s *Server) input(ctx context.Context, params api.InputParams) (api.InputRe
 			"%s is %s and waits on nothing; agent.send messages it between turns", agent.ID, agent.State)}
 	}
 	engaged := time.Now()
-	// One input at a time, so two people never interleave keys under one
-	// screen check.
-	s.inputs.Lock()
-	defer s.inputs.Unlock()
+	unlock := s.inputs.lock(agent.Pane)
+	defer unlock()
+	current, found := s.deps.Agents.Get(agent.ID)
+	if !found || current.Pane != agent.Pane || current.PID != agent.PID {
+		return api.InputResult{}, &api.Error{Code: api.CodeNoAgent, Message: "the agent run changed before the input"}
+	}
 	before, err := s.deps.Backend.View(ctx, agent.Pane)
 	if err != nil {
 		return api.InputResult{}, err

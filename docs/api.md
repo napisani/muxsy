@@ -1,7 +1,7 @@
 # The muxsy daemon API
 
 Every muxsy client talks to its host's daemon through this API and nothing
-else: the picker (`muxsy pick`), the session, agent and host commands, and the
+else: the picker (`muxsy tui`), the session, agent and host commands, and the
 MCP server (`muxsy agent mcp`). A new client, such as a web or phone view,
 needs only what this page describes. In Go, import
 `github.com/napisani/muxsy/api` for the types and
@@ -55,7 +55,7 @@ methods and fields; a client ignores fields it does not know. A daemon refuses
 a client of another major version with `426 Upgrade Required`, naming its
 host in `Muxsy-Host` and saying which side to upgrade. `apiclient.Connect`
 also refuses a daemon older than itself, which may lack what it needs. The
-current protocol is `3.21`. Upgrade participating daemons together and
+current protocol is `3.23`. Upgrade participating daemons together and
 re-pair network clients when moving to typed pairings. The relay does not
 connect to peers older than protocol 3.19.
 
@@ -174,12 +174,13 @@ at most 64 KiB each.
 | Method | Params | Result |
 | --- | --- | --- |
 | `agent.send` | `SendParams` | `Send`: queued for the agent, typed in only between turns |
-| `agent.send_status` | `SendStatusParams` | `Send`, as it stands now. An indeterminate Send, or one a stopped daemon left submitting, holds later Sends for the same agent; the hold reason names it. |
+| `agent.send_status` | `SendStatusParams` | `Send`, as it stands now. An indeterminate Send, or one a stopped daemon left submitting, holds later Sends for the same agent until the agent has begun and ended a turn since; the hold reason names it. |
 | `agent.wait` | `WaitParams` | `WaitResult`: `reached`, `needs_input`, `exited`, `timed_out`, or `pending` after about 25 seconds (or at once, if the daemon could not save the answer), when the caller calls again with its `wait_id`; once answered, every call gives the same answer |
 | `agent.read` | `ReadParams` | `ReadResult`: the agent's screen, or with `last_reply` its latest answer, empty before it has written its session file; `screen_hash` names the visible screen and cursor for `agent.input`, and `colors` reads the visible screen with its colors as escape sequences (3.8) |
 | `agent.input` | `InputParams` | `InputResult` (3.8): presses `keys` (`api.InputKeys` names, or single characters typed as they are) or types `text` (printable characters only: no newline or control character) in the pane of an agent that waits (`awaiting_approval`, `awaiting_input` or `blocked`, else `1019`), when its screen still has the hash `screen_hash` names (else `1020`, typing nothing). It answers once the screen has stood still for 100 ms, at most a second, with the screen, its colors as escape sequences, the hash the next input names, and whether the input changed it. Only a person may call it: an agent's call, one another host forwards for an agent, or one from a command this daemon runs for a hook or automation is `1021`. Every call is in the audit log, a person's too, with the keys it named and only how many characters it typed |
 | `agent.mark` | `MarkParams` | `MarkResult` (3.11): the agent as marked, with its `attention`. `action` is `seen` (up to `through`, an `attention.returned_at` the caller showed, never later than now and now when left out), `snooze` (until `until`, after now and within 30 days, else `-32602`), `unsnooze`, `settle`, `unsettle`, `pin` or `unpin`. Only a person may call it: an agent's call, one another host forwards for an agent, or one from a command this daemon runs for a hook or automation is `1021`. On the host's own socket, a person's `session.switch` marks the agents in the window it shows seen, and their `agent.send` to or `agent.input` for an agent marks it seen as of that moment; a call over the network marks nothing, so such a client marks with `agent.mark` |
 | `agent.spawn` | `SpawnParams` | `Spawned`: the agent's id, its session (and the new session's name) and pane, and the send holding its first prompt; `worktree` creates a worktree whose agent pane it gets, or names an existing one; `unique` takes the name, or it with the first free `-N` (3.3); `model` and `effort` tune the agent, as `init.lua`'s `agents` would; an effort is the agent's own word, refused with `-32602` when the model, as its listed models say, or else the agent does not take it (3.7) |
+| `agent.restart` | `RestartParams` (3.22): `run`, the exact local run ID | `Restarted`: the new `run` and any hook warnings. Only a person at the owning host's Unix socket may use it. Stops a confirmed idle agent that owns its tmux pane and reopens its saved conversation there; succeeds only after the replacement reports that conversation. The host must support tmux's full-screen buffer format. Does not forward to peers or accept a Session alias. |
 | `agent.fork` | `ForkParams` | `Spawned` (3.12): a new agent of `agent`'s kind on a copy of its conversation, on its host, leaving it as it is: in a new worktree called `name`, branched from the line `agent` has checked out, and that worktree's session; with `here`, a new session called `name` in `agent`'s own directory. An empty `name` is `agent`'s session's with `-fork`, or with the first free `-N`; a `name` the repo already has as a line is refused for a worktree, since checking that line out would not start from `agent`'s. `prompt` is the first message, held as `agent.spawn`'s. `-32602` when the agent has reported no conversation, its program cannot fork one, or for a worktree its checkout is on no line |
 | `agent.kinds` | `AgentKindsParams` | `AgentKinds`: the agents the host can start, and its default: `init.lua`'s `default_agent`, else the first installed (3.3); `options`, per kind, the efforts the agent takes (none when each model says) and `init.lua`'s model and effort for it (3.7) |
 | `agent.skills` | `AgentSkillsParams` | `AgentSkills` (3.16): list filesystem skills for a running `agent` (including its host and pane directory), or a `kind` with optional `host` and `dir` (that host's home by default). Each entry has a `name`, optional `description`, and native `insert` text. Lists are cached for one minute per kind and directory; `refresh` re-reads them. No agent is started. |
@@ -274,7 +275,7 @@ Both methods run on the host `host` names, else the daemon's own.
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `restore.run` | `RestoreRunParams` | `RestoreReport`: rebuilds the sessions of the pinned layout that are not live ([ADR 0022](adr/0022-restore-is-a-command-and-starts-only-what-initlua-lists.md)). A saved session whose name is live is `skipped`, left as it is; one that cannot be made is `failed`, and killed if half made. `started` lists the programs and agents started again, an agent with its new id; `fallbacks` the panes left as a shell though listed, with why. With `dry_run` it changes nothing and reports the same lists. No pinned layout is `1022` |
+| `restore.run` | `RestoreRunParams` | `RestoreReport`: rebuilds the sessions of the pinned layout that are not live ([ADR 0022](adr/0022-restore-is-a-command-and-starts-only-what-initlua-lists.md)). A saved session whose name is live is `skipped`, left as it is; one that cannot be made is `failed`, and killed if half made. `started` lists the programs and agents started again, an agent with its new id; `fallbacks` the panes left as a shell though listed, with why. With `layout_only` (3.23), all panes start as shells, even allowlisted ones. With `dry_run` it reports the selected mode without rebuilding sessions. No pinned layout is `1022` |
 | `restore.discard` | `RestoreDiscardParams` | `{}`; removes the pinned layout, and none pinned is not an error |
 
 ### Checking a host (3.6)

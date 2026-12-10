@@ -80,13 +80,11 @@ func TestALateStartReportCannotConfirmTheNextSend(t *testing.T) {
 		t.Fatal(err)
 	}
 	settles(t, s, id, api.OutcomeOK)
-	if got := status(second.ID); got.State != api.SendHeld || !strings.Contains(got.Reason, first) {
-		t.Fatalf("after the old turn ended, second Send = %s (%s)", got.State, got.Reason)
-	}
-	s.StopDaemon()
-	client = s.Client()
-	s.Eventually(5*time.Second, func() (bool, string) {
+	// The old report has landed and its turn ended, so the second Send is
+	// typed. This fake records its prompt instead of reporting the start.
+	s.Eventually(15*time.Second, func() (bool, string) {
+		captured, _ := os.ReadFile(hook)
 		got := status(second.ID)
-		return got.State == api.SendHeld && strings.Contains(got.Reason, first), "after restart: " + got.State + " " + got.Reason
+		return bytes.Contains(captured, []byte("second")), "after the old turn ended: " + got.State + " " + got.Reason
 	})
 }

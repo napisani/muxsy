@@ -63,6 +63,7 @@ export default function (pi: any) {
   // processes other tools start, such as subagents.
   let active = false;
   let session = "";
+  let dir = "";
   let run = 0;
   let lastStop = "";
 
@@ -70,7 +71,7 @@ export default function (pi: any) {
   let queue: Promise<void> = Promise.resolve();
   const send = (event: string, extra: Record<string, unknown> = {}): Promise<void> => {
     if (!active) return queue;
-    const line = { session, event, ...extra };
+    const line = { session, dir: dir || undefined, event, ...extra };
     queue = queue.then(() => report(line));
     return queue;
   };
@@ -80,6 +81,7 @@ export default function (pi: any) {
   pi.on("session_start", (_event: any, ctx: any) => {
     active = ctx?.mode === "tui";
     session = ctx?.sessionManager?.getSessionId?.() ?? "";
+    dir = ctx?.cwd ?? "";
     transcript = ctx?.sessionManager?.getSessionFile?.() ?? "";
     void send("session_start");
   });

@@ -8,8 +8,12 @@ presses Enter as a separate step, and confirms the agent started a turn. Every
 step is saved before it touches the pane, so a daemon that dies mid-paste leaves
 the send `indeterminate`. An indeterminate send is never typed again, since it
 may have landed. Later sends for the same agent are held: a delayed report
-for the indeterminate send could otherwise confirm a different one. A new
-agent can take new sends; the old sends are not redirected. A wait reports
+for the indeterminate send could otherwise confirm a different one, until the
+agent has begun and ended a turn since it: by then any report it owed has
+landed. A rest alone is not enough, since the report may still be on its
+way. Without that release a long-lived agent, such as one woken by
+automations, took no message again after a single unconfirmed paste. A new
+agent can take new sends sooner; the old sends are not redirected. A wait reports
 a question apart from a finished turn.
 
 The deliverer checks the screen again after saving `submitting` so a draft

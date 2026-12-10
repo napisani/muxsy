@@ -1,29 +1,14 @@
 import { useState } from "react";
 import { z } from "zod";
-import { ErrorCode, LIFECYCLE_TIMEOUT_MS, LOCAL_HOST, Method, RpcError, removedSchema, restoreReportSchema, type Session } from "../../../api/contracts.ts";
+import { LIFECYCLE_TIMEOUT_MS, Method, removedSchema, type Session } from "../../../api/contracts.ts";
 import { close } from "../../../app/route.ts";
 import { useDaemon, useDaemonStore } from "../../../hooks/useDaemon.ts";
-import { hostCapabilities } from "../../../model/capabilities.ts";
 import { displayName, hostOf, qualified } from "../../../model/present.ts";
 import { categoriesOf, resolveCategory } from "../sessions.ts";
 import styles from "./SessionActions.module.css";
 
 type Outcome = { state: "idle" } | { state: "busy"; what: string } | { state: "done"; message: string } | { state: "failed"; message: string };
 
-// restoreSummary says in a line what a restore did, as the picker does.
-function restoreSummary(report: z.output<typeof restoreReportSchema>): string {
-  const parts = [
-    report.restored.length > 0 ? `restored ${report.restored.length}` : "",
-    report.started.length > 0 ? `started ${report.started.length}` : "",
-    report.skipped.length > 0 ? `skipped ${report.skipped.length} already live` : "",
-    report.failed.length > 0 ? `${report.failed.length} failed` : "",
-  ].filter(Boolean);
-  return parts.length > 0 ? `Restore: ${parts.join(", ")}.` : "Nothing needed restoring.";
-}
-
-// SessionActions are what the picker does to a session: remove it, move it to
-// a category, refresh its project and pull request, and restore its host's
-// sessions after the multiplexer restarted.
 export function SessionActions({ session }: { session: Session }) {
   const store = useDaemonStore();
   const { list } = useDaemon();
@@ -31,9 +16,7 @@ export function SessionActions({ session }: { session: Session }) {
   const [confirming, setConfirming] = useState(false);
   const [menu, setMenu] = useState(false);
   const host = hostOf(session.host);
-  const canRestore = hostCapabilities(list, host)?.restore_snapshots !== false;
   const reviewMetadata = list?.capabilities?.review_metadata !== false;
-  const hosts = host === LOCAL_HOST ? "this host's" : `${host}'s`;
   const name = displayName(session.name);
   const tabs = categoriesOf(list?.categories ?? []);
   const category = resolveCategory(tabs, session.category);
@@ -66,17 +49,6 @@ export function SessionActions({ session }: { session: Session }) {
     await store.call(Method.enrich, { host: session.host, short_id: session.short_id ?? "", name: session.name, force: true }, z.unknown());
     return reviewMetadata ? "Refreshed its project and pull request." : "Refreshed its project.";
   });
-  const restore = () => run(`restore ${hosts} sessions`, async () => {
-    try {
-      return restoreSummary(await store.call(Method.restore, { host: session.host }, restoreReportSchema, LIFECYCLE_TIMEOUT_MS));
-    } catch (error) {
-      if (error instanceof RpcError && error.code === ErrorCode.noSnapshot) {
-        return "Nothing to restore: no saved layout is pinned.";
-      }
-      throw error;
-    }
-  });
-
   return (
     <div className={styles.actions}>
       <div className={styles.row} role="group" aria-label="Session actions">
@@ -103,7 +75,6 @@ export function SessionActions({ session }: { session: Session }) {
           <summary>More</summary>
           <div className={styles.menu}>
             <button type="button" disabled={busy} onClick={() => void refresh()}>{reviewMetadata ? "Refresh project and PR" : "Refresh project"}</button>
-            {canRestore ? <button type="button" disabled={busy} onClick={() => void restore()}>Restore {hosts} sessions</button> : null}
           </div>
         </details>
       </div>

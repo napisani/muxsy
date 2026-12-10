@@ -51,6 +51,7 @@ const (
 
 	// AgentReply opens the reply bar on the selected row's agent; the reply
 	// names finish it.
+	AgentRestart   Action = "agent.restart"
 	AgentReply     Action = "agent.reply"
 	ReplySend      Action = "reply.send"
 	ReplyCancel    Action = "reply.cancel"
@@ -141,6 +142,7 @@ var registry = map[Action]actionSpec{
 	PreviewToggle:           {summary: "Show or hide the preview of the selected row's pane, and remember it; on the automations, the detail box."},
 	PreviewText:             {summary: "Preview the terminal or the agent's last reply, and remember it."},
 	AgentReply:              {summary: "Type a message to the selected row's agent, or answer it when it waits on an approval, a question or a dialog.", busy: true},
+	AgentRestart:            {summary: "Restart the selected local agent on the same conversation.", busy: true},
 	AgentFork:               {summary: "Fork the selected row's agent: start a new agent on a copy of its conversation, in a new worktree branched from its line or in its own directory, and switch to it.", busy: true},
 	AnswerLeave:             {summary: "Stop answering the agent; keys go to the picker again."},
 	ReplySend:               {summary: "Send the reply to the selected row's agent."},

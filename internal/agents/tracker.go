@@ -79,6 +79,16 @@ func (t *Tracker) Reserve() string {
 	return "a" + strconv.FormatUint(t.next, 10)
 }
 
+// Retire forgets the run that was confirmed exited, without touching a replacement.
+func (t *Tracker) Retire(id string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.agents[id] != nil {
+		delete(t.agents, id)
+		t.version++
+	}
+}
+
 // Spawned records an agent of kind muxsy started in pane under a reserved
 // id. It is unknown until its first report joins this record.
 func (t *Tracker) Spawned(id string, kind Kind, pane mux.PaneID) {

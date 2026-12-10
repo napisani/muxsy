@@ -174,6 +174,16 @@ func TestNewLoggerWritesOnlyWhenAPathIsSet(t *testing.T) {
 	}
 }
 
+func TestTUIRejectsInvalidViewsBeforeConnecting(t *testing.T) {
+	env, stderr := testEnv(&fakeTmux{})
+	for _, args := range [][]string{{"tui", "bogus"}, {"tui", "inbox", "create"}} {
+		stderr.Reset()
+		if code := runWith(args, env); code != 2 || !strings.Contains(stderr.String(), "inbox|automations|create") {
+			t.Errorf("%q: code=%d stderr=%q", args, code, stderr.String())
+		}
+	}
+}
+
 func TestCommandsSitUnderTheNounTheyActOn(t *testing.T) {
 	env, stderr := testEnv(&fakeTmux{})
 	for _, args := range [][]string{{"session"}, {"session", "rename", "x"}, {"agent", "nope"}, {"host"}, {"internal"}} {
@@ -182,8 +192,8 @@ func TestCommandsSitUnderTheNounTheyActOn(t *testing.T) {
 			t.Errorf("%q: code=%d stderr=%q", args, code, stderr.String())
 		}
 	}
-	if strings.Contains(stderr.String(), "internal") {
-		t.Errorf("usage lists the internal commands:\n%s", stderr.String())
+	if !strings.Contains(stderr.String(), "internal") {
+		t.Errorf("usage omits the internal helpers:\n%s", stderr.String())
 	}
 }
 

@@ -10,7 +10,7 @@ Two packages split the work:
 - `internal/store` holds the models (`Session`, `Pairing`, `Worktree`, …) and
   one small repository interface per aggregate (`Sessions`, `Pairings`,
   `Peers`, `UISettings`, `RepoTrust`, `Worktrees`, `Viewers`, `Waits`,
-  `Agents`, `Deliveries`, `Automations`). It imports no driver. The audit log
+  `Agents`, `AgentEntries`, `Deliveries`, `Automations`). It imports no driver. The audit log
   (`audit.Log`) and the saved layouts (`restore.Snapshots`) are interfaces of
   the packages that use them.
 - `internal/store/sqlite` implements all of them over `database/sql` with
@@ -74,7 +74,8 @@ starts empty.
 | `ui_settings` | each client's own settings, by client name | `ui.set`; the daemon never reads them |
 | `pairings` | hosts allowed to use this daemon over the network: label and token hash | `internal/auth` |
 | `peers` | this daemon's token for each other host, and the ssh target it paired through | the relay |
-| `agents` | the agents last seen, at most a second stale, with the marks a person set on them (seen, snooze, settle, pin) | the tracker, through `saveAgents` and every delivery step |
+| `agents` | the agent runs last seen, at most a second stale, with the marks a person set on them | the tracker, through `saveAgents` and every delivery step |
+| `agent_entries` | stable agent IDs, provider conversation references, and reported working directories | the daemon, after admitting a report from an adapter |
 | `viewers` | other hosts' clients attached to this host's sessions | `daemon.Viewers` |
 | `sends` | every send and its state; finished ones kept 24 h | the deliverer, through `daemon.StoreBook` |
 | `waits` | waits running, with their deadline, and lately decided ones | `agent.wait` |

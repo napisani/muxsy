@@ -41,6 +41,7 @@ type Daemon interface {
 	Spawn(ctx context.Context, params api.SpawnParams) (api.Spawned, error)
 	// Fork starts an agent on a copy of another's conversation, on its Host.
 	Fork(ctx context.Context, params api.ForkParams) (api.Spawned, error)
+	RestartAgent(ctx context.Context, params api.RestartParams) (api.Restarted, error)
 	// Repos lists the repos a Host offers.
 	Repos(ctx context.Context, on string) ([]api.Repo, error)
 	// Agents lists the agents a Host can start, and its default.
@@ -100,6 +101,7 @@ const (
 	operationSwitching
 	operationMovingCategory
 	operationCreating
+	operationRestarting
 )
 
 // operation is the one switch, category move or create that may be in flight.
@@ -265,7 +267,7 @@ func (c *Core) RemoteHosts() []string {
 // change it.
 func (c *Core) Removing() map[api.SessionRef]struct{} { return c.removals }
 
-// Busy reports whether a switch, category move or create is in flight.
+// Busy reports whether a foreground operation is in flight.
 func (c *Core) Busy() bool { return c.operation.kind != operationIdle }
 
 // Idle reports that nothing is in flight.
@@ -292,6 +294,11 @@ func (c *Core) Apply(event Event) bool {
 		}
 	case CreateFinished, ForkFinished:
 		if c.operation.kind != operationCreating {
+			return false
+		}
+		c.operation = operation{}
+	case RestartFinished:
+		if c.operation.kind != operationRestarting {
 			return false
 		}
 		c.operation = operation{}

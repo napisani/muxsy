@@ -30,6 +30,8 @@ var hooks []byte
 
 func (Program) Command() []string { return []string{"claude"} }
 
+func (Program) QuitKeys() []string { return []string{"C-d", "C-d"} }
+
 // Resume continues the conversation by its session id.
 func (Program) Resume(command []string, c agents.Conversation) ([]string, bool) {
 	if c.ID == "" {
@@ -115,6 +117,7 @@ type hook struct {
 	Source           string `json:"source"`
 	AgentID          string `json:"agent_id"`
 	TranscriptPath   string `json:"transcript_path"`
+	Cwd              string `json:"cwd"`
 	Prompt           string `json:"prompt"`
 	// LastMessage is the turn's answer, on Stop: the agent may write it to
 	// its session file only after the hook runs.
@@ -131,7 +134,7 @@ func (Program) FromHook(stdin []byte) (agents.Event, bool) {
 	event := agents.Event{
 		Session: payload.Session, Event: payload.Event, Turn: payload.PromptID, Tool: payload.Tool,
 		Detail: payload.NotificationType + payload.Source, Subagent: payload.AgentID, Transcript: payload.TranscriptPath,
-		Prompt: firstLine(payload.Prompt),
+		Prompt: firstLine(payload.Prompt), Dir: payload.Cwd,
 	}
 	// A subagent's stop carries the subagent's answer, not the turn's.
 	if payload.Event == "Stop" {

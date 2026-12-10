@@ -188,6 +188,10 @@ var routes = routeTable(
 			r.Agent, r.Send = qualify(peer, r.Agent), qualify(peer, r.Send)
 		},
 	}.route(),
+	Method[api.RestartParams, api.Restarted]{
+		Name: api.MethodRestart, Timeout: api.RestartTimeout, Changes: true, Audited: true, AuditPeople: true,
+		Local: (*Server).restartAgent,
+	}.route(),
 	Method[api.AgentKindsParams, api.AgentKinds]{
 		Name: api.MethodAgentKinds, Optional: true,
 		Local:    (*Server).agentKinds,
@@ -329,7 +333,7 @@ var routes = routeTable(
 		Name: api.MethodRestoreRun, Timeout: api.LifecycleTimeout, Changes: true, Audited: true,
 		Local:    (*Server).restoreRun,
 		Target:   onHost(func(p *api.RestoreRunParams) *string { return &p.Host }),
-		Requires: func(api.RestoreRunParams) api.Protocol { return api.RestoreProtocol },
+		Requires: api.RestoreRunParams.RequiredProtocol,
 	}.route(),
 	Method[api.RestoreDiscardParams, struct{}]{
 		Name: api.MethodRestoreDiscard, Audited: true,

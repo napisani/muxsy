@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"net"
 	"net/url"
@@ -47,41 +48,42 @@ const linkGap = "\n\n\n\n"
 // each a phone can reach as a QR code when the output is a terminal:
 //
 //	muxsy web [--json] [UI]
-func runWeb(env Env, args []string) int {
-	set := flags(env, "web")
+func bindWeb(set *flag.FlagSet) handler {
 	asJSON := set.Bool("json", false, "print the links as JSON")
-	if set.Parse(args) != nil || set.NArg() > 1 {
-		_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy web [--json] [UI]")
-		return 2
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
-	defer cancel()
-	link, pages, err := webLink(ctx, env, set.Arg(0))
-	if err != nil {
-		_, _ = fmt.Fprintln(env.Stderr, err)
-		return 1
-	}
-	if *asJSON {
-		printJSON(env, link)
-		return 0
-	}
-	_, _ = fmt.Fprintf(env.Stdout, "Open muxsy in a browser, once, before %s.\n", link.Expires.Local().Format(time.Kitchen))
-	codes := terminal(env.Stdout)
-	for index, page := range link.Links {
-		if index > 0 {
-			_, _ = fmt.Fprint(env.Stdout, linkGap)
+	return func(env Env, args []string) int {
+		if set.Parse(args) != nil || set.NArg() > 1 {
+			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy web [--json] [UI]")
+			return 2
 		}
-		_, _ = fmt.Fprintf(env.Stdout, "\n%s\n  %s\n", reachText[pages[index]], page.URL)
-		if codes && pages[index] != loopbackPage {
-			if block, err := qrBlock(page.URL); err == nil {
-				_, _ = fmt.Fprintf(env.Stdout, "\n%s", block)
+		ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
+		defer cancel()
+		link, pages, err := webLink(ctx, env, set.Arg(0))
+		if err != nil {
+			_, _ = fmt.Fprintln(env.Stderr, err)
+			return 1
+		}
+		if *asJSON {
+			printJSON(env, link)
+			return 0
+		}
+		_, _ = fmt.Fprintf(env.Stdout, "Open muxsy in a browser, once, before %s.\n", link.Expires.Local().Format(time.Kitchen))
+		codes := terminal(env.Stdout)
+		for index, page := range link.Links {
+			if index > 0 {
+				_, _ = fmt.Fprint(env.Stdout, linkGap)
+			}
+			_, _ = fmt.Fprintf(env.Stdout, "\n%s\n  %s\n", reachText[pages[index]], page.URL)
+			if codes && pages[index] != loopbackPage {
+				if block, err := qrBlock(page.URL); err == nil {
+					_, _ = fmt.Fprintf(env.Stdout, "\n%s", block)
+				}
 			}
 		}
+		if len(link.Links) == 1 && pages[0] == loopbackPage {
+			_, _ = fmt.Fprintln(env.Stdout, "\nTo open it from a phone, give this host's entry in init.lua's hosts a listen on every address with a fixed port, such as listen = \"0.0.0.0:7323\", and restart the daemon.")
+		}
+		return 0
 	}
-	if len(link.Links) == 1 && pages[0] == loopbackPage {
-		_, _ = fmt.Fprintln(env.Stdout, "\nTo open it from a phone, give this host's entry in init.lua's hosts a listen on every address with a fixed port, such as listen = \"0.0.0.0:7323\", and restart the daemon.")
-	}
-	return 0
 }
 
 func webLink(ctx context.Context, env Env, name string) (WebLink, []pageKind, error) {

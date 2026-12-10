@@ -25,7 +25,7 @@ func world(t *testing.T) (*sandbox.Sandbox, *tui.Terminal) {
 	for _, name := range []string{"alpha", "beta", "gamma"} {
 		s.NewSession(name)
 	}
-	s.Tmux("bind-key", "f", "display-popup", "-E", "muxsy pick")
+	s.Tmux("bind-key", "f", "display-popup", "-E", "muxsy tui")
 	return s, tui.Attach(t, s, "alpha")
 }
 
@@ -46,7 +46,7 @@ func closed(s *sandbox.Sandbox, term *tui.Terminal) {
 	term.ExpectGone(popupCorner)
 	s.Eventually(5*time.Second, func() (bool, string) {
 		for _, process := range s.Processes() {
-			if strings.Contains(process, "muxsy pick") {
+			if strings.Contains(process, "muxsy tui") {
 				return false, process + " is still running"
 			}
 		}
@@ -94,6 +94,48 @@ func TestThePickerSwitchesTheClientToTheChosenSession(t *testing.T) {
 
 // Escape leaves the filter for normal mode, where it does nothing more; q
 // closes the picker.
+func TestTUIOpensTheRequestedViewWithoutCreatingASession(t *testing.T) {
+	for view, screen := range map[string]string{"inbox": "muxsy · Inbox", "automations": "AUTOMATIONS", "create": "New session"} {
+		t.Run(view, func(t *testing.T) {
+			s, term := world(t)
+			s.Tmux("bind-key", "f", "display-popup", "-E", "muxsy tui "+view)
+			term.Press("Ctrl+b")
+			term.Type("f")
+			term.Expect(screen)
+			if got := s.Tmux("list-sessions", "-F", "#{session_name}"); got != "alpha\nbeta\ngamma" {
+				t.Fatalf("opening %s changed sessions: %q", view, got)
+			}
+		})
+	}
+}
+
+func TestPickerRestoresTheLostSession(t *testing.T) {
+	t.Parallel()
+	s := sandbox.New(t)
+	s.WriteConfig("poll_interval = 1")
+	s.LoseSession("lost")
+	s.Tmux("bind-key", "f", "display-popup", "-E", "muxsy tui")
+	term := tui.Attach(t, s, "fresh")
+	pick(term)
+	term.Press("Escape")
+	term.Type("U")
+	term.Expect("restored lost")
+	if got := s.Tmux("list-sessions", "-F", "#{session_name}"); got != "fresh\nlost" {
+		t.Fatalf("sessions after restore: %q", got)
+	}
+}
+
+func TestRestoreFromThePickerReportsWhenNothingIsPinned(t *testing.T) {
+	s, term := world(t)
+	pick(term)
+	term.Press("Escape")
+	term.Type("U")
+	term.Expect("Nothing to restore")
+	if got := s.Tmux("list-sessions", "-F", "#{session_name}"); got != "alpha\nbeta\ngamma" {
+		t.Fatalf("restore changed live sessions: %q", got)
+	}
+}
+
 func TestQClosesThePickerWhereItWas(t *testing.T) {
 	t.Parallel()
 	s, term := world(t)
@@ -500,6 +542,19 @@ func TestAWindowRowSwitchesToThatWindow(t *testing.T) {
 
 // The preview shows the selected session's terminal, and Ctrl-T its agent's
 // last reply alone.
+func TestRefreshingAndOpeningTheSelectedPullRequest(t *testing.T) {
+	t.Parallel()
+	s, term, root := repoWorld(t)
+	s.ReviewSession(root)
+	pick(term)
+	term.Type("review")
+	term.Press("Escape")
+	term.Type("M")
+	term.Expect("Project and PR refreshed")
+	term.Type("o")
+	term.Expect("Opened the pull request")
+}
+
 func TestThePreviewShowsTheTerminalOrTheAgentsReply(t *testing.T) {
 	t.Parallel()
 	s, term := world(t)
@@ -587,6 +642,13 @@ func TestTheAutomationsScreenManagesAutomations(t *testing.T) {
 	if list := s.Muxsy("automation", "list"); !strings.Contains(list.Stdout, "paused (user)") {
 		t.Fatalf("the pause did not reach the daemon:\n%s", list.Stdout)
 	}
+	term.Type(" ")
+	term.Expect("Resumed")
+	term.Type("r")
+	term.Type("t")
+	term.Expect("manual")
+	term.Type("t")
+	term.Expect("prompts alpha")
 	add("later")
 	term.Expect("/later")
 	term.Type("x")
@@ -725,6 +787,21 @@ func TestTheInboxListsWhatNeedsYouAndOpensIt(t *testing.T) {
 	term.Type("e")
 	term.Expect("Marked seen")
 	s.Eventually(10*time.Second, func() (bool, string) { return status("done") == api.AttentionIdle, "done is " + string(status("done")) })
+	term.Expect("IDLE (1)")
+	term.Type("p")
+	term.Expect("Pinned")
+	term.Type("p")
+	term.Expect("Unpinned")
+	term.Type("z")
+	term.Expect("folded away")
+	term.Type("H")
+	term.Expect("SNOOZED (1)")
+	term.Type("G")
+	term.Type("z")
+	term.Expect("IDLE (1)")
+	term.Type("d")
+	term.Expect("SETTLED (1)")
+	term.Type("d")
 	term.Expect("IDLE (1)")
 
 	term.Type("k")

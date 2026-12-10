@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -29,7 +30,7 @@ var host []byte
 type Agent struct{}
 
 func (Agent) Program() agents.Program {
-	return agents.Program{Name: "pi", Draw: draw, Report: report, Record: record, Interrupted: func(*agents.Session) {}, Command: command}
+	return agents.Program{Name: "pi", Draw: draw, Report: report, Record: record, Interrupted: func(*agents.Session) {}, Command: command, Resume: resume, QuitCtrlD: 1}
 }
 
 // command answers `pi --list-models` with a table of the real one's shape.
@@ -40,6 +41,16 @@ func command(args []string) (string, bool) {
 	return "provider       model          context  max-out  thinking  images\n" +
 		"anthropic      claude-e2e     1M       128K     yes       yes\n" +
 		"openrouter     vendor/small   128K     8K       no        no\n", true
+}
+
+func resume(args []string) (string, string) {
+	if at := slices.Index(args, "--session"); at >= 0 && at+1 < len(args) {
+		file := args[at+1]
+		if _, id, ok := strings.Cut(strings.TrimSuffix(filepath.Base(file), ".jsonl"), "_"); ok {
+			return id, file
+		}
+	}
+	return "", ""
 }
 
 func (Agent) AdapterPath(home string) string {
@@ -197,6 +208,9 @@ func report(s *agents.Session, event agents.Event) {
 // transcript is the session file, where Pi keeps it: under the directory's
 // name, named for when the session began and its id.
 func transcript(s *agents.Session) string {
+	if s.ResumeFile != "" {
+		return s.ResumeFile
+	}
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".pi", "agent", "sessions", project(s.Dir), started.UTC().Format("2006-01-02T15-04-05-000Z")+"_"+s.ID+".jsonl")
 }

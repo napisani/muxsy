@@ -1,14 +1,39 @@
-# Every command sits under its noun; anything else prints the usage, which
-# leaves out the internal commands.
+# Every group, including integration helpers, can be discovered from root help.
 ! exec muxsy
 stderr '^usage: muxsy COMMAND'
 ! exec muxsy session rename x
 stderr '^usage: muxsy COMMAND'
 ! exec muxsy agent nope
 stderr '^usage: muxsy COMMAND'
-! stderr internal
+stderr internal
 ! exec muxsy agent send
 stderr 'usage: muxsy agent send'
+exec muxsy tui --help
+stdout 'inbox\|automations\|create'
+! exec muxsy tui create inbox
+stderr 'usage: muxsy tui'
+! exec muxsy tui unknown
+stderr 'usage: muxsy tui'
+# Neither client startup nor any helper may act when asked for help.
+env MUXSY_LOG=$WORK/help-must-not-open.log
+env MUXSY_RUNTIME_DIR=$WORK/help-must-not-create
+exec muxsy --help
+stdout 'internal attach-client'
+! stderr .
+exec muxsy daemon stop -h
+stdout '^usage: muxsy daemon stop'
+! stderr .
+exec muxsy internal agent-event --help
+stdout '^usage: muxsy internal agent-event KIND'
+! stderr .
+exec muxsy worktree remove --help
+stdout 'discard its changes'
+! stderr .
+exec muxsy agent mcp --help
+stdout '^Examples:'
+! stderr .
+! exists $WORK/help-must-not-open.log
+! exists $WORK/help-must-not-create
 # agent input takes the screen seen, and keys or text, not both.
 ! exec muxsy agent input a1 Enter
 stderr 'usage: muxsy agent input --screen HASH'

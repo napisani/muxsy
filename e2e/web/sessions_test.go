@@ -9,6 +9,7 @@ import (
 	"github.com/mxschmitt/playwright-go"
 
 	"github.com/napisani/muxsy/e2e/browser"
+	"github.com/napisani/muxsy/e2e/sandbox"
 )
 
 // A link muxsy web prints pairs the browser, which then lists the sessions.
@@ -47,6 +48,54 @@ func TestTheFilterNarrowsTheSessionsAndOneOpens(t *testing.T) {
 	}
 	page.ExpectRoute(sessionRoute(t, s, "gamma"))
 	page.ExpectVisible(page.Role(playwright.AriaRoleHeading, "gamma"), "gamma's panel")
+}
+
+func TestBrowserRestoresTheLostSessionWithoutASessionRow(t *testing.T) {
+	t.Parallel()
+	s := sandbox.New(t)
+	s.WriteConfig(browser.Listen + `poll_interval = 1
+on("session.listing", function(ev) return ev.session.name ~= "fresh" end)`)
+	s.LoseSession("lost")
+	page := browser.Open(t, s, browser.Phone, "#/sessions")
+	page.Expect("0 sessions")
+	if err := page.Text("Restore workspace").Click(); err != nil {
+		t.Fatal(err)
+	}
+	page.Click(playwright.AriaRoleButton, "Restore missing sessions")
+	page.Expect("local: restored 1, started 0, skipped 0 already live.")
+	page.ExpectVisible(page.Link("lost"), "restored session")
+	if got := s.Tmux("list-sessions", "-F", "#{session_name}"); got != "fresh\nlost" {
+		t.Fatalf("sessions after restore: %q", got)
+	}
+}
+
+func TestRestoreIsReachableWithoutASessionRow(t *testing.T) {
+	t.Parallel()
+	s := world(t, `on("session.listing", function() return false end)`)
+	page := browser.Open(t, s, browser.Phone, "#/sessions")
+	page.Expect("0 sessions")
+	if err := page.Playwright().GetByText("Restore workspace", playwright.PageGetByTextOptions{Exact: playwright.Bool(true)}).Click(); err != nil {
+		t.Fatal(err)
+	}
+	page.Click(playwright.AriaRoleButton, "Restore missing sessions")
+	page.Expect("no saved layout is pinned")
+}
+
+func TestRefreshingAndOpeningTheSelectedPullRequest(t *testing.T) {
+	t.Parallel()
+	s, root := repoWorld(t, "poll_interval = 1")
+	s.ReviewSession(root)
+	page := browser.Open(t, s, browser.Phone, sessionRoute(t, s, "review"))
+	if err := page.Text("More").Click(); err != nil {
+		t.Fatal(err)
+	}
+	page.Click(playwright.AriaRoleButton, "Refresh project and PR")
+	page.Expect("Refreshed its project and pull request.")
+	link := page.Link("Open the pull request")
+	page.ExpectVisible(link, "the refreshed PR")
+	if href, err := link.GetAttribute("href"); err != nil || href != "https://github.com/example/app/pull/17" {
+		t.Fatalf("pull request href=%q err=%v", href, err)
+	}
 }
 
 // categoryTab is the tab of the category called name.

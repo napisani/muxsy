@@ -462,6 +462,12 @@ func (c *Client) Fork(ctx context.Context, params api.ForkParams) (api.Spawned, 
 	return result, err
 }
 
+func (c *Client) RestartAgent(ctx context.Context, params api.RestartParams) (api.Restarted, error) {
+	var result api.Restarted
+	err := c.Call(ctx, api.MethodRestart, params, &result)
+	return result, err
+}
+
 // AuditQuery is audit.query.
 func (c *Client) AuditQuery(ctx context.Context, filter api.AuditFilter) ([]api.AuditEntry, error) {
 	var entries []api.AuditEntry
@@ -585,6 +591,9 @@ func (c *Client) WorktreePrune(ctx context.Context, params api.WorktreePrunePara
 // RestoreRun is restore.run.
 func (c *Client) RestoreRun(ctx context.Context, params api.RestoreRunParams) (api.RestoreReport, error) {
 	var result api.RestoreReport
+	if required := params.RequiredProtocol(); c.Daemon.Before(required) {
+		return result, &api.MismatchError{Client: required, Daemon: c.Daemon}
+	}
 	err := c.Call(ctx, api.MethodRestoreRun, params, &result)
 	return result, err
 }

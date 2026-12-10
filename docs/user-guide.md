@@ -64,7 +64,7 @@ multiplexer = "rex"
 The daemon finds `rex` in Rex.app, else on `PATH`, and follows Rex's own
 events, including a pane's directory and program changing. Agents report from
 Rex terminals through `$REX_BLOCK` as they do from tmux panes. Open the picker
-from a Rex action that runs `env REX_CLIENT=<ctx.client_id> muxsy pick` in a
+from a Rex action that runs `env REX_CLIENT=<ctx.client_id> muxsy tui` in a
 floating layer, so the picker knows which app to switch; dotfiles-nix's
 [`rex.lua`](https://github.com/napisani/dotfiles-nix/blob/main/mods/dotfiles/rex.lua)
 binds one, `muxsy_pick`, to `ctrl+space` `f`.
@@ -157,7 +157,9 @@ that stops mid-send also leaves it `indeterminate`.
 
 An indeterminate send holds later sends for that agent, even after a daemon
 restart: the terminal cannot tell muxsy which send a late report belongs to.
-To send again, start a new agent and send to it. The old held sends are not
+The hold lifts once the agent has begun and ended a turn since, as when a
+person prompts it: any report the send owed has landed by then. To send
+sooner, start a new agent and send to it. The old held sends are not
 redirected.
 
 `agent wait` exits 0 when the turn ends, 3 when it times out (`--timeout`, 10
@@ -353,7 +355,7 @@ and the prefix pass-through in that table:
 
 ```tmux
 bind -T muxsy-remote C-Space switch-client -T muxsy-remote-prefix
-bind -T muxsy-remote-prefix f display-popup -E "muxsy pick"
+bind -T muxsy-remote-prefix f display-popup -E "muxsy tui"
 bind -T muxsy-remote-prefix Any send-keys C-Space \; send-keys
 ```
 
@@ -433,11 +435,14 @@ new, empty server saves can replace it. A [Rex](#rex) host saves nothing, since
 Rex restores its own sessions.
 
 ```sh
+muxsy restore --layout-only # restore windows and splits with shells, not programs or agents
 muxsy restore --dry-run     # what would come back, changing nothing
 muxsy restore               # rebuild the sessions the restart lost
 muxsy restore --host work   # the same on another host
 muxsy restore --discard     # forget that layout, once you are done with it
 ```
+
+Combine `--dry-run` with `--layout-only` to preview just the layout. In the browser, open **Sessions → Restore workspace**, choose a host, and select **Restore missing sessions** for a normal restore. No session row is needed.
 
 A session whose name is live is skipped, so you may run it twice. A restored
 session is a new session: it keeps its category and removal block, and gets a
@@ -566,7 +571,7 @@ for Lua settings a supported client reads on launch or reconnect.
 
 ### Picker controls
 
-**Switch jobs without leaving tmux.** Run `muxsy pick` inside tmux or
+**Switch jobs without leaving tmux.** Run `muxsy tui` inside tmux or
 open it from a [Rex action](#rex). Find a session by name, jump tag, PR,
 or host; preview a pane and press Enter to switch.
 
@@ -681,7 +686,15 @@ In normal mode:
   shows the selected agent's terminal or last reply, as on the sessions
   screen. `I` or `Esc` goes back. See
   [What needs you](#orchestrating-agents).
-- `R` to force-refresh the selected session's project and pull-request metadata
+- `R` to restart and resume the selected agent in its local tmux pane. The
+  agent must own the pane and be idle, with a saved conversation, an empty
+  composer, no dialog, and no pending delivery. Restart requires tmux's
+  full-screen buffer format (available in tmux 3.6b and later); without it
+  Muxsy refuses to quit the agent. It keeps the session and worktree and uses
+  current launch settings. If the old process has not exited in time, Muxsy
+  leaves `remain-on-exit` on for the pane and does not start a replacement.
+  Inspect the pane before trying again.
+- `M` to force-refresh the selected session's project and pull-request metadata
 - `s` to cycle sorting through recency, branch, and PR number
 - `o` to open the selected session's pull request
 - `q` or `Ctrl-C` to close; `Esc` does nothing in normal mode
@@ -693,7 +706,7 @@ pull requests. Project names and complete PR records—including aggregate CI
 and review status—are kept by the session's daemon, so later picker launches,
 on any host, populate the PROJECT and PR columns immediately. A cached PR is reused for 15 minutes
 when its repository and branch still match. Changed Git identity, expired
-entries, and `R` refresh through the GitHub CLI adapter. The PROJECT column
+entries, and `M` refresh through the GitHub CLI adapter. The PROJECT column
 assigns each project a distinct theme color. The PR column uses Nerd Font icons
 colored green for open, grey for draft, purple for merged, and red for closed
 pull requests. `C✓` / `C✗` / `C…` report passing, failing, or pending checks;
@@ -867,7 +880,7 @@ Use the CLI for one-off actions and scripts. Most commands are grouped by
 what they act on. Run `muxsy` with no arguments for the full list.
 
 ```sh
-muxsy pick                      # the picker
+muxsy tui                      # the picker
 muxsy daemon ...                # see The daemon
 muxsy doctor                    # see Checking the setup
 muxsy web                       # print a pairing link for a configured web UI
@@ -931,7 +944,7 @@ always logs to `daemon.log` in its runtime directory (`MUXSY_RUNTIME_DIR`, else
 by hand.
 
 ```tmux
-bind f display-popup -E "MUXSY_LOG=/tmp/muxsy.log muxsy pick"
+bind f display-popup -E "MUXSY_LOG=/tmp/muxsy.log muxsy tui"
 ```
 
 ### Checking the setup

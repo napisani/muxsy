@@ -252,6 +252,11 @@ func TestTheAutomationsScreenManagesAutomations(t *testing.T) {
 	if listed := s.Muxsy("automation", "list"); !strings.Contains(listed.Stdout, "paused (user)") {
 		t.Fatalf("the pause did not reach the daemon:\n%s", listed.Stdout)
 	}
+	page.Click(playwright.AriaRoleButton, "Resume")
+	page.Expect("Resumed.")
+	page.Click(playwright.AriaRoleButton, "Run now")
+	page.Click(playwright.AriaRoleButton, "Runs")
+	page.Expect("manual")
 	add("later")
 	later := page.Link("/later")
 	page.ExpectVisible(later, "the automation added meanwhile")

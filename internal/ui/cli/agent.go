@@ -87,34 +87,35 @@ func formatAgentRows(list api.SessionList) []string {
 
 // runSend queues a message for an agent: `muxsy agent send AGENT TEXT`,
 // where TEXT "-" is read from stdin. It prints the send's id and state.
-func runSend(env Env, args []string) int {
-	set := flags(env, "send")
+func bindSend(set *flag.FlagSet) handler {
 	asJSON := set.Bool("json", false, "print the send as JSON")
-	if set.Parse(args) != nil || set.NArg() < 2 {
-		_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent send [--json] AGENT TEXT|-")
-		return 2
-	}
-	text, err := messageText(env, set.Args()[1:])
-	if err != nil {
-		return fail(env, err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), orchestrateTimeout)
-	defer cancel()
-	client, err := env.Connect(ctx)
-	if err != nil {
-		return fail(env, err)
-	}
-	defer client.Close()
-	sent, err := client.Send(ctx, api.SendParams{Agent: set.Arg(0), Text: text})
-	if err != nil {
-		return fail(env, err)
-	}
-	if *asJSON {
-		printJSON(env, sent)
+	return func(env Env, args []string) int {
+		if set.Parse(args) != nil || set.NArg() < 2 {
+			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent send [--json] AGENT TEXT|-")
+			return 2
+		}
+		text, err := messageText(env, set.Args()[1:])
+		if err != nil {
+			return fail(env, err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), orchestrateTimeout)
+		defer cancel()
+		client, err := env.Connect(ctx)
+		if err != nil {
+			return fail(env, err)
+		}
+		defer client.Close()
+		sent, err := client.Send(ctx, api.SendParams{Agent: set.Arg(0), Text: text})
+		if err != nil {
+			return fail(env, err)
+		}
+		if *asJSON {
+			printJSON(env, sent)
+			return 0
+		}
+		_, _ = fmt.Fprintln(env.Stdout, describeSend(sent))
 		return 0
 	}
-	_, _ = fmt.Fprintln(env.Stdout, describeSend(sent))
-	return 0
 }
 
 // messageText is a message given as arguments, or "-" for stdin.
@@ -148,42 +149,43 @@ func describeSend(sent api.Send) string {
 // id: `muxsy agent wait SEND` or `muxsy agent wait --turn TURN AGENT`. With
 // --timeout 0 it answers at once, saying where a send that has not gone
 // stands. The daemon keeps the wait, so it survives the daemon restarting.
-func runWait(env Env, args []string) int {
-	set := flags(env, "wait")
+func bindWait(set *flag.FlagSet) handler {
 	turn := set.String("turn", "", "wait for this turn of AGENT, by the agent's own turn id")
 	timeout := set.Duration("timeout", 10*time.Minute, "give up after this long")
 	asJSON := set.Bool("json", false, "print the answer as JSON")
-	if set.Parse(args) != nil || set.NArg() != 1 {
-		_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent wait [--timeout DURATION] [--json] SEND | --turn TURN AGENT")
-		return 2
+	return func(env Env, args []string) int {
+		if set.Parse(args) != nil || set.NArg() != 1 {
+			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent wait [--timeout DURATION] [--json] SEND | --turn TURN AGENT")
+			return 2
+		}
+		seconds := timeout.Seconds()
+		params := api.WaitParams{TimeoutSeconds: &seconds}
+		if *turn != "" {
+			params.Agent, params.Turn = set.Arg(0), *turn
+		} else {
+			params.Send = set.Arg(0)
+		}
+		result, err := waitThrough(env, params, *timeout)
+		if err != nil {
+			return fail(env, err)
+		}
+		if *asJSON {
+			printJSON(env, result)
+		} else {
+			_, _ = fmt.Fprintln(env.Stdout, describeWait(result))
+		}
+		switch result.Result {
+		case api.WaitReached:
+			return 0
+		case api.WaitTimedOut:
+			return exitTimedOut
+		case api.WaitNeedsInput:
+			return exitNeedsInput
+		case api.WaitExited:
+			return exitExited
+		}
+		return 1
 	}
-	seconds := timeout.Seconds()
-	params := api.WaitParams{TimeoutSeconds: &seconds}
-	if *turn != "" {
-		params.Agent, params.Turn = set.Arg(0), *turn
-	} else {
-		params.Send = set.Arg(0)
-	}
-	result, err := waitThrough(env, params, *timeout)
-	if err != nil {
-		return fail(env, err)
-	}
-	if *asJSON {
-		printJSON(env, result)
-	} else {
-		_, _ = fmt.Fprintln(env.Stdout, describeWait(result))
-	}
-	switch result.Result {
-	case api.WaitReached:
-		return 0
-	case api.WaitTimedOut:
-		return exitTimedOut
-	case api.WaitNeedsInput:
-		return exitNeedsInput
-	case api.WaitExited:
-		return exitExited
-	}
-	return 1
 }
 
 // describeWait is the answer, and while a send has not gone, its state and
@@ -250,78 +252,80 @@ func waitThrough(env Env, params api.WaitParams, timeout time.Duration) (api.Wai
 
 // runRead prints an agent's screen, or with --last-reply its latest answer:
 // `muxsy agent read [--lines N] [--last-reply] AGENT`.
-func runRead(env Env, args []string) int {
-	set := flags(env, "read")
+func bindRead(set *flag.FlagSet) handler {
 	lines := set.Int("lines", 0, "also print this much scrollback")
 	reply := set.Bool("last-reply", false, "print the agent's latest answer from its session file")
 	asJSON := set.Bool("json", false, "print the result as JSON")
-	if set.Parse(args) != nil || set.NArg() != 1 {
-		_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent read [--lines N] [--last-reply] [--json] AGENT")
-		return 2
+	return func(env Env, args []string) int {
+		if set.Parse(args) != nil || set.NArg() != 1 {
+			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent read [--lines N] [--last-reply] [--json] AGENT")
+			return 2
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), orchestrateTimeout)
+		defer cancel()
+		client, err := env.Connect(ctx)
+		if err != nil {
+			return fail(env, err)
+		}
+		defer client.Close()
+		result, err := client.Read(ctx, api.ReadParams{Agent: set.Arg(0), Lines: *lines, LastReply: *reply})
+		if err != nil {
+			return fail(env, err)
+		}
+		switch {
+		case *asJSON:
+			printJSON(env, result)
+		case *reply:
+			// An agent's own text could carry escapes meant for this terminal.
+			_, _ = fmt.Fprintln(env.Stdout, present.Printable(result.Reply))
+		default:
+			_, _ = fmt.Fprint(env.Stdout, result.Screen)
+			// On stderr, so the screen on stdout stays the screen alone.
+			_, _ = fmt.Fprintln(env.Stderr, "screen "+result.ScreenHash)
+		}
+		return 0
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), orchestrateTimeout)
-	defer cancel()
-	client, err := env.Connect(ctx)
-	if err != nil {
-		return fail(env, err)
-	}
-	defer client.Close()
-	result, err := client.Read(ctx, api.ReadParams{Agent: set.Arg(0), Lines: *lines, LastReply: *reply})
-	if err != nil {
-		return fail(env, err)
-	}
-	switch {
-	case *asJSON:
-		printJSON(env, result)
-	case *reply:
-		// An agent's own text could carry escapes meant for this terminal.
-		_, _ = fmt.Fprintln(env.Stdout, present.Printable(result.Reply))
-	default:
-		_, _ = fmt.Fprint(env.Stdout, result.Screen)
-		// On stderr, so the screen on stdout stays the screen alone.
-		_, _ = fmt.Fprintln(env.Stderr, "screen "+result.ScreenHash)
-	}
-	return 0
 }
 
 // runInput answers a waiting agent by pressing keys, or typing text, in its
 // pane: `muxsy agent input --screen HASH AGENT KEY...` or `--text TEXT`.
 // HASH is the screen agent read printed, which must still be on screen. It
 // prints the screen the input left, and its hash on stderr for the next.
-func runInput(env Env, args []string) int {
-	set := flags(env, "input")
+func bindInput(set *flag.FlagSet) handler {
 	screen := set.String("screen", "", "the hash agent read printed for the screen you saw")
 	text := set.String("text", "", "type this text rather than pressing keys")
 	asJSON := set.Bool("json", false, "print the result as JSON")
-	if set.Parse(args) != nil || set.NArg() < 1 || *screen == "" || (set.NArg() > 1) == (*text != "") {
-		_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent input --screen HASH [--json] AGENT KEY... | --text TEXT AGENT")
-		_, _ = fmt.Fprintln(env.Stderr, "keys: "+strings.Join(api.InputKeys, " ")+", or single characters")
-		return 2
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), orchestrateTimeout)
-	defer cancel()
-	client, err := env.Connect(ctx)
-	if err != nil {
-		return fail(env, err)
-	}
-	defer client.Close()
-	result, err := client.Input(ctx, api.InputParams{Agent: set.Arg(0), ScreenHash: *screen, Keys: set.Args()[1:], Text: *text})
-	if now, changed := api.ScreenNow(err); changed {
-		printScreen(env, now)
-		return fail(env, err)
-	}
-	if err != nil {
-		return fail(env, err)
-	}
-	if *asJSON {
-		printJSON(env, result)
+	return func(env Env, args []string) int {
+		if set.Parse(args) != nil || set.NArg() < 1 || *screen == "" || (set.NArg() > 1) == (*text != "") {
+			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent input --screen HASH [--json] AGENT KEY... | --text TEXT AGENT")
+			_, _ = fmt.Fprintln(env.Stderr, "keys: "+strings.Join(api.InputKeys, " ")+", or single characters")
+			return 2
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), orchestrateTimeout)
+		defer cancel()
+		client, err := env.Connect(ctx)
+		if err != nil {
+			return fail(env, err)
+		}
+		defer client.Close()
+		result, err := client.Input(ctx, api.InputParams{Agent: set.Arg(0), ScreenHash: *screen, Keys: set.Args()[1:], Text: *text})
+		if now, changed := api.ScreenNow(err); changed {
+			printScreen(env, now)
+			return fail(env, err)
+		}
+		if err != nil {
+			return fail(env, err)
+		}
+		if *asJSON {
+			printJSON(env, result)
+			return 0
+		}
+		printScreen(env, result)
+		if !result.Changed {
+			_, _ = fmt.Fprintln(env.Stderr, "the screen did not change")
+		}
 		return 0
 	}
-	printScreen(env, result)
-	if !result.Changed {
-		_, _ = fmt.Fprintln(env.Stderr, "the screen did not change")
-	}
-	return 0
 }
 
 // printScreen prints an input's screen without its colors, which an agent
@@ -333,40 +337,41 @@ func printScreen(env Env, result api.InputResult) {
 
 // runLog prints what agents did through muxsy, from the audit log:
 // `muxsy agent log [--agent ID] [--action NAME] [--since DURATION] [--limit N]`.
-func runLog(env Env, args []string) int {
-	set := flags(env, "log")
+func bindLog(set *flag.FlagSet) handler {
 	agent := set.String("agent", "", "only this agent's actions")
 	action := set.String("action", "", "only this action, such as agent.send, or a prefix such as session")
 	since := set.Duration("since", 0, "only actions this recent")
 	limit := set.Int("limit", 50, "at most this many, the newest")
 	asJSON := set.Bool("json", false, "print the entries as JSON")
-	if set.Parse(args) != nil || set.NArg() != 0 {
-		_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent log [--agent ID] [--action NAME] [--since DURATION] [--limit N] [--json]")
-		return 2
-	}
-	filter := api.AuditFilter{Agent: *agent, Action: *action, Limit: *limit}
-	if *since > 0 {
-		filter.Since = time.Now().Add(-*since)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), orchestrateTimeout)
-	defer cancel()
-	client, err := env.Connect(ctx)
-	if err != nil {
-		return fail(env, err)
-	}
-	defer client.Close()
-	entries, err := client.AuditQuery(ctx, filter)
-	if err != nil {
-		return fail(env, err)
-	}
-	if *asJSON {
-		printJSON(env, entries)
+	return func(env Env, args []string) int {
+		if set.Parse(args) != nil || set.NArg() != 0 {
+			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent log [--agent ID] [--action NAME] [--since DURATION] [--limit N] [--json]")
+			return 2
+		}
+		filter := api.AuditFilter{Agent: *agent, Action: *action, Limit: *limit}
+		if *since > 0 {
+			filter.Since = time.Now().Add(-*since)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), orchestrateTimeout)
+		defer cancel()
+		client, err := env.Connect(ctx)
+		if err != nil {
+			return fail(env, err)
+		}
+		defer client.Close()
+		entries, err := client.AuditQuery(ctx, filter)
+		if err != nil {
+			return fail(env, err)
+		}
+		if *asJSON {
+			printJSON(env, entries)
+			return 0
+		}
+		for _, entry := range entries {
+			_, _ = fmt.Fprintln(env.Stdout, describeEntry(entry))
+		}
 		return 0
 	}
-	for _, entry := range entries {
-		_, _ = fmt.Fprintln(env.Stdout, describeEntry(entry))
-	}
-	return 0
 }
 
 // describeEntry is an audit entry on one line. Its detail is an agent's
@@ -391,32 +396,33 @@ func describeEntry(entry api.AuditEntry) string {
 
 // runModels lists the models an agent kind can start on, one a line with
 // the efforts it takes: `muxsy agent models [--host HOST] [--json] KIND`.
-func runModels(env Env, args []string) int {
-	set := flags(env, "agent models")
+func bindModels(set *flag.FlagSet) handler {
 	on := hostFlag(set)
 	asJSON := set.Bool("json", false, "print the models as JSON")
-	if set.Parse(args) != nil || set.NArg() != 1 {
-		_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent models [--host HOST] [--json] KIND")
-		return 2
-	}
-	return withClient(env, time.Minute, func(ctx context.Context, client *apiclient.Client) error {
-		models, err := client.AgentModels(ctx, api.AgentModelsParams{Host: *on, Kind: set.Arg(0)})
-		if err != nil {
-			return err
+	return func(env Env, args []string) int {
+		if set.Parse(args) != nil || set.NArg() != 1 {
+			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent models [--host HOST] [--json] KIND")
+			return 2
 		}
-		if *asJSON {
-			printJSON(env, models)
-			return nil
-		}
-		for _, model := range models.Models {
-			line := present.Line(model.ID)
-			if len(model.Efforts) > 0 {
-				line += "\t" + present.Line(strings.Join(model.Efforts, ","))
+		return withClient(env, time.Minute, func(ctx context.Context, client *apiclient.Client) error {
+			models, err := client.AgentModels(ctx, api.AgentModelsParams{Host: *on, Kind: set.Arg(0)})
+			if err != nil {
+				return err
 			}
-			_, _ = fmt.Fprintln(env.Stdout, line)
-		}
-		return nil
-	})
+			if *asJSON {
+				printJSON(env, models)
+				return nil
+			}
+			for _, model := range models.Models {
+				line := present.Line(model.ID)
+				if len(model.Efforts) > 0 {
+					line += "\t" + present.Line(strings.Join(model.Efforts, ","))
+				}
+				_, _ = fmt.Fprintln(env.Stdout, line)
+			}
+			return nil
+		})
+	}
 }
 
 // addTuningFlags adds --model and --effort, which tune the agent a command
@@ -431,8 +437,7 @@ func addTuningFlags(set *flag.FlagSet) (model, effort *string) {
 // [--dir DIR] [--worktree NAME [start flags]] KIND [PROMPT|-]`. It prints the
 // agent's id and, with a prompt, the send that carries it once the agent is
 // ready.
-func runSpawn(env Env, args []string) int {
-	set := flags(env, "spawn")
+func bindSpawn(set *flag.FlagSet) handler {
 	on := hostFlag(set)
 	name := set.String("name", "", "name the new session")
 	in := set.String("in", "", "start in a new window of this session instead")
@@ -442,100 +447,103 @@ func runSpawn(env Env, args []string) int {
 	start := addStartFlags(set)
 	asJSON := set.Bool("json", false, "print what started as JSON")
 	const spawnUsage = "usage: muxsy agent spawn [--host HOST] [--name NAME | --in SESSION] [--dir DIR] [--model MODEL] [--effort LEVEL] [--worktree NAME [--base REV | --existing | --remote REMOTE | --pr N] [--profile P] [--open-if-exists] [--no-files] [--no-setup]] [--json] KIND [PROMPT|-]"
-	if set.Parse(args) != nil || set.NArg() < 1 || (*name != "" && *in != "") {
-		_, _ = fmt.Fprintln(env.Stderr, spawnUsage)
-		return 2
-	}
-	params := api.SpawnParams{Host: *on, Kind: set.Arg(0), AgentTuning: api.AgentTuning{Model: *model, Effort: *effort}, Name: *name, In: *in}
-	if *worktree != "" || *start.pr > 0 {
-		create, err := start.create(*worktree)
-		if err != nil {
-			_, _ = fmt.Fprintln(env.Stderr, err)
+	return func(env Env, args []string) int {
+		if set.Parse(args) != nil || set.NArg() < 1 || (*name != "" && *in != "") {
+			_, _ = fmt.Fprintln(env.Stderr, spawnUsage)
 			return 2
 		}
-		params.Worktree = &api.WorktreeTarget{Create: &create}
-	}
-	prompt, err := messageText(env, set.Args()[1:])
-	if err != nil {
-		return fail(env, err)
-	}
-	params.Prompt = prompt
-	ctx, cancel := context.WithTimeout(context.Background(), api.WorktreeTimeout)
-	defer cancel()
-	client, err := env.Connect(ctx)
-	if err != nil {
-		return fail(env, err)
-	}
-	defer client.Close()
-	target := *on
-	if target == "" {
-		if target, err = client.HostOf(ctx, *in); err != nil {
+		params := api.SpawnParams{Host: *on, Kind: set.Arg(0), AgentTuning: api.AgentTuning{Model: *model, Effort: *effort}, Name: *name, In: *in}
+		if *worktree != "" || *start.pr > 0 {
+			create, err := start.create(*worktree)
+			if err != nil {
+				_, _ = fmt.Fprintln(env.Stderr, err)
+				return 2
+			}
+			params.Worktree = &api.WorktreeTarget{Create: &create}
+		}
+		prompt, err := messageText(env, set.Args()[1:])
+		if err != nil {
 			return fail(env, err)
 		}
-	}
-	// Another host's agent starts in its home directory unless --dir names one.
-	params.Dir = *dir
-	if target == "" {
-		if params.Dir, err = directory("", *dir); err != nil {
+		params.Prompt = prompt
+		ctx, cancel := context.WithTimeout(context.Background(), api.WorktreeTimeout)
+		defer cancel()
+		client, err := env.Connect(ctx)
+		if err != nil {
 			return fail(env, err)
 		}
-	}
-	started, err := client.Spawn(ctx, params)
-	warn(env, started.Warnings)
-	if err != nil {
-		return fail(env, err)
-	}
-	if *asJSON {
-		printJSON(env, started)
+		defer client.Close()
+		target := *on
+		if target == "" {
+			if target, err = client.HostOf(ctx, *in); err != nil {
+				return fail(env, err)
+			}
+		}
+		// Another host's agent starts in its home directory unless --dir names one.
+		params.Dir = *dir
+		if target == "" {
+			if params.Dir, err = directory("", *dir); err != nil {
+				return fail(env, err)
+			}
+		}
+		started, err := client.Spawn(ctx, params)
+		warn(env, started.Warnings)
+		if err != nil {
+			return fail(env, err)
+		}
+		if *asJSON {
+			printJSON(env, started)
+			return 0
+		}
+		// The agent's host answers for the result, so its text is made safe to print.
+		line := fmt.Sprintf("%s started in %s", present.Printable(started.Agent), present.Printable(started.Dir))
+		if started.Send != "" {
+			line += "; first prompt " + present.Printable(started.Send) + ", sent once it is ready"
+		}
+		_, _ = fmt.Fprintln(env.Stdout, line)
 		return 0
 	}
-	// The agent's host answers for the result, so its text is made safe to print.
-	line := fmt.Sprintf("%s started in %s", present.Printable(started.Agent), present.Printable(started.Dir))
-	if started.Send != "" {
-		line += "; first prompt " + present.Printable(started.Send) + ", sent once it is ready"
-	}
-	_, _ = fmt.Fprintln(env.Stdout, line)
-	return 0
 }
 
 // runFork starts a new agent on a copy of an agent's conversation: `muxsy
 // agent fork [--name NAME] [--here] AGENT [PROMPT|-]`. It goes in a new
 // worktree branched from the agent's line, or with --here in a new session
 // in the agent's own directory, on the agent's host either way.
-func runFork(env Env, args []string) int {
-	set := flags(env, "fork")
+func bindFork(set *flag.FlagSet) handler {
 	name := set.String("name", "", "name the new worktree and session, not an existing branch; the agent's session's with -fork, or the next free -N, by default")
 	here := set.Bool("here", false, "start in a new session in the agent's own directory, not a new worktree")
 	asJSON := set.Bool("json", false, "print what started as JSON")
-	if set.Parse(args) != nil || set.NArg() < 1 {
-		_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent fork [--name NAME] [--here] [--json] AGENT [PROMPT|-]")
-		return 2
-	}
-	prompt, err := messageText(env, set.Args()[1:])
-	if err != nil {
-		return fail(env, err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), api.WorktreeTimeout)
-	defer cancel()
-	client, err := env.Connect(ctx)
-	if err != nil {
-		return fail(env, err)
-	}
-	defer client.Close()
-	started, err := client.Fork(ctx, api.ForkParams{Agent: set.Arg(0), Name: *name, Here: *here, Prompt: prompt})
-	warn(env, started.Warnings)
-	if err != nil {
-		return fail(env, err)
-	}
-	if *asJSON {
-		printJSON(env, started)
+	return func(env Env, args []string) int {
+		if set.Parse(args) != nil || set.NArg() < 1 {
+			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent fork [--name NAME] [--here] [--json] AGENT [PROMPT|-]")
+			return 2
+		}
+		prompt, err := messageText(env, set.Args()[1:])
+		if err != nil {
+			return fail(env, err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), api.WorktreeTimeout)
+		defer cancel()
+		client, err := env.Connect(ctx)
+		if err != nil {
+			return fail(env, err)
+		}
+		defer client.Close()
+		started, err := client.Fork(ctx, api.ForkParams{Agent: set.Arg(0), Name: *name, Here: *here, Prompt: prompt})
+		warn(env, started.Warnings)
+		if err != nil {
+			return fail(env, err)
+		}
+		if *asJSON {
+			printJSON(env, started)
+			return 0
+		}
+		// The agent's host answers for the result, so its text is made safe to print.
+		line := fmt.Sprintf("%s forked from %s in %s", present.Printable(started.Agent), present.Printable(set.Arg(0)), present.Printable(started.Dir))
+		if started.Send != "" {
+			line += "; first prompt " + present.Printable(started.Send) + ", sent once it is ready"
+		}
+		_, _ = fmt.Fprintln(env.Stdout, line)
 		return 0
 	}
-	// The agent's host answers for the result, so its text is made safe to print.
-	line := fmt.Sprintf("%s forked from %s in %s", present.Printable(started.Agent), present.Printable(set.Arg(0)), present.Printable(started.Dir))
-	if started.Send != "" {
-		line += "; first prompt " + present.Printable(started.Send) + ", sent once it is ready"
-	}
-	_, _ = fmt.Fprintln(env.Stdout, line)
-	return 0
 }

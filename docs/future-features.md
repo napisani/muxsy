@@ -1,12 +1,68 @@
 # Future features
 
-Features muxsy may build, none started. Each entry says what it is, what it
+Features muxsy may build. Each entry says what it is, what it
 needs first, and which tool it comes from when another one has it
 (agent-deck, agent-manager, t3code).
 When one ships, remove its entry; its design belongs in `architecture/`,
 `domain/` and, if needed, an ADR.
 
+## Decisions from the T3 Code capability audit
+
+Snapshot of the December 10, 2026 Surface audit (`t3-code-muxsy-capability-audit`, v2).
+The IDs match its feature cards. Fit is out of 5: **5** already works, **4** is a small
+addition, **3** a natural extension, **2** substantial work, and **1** a change of direction.
+The decision is separate from the grade: a low-fit idea can still be worth exploring.
+
+### Pursue
+
+| Card | Fit | What to pursue |
+|---|---:|---|
+| A02 | 3 | **Support more named agent programs.** Choose one adapter at a time. Tracking a program need not imply it is safe to send to it or resume its conversations. |
+| A08 | 3 | **[Reopen a stopped Agent by identity](#resume-an-agent-on-its-conversation).** Resume the exact saved conversation on its owning host; refuse a duplicate live run. |
+| I05 | 4 | **Triage the Inbox by project.** Group or filter agents by project and offer “send and advance” to the next agent without changing delivery semantics. |
+| T10 | 4 | **Make Changes easier to navigate and read.** Add next/previous search match and configurable diff contrast. If whitespace filtering follows, keep annotations on their original lines. |
+
+### Explore, not yet committed
+
+| Card | Fit | Question to investigate |
+|---|---:|---|
+| A11 | 3 | **Show delegated runs together.** Can Muxsy record the parent at explicit delegation time so the person can jump straight to the child asking for help? |
+| A14 | 4 | **Try one prompt with several models.** Would a client command that opens an isolated worktree per attempt and reports each launch result be enough? |
+| G14 | 1 | **Edit workspace files in the browser.** Which tasks require writing rather than a read-only file jump or opening the existing editor? Editing needs explicit write authority and protection against overwriting concurrent edits. |
+| J02 | 4 | **[Create scheduled tasks from the TUI](#add-automations-from-the-picker) or web UI.** A prompt-automation form can use the existing add operation; editing a live definition in place is a separate decision. |
+
+### Pass and undecided
+
+**Pass:** A01 (Claude Code, Codex and Pi support) and A04 (model/effort at launch)
+are already implemented; no new work or removal is proposed. A03 (install arbitrary
+agents from an ACP registry) and A05 (switch providers mid-thread by replaying context)
+are not directions to pursue. A02 is about adding named adapters, not adopting a registry.
+
+**Undecided:** All 105 other cards had no saved decision. They remain open, not passed
+or added to the roadmap. These audit marks do not supersede proposals recorded separately below.
+
 ## Agent lifecycle
+
+### One agent across runs
+
+The [store already remembers resumable conversations](architecture/agents.md#durable-agent-entries).
+The rest of the lifecycle model adds an optional current **Run** to the view of an **Agent**. An Agent
+has a stable, host-owned ID and a current conversation reference. A Run is
+one execution in a pane. Names and pins belong to the Agent; sends, waits,
+pending approvals, and unread state belong to the Run. Existing `a…` IDs
+keep identifying runs so a delayed action cannot land on a replacement.
+
+Reassociate a run only when its adapter identifies the same conversation; a reused pane
+or working directory is not enough. An agent is stopped when its host
+knows there is no run, and unreachable when that host cannot be contacted.
+A stopped agent can outlive its pane without keeping its worktree alive.
+
+The local tmux picker can already restart a running agent on the same
+conversation. Resume after a run or pane is gone, keeping pins on the
+Agent, and exposing the durable identity to clients remain open. Start
+fresh keeps the Agent and changes its conversation only after the new run
+reports; Fork creates a separate Agent. The agent program still owns the
+transcript.
 
 ### Resume an agent on its conversation
 
@@ -74,6 +130,8 @@ it, to the clipboard. From agent-deck and agent-manager (`y`).
 
 ## Clients
 
+The [client parity checklist](client-parity.md) tracks the bundled clients. See the [user guide](user-guide.md) for `muxsy tui [VIEW]`.
+
 ### Add automations from the picker
 
 The picker's automations screen (`a`) lists, pauses, resumes, runs and
@@ -91,6 +149,21 @@ written in Lua. Today the keys are fixed in `DefaultKeymap`
 from the keymap, so remapped keys would show there too.
 
 ## Operations
+
+### Encrypt browser and peer connections without managing certificates by hand
+
+Opening the Web UI from a phone on the LAN should produce a browser-trusted
+HTTPS link with no certificate warning. Protect pairing, API calls and live
+terminal streams from the first request onward. Today a [direct LAN link](architecture/web.md)
+uses plain HTTP; [configured peer links](architecture/hosts.md#relay-links)
+already run inside authenticated SSH tunnels. Keep that zero-extra-setup path
+for the mesh, and require any direct peer transport to authenticate the remote
+host and encrypt traffic before exchanging credentials.
+
+The open design question is how a new browser learns to trust the host and
+how that trust renews without manual certificate copying. Pairing and revocation
+still control access; encryption must not enable a listener, require a public
+relay, or silently fall back to plaintext when trust fails.
 
 ### Restore on its own after a restart
 

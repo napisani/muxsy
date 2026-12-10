@@ -72,6 +72,22 @@ type Backend interface {
 	Process(ctx context.Context, pane PaneID) (int, error)
 }
 
+// PaneRestart keeps the pane while its root process quits, then launches a replacement.
+type PaneRestart struct {
+	Pane PaneID
+	PID  int
+	Seen View
+	Quit []string
+	Next SpawnSpec
+}
+
+// PaneRestarter is optional: only backends that can stop on a checked screen
+// and preserve the pane may replace a run in place.
+type PaneRestarter interface {
+	// A nonempty warning does not undo a successful launch.
+	RestartPane(ctx context.Context, restart PaneRestart, exited func()) (warning string, err error)
+}
+
 // View is a pane's screen and where its cursor is on it.
 type View struct {
 	Screen string

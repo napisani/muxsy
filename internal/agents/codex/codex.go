@@ -25,6 +25,8 @@ var hooks []byte
 
 func (Program) Command() []string { return []string{"codex"} }
 
+func (Program) QuitKeys() []string { return []string{"/", "q", "u", "i", "t", "Enter"} }
+
 // Resume is the resume subcommand on the session id; its own options take
 // the tuning and MCP overrides that follow.
 func (Program) Resume(command []string, c agents.Conversation) ([]string, bool) {
@@ -69,6 +71,7 @@ type hook struct {
 	Source         string `json:"source"`
 	AgentID        string `json:"agent_id"`
 	TranscriptPath string `json:"transcript_path"`
+	Cwd            string `json:"cwd"`
 	// LastMessage is the turn's answer, on Stop: Codex writes it to its
 	// session file only after the hook runs.
 	LastMessage string `json:"last_assistant_message"`
@@ -83,7 +86,7 @@ func (Program) FromHook(stdin []byte) (agents.Event, bool) {
 	}
 	event := agents.Event{
 		Session: payload.Session, Event: payload.Event, Turn: payload.TurnID, Tool: payload.Tool,
-		Detail: payload.Source, Subagent: payload.AgentID, Transcript: payload.TranscriptPath,
+		Detail: payload.Source, Subagent: payload.AgentID, Transcript: payload.TranscriptPath, Dir: payload.Cwd,
 	}
 	// A subagent's stop carries the subagent's answer, not the turn's.
 	if payload.Event == "Stop" {

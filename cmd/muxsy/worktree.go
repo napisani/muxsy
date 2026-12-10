@@ -15,6 +15,7 @@ import (
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/api/apiclient"
 	"github.com/napisani/muxsy/internal/command"
+	"github.com/napisani/muxsy/internal/ui/cli"
 )
 
 // runWorktree runs the worktree commands: setup here, since it runs in this
@@ -23,9 +24,9 @@ func runWorktree(env environment, args []string) int {
 	if len(args) > 0 && args[0] == "setup" {
 		set := flag.NewFlagSet("worktree setup", flag.ContinueOnError)
 		set.SetOutput(env.stderr)
-		files := set.Bool("files", false, "copy the repo's files into it again first")
+		files := cli.SetupFilesFlag(set)
 		if set.Parse(args[1:]) != nil || set.NArg() != 1 {
-			_, _ = fmt.Fprintln(env.stderr, "usage: muxsy worktree setup WORKTREE [--files]")
+			_, _ = fmt.Fprintln(env.stderr, "usage: muxsy worktree setup [--files] WORKTREE")
 			return 2
 		}
 		if err := setUp(env, set.Arg(0), *files); err != nil {

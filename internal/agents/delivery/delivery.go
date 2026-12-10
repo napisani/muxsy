@@ -117,9 +117,10 @@ type Deliverer struct {
 	// confirmTimeout is how long a typed send may go unconfirmed.
 	confirmTimeout time.Duration
 
-	mu      sync.Mutex
-	working map[mux.PaneID]bool
-	closed  bool
+	mu         sync.Mutex
+	working    map[mux.PaneID]bool
+	restarting map[mux.PaneID]bool
+	closed     bool
 	// done closes with the deliverer, ending retries of a failed save.
 	done    chan struct{}
 	workers sync.WaitGroup
@@ -128,7 +129,7 @@ type Deliverer struct {
 func New(book Book, backend mux.Backend, tracked Agents, programs agents.Programs, logger *slog.Logger) *Deliverer {
 	return &Deliverer{
 		book: book, backend: backend, agents: tracked, programs: programs, logger: logger, now: time.Now,
-		confirmTimeout: confirmTimeout, working: make(map[mux.PaneID]bool), done: make(chan struct{}),
+		confirmTimeout: confirmTimeout, working: make(map[mux.PaneID]bool), restarting: make(map[mux.PaneID]bool), done: make(chan struct{}),
 	}
 }
 
@@ -156,6 +157,11 @@ func (d *Deliverer) Restore() error {
 // Enqueue saves send as queued, giving it an id, and starts its pane's
 // delivery.
 func (d *Deliverer) Enqueue(send Send) (Send, error) {
+	d.mu.Lock()
+	if d.restarting[send.Pane] {
+		d.mu.Unlock()
+		return Send{}, errors.New("the agent is restarting")
+	}
 	err := d.book.Update(func(ledger *Ledger) error {
 		ledger.Next++
 		now := d.now()
@@ -167,11 +173,36 @@ func (d *Deliverer) Enqueue(send Send) (Send, error) {
 		ledger.Sends[send.ID] = send
 		return nil
 	})
+	d.mu.Unlock()
 	if err != nil {
 		return Send{}, err
 	}
 	d.wake(send.Pane)
 	return send, nil
+}
+
+// WhileIdle excludes new sends and pane workers while change replaces a run.
+func (d *Deliverer) WhileIdle(agent agents.Agent, change func() error) error {
+	d.mu.Lock()
+	if d.working[agent.Pane] || d.restarting[agent.Pane] {
+		d.mu.Unlock()
+		return errors.New("delivery or restart is already in progress in this pane")
+	}
+	for _, send := range d.book.Ledger().Sends {
+		if send.Agent == agent.ID && (send.State.Pending() || (send.State == Indeterminate && !turnSince(agent, send))) {
+			d.mu.Unlock()
+			return fmt.Errorf("send %s is pending or its outcome is unknown", send.ID)
+		}
+	}
+	d.restarting[agent.Pane] = true
+	d.mu.Unlock()
+	defer func() {
+		d.mu.Lock()
+		delete(d.restarting, agent.Pane)
+		d.mu.Unlock()
+		d.wake(agent.Pane)
+	}()
+	return change()
 }
 
 func (d *Deliverer) prune(ledger *Ledger, now time.Time) {
@@ -261,7 +292,7 @@ func (d *Deliverer) Close() {
 func (d *Deliverer) wake(pane mux.PaneID) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.closed || d.working[pane] {
+	if d.closed || d.working[pane] || d.restarting[pane] {
 		return
 	}
 	d.working[pane] = true
@@ -339,12 +370,14 @@ func (d *Deliverer) deliver(send Send) error {
 // priorUnclearReason is why send waits behind an earlier one to its agent
 // that may have reached it: indeterminate, or left submitting by a daemon
 // that stopped and could not mark it so. A late report of that one could
-// otherwise confirm send.
+// otherwise confirm send, until the agent has begun and ended a turn since
+// it was typed: the report it may have owed has landed by then.
 func (d *Deliverer) priorUnclearReason(send Send) string {
+	agent, tracked := d.agents.Get(send.Agent)
 	var latest string
 	for _, earlier := range d.book.Ledger().Sends {
 		unclear := earlier.State == Indeterminate || earlier.State == Submitting
-		if earlier.Agent == send.Agent && unclear &&
+		if earlier.Agent == send.Agent && unclear && !(tracked && turnSince(agent, earlier)) &&
 			compareIDs(earlier.ID, send.ID) < 0 && compareIDs(earlier.ID, latest) > 0 {
 			latest = earlier.ID
 		}
@@ -353,6 +386,13 @@ func (d *Deliverer) priorUnclearReason(send Send) string {
 		return ""
 	}
 	return "send " + latest + " may have reached the agent; use a new agent to send again"
+}
+
+// turnSince reports whether agent began a turn and ended one after send was
+// typed. Coming to rest alone is not enough: the start send may have caused
+// could still be on its way.
+func turnSince(agent agents.Agent, send Send) bool {
+	return agent.Starts > send.Starts && agent.TurnsEnded > send.TurnsEnded
 }
 
 // hold is why agent cannot take a message now, or empty when it can, and

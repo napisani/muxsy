@@ -93,20 +93,24 @@ restore.Deps.Run
   for each saved session
     a live session has its name           -> skipped
     its layout is damaged                 -> failed
-    plan every pane (see below)
-    dry run                               -> report only
-    else builder.session
+    for each window, plan its panes       -> exact conversations or shells
+      dry run                             -> report only
+      otherwise                           -> build the window before planning the next
 ```
+
+**Layout only.** `layout_only` bypasses program and conversation planning entirely. The same builder restores directories, splits, focus and session settings; its launch list is empty. Both modes skip live sessions and support dry runs.
 
 **Plan.** `init.lua`'s `restore.programs` is the allowlist
 ([config.md](config.md)). A pane with a tracked agent follows the rule for its
 agent kind alone: unlisted, it is a shell; listed (`true`), it resumes, unless
-its conversation cannot be resumed (no id or session file known to its agent's
-`agents.Resumer`, its session file gone, or a daemon that starts no agents),
+its conversation cannot be resumed (no provider ID or available session file,
+conflicting transcript records, an already running or claimed conversation, or a daemon that starts no agents),
 which leaves a shell and a `fallback` saying why. Any other pane whose program
 name is listed gets its command typed into its shell. Everything else is a
 shell in the saved directory, or in the home directory when that directory is
 gone.
+
+Each conversation can be started once per restore. A launcher veto before pane creation releases its claims for later windows. A failed session releases its claims only once the builder confirms it was never created or successfully removes it; an uncertain outcome keeps them reserved.
 
 **Build.** A session is made window by window, and each window's panes by
 splitting: the first pane is the session's (or `Spawn`ed for a later window), and each

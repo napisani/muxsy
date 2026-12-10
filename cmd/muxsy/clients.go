@@ -47,9 +47,18 @@ func runCLI(env environment, noun string, args []string) int {
 	return cli.Run(cliEnv, noun, args)
 }
 
-// runPick opens the picker in the tmux popup it runs in.
-func runPick(env environment) int {
-	err := picker.Run(picker.Options{
+func runTUI(env environment, args []string) int {
+	const usage = "usage: muxsy tui [inbox|automations|create] (default: session picker)"
+	var view string
+	switch {
+	case len(args) == 0:
+	case len(args) == 1 && (args[0] == "inbox" || args[0] == "automations" || args[0] == "create"):
+		view = args[0]
+	default:
+		_, _ = fmt.Fprintln(env.stderr, usage)
+		return 2
+	}
+	err := picker.Run(picker.Options{View: view,
 		Connect: connectDaemon, Caller: api.CallerFrom(os.Getenv), GitHub: ghcli.New(env.local),
 		Logger: env.logger, Program: env.runProgram,
 	})

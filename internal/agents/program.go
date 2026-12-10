@@ -95,6 +95,12 @@ type Conversation struct {
 	ID, Transcript string
 }
 
+// Quitter names the native keystrokes that quit an idle agent with an empty composer.
+// The caller must guard the screen and observe exit before replacing the run.
+type Quitter interface {
+	QuitKeys() []string
+}
+
 // Resumer starts the agent again on a conversation it had.
 type Resumer interface {
 	// Resume is command with the arguments that make the agent resume c,

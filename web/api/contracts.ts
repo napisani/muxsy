@@ -12,7 +12,7 @@ function list<T extends z.ZodType>(item: T) {
 }
 
 // The protocol this page speaks; the daemon refuses another major version.
-export const PROTOCOL = "3.21";
+export const PROTOCOL = "3.23";
 
 export const LOCAL_HOST = "local";
 
@@ -181,7 +181,8 @@ export const restoreReportSchema = z.object({
   restored: list(z.string()),
   skipped: list(z.string()),
   started: list(z.unknown()),
-  failed: list(z.unknown()),
+  fallbacks: list(z.object({ session: z.string(), window: z.string(), reason: z.string() })),
+  failed: list(z.object({ session: z.string(), error: z.string() })),
   warnings: list(z.string()),
 });
 

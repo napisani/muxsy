@@ -14,7 +14,7 @@ are this way is in the [ADRs](../adr/).
 ```mermaid
 flowchart LR
   subgraph mac["host: mac"]
-    picker["muxsy pick<br/>(tmux popup)"]
+    picker["muxsy tui<br/>(tmux popup)"]
     cli["muxsy session / agent / …"]
     mcp["muxsy agent mcp<br/>(one per agent using it)"]
     hooks["agent hooks / Pi extension"]

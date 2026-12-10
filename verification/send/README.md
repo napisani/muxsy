@@ -38,12 +38,14 @@ agent recorded only the first prompt. The
 [orchestration test](../../e2e/orchestrate/delivery_test.go) replays that
 order through the real daemon and a private tmux server. It holds the first
 start hook until the second Enter reaches tmux. With the hold in place, the
-second Send never presses Enter and stays held after the old report and a
-daemon restart. The [delivery tests](../../internal/agents/delivery/delivery_test.go)
+second Send never presses Enter while the old report is outstanding, and is
+typed only once that turn has ended. The [delivery tests](../../internal/agents/delivery/delivery_test.go)
 also check expiry, dropping an old Send, and delivery to a replacement.
 
 `DelayedReport.cfg` shows the old counterexample on both checkers.
-`IndeterminateHold.cfg` checks the hold with anonymous reports.
+`IndeterminateHold.cfg` checks the hold with anonymous reports, released once
+a reported turn has ended. `ReleaseOnRest.cfg` breaks: releasing on a rest
+with no start report lets the old report confirm the second Send.
 `CorrelatedReport.cfg` passes by assuming that reports reliably identify the
 Send they acknowledge. Muxsy's terminal transport does not supply that
 identity; this configuration does not represent shipped behavior.

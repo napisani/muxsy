@@ -65,6 +65,15 @@ Each names the host, agent, kind, session, pane and state, and the
 **cause**: the automation whose prompt started the turn, if one did. A restarted daemon does
 not report what agents did while it was down.
 
+## Restart and resume
+
+In the local tmux picker, restart replaces an idle run with an agent on
+the same saved conversation, in the same pane and Session. It does not
+close the Session, release its worktree, or forward requests to peers.
+The replacement gets a new run ID; old Sends, Waits, and marks do not
+move to it. Restart refuses an unsafe or unconfirmed stop rather than
+force-killing the program or starting a blank conversation.
+
 ## Attention
 
 An agent's **attention** is what it needs from a person: a status, a reason,
@@ -110,7 +119,7 @@ agent's record and the time, and stores none of it
 ```mermaid
 stateDiagram-v2
   [*] --> Queued
-  Queued --> Held: busy, asking, a draft, or an earlier indeterminate Send
+  Queued --> Held: busy, asking, a draft, or an earlier indeterminate Send with no turn begun and ended since
   Held --> Submitting: clear again
   Held --> Queued: the daemon restarted
   Queued --> Submitting: saved before touching the pane
@@ -133,7 +142,8 @@ stateDiagram-v2
   an indeterminate send is never retried, since it may have landed. It,
   or one a stopped daemon left `submitting`, holds later sends for the same
   agent: a late report cannot tell muxsy
-  which send started the turn. Sends for an agent that goes away are
+  which send started the turn. The hold lifts once the agent has begun and
+  ended a turn since that send was typed; a rest alone does not lift it. Sends for an agent that goes away are
   dropped, not delivered to a replacement.
 - **From and Cause.** A send records the agent that sent it (`from`, empty for
   a person) and the automation that sent it (`cause`). A message from an agent

@@ -42,7 +42,7 @@ const connectTimeout = 8 * time.Second
 // the verb.
 type Command struct {
 	Noun, Verb string
-	Run        func(env Env, args []string) int
+	bind       func(*flag.FlagSet) handler
 }
 
 // Name is the command as typed after muxsy.
@@ -56,41 +56,41 @@ func (c Command) Name() string {
 // Commands are every command this package serves. cmd/muxsy's parity test
 // holds them, the MCP tools and the daemon's methods to one table.
 var Commands = []Command{
-	{"", "doctor", runDoctor},
-	{"", "restore", runRestore},
-	{"", "web", runWeb},
-	{"session", "list", runList},
-	{"session", "kill", exactly(1, func(env Env, args []string) int { return runKill(env, args[0]) })},
-	{"session", "set", exactly(3, func(env Env, args []string) int { return runSet(env, args[0], args[1], args[2]) })},
-	{"agent", "list", runAgents},
-	{"agent", "send", runSend},
-	{"agent", "spawn", runSpawn},
-	{"agent", "fork", runFork},
-	{"agent", "models", runModels},
-	{"agent", "wait", runWait},
-	{"agent", "read", runRead},
-	{"agent", "input", runInput},
-	{"agent", "mark", runMark},
-	{"agent", "log", runLog},
-	{"host", "pair", pairVerb("pair")},
-	{"host", "pairings", pairVerb("pairings")},
-	{"host", "revoke", pairVerb("revoke")},
-	{"repo", "list", runRepoList},
-	{"repo", "status", runRepoStatus},
-	{"repo", "trust", runRepoTrust},
-	{"worktree", "create", runWorktreeCreate},
-	{"worktree", "list", runWorktreeList},
-	{"worktree", "remove", runWorktreeRemove},
-	{"worktree", "merge", runWorktreeMerge},
-	{"worktree", "adopt", runWorktreeAdopt},
-	{"worktree", "prune", runWorktreePrune},
-	{"automation", "list", runAutomationList},
-	{"automation", "add", runAutomationAdd},
-	{"automation", "runs", runAutomationRuns},
-	{"automation", "remove", automationVerb("remove")},
-	{"automation", "pause", automationVerb("pause")},
-	{"automation", "resume", automationVerb("resume")},
-	{"automation", "run", automationVerb("run")},
+	{"", "doctor", bindDoctor},
+	{"", "restore", bindRestore},
+	{"", "web", bindWeb},
+	{"session", "list", plain(runList)},
+	{"session", "kill", plain(exactly(1, func(env Env, args []string) int { return runKill(env, args[0]) }))},
+	{"session", "set", plain(exactly(3, func(env Env, args []string) int { return runSet(env, args[0], args[1], args[2]) }))},
+	{"agent", "list", plain(runAgents)},
+	{"agent", "send", bindSend},
+	{"agent", "spawn", bindSpawn},
+	{"agent", "fork", bindFork},
+	{"agent", "models", bindModels},
+	{"agent", "wait", bindWait},
+	{"agent", "read", bindRead},
+	{"agent", "input", bindInput},
+	{"agent", "mark", bindMark},
+	{"agent", "log", bindLog},
+	{"host", "pair", plain(pairVerb("pair"))},
+	{"host", "pairings", plain(pairVerb("pairings"))},
+	{"host", "revoke", plain(pairVerb("revoke"))},
+	{"repo", "list", bindRepoList},
+	{"repo", "status", bindRepoStatus},
+	{"repo", "trust", bindRepoTrust},
+	{"worktree", "create", bindWorktreeCreate},
+	{"worktree", "list", bindWorktreeList},
+	{"worktree", "remove", bindWorktreeRemove},
+	{"worktree", "merge", bindWorktreeMerge},
+	{"worktree", "adopt", bindWorktreeAdopt},
+	{"worktree", "prune", bindWorktreePrune},
+	{"automation", "list", bindAutomationList},
+	{"automation", "add", bindAutomationAdd},
+	{"automation", "runs", bindAutomationRuns},
+	{"automation", "remove", bindAutomationVerb("remove")},
+	{"automation", "pause", bindAutomationVerb("pause")},
+	{"automation", "resume", bindAutomationVerb("resume")},
+	{"automation", "run", bindAutomationVerb("run")},
 }
 
 // Run runs the command verb args[0] of noun.
@@ -98,7 +98,9 @@ func Run(env Env, noun string, args []string) int {
 	if len(args) > 0 {
 		for _, command := range Commands {
 			if command.Noun == noun && command.Verb == args[0] {
-				return command.Run(env, args[1:])
+				set := flag.NewFlagSet(command.Name(), flag.ContinueOnError)
+				set.SetOutput(env.Stderr)
+				return command.bind(set)(env, args[1:])
 			}
 		}
 	}
@@ -122,15 +124,10 @@ func pairVerb(verb string) func(Env, []string) int {
 	return func(env Env, args []string) int { return runPair(env, append([]string{verb}, args...)) }
 }
 
-func automationVerb(verb string) func(Env, []string) int {
-	return func(env Env, args []string) int { return runAutomationVerb(env, verb, args) }
-}
+type handler func(Env, []string) int
 
-// flags is a command's flag set, reporting to stderr.
-func flags(env Env, name string) *flag.FlagSet {
-	set := flag.NewFlagSet(name, flag.ContinueOnError)
-	set.SetOutput(env.Stderr)
-	return set
+func plain(run handler) func(*flag.FlagSet) handler {
+	return func(*flag.FlagSet) handler { return run }
 }
 
 func printJSON[T any](env Env, value T) {

@@ -60,6 +60,7 @@ var parity = []struct {
 	{api.MethodMark, on("agent mark"), omit("a person's triage of their inbox: an agent never marks its user's agents (ADR 0027)")},
 	{api.MethodSpawn, on("agent spawn"), on("agent_spawn")},
 	{api.MethodFork, on("agent fork"), on("agent_fork")},
+	{api.MethodRestart, omit("the local picker restarts an agent in its pane"), omit("only a person can restart a running agent")},
 	{api.MethodAgentKinds, omit("agent spawn takes the kind; the picker offers the list"), omit("agent_spawn takes the kind and its description lists them")},
 	{api.MethodAgentModels, on("agent models"), on("agent_models")},
 	{api.MethodAgentSkills, omit("catalog for prompt completion"), omit("an agent discovers its own skills")},
@@ -141,27 +142,15 @@ func TestEveryMethodCommandAndToolIsInTheParityTable(t *testing.T) {
 	}
 }
 
-// The usage text is what a person reads to find a command.
-func TestEveryCommandIsInTheUsage(t *testing.T) {
-	var text bytes.Buffer
-	usage(&text)
+func TestEveryCLICommandHasDiscoverableHelp(t *testing.T) {
 	for _, command := range cli.Commands {
-		found := false
-		for line := range strings.SplitSeq(text.String(), "\n") {
-			rest, ok := strings.CutPrefix(strings.TrimSpace(line), command.Noun+" ")
-			if command.Noun == "" {
-				rest, ok = strings.TrimSpace(line), true
-			}
-			if !ok {
-				continue
-			}
-			verbs, _, _ := strings.Cut(rest, " ")
-			if slices.Contains(strings.Split(verbs, "|"), command.Verb) {
-				found = true
-			}
+		var parent, leaf bytes.Buffer
+		name := strings.Fields(command.Name())
+		if !cli.PrintRequestedHelp(&parent, append(strings.Fields(command.Noun), "--help")) || !strings.Contains(parent.String(), "  "+command.Verb+" ") {
+			t.Errorf("%s missing from parent help", command.Name())
 		}
-		if !found {
-			t.Errorf("the usage does not show `muxsy %s`", command.Name())
+		if !cli.PrintRequestedHelp(&leaf, append(name, "--help")) || !strings.HasPrefix(leaf.String(), "usage: muxsy "+command.Name()) {
+			t.Errorf("no help for %s", command.Name())
 		}
 	}
 }

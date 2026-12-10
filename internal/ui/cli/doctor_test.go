@@ -35,7 +35,7 @@ func TestADaemonThatCannotBeReachedFailsTheDoctor(t *testing.T) {
 	} {
 		var out bytes.Buffer
 		env := Env{Stdout: &out, Stderr: &out, Version: "b1", Connect: func(context.Context) (*apiclient.Client, error) { return nil, err }}
-		if code := runDoctor(env, nil); code != 1 {
+		if code := Run(env, "", []string{"doctor"}); code != 1 {
 			t.Errorf("%v: exit %d", err, code)
 		}
 		if !strings.HasPrefix(out.String(), "this host\n  ✗ daemon: ") || !strings.Contains(out.String(), fix) || !strings.HasSuffix(out.String(), "1 failure, 0 warnings\n") {

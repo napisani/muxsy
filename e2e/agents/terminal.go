@@ -100,6 +100,8 @@ func decode(input []byte) (key, []byte) {
 		return key{name: "backspace"}, input[1:]
 	case 0x03:
 		return key{name: "ctrl+c"}, input[1:]
+	case 0x04:
+		return key{name: "ctrl+d"}, input[1:]
 	case 0x15:
 		return key{name: "ctrl+u"}, input[1:]
 	case 0x1b:

@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"time"
 
@@ -17,25 +18,26 @@ const doctorTimeout = 90 * time.Second
 // runDoctor checks this host and every paired host: that this host's daemon
 // starts and runs this build, then what each host's daemon finds wrong with
 // its setup. It changes nothing, and fails when anything does not work.
-func runDoctor(env Env, args []string) int {
-	set := flags(env, "doctor")
+func bindDoctor(set *flag.FlagSet) handler {
 	asJSON := set.Bool("json", false, "print the reports as JSON")
-	if set.Parse(args) != nil || set.NArg() != 0 {
-		_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy doctor [--json]")
-		return 2
+	return func(env Env, args []string) int {
+		if set.Parse(args) != nil || set.NArg() != 0 {
+			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy doctor [--json]")
+			return 2
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), doctorTimeout)
+		defer cancel()
+		result := doctor(ctx, env)
+		if *asJSON {
+			printJSON(env, result)
+		} else {
+			printDoctor(env, result)
+		}
+		if failures, _ := tally(result); failures > 0 {
+			return 1
+		}
+		return 0
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), doctorTimeout)
-	defer cancel()
-	result := doctor(ctx, env)
-	if *asJSON {
-		printJSON(env, result)
-	} else {
-		printDoctor(env, result)
-	}
-	if failures, _ := tally(result); failures > 0 {
-		return 1
-	}
-	return 0
 }
 
 // doctor is every host's report, this host's first. When this host's daemon

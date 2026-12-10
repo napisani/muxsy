@@ -315,7 +315,7 @@ Repo File's, else `init.lua`'s, else one pane for the agent.
 A message queued for an Agent, with an id such as `m4`, moving through queued,
 held, submitting and on to submitted, indeterminate or dropped. Never typed
 twice. An indeterminate Send, or one a stopped daemon left submitting, holds
-later Sends to the same Agent.
+later Sends to the same Agent until it has begun and ended a turn since.
 _Avoid_: delivery, message (for the record)
 
 **Annotation**:

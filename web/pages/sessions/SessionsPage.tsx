@@ -6,6 +6,7 @@ import { Split } from "../../components/Split/Split.tsx";
 import { useDaemon, useDaemonStore } from "../../hooks/useDaemon.ts";
 import { useWide } from "../../hooks/useWide.ts";
 import { displayName, sessionKey } from "../../model/present.ts";
+import { RestoreWorkspace } from "./RestoreWorkspace.tsx";
 import { SessionPanel } from "./SessionPanel/SessionPanel.tsx";
 import { SessionRow } from "./SessionRow/SessionRow.tsx";
 import { categoriesOf, nextSort, parseSort, resolveCategory, sortLabel, visibleRows } from "./sessions.ts";
@@ -126,6 +127,7 @@ export function SessionsPage({ selected, window, checkoutNotices }: { selected?:
             onChange={(event) => setQuery(event.currentTarget.value)}
           />
         </label>
+        <RestoreWorkspace list={list} />
         <ListBar
           count={rows.length}
           foldable={foldable.length > 0}

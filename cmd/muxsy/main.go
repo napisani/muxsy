@@ -12,6 +12,7 @@ import (
 	"github.com/napisani/muxsy/api/apiclient"
 	"github.com/napisani/muxsy/internal/command"
 	"github.com/napisani/muxsy/internal/host"
+	"github.com/napisani/muxsy/internal/ui/cli"
 )
 
 var Version = "dev"
@@ -43,6 +44,9 @@ func main() {
 }
 
 func run(args []string) int {
+	if cli.PrintRequestedHelp(os.Stdout, args) {
+		return 0
+	}
 	logger, closeLog := newLogger(os.Getenv("MUXSY_LOG"), os.Stderr)
 	defer func() { _ = closeLog() }()
 	return runWith(args, environment{
@@ -97,9 +101,7 @@ func privateControlDir() (string, error) {
 // temporary name it binds first.
 const sshSocketName = "/ssh-" + "0123456789012345678901234567890123456789" + ".0123456789abcdef"
 
-// runWith runs a command. Only pick, daemon, doctor and restore sit at the top;
-// everything else is a verb under the noun it acts on, and internal holds the
-// commands only hooks, tmux and ssh run.
+// runWith dispatches public commands and private hook, tmux and SSH helpers.
 func runWith(args []string, env environment) int {
 	if len(args) == 0 {
 		usage(env.stderr)
@@ -107,10 +109,8 @@ func runWith(args []string, env environment) int {
 	}
 	rest := args[1:]
 	switch args[0] {
-	case "pick":
-		if len(rest) == 0 {
-			return runPick(env)
-		}
+	case "tui":
+		return runTUI(env, rest)
 	case "daemon":
 		return runDaemon(rest, env)
 	case "config":
@@ -147,7 +147,7 @@ func runAgent(env environment, args []string) int {
 	return runCLI(env, "agent", args)
 }
 
-// runInternal runs what hooks, tmux and ssh call; usage leaves it out.
+// runInternal runs helpers invoked by hooks, tmux and SSH.
 func runInternal(env environment, args []string) int {
 	if len(args) > 0 {
 		switch args[0] {
@@ -174,52 +174,5 @@ func runInternal(env environment, args []string) int {
 }
 
 func usage(stderr io.Writer) {
-	_, _ = fmt.Fprint(stderr, `usage: muxsy COMMAND
-  pick                                   the session picker
-  daemon [stop | ensure [--json] | reset-state]
-  doctor [--json]                        check this host's setup and every paired host's
-  restore [--dry-run] [--host HOST] [--json]   rebuild the sessions the multiplexer lost when it restarted
-  restore --discard [--host HOST]        forget that saved layout
-  web [--json] [UI]                      a pairing link to a hosted browser UI
-  session list [--all]
-  session kill [host/]SESSION
-  session set SESSION category|alert|remove-blocked VALUE
-  agent list [--json]
-  agent models [--host HOST] [--json] KIND   the models an agent can start on, and their efforts
-  agent spawn [--name NAME | --in SESSION] [--dir DIR] [--model MODEL] [--effort LEVEL] [--worktree NAME [START] [--profile P] [--open-if-exists]] [--json] KIND [PROMPT|-]
-  agent fork [--name NAME] [--here] [--json] AGENT [PROMPT|-]
-                                         a new agent on a copy of AGENT's conversation, in a new worktree or --here
-  agent send [--json] AGENT TEXT|-
-  agent wait [--timeout DURATION] [--json] SEND | --turn TURN AGENT
-  agent read [--lines N] [--last-reply] [--json] AGENT   the screen, and its hash on stderr
-  agent input --screen HASH [--json] AGENT KEY... | --text TEXT AGENT
-                                         answer what a waiting agent asks, from its screen
-  agent mark [--until WHEN] [--through TIME] [--json] AGENT seen|snooze|unsnooze|settle|unsettle|pin|unpin
-                                         set what you mark on an agent, so an inbox shows what is left for you
-  agent log [--agent ID] [--action NAME] [--since DURATION] [--limit N] [--json]
-  agent adapter pi|claude|codex
-  agent mcp                              serve these agent commands over MCP on stdio
-  repo list [--json]
-  repo status [DIR] [--json]             its .muxsy.lua, whether it is trusted, and what it sets
-  repo trust [DIR] [--yes]               show the repo's .muxsy.lua, then trust it as it is
-  worktree create [NAME] [--dir DIR] [START] [--profile P] [--open-if-exists] [--no-files] [--no-setup]
-                  [--agent KIND [--prompt TEXT|-] [--model MODEL] [--effort LEVEL]] [--json]
-                  START: --base REV | --existing | --remote REMOTE | --pr N
-  worktree list [REPO] [--json]
-  worktree remove WORKTREE [--force] [--keep-line | --delete-line] [--json]
-  worktree merge [WORKTREE] [--into LINE] [--merge | --rebase | --squash --message TEXT] [--keep] [--no-checks] [--json]
-  worktree adopt [DIR] [--all] [--json]
-  worktree prune --gone [DIR] [--json]
-  worktree setup WORKTREE [--files]      run its setup in this terminal
-  automation list [--json]               every host's automations
-  automation add --name NAME [--host HOST] SCHEDULE|--on EVENT ... (--run FILE|- | --session S PROMPT|-)
-                                         see muxsy automation add --help
-  automation remove|pause|resume|run [--json] [HOST/]NAME
-  automation runs [--limit N] [--json] [HOST/]NAME
-  config types                           a LuaLS definition file for init.lua and .muxsy.lua
-  host pair NAME [--json]                a code for host NAME to pair with this one
-  host pairings [--json]
-  host revoke ID|NAME [--json]
-  --version
-`)
+	cli.RootHelp(stderr)
 }

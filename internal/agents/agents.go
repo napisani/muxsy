@@ -79,6 +79,8 @@ type Event struct {
 	Subagent string `json:"subagent,omitempty"`
 	// Transcript is the agent's session file, for its last reply.
 	Transcript string `json:"transcript,omitempty"`
+	// Dir is the working directory reported by the adapter.
+	Dir string `json:"dir,omitempty"`
 	// Reply is the answer a turn ended with, when the report carries it.
 	Reply string `json:"reply,omitempty"`
 	// Prompt is the text a turn was submitted with, when the report

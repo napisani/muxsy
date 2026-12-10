@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"strings"
 	"time"
@@ -12,43 +13,45 @@ import (
 	"github.com/napisani/muxsy/internal/ui/present"
 )
 
-func runRestore(env Env, args []string) int {
-	set := flags(env, "restore")
+func bindRestore(set *flag.FlagSet) handler {
 	on := hostFlag(set)
 	dry := set.Bool("dry-run", false, "say what would be restored, and change nothing")
+	layoutOnly := set.Bool("layout-only", false, "rebuild the layout with shells; start no saved programs or agents")
 	discard := set.Bool("discard", false, "remove the saved layout instead of restoring it")
 	asJSON := set.Bool("json", false, "print what happened as JSON")
-	positional, err := parse(set, args)
-	if err != nil || len(positional) > 0 || (*discard && (*dry || *asJSON)) {
-		_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy restore [--dry-run] [--host HOST] [--json] | muxsy restore --discard [--host HOST]")
-		return 2
-	}
-	if *discard {
-		if _, err := call(env, api.LifecycleTimeout, func(ctx context.Context, client *apiclient.Client) (struct{}, error) {
-			return struct{}{}, client.RestoreDiscard(ctx, api.RestoreDiscardParams{Host: *on})
-		}); err != nil {
+	return func(env Env, args []string) int {
+		positional, err := parse(set, args)
+		if err != nil || len(positional) > 0 || (*discard && (*dry || *asJSON || *layoutOnly)) {
+			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy restore [--dry-run] [--layout-only] [--host HOST] [--json] | muxsy restore --discard [--host HOST]")
+			return 2
+		}
+		if *discard {
+			if _, err := call(env, api.LifecycleTimeout, func(ctx context.Context, client *apiclient.Client) (struct{}, error) {
+				return struct{}{}, client.RestoreDiscard(ctx, api.RestoreDiscardParams{Host: *on})
+			}); err != nil {
+				return fail(env, err)
+			}
+			return 0
+		}
+		report, err := call(env, api.LifecycleTimeout, func(ctx context.Context, client *apiclient.Client) (api.RestoreReport, error) {
+			return client.RestoreRun(ctx, api.RestoreRunParams{Host: *on, DryRun: *dry, LayoutOnly: *layoutOnly})
+		})
+		if errors.Is(err, api.ErrNoSnapshot) {
+			return fail(env, errors.New("nothing to restore: no saved layout is pinned, which happens when the multiplexer restarts"))
+		}
+		if err != nil {
 			return fail(env, err)
+		}
+		if *asJSON {
+			printJSON(env, report)
+		} else {
+			printRestore(env, report, *dry)
+		}
+		if len(report.Failed) > 0 {
+			return 1
 		}
 		return 0
 	}
-	report, err := call(env, api.LifecycleTimeout, func(ctx context.Context, client *apiclient.Client) (api.RestoreReport, error) {
-		return client.RestoreRun(ctx, api.RestoreRunParams{Host: *on, DryRun: *dry})
-	})
-	if errors.Is(err, api.ErrNoSnapshot) {
-		return fail(env, errors.New("nothing to restore: no saved layout is pinned, which happens when the multiplexer restarts"))
-	}
-	if err != nil {
-		return fail(env, err)
-	}
-	if *asJSON {
-		printJSON(env, report)
-	} else {
-		printRestore(env, report, *dry)
-	}
-	if len(report.Failed) > 0 {
-		return 1
-	}
-	return 0
 }
 
 // printRestore says what a restore did, one line for each kind of outcome.

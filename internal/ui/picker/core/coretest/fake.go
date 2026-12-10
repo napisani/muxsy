@@ -69,6 +69,7 @@ type Fake struct {
 	Worktrees []api.WorktreeCreateParams
 	Spawns    []api.SpawnParams
 	Forks     []api.ForkParams
+	Restarts  []api.RestartParams
 	// Switched are the Sessions switched to, and Windows the window each
 	// switch named.
 	Switched []api.SessionRef
@@ -272,6 +273,11 @@ func (f *Fake) Spawn(_ context.Context, params api.SpawnParams) (api.Spawned, er
 	}
 	f.Created, f.Spawns = append(f.Created, made+" "+params.Kind+": "+params.Prompt), append(f.Spawns, params)
 	return api.Spawned{Agent: "a1", Session: "$ag", SessionName: params.Name}, f.CreateErr
+}
+
+func (f *Fake) RestartAgent(_ context.Context, params api.RestartParams) (api.Restarted, error) {
+	f.Restarts = append(f.Restarts, params)
+	return api.Restarted{Run: "a999"}, nil
 }
 
 // Fork records the fork, which starts in a new Session called its name, or

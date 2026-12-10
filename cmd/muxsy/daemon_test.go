@@ -63,7 +63,7 @@ func TestDaemonPickReadsThroughTheDaemonWithoutTouchingTmux(t *testing.T) {
 		}
 		return nil
 	}
-	if code := runWith([]string{"pick"}, env); code != 0 || len(local.calls) != 0 {
+	if code := runWith([]string{"tui"}, env); code != 0 || len(local.calls) != 0 {
 		t.Fatalf("exit=%d tmux calls=%v stderr=%s", code, local.calls, stderr)
 	}
 }
@@ -76,7 +76,7 @@ func TestDaemonPickShowsTheErrorAndLogPathWhenTheDaemonCannotStart(t *testing.T)
 		t.Fatal("the picker opened without a daemon")
 		return nil
 	}
-	if code := runWith([]string{"pick"}, env); code != 1 {
+	if code := runWith([]string{"tui"}, env); code != 1 {
 		t.Fatalf("exit=%d", code)
 	}
 	if text := stderr.String(); !strings.Contains(text, "daemon is unavailable") || !strings.Contains(text, "log: /tmp/ddd") {
@@ -98,7 +98,7 @@ func TestDaemonPickShowsTheConfigProblemAndListAllShowsHiddenSessions(t *testing
 		}
 		return nil
 	}
-	if code := runWith([]string{"pick"}, env); code != 0 {
+	if code := runWith([]string{"tui"}, env); code != 0 {
 		t.Fatalf("pick exit=%d stderr=%s", code, stderr)
 	}
 	var stdout bytes.Buffer

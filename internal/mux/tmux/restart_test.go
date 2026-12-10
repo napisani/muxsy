@@ -1,0 +1,153 @@
+package tmux
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/napisani/muxsy/internal/command"
+	"github.com/napisani/muxsy/internal/mux"
+)
+
+func restartTestPane(t *testing.T, argv []string) (*Backend, mux.PaneID, int, mux.View) {
+	t.Helper()
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux is not installed")
+	}
+	socket := fmt.Sprintf("muxsy-restart-%d", os.Getpid())
+	scratchServer(t, socket)
+	backend := New(socketRunner{socket: socket})
+	ctx := t.Context()
+	_, _, err := backend.CreateSession(ctx, mux.SessionSpec{Name: "guard", Command: argv})
+	if err != nil {
+		t.Fatal(err)
+	}
+	topology, err := backend.Snapshot(ctx)
+	if err != nil || len(topology.Sessions) == 0 {
+		t.Fatalf("no session: %+v (%v)", topology, err)
+	}
+	pane := topology.Sessions[0].Windows[0].Panes[0].ID
+	pid, err := backend.Process(ctx, pane)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := viewOnce(t, backend, pane, func(view mux.View) bool { return strings.Contains(view.Screen, "ready") })
+	return backend, pane, pid, seen
+}
+
+func TestRestartDoesNotQuitAChangedScreenOrProcess(t *testing.T) {
+	gate := filepath.Join(t.TempDir(), "repaint")
+	backend, pane, pid, seen := restartTestPane(t, []string{"sh", "-c", `printf 'same\n\nsame\nready'; while [ ! -e "$1" ]; do sleep .02; done; printf '\033[2;1Hchanged\033[3;1Halso changed\033[4;6H'; exec cat`, "paint", gate})
+	ctx := t.Context()
+	if err := os.WriteFile(gate, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	repainted := viewOnce(t, backend, pane, func(view mux.View) bool { return strings.Contains(view.Screen, "also changed") })
+	if seen.X != repainted.X || seen.Y != repainted.Y {
+		t.Fatalf("the cursor moved during the test: (%d,%d) → (%d,%d)", seen.X, seen.Y, repainted.X, repainted.Y)
+	}
+	if _, err := backend.run(ctx, "set-option", "-s", "buffer-limit", "1", ";", "set-buffer", "keep clipboard"); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name string
+		pid  int
+		seen mux.View
+	}{
+		{"changed blank and duplicate rows", pid, seen},
+		{"changed process", pid + 1, repainted},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := backend.RestartPane(ctx, mux.PaneRestart{Pane: pane, PID: test.pid, Seen: test.seen, Quit: []string{"C-c"}}, func() {
+				t.Error("the old run was retired despite the changed pane")
+			})
+			if !errors.Is(err, errRestartPaneChanged) && !errors.Is(err, errFullGuardUnavailable) {
+				t.Fatalf("restart error: %v", err)
+			}
+			if got, err := backend.Process(ctx, pane); err != nil || got != pid {
+				t.Fatalf("the pane's process changed: %d (%v)", got, err)
+			}
+			if got, err := backend.run(ctx, "show-buffer"); err != nil || string(got) != "keep clipboard" {
+				t.Fatalf("clipboard changed: %q (%v)", got, err)
+			}
+			if got, err := backend.run(ctx, "show-options", "-sv", "buffer-limit"); err != nil || strings.TrimSpace(string(got)) != "1" {
+				t.Fatalf("buffer limit changed: %q (%v)", got, err)
+			}
+		})
+	}
+}
+
+func TestATimedOutRestartKeepsThePaneForALateExit(t *testing.T) {
+	gate := filepath.Join(t.TempDir(), "exit")
+	backend, pane, pid, seen := restartTestPane(t, []string{"sh", "-c", `printf 'ready'; read line; while [ ! -e "$1" ]; do sleep .02; done`, "wait", gate})
+	ctx := t.Context()
+	restart := mux.PaneRestart{Pane: pane, PID: pid, Seen: seen, Quit: []string{"Enter"}}
+	_, err := backend.RestartPane(ctx, restart, func() { t.Error("retired a run that had not exited") })
+	if errors.Is(err, errFullGuardUnavailable) {
+		t.Skip("tmux has no full-screen guard")
+	}
+	if err == nil {
+		t.Fatal("the restart returned success before the old process exited")
+	}
+	if err := os.WriteFile(gate, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := backend.waitForPaneExit(ctx, pane, pid); err != nil {
+		t.Fatalf("the pane did not survive its old process's late exit: %v", err)
+	}
+}
+
+type refuseDirectTmuxCommand struct {
+	command.Runner
+	verb, option string
+}
+
+func (r refuseDirectTmuxCommand) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	if len(args) >= 3 && args[1] == r.verb && args[2] == r.option {
+		return nil, errors.New("the tmux command failed")
+	}
+	return r.Runner.Run(ctx, name, args...)
+}
+
+func TestCleanupWarningDoesNotTurnAReplacementIntoAFailure(t *testing.T) {
+	backend, pane, pid, seen := restartTestPane(t, []string{"sh", "-c", `printf 'ready'; read line`})
+	backend.runner = refuseDirectTmuxCommand{Runner: backend.runner, verb: "set-option", option: "-pu"}
+	ctx := t.Context()
+	restart := mux.PaneRestart{Pane: pane, PID: pid, Seen: seen, Quit: []string{"Enter"}, Next: mux.SpawnSpec{
+		Dir: t.TempDir(), Command: []string{"sh", "-c", `printf 'replacement ready'; exec cat`},
+	}}
+	retired := false
+	warning, err := backend.RestartPane(ctx, restart, func() { retired = true })
+	if errors.Is(err, errFullGuardUnavailable) {
+		t.Skip("tmux has no full-screen guard")
+	}
+	if err != nil || warning == "" || !retired {
+		t.Fatalf("restart: warning=%q err=%v old run retired=%t", warning, err, retired)
+	}
+	viewOnce(t, backend, pane, func(view mux.View) bool { return strings.Contains(view.Screen, "replacement ready") })
+}
+
+func TestARespawnFailureLeavesTheExitedPaneIntact(t *testing.T) {
+	backend, pane, pid, seen := restartTestPane(t, []string{"sh", "-c", `printf 'ready'; read line`})
+	backend.runner = refuseDirectTmuxCommand{Runner: backend.runner, verb: "respawn-pane", option: "-t"}
+	ctx := t.Context()
+	restart := mux.PaneRestart{Pane: pane, PID: pid, Seen: seen, Quit: []string{"Enter"}, Next: mux.SpawnSpec{
+		Dir: t.TempDir(), Command: []string{"cat"},
+	}}
+	retired := false
+	_, err := backend.RestartPane(ctx, restart, func() { retired = true })
+	if errors.Is(err, errFullGuardUnavailable) {
+		t.Skip("tmux has no full-screen guard")
+	}
+	if err == nil || !retired {
+		t.Fatalf("restart err=%v old run retired=%t", err, retired)
+	}
+	if err := backend.waitForPaneExit(ctx, pane, pid); err != nil {
+		t.Fatalf("the original dead pane was not kept: %v", err)
+	}
+}

@@ -19,7 +19,7 @@ import (
 type Agent struct{}
 
 func (Agent) Program() agents.Program {
-	return agents.Program{Name: "codex", Draw: draw, Report: report, Record: record, Interrupted: interrupted, Command: command}
+	return agents.Program{Name: "codex", Draw: draw, Report: report, Record: record, Interrupted: interrupted, Command: command, Resume: resume, QuitText: "/quit"}
 }
 
 // command answers `codex debug models` with a catalog of the real one's
@@ -30,6 +30,16 @@ func command(args []string) (string, bool) {
 	}
 	return `{"models":[{"slug":"gpt-e2e","visibility":"list","supported_reasoning_levels":[{"effort":"low"},{"effort":"high"},{"effort":"ultra"}]},` +
 		`{"slug":"gpt-hidden","visibility":"hide","supported_reasoning_levels":[{"effort":"low"}]}]}` + "\n", true
+}
+
+func resume(args []string) (string, string) {
+	if len(args) >= 2 && args[0] == "resume" {
+		files, _ := filepath.Glob(filepath.Join(home(), "sessions", "*", "*", "*", "rollout-*-"+args[1]+".jsonl"))
+		if len(files) == 1 {
+			return args[1], files[0]
+		}
+	}
+	return "", ""
 }
 
 func (Agent) AdapterPath(home string) string { return filepath.Join(home, ".codex", "hooks.json") }
@@ -211,6 +221,9 @@ func home() string {
 // transcript is the session file, where Codex keeps it: by date, named for
 // when the session began and its id.
 func transcript(s *agents.Session) string {
+	if s.ResumeFile != "" {
+		return s.ResumeFile
+	}
 	return filepath.Join(home(), "sessions", started.Format("2006/01/02"), "rollout-"+started.Format("2006-01-02T15-04-05")+"-"+s.ID+".jsonl")
 }
 

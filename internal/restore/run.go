@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -49,6 +50,8 @@ type Deps struct {
 	// Launcher starts agents; nil starts none.
 	Launcher worktrees.Launcher
 	Agents   agents.Programs
+	// Resolve checks a pinned conversation against the owning host's records.
+	Resolve func(context.Context, SavedAgent) (agents.Conversation, error)
 	// Programs are init.lua's restore.programs.
 	Programs func() map[string]Program
 	// Settle applies a saved session's settings to the session made for it.
@@ -66,9 +69,18 @@ type action struct {
 	command string
 }
 
+type Options struct {
+	DryRun, LayoutOnly bool
+}
+
+type conversationKey struct {
+	kind agents.Kind
+	id   string
+}
+
 // Run rebuilds the sessions of the pinned snapshot that are not live, or with
 // dry only reports what it would do (ADR 0022).
-func (d Deps) Run(ctx context.Context, dry bool) (Report, error) {
+func (d Deps) Run(ctx context.Context, options Options) (Report, error) {
 	sessions, err := mux.SessionsOf(d.Backend)
 	if err != nil {
 		return Report{}, err
@@ -93,7 +105,10 @@ func (d Deps) Run(ctx context.Context, dry bool) (Report, error) {
 		taken[session.Name] = true
 	}
 	report := Report{Source: saved.TakenAt}
-	builder := builder{Deps: d, sessions: sessions, splitter: splitter}
+	if options.LayoutOnly {
+		d.Programs = nil
+	}
+	builder := builder{Deps: d, sessions: sessions, splitter: splitter, claimed: make(map[conversationKey]string)}
 	for _, session := range saved.Sessions {
 		if taken[session.Name] {
 			report.Skipped = append(report.Skipped, session.Name)
@@ -103,13 +118,7 @@ func (d Deps) Run(ctx context.Context, dry bool) (Report, error) {
 			report.Failed = append(report.Failed, Failure{Session: session.Name, Err: "its saved layout is damaged"})
 			continue
 		}
-		actions := d.plan(session, &report)
-		if dry {
-			report.Restored = append(report.Restored, session.Name)
-			report.Started = append(report.Started, plannedStarts(session, actions)...)
-			continue
-		}
-		started, err := builder.session(ctx, session, actions, &report)
+		started, err := builder.session(ctx, session, options.DryRun, &report)
 		if err != nil {
 			report.Failed = append(report.Failed, Failure{Session: session.Name, Err: err.Error()})
 			continue
@@ -124,34 +133,52 @@ func valid(session SavedSession) bool {
 	return len(session.Windows) > 0 && !slices.ContainsFunc(session.Windows, func(window SavedWindow) bool { return !window.Layout.Valid() })
 }
 
-// plan decides, for every pane of the session, what a restore starts there.
-func (d Deps) plan(session SavedSession, report *Report) map[*SavedPane]action {
-	var configured map[string]Program
-	if d.Programs != nil {
-		configured = d.Programs()
+// Plan one window at a time so a later window can use a conversation a launcher refused.
+func (b builder) plan(ctx context.Context, session string, window SavedWindow, report *Report) map[*SavedPane]action {
+	if b.Programs == nil {
+		return nil
 	}
+	configured := b.Programs()
 	actions := make(map[*SavedPane]action)
-	for _, window := range session.Windows {
-		for _, pane := range window.Layout.Panes() {
-			if pane.Agent != nil {
-				// A tracked agent follows its own rule, not its process name's.
-				kind := pane.Agent.Kind
-				if program := configured[string(kind)]; program.Resume {
-					conversation := agents.Conversation{ID: pane.Agent.Conversation, Transcript: pane.Agent.Transcript}
-					if reason := d.cannotResume(kind, conversation); reason != "" {
-						report.Fallbacks = append(report.Fallbacks, Fallback{Session: session.Name, Window: window.Name, Program: string(kind), Reason: reason})
-						continue
-					}
-					actions[pane] = action{agent: kind, resume: conversation}
+	for _, pane := range window.Layout.Panes() {
+		if pane.Agent != nil {
+			// A tracked agent follows its own rule, not its process name's.
+			kind := pane.Agent.Kind
+			if program := configured[string(kind)]; program.Resume {
+				conversation, reason := b.resolvePane(ctx, session, *pane.Agent)
+				if reason != "" {
+					report.Fallbacks = append(report.Fallbacks, Fallback{Session: session, Window: window.Name, Program: string(kind), Reason: reason})
+					continue
 				}
-				continue
+				actions[pane] = action{agent: kind, resume: conversation}
 			}
-			if program := configured[pane.Program]; program.Command != "" {
-				actions[pane] = action{command: program.Command}
-			}
+			continue
+		}
+		if program := configured[pane.Program]; program.Command != "" {
+			actions[pane] = action{command: program.Command}
 		}
 	}
 	return actions
+}
+
+func (b builder) resolvePane(ctx context.Context, session string, saved SavedAgent) (agents.Conversation, string) {
+	conversation := agents.Conversation{ID: saved.Conversation, Transcript: saved.Transcript}
+	if b.Resolve != nil {
+		var err error
+		conversation, err = b.Resolve(ctx, saved)
+		if err != nil {
+			return agents.Conversation{}, err.Error()
+		}
+	}
+	if reason := b.cannotResume(saved.Kind, conversation); reason != "" {
+		return agents.Conversation{}, reason
+	}
+	key := conversationKey{kind: saved.Kind, id: conversation.ID}
+	if _, taken := b.claimed[key]; taken {
+		return agents.Conversation{}, "another pane already claims this conversation"
+	}
+	b.claimed[key] = session
+	return conversation, ""
 }
 
 // cannotResume says why an agent cannot be started on a conversation, or is
@@ -163,24 +190,23 @@ func (d Deps) cannotResume(kind agents.Kind, conversation agents.Conversation) s
 	case !known || !agents.CanResume(program, conversation):
 		return "muxsy knows no conversation of it to resume"
 	}
-	if conversation.Transcript != "" {
-		if _, err := os.Stat(conversation.Transcript); err != nil {
-			return "its session file is gone"
-		}
+	if conversation.ID == "" || !filepath.IsAbs(conversation.Transcript) {
+		return "no exact conversation and session file are known"
+	}
+	if info, err := os.Stat(conversation.Transcript); err != nil || !info.Mode().IsRegular() {
+		return "its session file is gone"
 	}
 	return ""
 }
 
-func plannedStarts(session SavedSession, actions map[*SavedPane]action) []Started {
+func plannedStarts(session string, window SavedWindow, actions map[*SavedPane]action) []Started {
 	var started []Started
-	for _, window := range session.Windows {
-		for _, pane := range window.Layout.Panes() {
-			switch act := actions[pane]; {
-			case act.agent != "":
-				started = append(started, Started{Session: session.Name, Program: string(act.agent)})
-			case act.command != "":
-				started = append(started, Started{Session: session.Name, Program: pane.Program})
-			}
+	for _, pane := range window.Layout.Panes() {
+		switch act := actions[pane]; {
+		case act.agent != "":
+			started = append(started, Started{Session: session, Program: string(act.agent)})
+		case act.command != "":
+			started = append(started, Started{Session: session, Program: pane.Program})
 		}
 	}
 	return started
@@ -191,21 +217,48 @@ type builder struct {
 	Deps
 	sessions mux.Sessions
 	splitter mux.Splitter
+	claimed  map[conversationKey]string
 }
 
 // session makes one saved session. A session it cannot finish is killed, so
 // a second restore makes it whole.
-func (b builder) session(ctx context.Context, saved SavedSession, actions map[*SavedPane]action, report *Report) (started []Started, err error) {
+func (b builder) session(ctx context.Context, saved SavedSession, dry bool, report *Report) (started []Started, err error) {
 	var id mux.SessionID
 	defer func() {
-		if err != nil && id != "" {
+		if err == nil {
+			return
+		}
+		if id == "" {
+			// A create error may have lost the reply, not the session.
+			live, readErr := b.Backend.Snapshot(ctx)
+			if readErr != nil || slices.ContainsFunc(live.Sessions, func(s mux.Session) bool { return s.Name == saved.Name }) {
+				return
+			}
+		} else {
 			if killErr := b.sessions.KillSession(context.WithoutCancel(ctx), id); killErr != nil {
 				err = fmt.Errorf("%w; the half-made session %s still runs: %v", err, id, killErr)
+				return
+			}
+		}
+		for key, owner := range b.claimed {
+			if owner == saved.Name {
+				delete(b.claimed, key)
 			}
 		}
 	}()
 	panes := make(map[*SavedPane]mux.PaneID)
+	commands := make(map[*SavedPane]string)
 	for index, window := range saved.Windows {
+		actions := b.plan(ctx, saved.Name, window, report)
+		if dry {
+			started = append(started, plannedStarts(saved.Name, window, actions)...)
+			continue
+		}
+		for pane, act := range actions {
+			if act.command != "" {
+				commands[pane] = act.command
+			}
+		}
 		made := func(launched map[*SavedPane]worktrees.Launch) error {
 			root, err := b.window(ctx, saved, index, window, launched, &id)
 			if err != nil {
@@ -239,7 +292,8 @@ func (b builder) session(ctx context.Context, saved SavedSession, actions map[*S
 				// Nothing was made: the window comes back with shells.
 				for _, pane := range agentPanes {
 					report.Fallbacks = append(report.Fallbacks, Fallback{Session: saved.Name, Window: window.Name, Program: string(actions[pane].agent), Reason: err.Error()})
-					delete(actions, pane)
+					act := actions[pane]
+					delete(b.claimed, conversationKey{kind: act.agent, id: act.resume.ID})
 				}
 				clear(launched)
 			default:
@@ -254,9 +308,12 @@ func (b builder) session(ctx context.Context, saved SavedSession, actions map[*S
 			}
 		}
 	}
+	if dry {
+		return started, nil
+	}
 	for _, window := range saved.Windows {
 		for _, pane := range window.Layout.Panes() {
-			command := actions[pane].command
+			command := commands[pane]
 			if command == "" {
 				continue
 			}

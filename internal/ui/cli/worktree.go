@@ -82,55 +82,57 @@ func warn(env Env, warnings []string) {
 	}
 }
 
-func runRepoList(env Env, args []string) int {
-	set := flags(env, "repo list")
+func bindRepoList(set *flag.FlagSet) handler {
 	on := hostFlag(set)
 	asJSON := set.Bool("json", false, "print the repos as JSON")
-	if positional, err := parse(set, args); err != nil || len(positional) > 0 {
-		_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy repo list [--host HOST] [--json]")
-		return 2
-	}
-	repos, err := call(env, connectTimeout, func(ctx context.Context, client *apiclient.Client) (api.Repos, error) {
-		return client.RepoList(ctx, api.RepoListParams{Host: *on})
-	})
-	if err != nil {
-		return fail(env, err)
-	}
-	if *asJSON {
-		printJSON(env, repos.Repos)
+	return func(env Env, args []string) int {
+		if positional, err := parse(set, args); err != nil || len(positional) > 0 {
+			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy repo list [--host HOST] [--json]")
+			return 2
+		}
+		repos, err := call(env, connectTimeout, func(ctx context.Context, client *apiclient.Client) (api.Repos, error) {
+			return client.RepoList(ctx, api.RepoListParams{Host: *on})
+		})
+		if err != nil {
+			return fail(env, err)
+		}
+		if *asJSON {
+			printJSON(env, repos.Repos)
+			return 0
+		}
+		for _, repo := range repos.Repos {
+			_, _ = fmt.Fprintf(env.Stdout, "%s\t%s\t%s\n", repo.Name, repo.Root, repo.Config.State)
+		}
 		return 0
 	}
-	for _, repo := range repos.Repos {
-		_, _ = fmt.Fprintf(env.Stdout, "%s\t%s\t%s\n", repo.Name, repo.Root, repo.Config.State)
-	}
-	return 0
 }
 
-func runRepoStatus(env Env, args []string) int {
-	set := flags(env, "repo status")
+func bindRepoStatus(set *flag.FlagSet) handler {
 	on := hostFlag(set)
 	asJSON := set.Bool("json", false, "print the repo as JSON")
-	positional, err := parse(set, args)
-	if err != nil || len(positional) > 1 {
-		_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy repo status [DIR] [--host HOST] [--json]")
-		return 2
-	}
-	dir, err := oneDirectory(*on, positional)
-	if err != nil {
-		return fail(env, err)
-	}
-	repo, err := call(env, connectTimeout, func(ctx context.Context, client *apiclient.Client) (api.Repo, error) {
-		return client.RepoStatus(ctx, api.RepoParams{Host: *on, Dir: dir})
-	})
-	if err != nil {
-		return fail(env, err)
-	}
-	if *asJSON {
-		printJSON(env, repo)
+	return func(env Env, args []string) int {
+		positional, err := parse(set, args)
+		if err != nil || len(positional) > 1 {
+			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy repo status [DIR] [--host HOST] [--json]")
+			return 2
+		}
+		dir, err := oneDirectory(*on, positional)
+		if err != nil {
+			return fail(env, err)
+		}
+		repo, err := call(env, connectTimeout, func(ctx context.Context, client *apiclient.Client) (api.Repo, error) {
+			return client.RepoStatus(ctx, api.RepoParams{Host: *on, Dir: dir})
+		})
+		if err != nil {
+			return fail(env, err)
+		}
+		if *asJSON {
+			printJSON(env, repo)
+			return 0
+		}
+		_, _ = fmt.Fprint(env.Stdout, describeRepo(repo))
 		return 0
 	}
-	_, _ = fmt.Fprint(env.Stdout, describeRepo(repo))
-	return 0
 }
 
 // describeRepo is a repo and what its file sets, a line each.
@@ -164,59 +166,60 @@ func describeRepo(repo api.Repo) string {
 
 // runRepoTrust shows the repo's file, with what changed since it was last
 // trusted, and records it as trusted once the user agrees.
-func runRepoTrust(env Env, args []string) int {
-	set := flags(env, "repo trust")
+func bindRepoTrust(set *flag.FlagSet) handler {
 	on := hostFlag(set)
 	yes := set.Bool("yes", false, "trust it without asking")
-	positional, err := parse(set, args)
-	if err != nil || len(positional) > 1 {
-		_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy repo trust [DIR] [--host HOST] [--yes]")
-		return 2
-	}
-	dir, err := oneDirectory(*on, positional)
-	if err != nil {
-		return fail(env, err)
-	}
-	repo, err := call(env, connectTimeout, func(ctx context.Context, client *apiclient.Client) (api.Repo, error) {
-		return client.RepoStatus(ctx, api.RepoParams{Host: *on, Dir: dir})
-	})
-	if err != nil {
-		return fail(env, err)
-	}
-	switch repo.Config.State {
-	case "absent":
-		return fail(env, fmt.Errorf("%s has no .muxsy.lua", repo.Root))
-	case "trusted":
-		_, _ = fmt.Fprintf(env.Stdout, "%s is trusted as it is\n", repo.Config.Path)
+	return func(env Env, args []string) int {
+		positional, err := parse(set, args)
+		if err != nil || len(positional) > 1 {
+			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy repo trust [DIR] [--host HOST] [--yes]")
+			return 2
+		}
+		dir, err := oneDirectory(*on, positional)
+		if err != nil {
+			return fail(env, err)
+		}
+		repo, err := call(env, connectTimeout, func(ctx context.Context, client *apiclient.Client) (api.Repo, error) {
+			return client.RepoStatus(ctx, api.RepoParams{Host: *on, Dir: dir})
+		})
+		if err != nil {
+			return fail(env, err)
+		}
+		switch repo.Config.State {
+		case "absent":
+			return fail(env, fmt.Errorf("%s has no .muxsy.lua", repo.Root))
+		case "trusted":
+			_, _ = fmt.Fprintf(env.Stdout, "%s is trusted as it is\n", repo.Config.Path)
+			return 0
+		}
+		if repo.Config.Previous != "" {
+			_, _ = fmt.Fprintf(env.Stdout, "%s changed since you trusted it:\n%s\n", repo.Config.Path, present.Printable(Diff(repo.Config.Previous, repo.Config.Content)))
+		} else {
+			_, _ = fmt.Fprintf(env.Stdout, "%s runs code muxsy reads only once you trust it:\n%s\n", repo.Config.Path, present.Printable(repo.Config.Content))
+		}
+		if !*yes {
+			_, _ = fmt.Fprint(env.Stdout, "Trust this file? [y/N] ")
+			if env.Stdin == nil {
+				return fail(env, errors.New("no terminal to ask; pass --yes"))
+			}
+			answer, _ := bufio.NewReader(env.Stdin).ReadString('\n')
+			if strings.ToLower(strings.TrimSpace(answer)) != "y" {
+				_, _ = fmt.Fprintln(env.Stdout, "not trusted")
+				return 1
+			}
+		}
+		trusted, err := call(env, connectTimeout, func(ctx context.Context, client *apiclient.Client) (api.Repo, error) {
+			return client.RepoTrust(ctx, api.RepoTrustParams{Host: *on, Dir: dir, Hash: repo.Config.Hash})
+		})
+		if err != nil {
+			return fail(env, err)
+		}
+		_, _ = fmt.Fprintf(env.Stdout, "trusted %s\n", trusted.Config.Path)
+		if trusted.Config.State == "invalid" {
+			return fail(env, fmt.Errorf("but it does not load: %s", trusted.Config.Problem))
+		}
 		return 0
 	}
-	if repo.Config.Previous != "" {
-		_, _ = fmt.Fprintf(env.Stdout, "%s changed since you trusted it:\n%s\n", repo.Config.Path, present.Printable(Diff(repo.Config.Previous, repo.Config.Content)))
-	} else {
-		_, _ = fmt.Fprintf(env.Stdout, "%s runs code muxsy reads only once you trust it:\n%s\n", repo.Config.Path, present.Printable(repo.Config.Content))
-	}
-	if !*yes {
-		_, _ = fmt.Fprint(env.Stdout, "Trust this file? [y/N] ")
-		if env.Stdin == nil {
-			return fail(env, errors.New("no terminal to ask; pass --yes"))
-		}
-		answer, _ := bufio.NewReader(env.Stdin).ReadString('\n')
-		if strings.ToLower(strings.TrimSpace(answer)) != "y" {
-			_, _ = fmt.Fprintln(env.Stdout, "not trusted")
-			return 1
-		}
-	}
-	trusted, err := call(env, connectTimeout, func(ctx context.Context, client *apiclient.Client) (api.Repo, error) {
-		return client.RepoTrust(ctx, api.RepoTrustParams{Host: *on, Dir: dir, Hash: repo.Config.Hash})
-	})
-	if err != nil {
-		return fail(env, err)
-	}
-	_, _ = fmt.Fprintf(env.Stdout, "trusted %s\n", trusted.Config.Path)
-	if trusted.Config.State == "invalid" {
-		return fail(env, fmt.Errorf("but it does not load: %s", trusted.Config.Problem))
-	}
-	return 0
 }
 
 // startFlags are the flags that say what a new worktree checks out.
@@ -269,8 +272,7 @@ func (f startFlags) create(line string) (api.CreateWorktree, error) {
 
 const createUsage = "usage: muxsy worktree create [NAME] [--host HOST] [--dir DIR] [--base REV | --existing | --remote REMOTE | --pr N] [--profile P] [--open-if-exists] [--no-files] [--no-setup] [--agent KIND [--prompt TEXT|-] [--model MODEL] [--effort LEVEL]] [--json]"
 
-func runWorktreeCreate(env Env, args []string) int {
-	set := flags(env, "worktree create")
+func bindWorktreeCreate(set *flag.FlagSet) handler {
 	on := hostFlag(set)
 	dirFlag := set.String("dir", "", "a directory of the repo; the current one by default")
 	start := addStartFlags(set)
@@ -278,86 +280,89 @@ func runWorktreeCreate(env Env, args []string) int {
 	promptFlag := set.String("prompt", "", "the agent's first prompt; - reads it from standard input")
 	model, effort := addTuningFlags(set)
 	asJSON := set.Bool("json", false, "print the worktree as JSON")
-	positional, err := parse(set, args)
-	if err != nil || len(positional) > 1 || ((*promptFlag != "" || *model != "" || *effort != "") && *agent == "") {
-		_, _ = fmt.Fprintln(env.Stderr, createUsage)
-		return 2
-	}
-	line := ""
-	if len(positional) == 1 {
-		line = positional[0]
-	}
-	create, err := start.create(line)
-	if err != nil {
-		_, _ = fmt.Fprintln(env.Stderr, err)
-		_, _ = fmt.Fprintln(env.Stderr, createUsage)
-		return 2
-	}
-	dir, err := directory(*on, *dirFlag)
-	if err != nil {
-		return fail(env, err)
-	}
-	prompt, err := messageText(env, []string{*promptFlag})
-	if err != nil {
-		return fail(env, err)
-	}
-	created, err := call(env, api.WorktreeTimeout, func(ctx context.Context, client *apiclient.Client) (api.WorktreeCreated, error) {
-		return client.WorktreeCreate(ctx, api.WorktreeCreateParams{Host: *on, Dir: dir, CreateWorktree: create, Agent: *agent, Prompt: prompt, AgentTuning: api.AgentTuning{Model: *model, Effort: *effort}})
-	})
-	warn(env, created.Warnings)
-	if err != nil {
-		return fail(env, err)
-	}
-	if *asJSON {
-		printJSON(env, created)
+	return func(env Env, args []string) int {
+		positional, err := parse(set, args)
+		if err != nil || len(positional) > 1 || ((*promptFlag != "" || *model != "" || *effort != "") && *agent == "") {
+			_, _ = fmt.Fprintln(env.Stderr, createUsage)
+			return 2
+		}
+		line := ""
+		if len(positional) == 1 {
+			line = positional[0]
+		}
+		create, err := start.create(line)
+		if err != nil {
+			_, _ = fmt.Fprintln(env.Stderr, err)
+			_, _ = fmt.Fprintln(env.Stderr, createUsage)
+			return 2
+		}
+		dir, err := directory(*on, *dirFlag)
+		if err != nil {
+			return fail(env, err)
+		}
+		prompt, err := messageText(env, []string{*promptFlag})
+		if err != nil {
+			return fail(env, err)
+		}
+		created, err := call(env, api.WorktreeTimeout, func(ctx context.Context, client *apiclient.Client) (api.WorktreeCreated, error) {
+			return client.WorktreeCreate(ctx, api.WorktreeCreateParams{Host: *on, Dir: dir, CreateWorktree: create, Agent: *agent, Prompt: prompt, AgentTuning: api.AgentTuning{Model: *model, Effort: *effort}})
+		})
+		warn(env, created.Warnings)
+		if err != nil {
+			return fail(env, err)
+		}
+		if *asJSON {
+			printJSON(env, created)
+			return 0
+		}
+		verb := "made"
+		if created.Reused {
+			verb = "opened"
+		}
+		line = fmt.Sprintf("%s %s at %s", verb, created.Worktree.Name, created.Worktree.Path)
+		if created.Worktree.Line != "" {
+			line += " on " + created.Worktree.Line
+		}
+		if created.Agent != "" {
+			line += "; agent " + created.Agent
+		}
+		_, _ = fmt.Fprintln(env.Stdout, line)
 		return 0
 	}
-	verb := "made"
-	if created.Reused {
-		verb = "opened"
-	}
-	line = fmt.Sprintf("%s %s at %s", verb, created.Worktree.Name, created.Worktree.Path)
-	if created.Worktree.Line != "" {
-		line += " on " + created.Worktree.Line
-	}
-	if created.Agent != "" {
-		line += "; agent " + created.Agent
-	}
-	_, _ = fmt.Fprintln(env.Stdout, line)
-	return 0
 }
 
-func runWorktreeList(env Env, args []string) int {
-	set := flags(env, "worktree list")
+func bindWorktreeList(set *flag.FlagSet) handler {
 	on := hostFlag(set)
 	asJSON := set.Bool("json", false, "print the worktrees as JSON")
-	positional, err := parse(set, args)
-	if err != nil || len(positional) > 1 {
-		_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy worktree list [REPO] [--host HOST] [--json]")
-		return 2
-	}
-	repo := ""
-	if len(positional) == 1 {
-		repo = positional[0]
-	}
-	listed, err := call(env, connectTimeout, func(ctx context.Context, client *apiclient.Client) (api.Worktrees, error) {
-		return client.WorktreeList(ctx, api.WorktreeListParams{Host: *on, Repo: repo})
-	})
-	if err != nil {
-		return fail(env, err)
-	}
-	if *asJSON {
-		printJSON(env, listed.Worktrees)
+	return func(env Env, args []string) int {
+		positional, err := parse(set, args)
+		if err != nil || len(positional) > 1 {
+			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy worktree list [REPO] [--host HOST] [--json]")
+			return 2
+		}
+		repo := ""
+		if len(positional) == 1 {
+			repo = positional[0]
+		}
+		listed, err := call(env, connectTimeout, func(ctx context.Context, client *apiclient.Client) (api.Worktrees, error) {
+			return client.WorktreeList(ctx, api.WorktreeListParams{Host: *on, Repo: repo})
+		})
+		if err != nil {
+			return fail(env, err)
+		}
+		if *asJSON {
+			printJSON(env, listed.Worktrees)
+			return 0
+		}
+		for _, worktree := range listed.Worktrees {
+			state := worktree.State
+			if worktree.Reason != "" {
+				state += " (" + present.Printable(worktree.Reason) + ")"
+			}
+			_, _ = fmt.Fprintf(env.Stdout, "%s/%s\t%s\t%s\tbase %s\t%s\n", worktree.Repo, worktree.Name, worktree.Line, worktree.Path, orDash(worktree.Base), state)
+		}
 		return 0
 	}
-	for _, worktree := range listed.Worktrees {
-		state := worktree.State
-		if worktree.Reason != "" {
-			state += " (" + present.Printable(worktree.Reason) + ")"
-		}
-		_, _ = fmt.Fprintf(env.Stdout, "%s/%s\t%s\t%s\tbase %s\t%s\n", worktree.Repo, worktree.Name, worktree.Line, worktree.Path, orDash(worktree.Base), state)
-	}
-	return 0
 }
 
 func orDash(text string) string {
@@ -367,44 +372,45 @@ func orDash(text string) string {
 	return text
 }
 
-func runWorktreeRemove(env Env, args []string) int {
-	set := flags(env, "worktree remove")
+func bindWorktreeRemove(set *flag.FlagSet) handler {
 	on := hostFlag(set)
 	force := set.Bool("force", false, "discard its changes, delete an unmerged line, and go on past a failing teardown")
 	keepLine := set.Bool("keep-line", false, "keep its line")
 	deleteLine := set.Bool("delete-line", false, "delete its line if merged; with --force, even if not")
 	asJSON := set.Bool("json", false, "print what happened as JSON")
-	positional, err := parse(set, args)
-	if err != nil || len(positional) != 1 || (*keepLine && *deleteLine) {
-		_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy worktree remove WORKTREE [--host HOST] [--force] [--keep-line | --delete-line] [--json]")
-		return 2
-	}
-	params := api.WorktreeRemoveParams{Host: *on, Worktree: reference(*on, positional[0]), Force: *force}
-	switch {
-	case *keepLine:
-		params.Line = "keep"
-	case *deleteLine && *force:
-		params.Line = "delete"
-	case *deleteLine:
-		params.Line = "delete_merged"
-	}
-	removed, err := call(env, api.WorktreeTimeout, func(ctx context.Context, client *apiclient.Client) (api.WorktreeRemoved, error) {
-		return client.WorktreeRemove(ctx, params)
-	})
-	warn(env, removed.Warnings)
-	if err != nil {
-		return fail(env, err)
-	}
-	if *asJSON {
-		printJSON(env, removed)
+	return func(env Env, args []string) int {
+		positional, err := parse(set, args)
+		if err != nil || len(positional) != 1 || (*keepLine && *deleteLine) {
+			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy worktree remove WORKTREE [--host HOST] [--force] [--keep-line | --delete-line] [--json]")
+			return 2
+		}
+		params := api.WorktreeRemoveParams{Host: *on, Worktree: reference(*on, positional[0]), Force: *force}
+		switch {
+		case *keepLine:
+			params.Line = "keep"
+		case *deleteLine && *force:
+			params.Line = "delete"
+		case *deleteLine:
+			params.Line = "delete_merged"
+		}
+		removed, err := call(env, api.WorktreeTimeout, func(ctx context.Context, client *apiclient.Client) (api.WorktreeRemoved, error) {
+			return client.WorktreeRemove(ctx, params)
+		})
+		warn(env, removed.Warnings)
+		if err != nil {
+			return fail(env, err)
+		}
+		if *asJSON {
+			printJSON(env, removed)
+			return 0
+		}
+		line := "removed " + removed.Path
+		if removed.Line != "" {
+			line += "; its line: " + removed.Line
+		}
+		_, _ = fmt.Fprintln(env.Stdout, line)
 		return 0
 	}
-	line := "removed " + removed.Path
-	if removed.Line != "" {
-		line += "; its line: " + removed.Line
-	}
-	_, _ = fmt.Fprintln(env.Stdout, line)
-	return 0
 }
 
 // reference is a worktree argument: a name, or a path made absolute here;
@@ -421,8 +427,7 @@ func reference(host, arg string) string {
 	return arg
 }
 
-func runWorktreeMerge(env Env, args []string) int {
-	set := flags(env, "worktree merge")
+func bindWorktreeMerge(set *flag.FlagSet) handler {
 	on := hostFlag(set)
 	into := set.String("into", "", "the line to merge into; the worktree's base by default")
 	mergeFlag := set.Bool("merge", false, "merge with a merge commit, or a fast-forward")
@@ -432,54 +437,56 @@ func runWorktreeMerge(env Env, args []string) int {
 	keep := set.Bool("keep", false, "keep the worktree and its line")
 	noChecks := set.Bool("no-checks", false, "skip the repo's merge checks")
 	asJSON := set.Bool("json", false, "print what happened as JSON")
-	positional, err := parse(set, args)
-	strategies := 0
-	for _, chosen := range []bool{*mergeFlag, *rebase, *squash} {
-		if chosen {
-			strategies++
+	return func(env Env, args []string) int {
+		positional, err := parse(set, args)
+		strategies := 0
+		for _, chosen := range []bool{*mergeFlag, *rebase, *squash} {
+			if chosen {
+				strategies++
+			}
 		}
-	}
-	if err != nil || len(positional) > 1 || strategies > 1 {
-		_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy worktree merge [WORKTREE] [--host HOST] [--into LINE] [--merge | --rebase | --squash --message TEXT] [--keep] [--no-checks] [--json]")
-		return 2
-	}
-	params := api.WorktreeMergeParams{Host: *on, Into: *into, Message: *message, Keep: *keep, NoChecks: *noChecks}
-	switch {
-	case *mergeFlag:
-		params.Strategy = "merge"
-	case *rebase:
-		params.Strategy = "rebase"
-	case *squash:
-		params.Strategy = "squash"
-	}
-	if *squash && *message == "" {
-		return fail(env, errors.New("--squash needs --message"))
-	}
-	if len(positional) == 1 {
-		params.Worktree = reference(*on, positional[0])
-	} else if params.Worktree, err = directory(*on, ""); err != nil {
-		return fail(env, err)
-	}
-	merged, err := call(env, api.WorktreeTimeout, func(ctx context.Context, client *apiclient.Client) (api.WorktreeMerged, error) {
-		return client.WorktreeMerge(ctx, params)
-	})
-	if merged.Removed != nil {
-		warn(env, merged.Removed.Warnings)
-	}
-	warn(env, merged.Warnings)
-	if err != nil {
-		return fail(env, err)
-	}
-	if *asJSON {
-		printJSON(env, merged)
+		if err != nil || len(positional) > 1 || strategies > 1 {
+			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy worktree merge [WORKTREE] [--host HOST] [--into LINE] [--merge | --rebase | --squash --message TEXT] [--keep] [--no-checks] [--json]")
+			return 2
+		}
+		params := api.WorktreeMergeParams{Host: *on, Into: *into, Message: *message, Keep: *keep, NoChecks: *noChecks}
+		switch {
+		case *mergeFlag:
+			params.Strategy = "merge"
+		case *rebase:
+			params.Strategy = "rebase"
+		case *squash:
+			params.Strategy = "squash"
+		}
+		if *squash && *message == "" {
+			return fail(env, errors.New("--squash needs --message"))
+		}
+		if len(positional) == 1 {
+			params.Worktree = reference(*on, positional[0])
+		} else if params.Worktree, err = directory(*on, ""); err != nil {
+			return fail(env, err)
+		}
+		merged, err := call(env, api.WorktreeTimeout, func(ctx context.Context, client *apiclient.Client) (api.WorktreeMerged, error) {
+			return client.WorktreeMerge(ctx, params)
+		})
+		if merged.Removed != nil {
+			warn(env, merged.Removed.Warnings)
+		}
+		warn(env, merged.Warnings)
+		if err != nil {
+			return fail(env, err)
+		}
+		if *asJSON {
+			printJSON(env, merged)
+			return 0
+		}
+		line := fmt.Sprintf("merged into %s at %s", merged.Into, shortCommit(merged.Commit))
+		if merged.Removed != nil && merged.Removed.Path != "" {
+			line += "; removed " + merged.Removed.Path
+		}
+		_, _ = fmt.Fprintln(env.Stdout, line)
 		return 0
 	}
-	line := fmt.Sprintf("merged into %s at %s", merged.Into, shortCommit(merged.Commit))
-	if merged.Removed != nil && merged.Removed.Path != "" {
-		line += "; removed " + merged.Removed.Path
-	}
-	_, _ = fmt.Fprintln(env.Stdout, line)
-	return 0
 }
 
 func shortCommit(commit string) string {
@@ -489,67 +496,69 @@ func shortCommit(commit string) string {
 	return commit
 }
 
-func runWorktreeAdopt(env Env, args []string) int {
-	set := flags(env, "worktree adopt")
+func bindWorktreeAdopt(set *flag.FlagSet) handler {
 	on := hostFlag(set)
 	all := set.Bool("all", false, "adopt every worktree of the repo muxsy does not know")
 	asJSON := set.Bool("json", false, "print the adopted worktrees as JSON")
-	positional, err := parse(set, args)
-	if err != nil || len(positional) > 1 {
-		_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy worktree adopt [DIR] [--host HOST] [--all] [--json]")
-		return 2
-	}
-	dir, err := oneDirectory(*on, positional)
-	if err != nil {
-		return fail(env, err)
-	}
-	adopted, err := call(env, api.WorktreeTimeout, func(ctx context.Context, client *apiclient.Client) (api.Worktrees, error) {
-		return client.WorktreeAdopt(ctx, api.WorktreeAdoptParams{Host: *on, Dir: dir, All: *all})
-	})
-	if err != nil {
-		return fail(env, err)
-	}
-	if *asJSON {
-		printJSON(env, adopted.Worktrees)
+	return func(env Env, args []string) int {
+		positional, err := parse(set, args)
+		if err != nil || len(positional) > 1 {
+			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy worktree adopt [DIR] [--host HOST] [--all] [--json]")
+			return 2
+		}
+		dir, err := oneDirectory(*on, positional)
+		if err != nil {
+			return fail(env, err)
+		}
+		adopted, err := call(env, api.WorktreeTimeout, func(ctx context.Context, client *apiclient.Client) (api.Worktrees, error) {
+			return client.WorktreeAdopt(ctx, api.WorktreeAdoptParams{Host: *on, Dir: dir, All: *all})
+		})
+		if err != nil {
+			return fail(env, err)
+		}
+		if *asJSON {
+			printJSON(env, adopted.Worktrees)
+			return 0
+		}
+		for _, worktree := range adopted.Worktrees {
+			_, _ = fmt.Fprintf(env.Stdout, "adopted %s/%s at %s\n", worktree.Repo, worktree.Name, worktree.Path)
+		}
 		return 0
 	}
-	for _, worktree := range adopted.Worktrees {
-		_, _ = fmt.Fprintf(env.Stdout, "adopted %s/%s at %s\n", worktree.Repo, worktree.Name, worktree.Path)
-	}
-	return 0
 }
 
-func runWorktreePrune(env Env, args []string) int {
-	set := flags(env, "worktree prune")
+func bindWorktreePrune(set *flag.FlagSet) handler {
 	on := hostFlag(set)
 	gone := set.Bool("gone", false, "remove the worktrees whose line's upstream was deleted")
 	asJSON := set.Bool("json", false, "print what happened as JSON")
-	positional, err := parse(set, args)
-	if err != nil || len(positional) > 1 || !*gone {
-		_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy worktree prune --gone [DIR] [--host HOST] [--json]")
-		return 2
-	}
-	dir, err := oneDirectory(*on, positional)
-	if err != nil {
-		return fail(env, err)
-	}
-	pruned, err := call(env, api.WorktreeTimeout, func(ctx context.Context, client *apiclient.Client) (api.WorktreePruned, error) {
-		return client.WorktreePrune(ctx, api.WorktreePruneParams{Host: *on, Dir: dir})
-	})
-	if err != nil {
-		return fail(env, err)
-	}
-	if *asJSON {
-		printJSON(env, pruned)
+	return func(env Env, args []string) int {
+		positional, err := parse(set, args)
+		if err != nil || len(positional) > 1 || !*gone {
+			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy worktree prune --gone [DIR] [--host HOST] [--json]")
+			return 2
+		}
+		dir, err := oneDirectory(*on, positional)
+		if err != nil {
+			return fail(env, err)
+		}
+		pruned, err := call(env, api.WorktreeTimeout, func(ctx context.Context, client *apiclient.Client) (api.WorktreePruned, error) {
+			return client.WorktreePrune(ctx, api.WorktreePruneParams{Host: *on, Dir: dir})
+		})
+		if err != nil {
+			return fail(env, err)
+		}
+		if *asJSON {
+			printJSON(env, pruned)
+			return 0
+		}
+		for _, path := range pruned.Removed {
+			_, _ = fmt.Fprintln(env.Stdout, "removed "+path)
+		}
+		for _, path := range pruned.Kept {
+			_, _ = fmt.Fprintln(env.Stdout, "kept "+present.Printable(path))
+		}
 		return 0
 	}
-	for _, path := range pruned.Removed {
-		_, _ = fmt.Fprintln(env.Stdout, "removed "+path)
-	}
-	for _, path := range pruned.Kept {
-		_, _ = fmt.Fprintln(env.Stdout, "kept "+present.Printable(path))
-	}
-	return 0
 }
 
 // Diff is a line diff of before and after, "-" for a removed line and "+"

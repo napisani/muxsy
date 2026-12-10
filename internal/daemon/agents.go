@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"syscall"
 	"time"
@@ -37,7 +38,6 @@ func (s *Server) serveAgentEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	peer, _ := r.Context().Value(peerKey{}).([]int)
-	inPane := make(map[mux.PaneID]bool)
 	lines := bufio.NewScanner(io.LimitReader(r.Body, maxAgentReport))
 	changed := false
 	for lines.Scan() {
@@ -45,35 +45,52 @@ func (s *Server) serveAgentEvents(w http.ResponseWriter, r *http.Request) {
 		if json.Unmarshal(lines.Bytes(), &event) != nil || event.V != agents.EventVersion || !s.deps.Agents.Knows(event.Agent) || event.Pane == "" {
 			continue
 		}
-		inside, checked := inPane[event.Pane]
-		if !checked {
-			var why string
-			inside, why = s.runsIn(event.Pane, peer)
-			inPane[event.Pane] = inside
-			if !inside {
-				s.deps.Logger.Warn("agent.refused", "agent", string(event.Agent), "pane", string(event.Pane), "peer", peer, "reason", why)
-			}
-		}
-		if !inside {
-			continue
-		}
-		if outer, ok := s.nestedIn(event); ok {
-			s.deps.Logger.Debug("agent.nested", "agent", string(event.Agent), "pid", event.PID, "in", outer.ID)
-			continue
-		}
-		moved, created := s.deps.Agents.Observe(event)
-		if created {
-			if text, ok := s.screen(event.Pane); ok {
-				s.deps.Agents.Baseline(event.Pane, text)
-			}
-		}
-		changed = changed || moved
+		changed = s.applyAgentReport(r.Context(), event, peer) || changed
 	}
 	if changed {
 		s.Refresh()
 		s.wakeDeliveries()
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) applyAgentReport(ctx context.Context, event agents.Event, peer []int) bool {
+	// Retiring a run waits for any report already admitted from its pane.
+	unlock := s.reports.lock(event.Pane)
+	defer unlock()
+	if inside, why := s.runsIn(event.Pane, peer); !inside {
+		s.deps.Logger.Warn("agent.refused", "agent", string(event.Agent), "pane", string(event.Pane), "peer", peer, "reason", why)
+		return false
+	}
+	if outer, ok := s.nestedIn(event); ok {
+		s.deps.Logger.Debug("agent.nested", "agent", string(event.Agent), "pid", event.PID, "in", outer.ID)
+		return false
+	}
+	moved, created := s.deps.Agents.Observe(event)
+	s.rememberAgent(ctx, event)
+	if created {
+		if text, ok := s.screen(event.Pane); ok {
+			s.deps.Agents.Baseline(event.Pane, text)
+		}
+	}
+	return moved
+}
+
+func (s *Server) rememberAgent(ctx context.Context, event agents.Event) {
+	if s.deps.AgentEntries == nil || event.Session == "" {
+		return
+	}
+	conversation := agents.Conversation{ID: event.Session, Transcript: event.Transcript}
+	if !agents.CanResume(s.deps.AgentPrograms[event.Agent], conversation) {
+		return
+	}
+	dir := event.Dir
+	if !filepath.IsAbs(dir) {
+		dir = ""
+	}
+	if err := s.deps.AgentEntries.Remember(ctx, event.Agent, conversation, dir); err != nil {
+		s.deps.Logger.Warn("daemon.remember_agent", "kind", string(event.Agent), "err", err.Error())
+	}
 }
 
 // peerKey holds, in a request's context, the ancestry of the process on the
@@ -108,6 +125,8 @@ func (s *Server) runsIn(pane mux.PaneID, ancestry []int) (bool, string) {
 		return false, "cannot read the pane's process: " + err.Error()
 	case !slices.Contains(ancestry, root):
 		return false, "the reporting process does not run in the pane"
+	case root <= 0 || !alive(root):
+		return false, "the pane's reporting process exited"
 	}
 	return true, ""
 }

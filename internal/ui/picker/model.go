@@ -23,6 +23,7 @@ import (
 // the core.
 type Model struct {
 	core         *core.Core
+	startup      tea.Cmd
 	keymap       core.Keymap
 	query        string
 	selected     core.EntryKey
@@ -143,6 +144,9 @@ func (m Model) WithStyles(styles theme.Styles) Model {
 // Init looks up the selected Session's metadata, starts the preview's
 // refresh and waits for updates.
 func (m Model) Init() tea.Cmd {
+	if m.startup != nil || m.core.Screen() != core.ScreenSessions || m.core.Mode() == core.ModeCreateForm {
+		return tea.Batch(m.startup, m.awaitUpdate())
+	}
 	cmd := tea.Batch(m.lookupSelected(), m.awaitUpdate())
 	if m.core.PreviewShown() {
 		cmd = tea.Batch(cmd, m.loadPreview(), m.tickPreview())
@@ -437,6 +441,16 @@ func (m Model) handleEvent(event core.Event) (Model, tea.Cmd) {
 			return m, nil
 		}
 		return m, tea.Quit
+	case core.RestartFinished:
+		switch {
+		case msg.Err != nil:
+			m.say(failure("restart the agent", msg.Err), footerError)
+		case len(msg.Result.Warnings) > 0:
+			m.say("Agent resumed with warning: "+strings.Join(msg.Result.Warnings, "; "), footerWarning)
+		default:
+			m.say("Agent restarted and resumed", footerSuccess)
+		}
+		return m, nil
 	case core.ForkFinished:
 		if msg.Err != nil {
 			m.say(failure("fork the agent", msg.Err), footerError)
@@ -514,6 +528,18 @@ func (m Model) updateKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m.openReply()
 	case core.AgentFork:
 		return m.openFork()
+	case core.AgentRestart:
+		entry, ok := m.selectedEntry()
+		if !ok {
+			return m, nil
+		}
+		task, err := m.core.RestartAgent(entry)
+		if err != nil {
+			m.say(failure("restart the agent", err), footerError)
+			return m, nil
+		}
+		m.say("Restarting the agent…", footerProgress)
+		return m, run(task)
 	case core.SessionRestore:
 		// An empty server has no row, and its own host is the one to restore.
 		host := ""

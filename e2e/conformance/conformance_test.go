@@ -192,6 +192,27 @@ func TestARealAgentAnswersAndSettles(t *testing.T) {
 	})
 }
 
+func TestARealAgentRestartsOnItsSavedConversation(t *testing.T) {
+	each(t, every, func(t *testing.T, s *sandbox.Sandbox, program agents.Agent) {
+		id, send := spawn(t, s, program, "Reply with exactly the word pong and nothing else.")
+		if got := wait(t, s, id, send); got != "reached" {
+			t.Fatalf("wait: %q", got)
+		}
+		settles(t, s, id, api.OutcomeOK)
+		before := agent(t, s, id)
+		ctx, cancel := context.WithTimeout(t.Context(), api.RestartTimeout+time.Second)
+		defer cancel()
+		restarted, err := s.Client().RestartAgent(ctx, api.RestartParams{Run: id})
+		if err != nil {
+			t.Fatalf("restart the real %s agent: %v", program.Program().Name, err)
+		}
+		after := agent(t, s, restarted.Run)
+		if after.ID == "" || after.ID == before.ID || after.PID == before.PID || after.Pane != before.Pane || after.Session != before.Session {
+			t.Fatalf("before=%+v after=%+v", before, after)
+		}
+	})
+}
+
 // Only the programs that ask approval are asked.
 func TestARealAgentsDeniedApprovalSettlesItAsAborted(t *testing.T) {
 	each(t, asksApproval, func(t *testing.T, s *sandbox.Sandbox, program agents.Agent) {

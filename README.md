@@ -48,6 +48,7 @@ back before restoring it:
 
 ```bash
 muxsy restore --dry-run
+muxsy restore --layout-only  # rebuild splits and directories with shells only
 muxsy restore
 ```
 
@@ -170,7 +171,8 @@ before pairing. Use loopback for local-only access.
 Run the bundled picker inside your multiplexer:
 
 ```bash
-muxsy pick
+muxsy tui              # session picker
+muxsy tui inbox        # or: automations, create
 ```
 
 - Filter by session name, host, quick-jump tag, or PR number. Preview a
@@ -244,6 +246,9 @@ same browser origin can access the same pairing storage.
 
 ## Get started
 
+Run `muxsy --help` to browse commands, then `muxsy agent --help` or
+`muxsy agent spawn --help` to see options and examples. Help works offline.
+
 1. **Install Muxsy.** Use Nix, or download the source and build it. The
    project does not publish standalone release binaries.
 
@@ -305,7 +310,7 @@ same browser origin can access the same pairing storage.
 
    The first command starts the daemon if needed. To track a coding agent,
    [install its adapter](docs/user-guide.md#agent-state) and run it in a
-   pane. Use `muxsy agent list` to check its state. Run `muxsy pick` in
+   pane. Use `muxsy agent list` to check its state. Run `muxsy tui` in
    your multiplexer to try the terminal picker.
 
 ## Go further

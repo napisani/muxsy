@@ -37,6 +37,8 @@ in `internal/agents/kinds`:
 | `Adapter` | yes | the hooks or extension `muxsy agent adapter <kind>` prints |
 | `Hooks` | optional | turns a command hook's stdin into a report |
 | `ScreenWatcher` | optional | what hooks miss: Claude's interrupted turn or denied action |
+| `Quitter` | optional | native quit keys for a verified idle composer |
+| `Resumer` | optional | arguments to reopen a known conversation |
 | `Launcher` | optional | the command that starts it (init.lua's `agents` setting may replace it) |
 | `MCPServer` | optional | arguments that give one run of it muxsy's MCP server |
 | `Tuner` | optional | the efforts it takes, and the arguments that start it on a model and effort, which `init.lua`'s `agents` and a spawn choose |
@@ -88,8 +90,8 @@ Claude Code and Codex hooks run `muxsy internal agent-event <kind>`, which
 reads the hook's stdin, makes a report with the `Hooks` interface, and posts
 it to `/v1/agent` on the daemon's socket. Pi's extension posts the same JSON
 line itself. A report names the pane (`$TMUX_PANE`, else a Rex terminal's `$REX_BLOCK`), the agent's own session
-id, its pid and the event, with a turn id, tool, transcript path and reply
-when the event carries one.
+id, its pid and the event, with a turn id, tool, working directory,
+transcript path and reply when the event carries them.
 
 `serveAgentEvents` believes a report only when the process that connected
 runs inside the pane it names: it compares the connecting process's ancestry
@@ -98,6 +100,30 @@ This is why Codex's shared hook server, whose environment names the first
 Codex's pane, is refused. A report from an agent nested inside the pane's
 agent, such as Claude Code serving Pi a model, is dropped: the pane's agent is
 the outermost.
+
+## Durable agent entries
+
+An admitted report with a conversation ID from a resumable agent program
+records an entry on the owning host. muxsy assigns one stable ID per
+program and provider conversation ID. A later report can fill in or update
+the transcript reference or absolute working directory without changing
+the ID. A report missing either field does not erase it.
+
+Entries are separate from the tracker's pane-bound run observations, so
+retiring an observation does not delete its entry. They do not contain
+transcripts, environment variables, or a persisted claim that a run is
+live. The migration starts with an empty table; existing agents get entries
+when they next report. Restart uses entries to resume a live agent; clients
+do not list or resume stopped entries yet.
+
+The daemon reserves the pane against delivery, prepares a normal spawn
+with its hooks, then tmux compares the full captured screen, cursor and
+pane-root PID in the same command queue as the program's quit keys. A
+pane-local `remain-on-exit` protects the pane until a replacement launches,
+including after an unresolved quit. An option cleanup failure after launch
+is a warning, not a failed launch. Report admission and retirement serialize
+per pane so a report from the old process cannot join the replacement.
+Success requires the replacement to report the same conversation.
 
 ## The tracker
 
@@ -200,7 +226,8 @@ shares.
    Otherwise the send is `indeterminate` and never typed again. An earlier
    send that may have reached the agent (indeterminate, or left `submitting`
    by a daemon that could not restore it) holds later sends for the same
-   agent. The ledger keeps that send while the agent is tracked, including
+   agent until the agent's start and ended-turn counts have both passed
+   those saved with it. The ledger keeps that send while the agent is tracked, including
    across restart.
 5. A send to an agent that left is `dropped`.
 

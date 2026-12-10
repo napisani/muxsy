@@ -1,0 +1,48 @@
+# Bundled client parity
+
+Compare what the person can accomplish, not the keys they press. Opening a session in a browser navigates that tab; it must not switch somebody else's attached terminal. Host policy applies on either path. `muxsy tui` opens Sessions; `muxsy tui inbox`, `automations` and `create` open those views directly, like the browser's Inbox, Automations and New routes.
+
+The test names below omit `Test`. **P** = [picker PTY tests](../e2e/picker/picker_test.go); **S** = [browser Sessions](../e2e/web/sessions_test.go); **A** = [browser agent and automation workflows](../e2e/web/agents_test.go); **C** = [browser creation](../e2e/web/create_test.go). “Gap” means missing UI test evidence, not missing daemon support.
+
+| Person's task | TUI path and evidence | Browser path and evidence |
+|---|---|---|
+| Find and open a session | Filter → Enter; P `ThePickerSwitchesTheClientToTheChosenSession` | Filter → session link; S `TheFilterNarrowsTheSessionsAndOneOpens` |
+| Open a particular window | Expand session → Enter; P `AWindowRowSwitchesToThatWindow` | Expand session → window link; S `AWindowRowOpensThatWindow` |
+| Change category | `m` → category; P `ASessionMovesToAnotherCategoryAndItsTab` | Session → Category; S same test |
+| Remember sort and category | `s`, category tabs; P `TheSortOrderAndTabAreRememberedForTheNextLaunch` | Sort button, tabs; S same test |
+| See a session alert | Session row; P `ASessionsAlertShowsInThePicker` | Session row; S `ASessionsAlertShowsOnThePage` |
+| Refresh project/PR metadata | `M`; P `RefreshingAndOpeningTheSelectedPullRequest` | More → Refresh; S same test |
+| Open the PR | `o` opens the selected URL via gh; P `RefreshingAndOpeningTheSelectedPullRequest` | Open the pull request link; S same test checks the URL without contacting GitHub |
+| Remove a session | `x`, confirm; P `RemovingASessionKillsIt`, `ARemovalInitLuaRefusesShowsItsReason` | Remove…, confirm; S same two tests |
+| Restore missing sessions | `U` on a host, local if no row; P `PickerRestoresTheLostSession`, `RestoreFromThePickerReportsWhenNothingIsPinned` | Sessions → Restore workspace → host; S `BrowserRestoresTheLostSessionWithoutASessionRow`, `RestoreIsReachableWithoutASessionRow`. Both clients rebuild a session lost in a tmux restart; [restore E2Es](../e2e/restore/restore_test.go) check layout and program fidelity |
+| Create an empty session | `c` or `tui create`, home + name; P `CreatingASessionInTheHomeDirectorySwitchesToIt`, `TUIOpensTheRequestedViewWithoutCreatingASession` | New → home + name; C `CreatingASessionInTheHomeDirectoryOpensIt` |
+| Open a repo | Create → repo; P `CreatingASessionInARepoRootNamesItAfterTheRepo` | New → Where; C same test |
+| Create a worktree | Create → New worktree; P `CreatingASessionInANewWorktreeMakesTheWorktree` | New → New worktree; C same test |
+| Start from a named branch | Create → Branch; P `NewFromBranchSwitchesToASessionInTheExistingCheckout` | New → Start from Branch; C `MobileNewFromABranchMakesAnIndependentWorktree` |
+| Start from a PR | Create → Pull request; P `PickerShowsForkReviewInstructionsBeforeSwitching` | New → Start from Pull request; gap: no browser E2E for a fork PR's checkout instructions |
+| Choose the host to create on | Create → host; [hosts E2E](../e2e/hosts/hosts_test.go) `ThePickerCreatesASessionOnAnotherHostAndSwitchesToIt` | New → Host; gap: browser creation tests use the local host |
+| Start an agent with a prompt | Create → Prompt; P `APromptStartsTheDefaultAgentInTheNewSession` | New → Prompt; C same test. Both forms offer installed agents and their model/effort choices; gap: non-default tuning not proved by these tests |
+| Fork an agent | `F` → fork form; [picker skills E2E](../e2e/picker/skills_test.go) opens the form; gap: doesn't submit the fork | Agent → Fork; C `ForkingAnAgentOpensTheCopy` |
+| Complete a skill name | `/` in New, Reply or Fork; [picker skills E2E](../e2e/picker/skills_test.go) | Prompt suggestions; [browser skills E2Es](../e2e/web/skills_test.go) |
+| See running agent status | Session rows; P `ThePickerShowsItsSessionsAgentsAsTheyWork` | Session rows; A `ThePageShowsItsSessionsAgentsAsTheyWork` |
+| Inspect a pane or last reply | Preview, `t` for text; P `ThePreviewShowsTheTerminalOrTheAgentsReply` | Agent → Terminal / Text; A `TheTerminalAndTextViewsShowTheAgent` |
+| Send a reply | `r`, Enter; P `AReplyFromThePickerReachesTheAgent` | Reply → Send; A `AReplyFromThePageReachesTheAgent` |
+| Answer a question | Interactive answer; P `AQuestionIsAnsweredFromThePicker` | Agent terminal; A `AQuestionIsAnsweredFromTheLiveTerminal` |
+| Answer an approval | Interactive answer; P `ABlockedAgentIsAnsweredFromThePicker` | Agent terminal; A `ABlockedAgentIsAnsweredFromTheLiveTerminal`. Human-only; never automate a decision |
+| Find the agent that needs attention | `I` → agent; P `TheInboxListsWhatNeedsYouAndOpensIt` | Inbox → agent; A same test |
+| Mark a reply seen | Inbox `e`; P `TheInboxListsWhatNeedsYouAndOpensIt` | Inbox → Mark seen; A same test |
+| Pin or unpin | Inbox `p`; P `TheInboxListsWhatNeedsYouAndOpensIt` | Pin / Unpin; A `AnAgentIsPinnedSnoozedAndSettledFromThePage` |
+| Snooze or bring back | Inbox `z`, `H` for hidden rows; P same Inbox test | Snooze / End snooze; A same mark test |
+| Settle or reopen attention | Inbox `d`; P same Inbox test | Settle / Unsettle; A same mark test |
+| Inspect an automation definition | `a` → rule; P `TheAutomationsScreenManagesAutomations` | Automations → rule; A same test |
+| Pause or resume an automation | Space; P same automation test | Pause / Resume; A same test |
+| Run an automation now | `r`; P same automation test | Run now; A same test. Neither bypasses the owning daemon's admission checks |
+| Inspect run history | `t`; P same automation test | Runs; A same test |
+| Remove an automation | `x`, confirm; P same automation test | Remove…, confirm; A same test |
+
+## Deliberate differences
+
+- **Restart a run:** `R` in the owning host's TUI ([restart E2E](../e2e/picker/restart_test.go)). No web RPC authority, button or indirect restart. Open the owning host's TUI to do it.
+- **Quick-jump tags:** a terminal navigation aid, not shared metadata. The browser uses searchable session links; it does not assign tags. Modal key help, leaving a popup, folding panes of the interface and scrolling have client-native controls, not shared daemon actions.
+- **Live terminal:** a browser only streams its own host's panes; peer previews aren't remote terminal grants. Use a paired browser on the owning host for its live terminal.
+- **Changes and annotations:** web-only. [Changes](../e2e/web/changes_test.go) and [annotation](../e2e/web/annotations_test.go) tests exercise diff review and submitting one annotated reply. No terminal diff editor is implied.

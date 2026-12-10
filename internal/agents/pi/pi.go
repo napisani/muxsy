@@ -22,6 +22,8 @@ var extension []byte
 
 func (Program) Command() []string { return []string{"pi"} }
 
+func (Program) QuitKeys() []string { return []string{"C-d"} }
+
 // Resume starts Pi on its session file, else its session id, which --session
 // takes as well.
 func (Program) Resume(command []string, c agents.Conversation) ([]string, bool) {

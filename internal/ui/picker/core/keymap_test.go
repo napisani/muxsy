@@ -8,7 +8,7 @@ import (
 
 // Normal mode's hints, in priority order: the key line's, then the rest of
 // the help.
-const normalHelp = "⏎ switch  / filter  r reply/answer  c new  F fork the agent  tab windows  v preview  t reply/terminal  x remove  o PR  ^u/^d scroll preview  k/j ↑/↓ select  g/G first/last row  n/p l/h →/← ^n/^p ^l/^h next/previous category  w every session's windows  m move to a category  U restore sessions after a restart  R refresh project and PR  s sort  a automations  I inbox  q close  ? keys"
+const normalHelp = "⏎ switch  / filter  r reply/answer  c new  F fork the agent  tab windows  v preview  t reply/terminal  x remove  o PR  ^u/^d scroll preview  k/j ↑/↓ select  g/G first/last row  n/p l/h →/← ^n/^p ^l/^h next/previous category  w every session's windows  m move to a category  U restore sessions after a restart  R restart and resume agent  M refresh project and PR  s sort  a automations  I inbox  q close  ? keys"
 
 const inboxHelp = "⏎ open  r reply/answer  e seen  d settle  z snooze  p pin  H snoozed and settled  I/esc sessions  v preview  t reply/terminal  ^u/^d scroll preview  k/j ↑/↓ select  g/G first/last row  a automations  q close  ? keys"
 
@@ -87,7 +87,7 @@ func TestDefaultKeymapIsTodaysKeys(t *testing.T) {
 		{ModeNormal, "ctrl+d", PreviewScrollDown},
 		{ModeNormal, "s", SortCycle},
 		{ModeNormal, "o", PROpen},
-		{ModeNormal, "R", MetadataRefresh},
+		{ModeNormal, "R", AgentRestart}, {ModeNormal, "M", MetadataRefresh},
 		{ModeNormal, "?", HelpToggle},
 		{ModeNormal, "q", PickerClose},
 		{ModeNormal, "ctrl+c", PickerClose},

@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -69,13 +70,40 @@ func (s *Server) keepLayout() {
 func (s *Server) restoreDeps() restore.Deps {
 	deps := restore.Deps{
 		Backend: s.deps.Backend, Snapshots: s.deps.Layouts, Agents: s.deps.AgentPrograms,
-		Programs: s.deps.RestorePrograms, Settle: s.settleSession, Logger: s.deps.Logger,
+		Resolve: s.restoreConversation, Programs: s.deps.RestorePrograms, Settle: s.settleSession, Logger: s.deps.Logger,
 	}
 	// A nil *spawn.Spawner in the interface would not compare equal to nil.
 	if s.deps.Spawner != nil && s.canLaunch() {
 		deps.Launcher = s.deps.Spawner
 	}
 	return deps
+}
+
+func (s *Server) restoreConversation(ctx context.Context, saved restore.SavedAgent) (agents.Conversation, error) {
+	conversation := agents.Conversation{ID: saved.Conversation, Transcript: saved.Transcript}
+	if conversation.ID == "" {
+		return conversation, agents.ErrNoConversation
+	}
+	if s.deps.Agents != nil {
+		for _, run := range s.deps.Agents.Agents() {
+			if run.Kind == saved.Kind && run.Session == conversation.ID && run.State != agents.Exited && (run.PID == 0 || alive(run.PID)) {
+				return conversation, errors.New("another run is already using this conversation")
+			}
+		}
+	}
+	if s.deps.AgentEntries != nil {
+		entry, found, err := s.deps.AgentEntries.Find(ctx, saved.Kind, conversation.ID)
+		if err != nil {
+			return conversation, err
+		}
+		if found && entry.Conversation.Transcript != "" {
+			if conversation.Transcript != "" && entry.Conversation.Transcript != conversation.Transcript {
+				return conversation, errors.New("the pinned and saved transcripts disagree")
+			}
+			conversation = entry.Conversation
+		}
+	}
+	return conversation, nil
 }
 
 // settleSession gives the session made for a saved one its settings.
@@ -115,7 +143,7 @@ func (s *Server) restoreRun(ctx context.Context, params api.RestoreRunParams) (a
 	defer s.restoring.Unlock()
 	// A restart the next refresh has not seen yet has not pinned its layout.
 	s.keepLayout()
-	report, err := s.restoreDeps().Run(ctx, params.DryRun)
+	report, err := s.restoreDeps().Run(ctx, restore.Options{DryRun: params.DryRun, LayoutOnly: params.LayoutOnly})
 	if err != nil {
 		return api.RestoreReport{}, err
 	}

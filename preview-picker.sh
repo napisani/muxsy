@@ -137,7 +137,7 @@ fi
 if [ -n "$config" ]; then
   printf -v picker_cmd '%s%q ' "$picker_cmd" "MUXSY_CONFIG=$config"
 fi
-printf -v picker_cmd '%s%q pick' "$picker_cmd" "$work/muxsy"
+printf -v picker_cmd '%s%q tui' "$picker_cmd" "$work/muxsy"
 
 if [ "$real" = 1 ]; then
   if ! tmux list-sessions >/dev/null 2>&1; then

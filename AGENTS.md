@@ -20,7 +20,9 @@ The code is the source of truth, and the docs describe it as built:
   change that ships it.
 - A new daemon method, CLI command or MCP tool gets its row in
   `cmd/muxsy/parity_test.go`: the commands and tools that call the method, or
-  why a side leaves it out. CLI commands are listed in `cli.Commands`.
+  why a side leaves it out. Daemon-facing CLI commands are listed in `cli.Commands`.
+  For CLI changes in either `cmd/muxsy` or `internal/ui/cli`, follow
+  [the CLI help contract](internal/ui/cli/AGENTS.md).
 - `CONTEXT.md` when a domain word is added or changes meaning; the README
   for anything a person runs or configures; the MCP server's `Instructions`
   and tool descriptions (`internal/ui/mcp`) for anything an agent calls. Tests hold some of these: `api/doc_test.go`,
@@ -60,6 +62,8 @@ The code is the source of truth, and the docs describe it as built:
   `internal/luavm`, which `init.lua`'s engine shares.
 
 ## Testing
+
+When a TUI task changes, exercise the same outcome in the bundled web UI and update the [client parity checklist](docs/client-parity.md) with both E2Es. Reviewers check actions from empty states as well as populated lists. Record intentional client differences and owner-only operations; never relax daemon policy to match a control.
 
 Test behaviour end to end, on the surface that shows it, against the real
 binary; keep unit tests for pure logic such as parsers, state machines and

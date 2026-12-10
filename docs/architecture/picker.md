@@ -1,6 +1,6 @@
 # The picker
 
-`muxsy pick` is the session picker, a Bubble Tea program dotfiles opens in a
+`muxsy tui [inbox|automations|create]` is the session picker, a Bubble Tea program dotfiles opens in a
 tmux popup (`prefix f`). It is a client of the local daemon like any other
 ([ADR 0002](../adr/0002-clients-require-the-daemon.md)): it lists every host's
 sessions, switches you to one, and creates, removes, previews and messages

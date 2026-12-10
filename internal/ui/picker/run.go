@@ -28,6 +28,7 @@ var ErrUnavailable = errors.New("the muxsy daemon is unavailable")
 
 // Options are what Run needs from outside.
 type Options struct {
+	View string
 	// Connect reaches the local daemon, starting one when none runs.
 	Connect func(context.Context) (*apiclient.Client, error)
 	// Caller is the terminal the picker was opened over.
@@ -55,6 +56,14 @@ func Run(options Options) error {
 	list := feed.mirror.List()
 	c := core.New(core.Deps{Daemon: daemonAPI{client: client, caller: options.Caller}, GitHub: options.GitHub, Logger: options.Logger}, list, preferences)
 	model := New(c)
+	switch options.View {
+	case "inbox":
+		model, model.startup = model.openInbox()
+	case "automations":
+		model, model.startup = model.openAutomations()
+	case "create":
+		model, model.startup = model.openCreateForm()
+	}
 	if len(list.Warnings) > 0 {
 		model = model.WithWarning(strings.Join(list.Warnings, "; "))
 	}
@@ -133,6 +142,10 @@ func (d daemonAPI) Spawn(ctx context.Context, params api.SpawnParams) (api.Spawn
 
 func (d daemonAPI) Fork(ctx context.Context, params api.ForkParams) (api.Spawned, error) {
 	return d.client.Fork(ctx, params)
+}
+
+func (d daemonAPI) RestartAgent(ctx context.Context, params api.RestartParams) (api.Restarted, error) {
+	return d.client.RestartAgent(ctx, params)
 }
 
 func (d daemonAPI) Agents(ctx context.Context, on string) (api.AgentKinds, error) {

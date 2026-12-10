@@ -119,22 +119,9 @@ func saves(t *testing.T, s *sandbox.Sandbox, why string, ok func(snap) bool) sna
 	return latest
 }
 
-func restartTmux(t *testing.T, s *sandbox.Sandbox) {
-	t.Helper()
-	s.Tmux("kill-server")
-	// tmux can acknowledge kill-server before its listener stops accepting clients.
-	s.Eventually(5*time.Second, func() (bool, string) {
-		out, err := s.Command("tmux", "new-session", "-d", "-s", "fresh", "-x", "120", "-y", "40").CombinedOutput()
-		if err != nil && !strings.Contains(string(out), "server exited unexpectedly") {
-			t.Fatalf("start the new tmux server: %v\n%s", err, out)
-		}
-		return err == nil, string(out)
-	})
-}
-
 func restart(t *testing.T, s *sandbox.Sandbox) snap {
 	t.Helper()
-	restartTmux(t, s)
+	s.RestartTmux()
 	var pinned snap
 	s.Eventually(30*time.Second, func() (bool, string) {
 		var found bool
@@ -195,6 +182,18 @@ func TestSessionsWindowsSplitsAndDirectoriesComeBackAfterARestart(t *testing.T) 
 	if !strings.Contains(dry, "would restore: web") || s.Tmux("list-sessions", "-F", "#{session_name}") != "fresh" {
 		t.Fatalf("a dry run:\n%s", dry)
 	}
+	layoutPlan := muxsy(t, s, "restore", "--layout-only", "--dry-run")
+	if !strings.Contains(layoutPlan, "would restore: web") || strings.Contains(layoutPlan, "sleep") || s.Tmux("list-sessions", "-F", "#{session_name}") != "fresh" {
+		t.Fatalf("layout-only preview: %s", layoutPlan)
+	}
+	shells := muxsy(t, s, "restore", "--layout-only")
+	if !strings.Contains(shells, "restored: web") || strings.Contains(shells, "started") || s.Tmux("display-message", "-p", "-t", "web:code.0", "#{pane_current_path}") != code || s.Tmux("display-message", "-p", "-t", "web:code.1", "#{pane_current_path}") != logs {
+		t.Fatalf("layout-only restore: %s", shells)
+	}
+	if cmd := s.Tmux("display-message", "-p", "-t", "web:code.0", "#{pane_current_command}"); cmd == "sleep" {
+		t.Fatal("layout-only relaunched sleep")
+	}
+	s.Tmux("kill-session", "-t", "=web")
 	report := muxsy(t, s, "restore")
 	if !strings.Contains(report, "restored: web") || !strings.Contains(report, "started sleep in web") {
 		t.Fatalf("restore said:\n%s", report)
@@ -417,7 +416,7 @@ func TestRestoringRightAfterARestartDoesNotWaitForTheDaemonsNextLook(t *testing.
 		_, named := session(layout, "keep")
 		return found && named, "waiting for the layout to be saved"
 	})
-	restartTmux(t, s)
+	s.RestartTmux()
 	if report := muxsy(t, s, "restore"); !strings.Contains(report, "restored: keep") {
 		t.Fatalf("restore said:\n%s", report)
 	}

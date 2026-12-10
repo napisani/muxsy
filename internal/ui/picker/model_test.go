@@ -217,11 +217,11 @@ func TestMetadataWarningDoesNotReplaceRemovalProgress(t *testing.T) {
 	}
 }
 
-func TestCtrlRForcesMetadataRefreshAndClearsAbsentPR(t *testing.T) {
+func TestMForcesMetadataRefreshAndClearsAbsentPR(t *testing.T) {
 	actions := &fakeActions{LookupResult: api.Metadata{Project: "loancrate"}}
 	model := newModel([]Row{{Host: api.LocalHost, ID: "$1", Name: "feature", Metadata: api.Metadata{Project: "loancrate", PullRequest: api.PullRequest{Found: true, Number: 42, Title: "Old PR"}}}}, actions)
 	model.core.Apply(core.EnrichFinished{Ref: local("$1"), Result: api.SessionEnrichResult{Lookups: []api.Lookup{{Name: coretest.LookupName, State: api.LookupPresent}}}})
-	updated, refresh := model.Update(key("R"))
+	updated, refresh := model.Update(key("M"))
 	model = asModel(t, updated)
 	if refresh == nil || model.footer != "Refreshing project and PR…" {
 		t.Fatalf("footer=%q cmd=%v", model.footer, refresh)

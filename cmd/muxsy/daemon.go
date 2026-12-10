@@ -268,6 +268,7 @@ func newServer(ctx context.Context, runner command.Runner, configPath string, db
 		Pairings:        auth.New(db.Pairings(), time.Now),
 		Agents:          tracked,
 		AgentStore:      db.Agents(),
+		AgentEntries:    db.AgentEntries(),
 		AutomationStore: automationStore,
 		UIStore:         db.UISettings(),
 		UIConfig:        live,
