@@ -18,11 +18,16 @@ export type Drafts = {
 };
 export const DraftContext = createContext<Drafts | null>(null);
 
-export function useAnnotationDraft(address: string) {
+export function useAnnotationDrafts() {
   const context = use(DraftContext);
   if (!context) {
     throw new Error("The annotation draft needs AnnotationDrafts.");
   }
+  return context;
+}
+
+export function useAnnotationDraft(address: string) {
+  const context = useAnnotationDrafts();
   const { setJump } = context;
   const clearJump = useCallback(() => setJump(undefined), [setJump]);
   return {

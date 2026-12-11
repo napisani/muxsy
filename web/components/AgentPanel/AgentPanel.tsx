@@ -4,7 +4,7 @@ import { useAgentScreen } from "../../hooks/useAgentScreen.ts";
 import { useDaemon } from "../../hooks/useDaemon.ts";
 import { useNow } from "../../hooks/useNow.ts";
 import { hostCapabilities } from "../../model/capabilities.ts";
-import { ago, asking, hostOf, stateText } from "../../model/present.ts";
+import { AgentState, ago, asking, hostOf, stateText } from "../../model/present.ts";
 import { AnnotationWorkspace } from "../Annotations/AnnotationWorkspace.tsx";
 import { Icon } from "../Icon/Icon.tsx";
 import { Marks } from "../Marks/Marks.tsx";
@@ -17,9 +17,6 @@ import { LastReply } from "./LastReply.tsx";
 import { Reply } from "./Reply.tsx";
 import { useAgentView, type AgentViewSurface } from "./useAgentView.ts";
 import { useLastReply } from "./useLastReply.ts";
-
-// The last nonblank lines hold the waiting question and its choices.
-const QUESTION_LINES = 14;
 
 export type Next = { href: string; name: string; kind: string };
 
@@ -108,22 +105,27 @@ function TextView({ agent, address, waiting, screen, policy }: {
   policy: ReturnType<typeof hostCapabilities>;
 }) {
   const reply = useLastReply(address, true);
-  const canAnnotate = policy?.agent_send !== false;
+  const exited = agent.state === AgentState.exited;
+  const canAnnotate = !exited && policy?.agent_send !== false;
   const canReply = waiting ? policy?.agent_answer !== false : canAnnotate;
   const hash = screen.state === "ready" ? screen.data.hash : undefined;
-  const question = waiting && screen.state === "ready"
-    ? screen.data.lines.map((line) => line.map((segment) => segment.text).join("")).filter((line) => line.trim()).slice(-QUESTION_LINES).join("\n")
+  const waitingPane = waiting && screen.state === "ready"
+    ? screen.data.lines.map((line) => line.map((segment) => segment.text).join("")).join("\n")
     : undefined;
+  let unavailable = waiting ? "Answering is disabled on this host." : "Messaging is disabled on this host.";
+  if (exited) {
+    unavailable = "This agent exited and cannot receive new messages.";
+  }
   const composer = canReply
     ? <Reply key={String(waiting)} address={address} kind={agent.kind} waiting={waiting} hash={hash} />
-    : <p className={styles.note}>{waiting ? "Answering is disabled on this host." : "Messaging is disabled on this host."}</p>;
+    : <p className={styles.note}>{unavailable}</p>;
   return (
     <AnnotationWorkspace address={address} composer={composer}>
       <LastReply
         address={canAnnotate ? address : undefined}
         text={reply.state === "ready" ? reply.data : ""}
         empty={<ReplyNote state={reply.state} agent={agent} />}
-        question={question}
+        waitingPane={waitingPane}
       />
     </AnnotationWorkspace>
   );

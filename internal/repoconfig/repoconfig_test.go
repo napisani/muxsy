@@ -129,6 +129,23 @@ func TestLoadReadsOnlyATrustedFile(t *testing.T) {
 	}
 }
 
+func TestTrustDoesNotFollowACopyToAnotherRoot(t *testing.T) {
+	first, second := t.TempDir(), t.TempDir()
+	content := []byte(`return { worktree = { base = "review" } }`)
+	for _, root := range []string{first, second} {
+		if err := os.WriteFile(filepath.Join(root, FileName), content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	trusted := func(path string) (string, bool) { return Hash(content), path == filepath.Join(first, FileName) }
+	if one := Load(first, trusted); one.Kind != Trusted {
+		t.Fatalf("approved checkout: %+v", one)
+	}
+	if copy := Load(second, trusted); copy.Kind != Untrusted || copy.Config != nil {
+		t.Fatalf("copied config acquired trust: %+v", copy)
+	}
+}
+
 func TestLayoutMistakesAreNamed(t *testing.T) {
 	decode := hook.Decode(func(l layout.Layout) (layout.Layout, error) { return l, nil })
 	for source, want := range map[string]error{

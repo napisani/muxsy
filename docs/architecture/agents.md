@@ -133,7 +133,10 @@ Success requires the replacement to report the same conversation.
   agent session id in a pane replaces the agent there with a new id (`a7`).
 - **`Reserve` and `Spawned`** give an agent muxsy starts its id before it
   reports, through `MUXSY_AGENT` in its environment. Its first report joins
-  that record.
+  that record. Adapters include the launch ID when available. Once a newer
+  managed launch owns the pane, a report tagged with an older launch does not
+  update the tracker, remember a conversation, answer a wait or emit an event.
+  An unmanaged or legacy report has no such ID; a different PID alone is not proof.
 - **`Reconcile`**, on every refresh, forgets agents whose pane is gone, exits
   those whose process is, and lets a `ScreenWatcher` read the screen. The
   checks run without the tracker's lock, so a slow capture holds up no report.

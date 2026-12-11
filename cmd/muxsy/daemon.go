@@ -278,6 +278,7 @@ func newServer(ctx context.Context, runner command.Runner, configPath string, db
 		Windows:         daemon.NewWindows(backend, self, windowCommand(configuredHosts, logger)),
 		CheckoutState:   local.CheckoutState,
 		CheckoutChanges: git.WorktreeChanges,
+		CheckoutRoot:    git.WorktreeRoot,
 		Enrichers:       enrichers,
 		Deliverer:       deliverer,
 		Audit:           db.AuditLog(),

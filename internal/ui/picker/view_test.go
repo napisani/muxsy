@@ -495,12 +495,12 @@ func TestInjectedStylesReachEveryRenderedRole(t *testing.T) {
 	}
 }
 
-func TestViewDefaultsToCatppuccinMocha(t *testing.T) {
+func TestViewDefaultsToKanagawaDragon(t *testing.T) {
 	row, agent := withAgent(Row{Host: api.LocalHost, ID: "$1", Name: "alpha"}, "%1", api.AgentSettled, api.OutcomeOK)
 	unset := newModelWithAgents([]Row{row}, []api.Agent{agent}, &fakeActions{})
-	explicit := newModelWithAgents([]Row{row}, []api.Agent{agent}, &fakeActions{}).WithStyles(theme.CatppuccinMocha().Styles())
+	explicit := newModelWithAgents([]Row{row}, []api.Agent{agent}, &fakeActions{}).WithStyles(theme.KanagawaDragon().Styles())
 	unset.width, explicit.width = 80, 80
 	if got, want := unset.View().Content, explicit.View().Content; got != want {
-		t.Fatalf("default view differs from Catppuccin Mocha:\n%q\n%q", got, want)
+		t.Fatalf("default view differs from Kanagawa Dragon:\n%q\n%q", got, want)
 	}
 }

@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -38,35 +39,70 @@ func NewTracker(programs Programs, saved map[string]Agent, next uint64, now func
 	return tracker
 }
 
+type Observation uint8
+
+const (
+	ReportIgnored Observation = iota
+	ReportUnchanged
+	ReportChanged
+	ReportCreated
+)
+
 // Observe applies event to the agent it is from, making that agent when it
 // is new to its pane, and reports whether anything visible changed and
 // whether the agent is new. A report from a program muxsy does not know
 // changes nothing.
-func (t *Tracker) Observe(event Event) (changed, created bool) {
+func (t *Tracker) Observe(event Event) Observation {
 	program, ok := t.programs[event.Agent]
 	if !ok {
-		return false, false
+		return ReportIgnored
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if event.Run != "" {
+		n, err := strconv.ParseUint(strings.TrimPrefix(event.Run, "a"), 10, 64)
+		if err != nil || n == 0 || n > t.next || event.Run != "a"+strconv.FormatUint(n, 10) {
+			event.Run = ""
+		}
+	}
 	agent := t.onPane(event.Pane)
+	// Launch IDs increase on this daemon. A newer launch may report before Spawned;
+	// an older one cannot take the pane back, even when both resume the same session.
+	if agent != nil && event.Run != "" {
+		owner := agent.Launch
+		if owner == "" && (agent.Kind != event.Agent || agent.Session != event.Session) {
+			owner = agent.ID
+		}
+		if owner != "" && compareIDs(event.Run, owner) < 0 {
+			return ReportIgnored
+		}
+	}
+	created := false
 	if agent != nil && agent.Session == "" && agent.Kind == event.Agent {
 		// An agent muxsy started has its id before its first report.
 		agent.Session = event.Session
 	}
-	if agent == nil || agent.Kind != event.Agent || agent.Session != event.Session {
+	newLaunch := agent != nil && agent.Launch != "" && event.Run != "" && agent.Launch != event.Run
+	if agent == nil || agent.Kind != event.Agent || agent.Session != event.Session || newLaunch {
 		if agent != nil {
 			delete(t.agents, agent.ID)
 		}
 		t.next++
-		agent = &Agent{ID: "a" + strconv.FormatUint(t.next, 10), Kind: event.Agent, Session: event.Session, Pane: event.Pane, Since: t.now()}
+		agent = &Agent{ID: "a" + strconv.FormatUint(t.next, 10), Launch: event.Run, Kind: event.Agent, Session: event.Session, Pane: event.Pane, Since: t.now()}
 		t.agents[agent.ID] = agent
 		created = true
 	}
-	changed = agent.Apply(program, event, t.now()) || created
+	changed := agent.Apply(program, event, t.now())
 	agent.reportVersion++
 	t.version++
-	return changed, created
+	switch {
+	case created:
+		return ReportCreated
+	case changed:
+		return ReportChanged
+	default:
+		return ReportUnchanged
+	}
 }
 
 // Reserve mints the id an agent about to be started will have, so it can be
@@ -98,19 +134,19 @@ func (t *Tracker) Spawned(id string, kind Kind, pane mux.PaneID) {
 		delete(t.agents, agent.ID)
 		// The agent starts before this call, so its first report may have
 		// made a record already; it keeps what it learned, under this id.
-		if agent.Kind == kind {
+		if agent.Kind == kind && (agent.Launch == "" || agent.Launch == id) {
 			// The same agent under its reserved id: what was heard of it moves too.
 			if before, ok := t.heard[agent.ID]; ok {
 				delete(t.heard, agent.ID)
 				t.heard[id] = before
 			}
-			agent.ID = id
+			agent.ID, agent.Launch = id, id
 			t.agents[id] = agent
 			t.version++
 			return
 		}
 	}
-	t.agents[id] = &Agent{ID: id, Kind: kind, Pane: pane, State: Unknown, Source: Started, Since: t.now()}
+	t.agents[id] = &Agent{ID: id, Launch: id, Kind: kind, Pane: pane, State: Unknown, Source: Started, Since: t.now()}
 	t.version++
 }
 
@@ -136,9 +172,9 @@ func (t *Tracker) Agents() []Agent {
 }
 
 func compareIDs(a, b string) int {
-	left, _ := strconv.Atoi(strings.TrimPrefix(a, "a"))
-	right, _ := strconv.Atoi(strings.TrimPrefix(b, "a"))
-	return left - right
+	left, _ := strconv.ParseUint(strings.TrimPrefix(a, "a"), 10, 64)
+	right, _ := strconv.ParseUint(strings.TrimPrefix(b, "a"), 10, 64)
+	return cmp.Compare(left, right)
 }
 
 // OnPane is the agent in pane, if one is known.

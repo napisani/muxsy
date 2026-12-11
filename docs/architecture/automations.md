@@ -54,6 +54,10 @@ refused the same way wherever it was written:
 - `missed` (`skip` or `once`), `cap` (runs per hour, 20) and `timeout` (1 s to
   10 min, 60 s by default).
 
+On a running host a daily clock that does not exist on a spring-forward day
+is skipped. When the clock repeats in autumn the automation runs once, at the
+occurrence Go resolves. Neither rule changes elapsed intervals or downtime policy.
+
 A runtime program is Lua source, the body of `function(occ, muxsy)`.
 `program.Check` compiles it when it is added, and a syntax error is refused
 with its line. Names are one namespace per host: a runtime add with a taken
@@ -66,7 +70,8 @@ automation as shadowed, keeping its own pause for when the shadow lifts.
 runtime definitions, and per automation (keyed `config/<name>` or
 `runtime/<name>`) its next due time, pause, failure count, the run in
 progress, the sends of its latest acting run, its acting times in the last
-hour, and its last 20 runs. Changes are written through the `Book` before the
+hour, and up to 20 runs. A run in progress keeps its slot until it finishes,
+even when newer occurrences keep getting skipped. Changes are written through the `Book` before the
 call returns. The one exception is a paused schedule moving to its next time
 with nothing due, which is kept in memory until the next write.
 

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 
+	"charm.land/glamour/v2/ansi"
 	"charm.land/lipgloss/v2"
 )
 
@@ -93,6 +94,7 @@ type Styles struct {
 	Host        Ramp
 	Stack       Ramp
 	PullRequest PullRequestStyles
+	Markdown    ansi.StyleConfig
 }
 
 // Styles derives the view's styles from the Palette.
@@ -105,7 +107,7 @@ func (t Theme) Styles() Styles {
 		Header:   foreground(palette.Header).Bold(true),
 		Filter:   foreground(palette.Filter),
 		Heading:  foreground(palette.Heading),
-		Selected: lipgloss.NewStyle().Background(lipgloss.Color(palette.Selected)).Bold(true),
+		Selected: foreground(palette.Text).Background(lipgloss.Color(palette.Selected)).Bold(true),
 		Footer:   foreground(palette.Footer),
 		Text:     foreground(palette.Text),
 		Key:      foreground(palette.Key).Bold(true),
@@ -116,6 +118,7 @@ func (t Theme) Styles() Styles {
 		Project:  newRamp(palette.Projects),
 		Host:     newRamp(palette.Hosts),
 		Stack:    newRamp(palette.Stacks),
+		Markdown: t.markdownStyle(),
 		PullRequest: PullRequestStyles{
 			Open:   foreground(palette.PullRequestOpen),
 			Draft:  foreground(palette.PullRequestDraft),
@@ -168,7 +171,7 @@ func (t Theme) Validate() error {
 
 const catppuccinMochaName = "catppuccin-mocha"
 
-// CatppuccinMocha is the default theme.
+// CatppuccinMocha is the cooler, higher-saturation alternative to Dragon.
 func CatppuccinMocha() Theme {
 	return Theme{Name: catppuccinMochaName, Palette: Palette{
 		Header: "#89b4fa",
@@ -202,8 +205,12 @@ func CatppuccinMocha() Theme {
 
 // Builtin finds a built-in theme by name.
 func Builtin(name string) (Theme, bool) {
-	if name == catppuccinMochaName {
+	switch name {
+	case kanagawaDragonName:
+		return KanagawaDragon(), true
+	case catppuccinMochaName:
 		return CatppuccinMocha(), true
+	default:
+		return Theme{}, false
 	}
-	return Theme{}, false
 }

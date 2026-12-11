@@ -8,9 +8,9 @@ import (
 
 // Normal mode's hints, in priority order: the key line's, then the rest of
 // the help.
-const normalHelp = "⏎ switch  / filter  r reply/answer  c new  F fork the agent  tab windows  v preview  t reply/terminal  x remove  o PR  ^u/^d scroll preview  k/j ↑/↓ select  g/G first/last row  n/p l/h →/← ^n/^p ^l/^h next/previous category  w every session's windows  m move to a category  U restore sessions after a restart  R restart and resume agent  M refresh project and PR  s sort  a automations  I inbox  q close  ? keys"
+const normalHelp = "⏎ switch  / filter  r reply/answer  c new  C changes  F fork the agent  tab windows  v preview  t reply/terminal  x remove  o PR  ^u/^d scroll preview  k/j ↑/↓ select  g/G first/last row  n/p l/h →/← ^n/^p ^l/^h next/previous category  w every session's windows  m move to a category  U restore sessions after a restart  R restart and resume agent  M refresh project and PR  s sort  a automations  I inbox  q close  ? keys"
 
-const inboxHelp = "⏎ open  r reply/answer  e seen  d settle  z snooze  p pin  H snoozed and settled  I/esc sessions  v preview  t reply/terminal  ^u/^d scroll preview  k/j ↑/↓ select  g/G first/last row  a automations  q close  ? keys"
+const inboxHelp = "S switch  r reply/answer  e seen  C changes  d settle  z snooze  p pin  H snoozed and settled  I/esc sessions  v preview  t reply/terminal  ^u/^d scroll preview  k/j ↑/↓ select  g/G first/last row  a automations  q close  ? keys"
 
 const automationsHelp = "␣ pause/resume  r run now  t definition/runs  x remove  / filter  a sessions  v details  ^u/^d scroll details  k/j ↑/↓ select  g/G first/last row  q close  ? keys"
 
@@ -74,6 +74,7 @@ func TestDefaultKeymapIsTodaysKeys(t *testing.T) {
 		{ModeNormal, "/", FilterFocus},
 		{ModeNormal, "enter", SessionSwitch},
 		{ModeNormal, "c", SessionCreate},
+		{ModeNormal, "C", SessionChanges},
 		{ModeNormal, "r", AgentReply},
 		{ModeNormal, "F", AgentFork},
 		{ModeNormal, "x", SessionRemove},
@@ -92,6 +93,8 @@ func TestDefaultKeymapIsTodaysKeys(t *testing.T) {
 		{ModeNormal, "q", PickerClose},
 		{ModeNormal, "ctrl+c", PickerClose},
 		{ModeNormal, "a", ScreenSwitch},
+		{ModeInbox, "S", SessionSwitch},
+		{ModeInbox, "C", SessionChanges},
 		{ModeAutomations, "a", ScreenSwitch},
 		{ModeAutomations, "space", AutomationPause},
 		{ModeAutomations, "r", AutomationRun},
@@ -142,6 +145,9 @@ func TestDefaultKeymapIsTodaysKeys(t *testing.T) {
 	}
 	if action, ok := keymap.Lookup(ModeNormal, "esc"); ok {
 		t.Errorf("normal esc is bound to %q", action)
+	}
+	if action, ok := keymap.Lookup(ModeInbox, "enter"); ok {
+		t.Errorf("inbox Enter is bound to %q", action)
 	}
 }
 
@@ -227,7 +233,7 @@ func TestAReboundInboxKeyDrivesItsHint(t *testing.T) {
 	keymap := DefaultKeymap()
 	keymap[ModeInbox] = []Binding{{"y", InboxSeen}, {"enter", SessionSwitch}}
 	got := hintLine(keymap, ModeInbox)
-	if !strings.Contains(got, "y seen") || strings.Contains(got, "e seen") || !strings.Contains(got, "⏎ open") {
+	if !strings.Contains(got, "y seen") || strings.Contains(got, "e seen") || !strings.Contains(got, "⏎ switch") {
 		t.Fatalf("hints %q", got)
 	}
 	if action, ok := keymap.Lookup(ModeInbox, "e"); ok {

@@ -20,7 +20,7 @@ func (c *Core) Enrich(session api.Session, force bool) Task {
 func (c *Core) enrich(session api.Session, force bool) EnrichFinished {
 	ctx, cancel := context.WithTimeout(context.Background(), enrichTimeout)
 	defer cancel()
-	finished := EnrichFinished{Ref: session.Ref(), Forced: force}
+	finished := EnrichFinished{Ref: session.Ref(), shortID: session.ShortID, Forced: force}
 	finished.Result, finished.CallErr = c.deps.Daemon.Enrich(ctx, session, force)
 	for _, lookup := range finished.Result.Lookups {
 		c.deps.Logger.Info("enrich", "ref", finished.Ref.String(), "lookup", lookup.Name, "state", string(lookup.State), "forced", force, "err", lookup.Error)
@@ -35,6 +35,7 @@ func (c *Core) enrich(session api.Session, force bool) EnrichFinished {
 // over the lazy lookup. CallErr is a daemon that could not be asked.
 type EnrichFinished struct {
 	Ref     api.SessionRef
+	shortID string
 	Forced  bool
 	Result  api.SessionEnrichResult
 	CallErr error
@@ -60,7 +61,8 @@ func (EnrichFinished) event() {}
 
 // lookup is what the lookups found for one Session this launch.
 type lookup struct {
-	states map[string]api.LookupState
+	shortID string
+	states  map[string]api.LookupState
 	// found are the lookups that have found something this launch.
 	found map[string]bool
 	// metadata is the Session's Metadata after the last lookup that found
@@ -85,10 +87,20 @@ func (c *Core) Enriched(ref api.SessionRef) bool { return c.lookups[ref] != nil 
 // recordLookups stores each lookup's state and writes what they found into
 // the Session's row. A lookup that found nothing this time keeps its earlier
 // answer, marked stale.
-func (c *Core) recordLookups(finished EnrichFinished) {
+func (c *Core) recordLookups(finished EnrichFinished) bool {
+	for i := range c.rows {
+		if c.rows[i].Ref() == finished.Ref && c.rows[i].ShortID == finished.shortID {
+			c.recordRowLookups(&c.rows[i], finished)
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Core) recordRowLookups(row *api.Session, finished EnrichFinished) {
 	stored := c.lookups[finished.Ref]
 	if stored == nil {
-		stored = &lookup{states: make(map[string]api.LookupState), found: make(map[string]bool)}
+		stored = &lookup{shortID: finished.shortID, states: make(map[string]api.LookupState), found: make(map[string]bool)}
 		c.lookups[finished.Ref] = stored
 	}
 	applied := false
@@ -108,18 +120,22 @@ func (c *Core) recordLookups(finished EnrichFinished) {
 		metadata := finished.Result.Metadata
 		stored.metadata = &metadata
 	}
-	for index := range c.rows {
-		if c.rows[index].Ref() == finished.Ref {
-			c.applyLookups(&c.rows[index])
-			c.inboxRows = nil
-		}
-	}
+	c.applyLookups(row)
+	c.inboxRows = nil
 }
 
 // applyLookups writes what this launch's lookups found for the row's Session
 // into it.
 func (c *Core) applyLookups(row *api.Session) {
-	if found := c.lookups[row.Ref()]; found != nil && found.metadata != nil {
+	found := c.lookups[row.Ref()]
+	if found == nil {
+		return
+	}
+	if found.shortID != row.ShortID {
+		delete(c.lookups, row.Ref())
+		return
+	}
+	if found.metadata != nil {
 		row.Metadata = *found.metadata
 	}
 }

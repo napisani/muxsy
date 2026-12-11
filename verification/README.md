@@ -13,6 +13,18 @@ its named invariant, and so must a known finding until the code fixes it.
 The `muxsy-verify` project skill says which area covers which code, and how
 to triage and update a check. Each model folder's README keeps its history.
 
+## Mutation tests
+
+Run `make test-mutations` from `pub/muxsy`. It discovers Python
+`unittest` cases under `verification/mutations/` and reports each fault
+separately. These checks are opt-in; they do not run during a normal build.
+
+To cover another fault, add a `test_*` method or a `test_*.py` module in
+that directory. Run the focused regression test on unchanged code, change
+one decision in a scratch copy, and check for the specific assertion that
+should fail. Rerun the unchanged code afterward. A build error or timeout
+does not show that the test detected the fault.
+
 ## Findings
 
 Fixed, each with a regression test:
@@ -53,10 +65,10 @@ Open, each a `finding` case:
   the duplicate); a reboot between reading the boot id and the topology (the
   settle time keeps that capture from being saved).
 - **Not modeled yet:** a late report from an agent the pane has since
-  replaced (it makes a new record for the old session); agent events merging
+  replaced (managed launch IDs have a daemon guard); agent events merging
   two quick turn ends into one `agent.settled` (allowed by "at most once");
   the relay's resume across a peer restart; a viewer switching between
-  parking and the kill; terminal streams' window sizing; init.lua's reload
+  parking and the kill; init.lua's reload
   keeping the last good config.
 - **Out of reach of these tools:** confirming which Send started a turn
   without a receiver-side Send id; SQLite durability; tmux's own escaping

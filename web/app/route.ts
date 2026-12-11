@@ -21,8 +21,13 @@ export type Route = { view: View; selected?: string; window?: string; fromAgent?
 // Each part is one segment of the fragment, encoded whole, so an address
 // that holds a slash stays one part.
 export function routeOf(hash: string): Route {
-  const [view, selected, window, fromAgent] = hash.replace(/^#\/?/, "").split("/").map((part) => decodeURIComponent(part));
-  return { view: viewOf(view), selected: selected || undefined, window: window || undefined, fromAgent: fromAgent || undefined };
+  const parts = hash.replace(/^#\/?/, "").split("/");
+  try {
+    const [view, selected, window, fromAgent] = parts.map(decodeURIComponent);
+    return { view: viewOf(view), selected: selected || undefined, window: window || undefined, fromAgent: fromAgent || undefined };
+  } catch {
+    return { view: viewOf(parts[0]) };
+  }
 }
 
 export function href(view: View, selected?: string, window?: string, fromAgent?: string): string {

@@ -58,7 +58,7 @@ func testWaiter(sends sendsByID, agentList agentsByID, waits store.Waits, clock 
 func timeout(n float64) *float64 { return &n }
 
 func TestANewWaitAnswersWithItsIDAndTimesOutAtItsDeadline(t *testing.T) {
-	clock := time.Now()
+	clock := time.UnixMilli(1_800_000_000_000)
 	sends := sendsByID{"m1": {ID: "m1", Agent: "a1", State: delivery.Held, Reason: "a draft is in the composer"}}
 	w := testWaiter(sends, agentsByID{"a1": {ID: "a1", State: agents.Working}}, sqlitetest.Open(t).Waits(), &clock)
 	ctx := context.Background()
@@ -66,7 +66,11 @@ func TestANewWaitAnswersWithItsIDAndTimesOutAtItsDeadline(t *testing.T) {
 	if err != nil || first.Result != api.WaitPending || first.WaitID == "" || first.State != "held" {
 		t.Fatalf("first=%+v err=%v", first, err)
 	}
-	clock = clock.Add(61 * time.Second)
+	clock = clock.Add(60*time.Second - time.Nanosecond)
+	if early, err := w.wait(ctx, api.WaitParams{WaitID: first.WaitID}); err != nil || early.Result != api.WaitPending {
+		t.Fatalf("just before the deadline: %+v err=%v", early, err)
+	}
+	clock = clock.Add(time.Nanosecond)
 	late, err := w.wait(ctx, api.WaitParams{WaitID: first.WaitID})
 	if err != nil || late.Result != api.WaitTimedOut || late.WaitID != first.WaitID {
 		t.Fatalf("past its deadline: %+v err=%v", late, err)

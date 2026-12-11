@@ -6,6 +6,7 @@
   {"name": "settle", "key": "settle", "attention": {"status": "unread", "returned_at": "2026-11-29T09:00:00Z"}, "want": "settle"},
   {"name": "settle again", "key": "settle", "attention": {"status": "settled", "returned_at": "2026-11-29T09:00:00Z", "settled_at": "2026-11-29T09:01:00Z"}, "want": "unsettle"},
   {"name": "settle after the agent changed", "key": "settle", "attention": {"status": "unread", "returned_at": "2026-11-29T09:00:00Z", "settled_at": "2026-11-29T08:59:00Z"}, "want": "settle"},
+  {"name": "a newer turn within the same millisecond", "key": "settle", "attention": {"status": "unread", "returned_at": "2026-11-29T09:00:00.000002Z", "settled_at": "2026-11-29T09:00:00.000001Z"}, "want": "settle"},
   {"name": "snooze", "key": "snooze", "attention": {"status": "unread", "returned_at": "2026-11-29T09:00:00Z"}, "want": "snooze"},
   {"name": "snooze again", "key": "snooze", "attention": {"status": "snoozed", "returned_at": "2026-11-29T09:00:00Z", "snoozed_until": "2999-01-01T00:00:00Z"}, "want": "unsnooze"},
   {"name": "snooze that has ended", "key": "snooze", "attention": {"status": "unread", "returned_at": "2026-11-29T09:00:00Z", "snoozed_until": "2026-11-29T09:00:00Z"}, "want": "snooze"},

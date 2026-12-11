@@ -13,6 +13,11 @@ stderr 'unknown setting "colour"'
 ! exec muxsy session set nowhere alert x
 stderr 'nowhere'
 
+exec muxsy session set beta remove-blocked 'review still open'
+! exec muxsy session kill beta
+stderr 'review still open'
+exec tmux has-session -t =beta
+exec muxsy session set beta remove-blocked ''
 exec muxsy session kill beta
 ! stdout .
 exec muxsy session list

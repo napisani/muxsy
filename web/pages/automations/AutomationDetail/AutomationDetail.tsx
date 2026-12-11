@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import { Method, automationRunResultSchema, automationRunsSchema, type Automation, type AutomationRun } from "../../../api/contracts.ts";
-import { close } from "../../../app/route.ts";
+import { close, routeOf } from "../../../app/route.ts";
 import { useDaemon, useDaemonStore } from "../../../hooks/useDaemon.ts";
-import { creatorText, does, nextText, runSummary, stateLabel, targetText, trigger } from "../automations.ts";
+import { creatorText, does, nextText, runSummary, sourceLabel, stateLabel, targetFields, trigger } from "../automations.ts";
 import styles from "./AutomationDetail.module.css";
 
 type Outcome = { state: "idle" } | { state: "busy" } | { state: "done"; message: string } | { state: "failed"; message: string };
@@ -18,10 +18,11 @@ function definitionOf(automation: Automation, now: number): [string, string][] {
     state += ` · ${automation.failures} failures in a row`;
   }
   const fields: [string, string][] = [
+    ["Source", sourceLabel(automation.source)],
     ["When", next === "—" ? trigger(automation) : `${trigger(automation)} (next ${next})`],
     ["Does", does(automation)],
+    ...targetFields(automation),
     ["Prompt", automation.prompt ?? ""],
-    ["Target", targetText(automation)],
     ["Policy", `cap ${automation.cap} an hour · timeout ${automation.timeout} · missed runs: ${automation.missed}`],
     ["From", creatorText(automation)],
     ["State", state],
@@ -108,7 +109,10 @@ export function AutomationDetail({ automation, now, onChanged }: { automation: A
   });
   const remove = () => act("remove it", async () => {
     await store.call(Method.automationRemove, { automation: automation.address }, z.unknown());
-    close("automations");
+    const current = routeOf(location.hash);
+    if (current.view === "automations" && current.selected === automation.address) {
+      close("automations");
+    }
     return "Removed.";
   });
 

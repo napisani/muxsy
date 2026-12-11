@@ -67,8 +67,8 @@ export function describeFile(file: ChangedFile): FileChange {
   return { ...file, hunks, change, kind: fileKind(file.path), adds: lines.filter((line) => line.kind === "added").length, deletes: lines.filter((line) => line.kind === "deleted").length, fingerprint: `${file.status}:${hash}` };
 }
 
-export type Filters = { name: string; globs: string; contains: string; token: string; kinds: readonly FileKind[]; changes: readonly ChangeKind[]; hideViewed: boolean };
-export const emptyFilters: Filters = { name: "", globs: "", contains: "", token: "", kinds: fileKinds, changes: changeKinds, hideViewed: false };
+export type Filters = { name: string; globs: string; contains: string; token: string; kinds: readonly FileKind[]; changes: readonly ChangeKind[]; hideViewed: boolean; withAnnotations: boolean };
+export const emptyFilters: Filters = { name: "", globs: "", contains: "", token: "", kinds: fileKinds, changes: changeKinds, hideViewed: false, withAnnotations: false };
 export type Viewed = ReadonlyMap<string, string>;
 
 function escapeRegex(text: string): string {
@@ -92,15 +92,17 @@ export function isViewed(file: FileChange, viewed: Viewed): boolean {
   return !file.deferred && viewed.get(file.path) === file.fingerprint;
 }
 
-export function matchingFiles(files: readonly FileChange[], filters: Filters, viewed: Viewed): FileChange[] {
+export function matchingFiles(files: readonly FileChange[], filters: Filters, viewed: Viewed, notes?: ReadonlyMap<string, number>): FileChange[] {
   const name = filters.name.trim().toLowerCase();
   const globs = filters.globs.split(/[,\s]+/).filter(Boolean).map(glob);
   const token = filters.token.trim();
   const changed = token ? new RegExp(`(?:^|[^\\w$])${escapeRegex(token)}(?=$|[^\\w$])`) : undefined;
   return files.filter((file) => filters.kinds.includes(file.kind) && filters.changes.includes(file.change)
-    && file.path.toLowerCase().includes(name) && (!globs.length || globs.some((test) => test.test(file.path)))
+    && (file.path.toLowerCase().includes(name) || file.previous_path?.toLowerCase().includes(name))
+    && (!globs.length || globs.some((test) => test.test(file.path) || (file.previous_path && test.test(file.previous_path))))
     && (!changed || file.hunks.some((hunk) => hunk.lines.some((line) => (line.kind === "added" || line.kind === "deleted") && changed.test(line.text))))
-    && (!filters.hideViewed || !isViewed(file, viewed)));
+    && (!filters.hideViewed || !isViewed(file, viewed))
+    && (!filters.withAnnotations || notes?.has(file.path)));
 }
 
 export type Folder = { name: string; path: string; files: FileChange[]; folders: Folder[] };

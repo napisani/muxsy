@@ -33,6 +33,9 @@ Change lint rules in the shared catalog, `../../lint/rules.yaml`, then run
 `responsive-design`, `vercel-react-best-practices`, `web-design-guidelines`)
 when changing React or UI behavior.
 
+Choose between Vitest examples, fast-check properties, and browser E2Es using
+[Choosing a test](../docs/architecture/testing.md#choosing-a-test).
+
 Run `make web-check` from `pub/muxsy` (typecheck, lint, tests, build), or
 `npm run dev` here with the daemon listening on `MUXSY_DAEMON`
 (default `http://127.0.0.1:7323`). For UI feedback without a daemon or a build,

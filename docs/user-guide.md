@@ -306,10 +306,19 @@ Over MCP the same are `automation_list`, `automation_add`,
 `automation_remove`, `automation_pause`, `automation_resume`,
 `automation_run` and `automation_runs`.
 
+In both the picker and the browser, **Source** shows **Config** for
+automations defined in `init.lua` and **Runtime** for ones added through the
+CLI or API.
+
 In the picker, `a` in normal mode shows every host's automations, kept
-current as they change: their state, trigger, next run and last run, and the
-selected one's definition under them, or with `t` its latest runs and the
-calls each made. `Space` pauses or resumes, `r` runs now, `x` removes one
+current as they change: their state, source, trigger, next run and last run.
+Both clients' definition views show the source again and list the target's
+agent, model, effort, directory, worktree, and profile separately. These are
+launch settings, not the live settings of an existing agent. A Lua program
+decides whether and how to launch agents at run time.
+
+Below the picker list is the selected one's definition, or with `t` its
+latest runs and the calls each made. `Space` pauses or resumes, `r` runs now, `x` removes one
 added through the CLI or MCP (an init.lua one can only be paused there), `/`
 filters, `v` hides the detail and `Ctrl-U` / `Ctrl-D` page it, and `a` goes
 back to the sessions.
@@ -575,6 +584,11 @@ for Lua settings a supported client reads on launch or reconnect.
 open it from a [Rex action](#rex). Find a session by name, jump tag, PR,
 or host; preview a pane and press Enter to switch.
 
+Kanagawa Dragon colors the picker and its Markdown reply preview by default.
+Set `ui_config.picker.theme = "catppuccin-mocha"` in the
+[picker's client configuration](configuration.md#configure-clients-with-ui_config)
+to use the previous palette. The terminal preview keeps the pane's own colors.
+
 The picker's top line sums up every host: its sessions, how many agents run
 and how many wait on you, and any host whose link is down, with the category
 tabs on the right. Under the list, the status line shows the latest message
@@ -624,11 +638,14 @@ In normal mode:
   and the footer says whether the message went in or waits: a busy agent
   takes it once it can, as `agent send` delivers it. `Esc` closes the reply.
   On an agent that waits on you (✋ an approval, 💬 a question, ⏸ a dialog on
-  its screen), `r` answers it instead: its screen fills the box under the
-  list, and every key goes to the agent, `Esc` included, until it stops
-  waiting or `Ctrl-]` stops answering. A paste is typed on one line. Each key goes only to the screen you
-  saw; one pressed as the screen changed by itself is dropped, with keys
-  typed after it, and the footer says to look again
+  its screen), `r` opens a full-width view of the agent's screen instead.
+  `Ctrl-u` / `Ctrl-d` scroll that view; arrow keys, Enter and Esc still go
+  to the agent. When an input changes the screen, the view returns to its
+  newest lines. When the agent stops waiting, or you press `Ctrl-]`, the
+  picker returns to the list. A paste is typed on one line. Each key goes
+  only to the screen you saw. If the screen changes before a key reaches the
+  agent, the picker drops that key and the ones queued after it, and asks you
+  to look again
 - `c` to create a session and switch to it. The form opens on the
   selected row's host and repo with the prompt focused; `Tab` / `Shift-Tab`
   (or `↓` / `↑`) move between fields and `←` / `→` choose, or type a letter to
@@ -678,14 +695,19 @@ In normal mode:
   [Automations](#automations))
 - `I` for the inbox: every agent grouped by what it needs from you, the ones
   that ask or failed first, then the unread, working and idle ones, each
-  group newest first and pinned agents first. `⏎` opens an agent's window,
-  `r` replies to it or answers what it asks, `e` marks it seen (until its next
+  group newest first and pinned agents first. Capital `S` switches to the
+  selected agent's window; `Enter` does nothing in the list. `r` replies to
+  the agent or answers what it asks, `e` marks it seen (until its next
   turn), and `d` settles it, `z` snoozes it for an hour and `p` pins it, each
   undone by pressing the same key again; `H` shows the snoozed and settled
   ones, which are folded away. The preview
   shows the selected agent's terminal or last reply, as on the sessions
   screen. `I` or `Esc` goes back. See
   [What needs you](#orchestrating-agents).
+- Capital `C` in the Inbox or Sessions command mode opens the selected local
+  pane's Changes in your [configured diff viewer](configuration.md#configure-clients-with-ui_config).
+  It compares the live checkout with HEAD; quitting the viewer returns to
+  the picker without switching sessions or marking the agent seen.
 - `R` to restart and resume the selected agent in its local tmux pane. The
   agent must own the pane and be idle, with a saved conversation, an empty
   composer, no dialog, and no pending delivery. Restart requires tmux's
@@ -864,12 +886,20 @@ anywhere else.
 In the web app, **Changes** on a session or Inbox agent reviews the selected
 pane’s Git worktree against `HEAD`, including staged, unstaged, and untracked
 files Git doesn't ignore. Filter the file tree by name, path glob, current
-contents, changed token, file kind, change type, or Viewed status. Phones
-show one file at a time; tablets keep the tree open; desktop adds split diffs
-and an optional last-reply pane. This view has no terminal-picker counterpart.
+contents, changed token, file kind, change type, Viewed status, or draft
+annotations. **Find file** jumps by path; **Find in file** goes through text
+matches in the open diff or full-file view. **High contrast** strengthens the
+line and search highlights. In **File view**, choose **Diff
+with more context** to reveal unchanged lines, or open the full **HEAD** or
+**worktree** file. Large files may exceed the preview limit.
+
+Review starts one file at a time. **Next unviewed** skips files marked
+**Viewed**, and the hunk buttons can cross file boundaries. Tablets keep the
+tree open; on wide screens, choose split diffs, **Continuous review**, or the
+last reply alongside one file. This view has no terminal-picker counterpart.
 
 Select any text in an agent's reply and choose **Annotate**, or select a line
-number in **Changes**. Both attach to the same draft for that agent. Review,
+number in **Changes** (or drag across line numbers to select a range). Both attach to the same draft for that agent. Review,
 edit, or remove them before **Send**; a message is optional. The browser keeps
 the draft while you navigate, until you reload or send it. Terminal views
 don't show annotations.

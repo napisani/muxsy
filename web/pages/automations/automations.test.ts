@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Automation } from "../../api/contracts.ts";
-import { creatorText, does, lastText, matches, nextText, stateLabel, targetText, trigger } from "./automations.ts";
+import { creatorText, does, lastText, matches, nextText, stateLabel, targetFields, trigger } from "./automations.ts";
 
 const now = Date.parse("2026-12-02T12:00:00Z");
 
@@ -18,7 +18,16 @@ describe("an automation in words", () => {
     expect(trigger(automation({ schedule: { every: "30m", weekdays: [] } }))).toBe("every 30m");
     expect(does(automation({ run: "function" }))).toBe("runs its init.lua program");
     expect(does(automation({ target: { new: "triage" } }))).toBe("prompts a new triage");
-    expect(targetText(automation({ target: { session: "review", kind: "claude" } }))).toBe("session review · agent claude");
+  });
+
+  it("shows the launch recipe separately from whether a new agent will start", () => {
+    expect(targetFields(automation({ target: { session: "review", kind: "claude" } }))).toEqual([
+      ["Target", "Session: review"], ["Agent", "claude"], ["Model", "Default"], ["Effort", "Default"],
+      ["Launch", "Requires an existing agent (no directory set)."],
+    ]);
+    expect(targetFields(automation({ run: "function" }))).toEqual([
+      ["Launch", "The Lua program decides whether and how to start agents."],
+    ]);
   });
 
   it("says where it stands, when it next runs and how it last ran", () => {

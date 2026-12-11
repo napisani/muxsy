@@ -16,9 +16,9 @@ import (
 )
 
 // defaultStyles is built once because View runs every frame.
-var defaultStyles = theme.CatppuccinMocha().Styles()
+var defaultStyles = theme.KanagawaDragon().Styles()
 
-// activeStyles falls back to Catppuccin Mocha so a Model needs no setup.
+// activeStyles falls back to Kanagawa Dragon so a Model needs no setup.
 func (m Model) activeStyles() theme.Styles {
 	if m.styles == nil {
 		return defaultStyles
@@ -41,6 +41,9 @@ func (m Model) View() tea.View {
 		return m.screen(m.forkFormLines(width), core.ModeForkForm, width)
 	case core.ModeHelp:
 		return m.screen(append([]string{m.headerLine(width)}, m.helpView(width)...), core.ModeHelp, width)
+	case core.ModeAnswer:
+		answering, _ := m.core.Answer()
+		return m.screen(m.answerBox(answering, width, m.answerHeight()), core.ModeAnswer, width)
 	}
 	switch m.core.Screen() {
 	case core.ScreenInbox:

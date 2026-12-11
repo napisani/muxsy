@@ -84,6 +84,20 @@ func TestAWorktreeWithChangesOrAFailingTeardownIsKept(t *testing.T) {
 	}
 }
 
+func TestUntrackedWorkIsKeptEvenWhenGitStatusHidesIt(t *testing.T) {
+	s := sandbox.New(t)
+	root := newRepo(t, s, `return {}`)
+	tree := create(t, s, root, "feat")
+	git(t, s, root, "config", "status.showUntrackedFiles", "no")
+	notes := filepath.Join(tree.Worktree.Path, "notes")
+	write(t, notes, "only copy\n")
+	result := s.Muxsy("worktree", "remove", "feat")
+	data, err := os.ReadFile(notes)
+	if result.Code == 0 || !strings.Contains(result.Stderr, "has changes") || err != nil || string(data) != "only copy\n" || !sessionExists(s, tree.Session) {
+		t.Fatalf("removal with untracked work: result=%+v notes=%q err=%v", result, data, err)
+	}
+}
+
 func TestRemovingTheLastSessionReleasesTheWorktree(t *testing.T) {
 	s := sandbox.New(t)
 	root := newRepo(t, s, `return {}`)
@@ -226,8 +240,10 @@ func TestAnInterruptedRemovalPreservesTheLineAndAnyLiveWorktree(t *testing.T) {
 	for _, test := range []struct {
 		name   string
 		reopen bool
+		edit   bool
 	}{
 		{name: "no live session"},
+		{name: "new work while daemon was down", edit: true},
 		{name: "opened while daemon was down", reopen: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -251,12 +267,24 @@ func TestAnInterruptedRemovalPreservesTheLineAndAnyLiveWorktree(t *testing.T) {
 			inState(t, s, path, "removing")
 			s.StopDaemon()
 			_ = removal.Wait()
+			notes := filepath.Join(path, "notes")
+			if test.edit {
+				write(t, notes, "uncommitted after interruption\n")
+			}
 			if test.reopen {
 				s.Tmux("new-session", "-d", "-s", "reopened", "-c", path)
 			}
 			write(t, signal, "")
 
-			if !test.reopen {
+			if test.edit {
+				inState(t, s, path, "kept")
+				if stderr := fails(t, s, "worktree", "remove", "feat"); !strings.Contains(stderr, "has changes") {
+					t.Fatalf("retry: %s", stderr)
+				}
+				if data, err := os.ReadFile(notes); err != nil || string(data) != "uncommitted after interruption\n" {
+					t.Fatalf("retry lost the edit: %q, %v", data, err)
+				}
+			} else if !test.reopen {
 				gone(t, s, path)
 				if exists(path) {
 					t.Error("the finished removal left the checkout on disk")

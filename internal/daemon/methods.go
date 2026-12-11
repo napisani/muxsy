@@ -77,7 +77,11 @@ var routes = routeTable(
 		Name: api.MethodSessionChanges, Audited: true, Timeout: 15 * time.Second,
 		Local:    (*Server).sessionChanges,
 		Target:   onHost(func(p *api.SessionChangesParams) *string { return &p.Host }),
-		Requires: func(api.SessionChangesParams) api.Protocol { return api.Protocol{Major: 3, Minor: 18} },
+		Requires: api.SessionChangesParams.RequiredProtocol,
+	}.route(),
+	Method[api.SessionDiffParams, api.SessionDiffContext]{
+		Name:  api.MethodSessionDiff,
+		Local: (*Server).sessionDiffContext,
 	}.route(),
 	Method[api.UIGetParams, json.RawMessage]{
 		Name:  api.MethodUIConfig,

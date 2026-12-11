@@ -43,6 +43,14 @@ function running(run: AutomationRun | undefined): boolean {
   return run !== undefined && run.started !== "" && !run.ended;
 }
 
+export function sourceLabel(source: Automation["source"]): string {
+  switch (source) {
+    case "config": return "Config";
+    case "runtime": return "Runtime";
+    default: return "—";
+  }
+}
+
 // stateLabel is where an automation stands, in a word or two.
 export function stateLabel(automation: Automation): string {
   if (running(automation.last_run)) {
@@ -117,17 +125,28 @@ export function creatorText(automation: Automation): string {
   return creator.pairing ? `a person on ${creator.pairing}` : "a person";
 }
 
-// targetText is the session a prompt goes to and how its agent starts.
-export function targetText(automation: Automation): string {
+export function targetFields(automation: Automation): [string, string][] {
   const target = automation.target;
   if (!target) {
-    return "";
+    return automation.run ? [["Launch", "The Lua program decides whether and how to start agents."]] : [];
   }
-  const parts: [string, string | undefined][] = [
-    ["session", target.session], ["new", target.new], ["dir", target.dir], ["agent", target.kind],
-    ["model", target.model], ["effort", target.effort], ["worktree", target.worktree], ["profile", target.profile],
+  let launch = "Uses the existing agent, or starts one with these settings if needed.";
+  if (target.new) {
+    launch = "Starts a new agent each run.";
+  } else if (!target.dir) {
+    launch = "Requires an existing agent (no directory set).";
+  }
+  const fields: [string, string][] = [
+    ["Target", target.new ? `New session: ${target.new}` : `Session: ${target.session ?? ""}`],
+    ["Agent", target.kind || "Host default"],
+    ["Model", target.model || "Default"],
+    ["Effort", target.effort || "Default"],
+    ["Directory", target.dir ?? ""],
+    ["Worktree", target.worktree ?? ""],
+    ["Profile", target.profile ?? ""],
+    ["Launch", launch],
   ];
-  return parts.filter(([, value]) => value).map(([name, value]) => `${name} ${value ?? ""}`).join(" · ");
+  return fields.filter(([, value]) => value !== "");
 }
 
 // matches keeps the automations whose address, trigger or deed holds query,

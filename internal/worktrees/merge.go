@@ -142,6 +142,13 @@ func (m *Manager) merge(ctx context.Context, entry Entry, cfg *repoconfig.Config
 			}
 		}
 	}
+	line, err := m.deps.VCS.Line(ctx, entry.Path)
+	if err != nil {
+		return "", err
+	}
+	if line != entry.Line {
+		return "", fmt.Errorf("cannot merge %s: %s is no longer on that line", entry.Line, entry.Path)
+	}
 	if strategy == repoconfig.Rebase {
 		if err := m.deps.VCS.Rebase(ctx, entry.Path, into); err != nil {
 			var conflict *vcs.ConflictError

@@ -322,6 +322,18 @@ func agentResumes(t *testing.T, s *sandbox.Sandbox, fake agents.Agent) {
 	})
 	before := runFiles(t, s, program)
 	restart(t, s)
+	plan := muxsy(t, s, "restore", "--dry-run")
+	if !strings.Contains(plan, "work") || len(runFiles(t, s, program)) != len(before) {
+		t.Fatalf("dry run started a program or omitted work: %s", plan)
+	}
+	if err := s.Command("tmux", "has-session", "-t", "=work").Run(); err == nil {
+		t.Fatal("dry run created the session")
+	}
+	if pinned, ok := snapshot(t, s, "previous"); !ok {
+		t.Fatal("dry run discarded the restore point")
+	} else if _, ok := session(pinned, "work"); !ok {
+		t.Fatal("dry run lost the pinned session")
+	}
 
 	report := muxsy(t, s, "restore")
 	if !strings.Contains(report, "started "+program+" in work as ") {

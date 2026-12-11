@@ -83,6 +83,8 @@ func (r *run) muxsy(l *lua.LState) *lua.LTable {
 	for _, entry := range allowed {
 		table.RawSetString(entry.name, l.NewFunction(func(l *lua.LState) int {
 			switch {
+			case r.skipped:
+				l.RaiseError("muxsy.%s: the run was skipped", entry.name)
 			case r.ctx.Err() != nil:
 				l.RaiseError("muxsy.%s: the run is out of time", entry.name)
 			case r.paused != nil && r.paused():

@@ -124,6 +124,21 @@ func TestAFailingCheckStopsTheMerge(t *testing.T) {
 	merge(t, s, "feat", "--no-checks")
 }
 
+func TestRebaseWillNotRewriteADifferentBranchInTheManagedCheckout(t *testing.T) {
+	s := sandbox.New(t)
+	root := newRepo(t, s, `return {}`)
+	tree := create(t, s, root, "feat").Worktree.Path
+	commit(t, s, tree, "feature", "original\n")
+	git(t, s, tree, "switch", "-c", "scratch")
+	commit(t, s, tree, "notes", "other work\n")
+	commit(t, s, root, "independent", "base advanced\n")
+	before := git(t, s, root, "rev-parse", "scratch", "main", "feat")
+	result := s.Muxsy("worktree", "merge", "feat", "--rebase", "--keep")
+	if result.Code == 0 || git(t, s, root, "rev-parse", "scratch", "main", "feat") != before || git(t, s, tree, "branch", "--show-current") != "scratch" {
+		t.Fatalf("merge of feat with scratch checked out: %+v", result)
+	}
+}
+
 func TestARebaseFastForwardsTheTarget(t *testing.T) {
 	s := sandbox.New(t)
 	root := newRepo(t, s, `return { merge = { strategy = "rebase" } }`)

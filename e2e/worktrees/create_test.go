@@ -186,6 +186,19 @@ func TestANameOnAnotherLineIsRefusedNotReopened(t *testing.T) {
 	}
 }
 
+func TestReopeningAManagedWorktreeChecksItsCurrentLine(t *testing.T) {
+	s := sandbox.New(t)
+	root := newRepo(t, s, `return {}`)
+	tree := create(t, s, root, "feat")
+	git(t, s, tree.Worktree.Path, "switch", "-c", "scratch")
+	_, err := s.Client().WorktreeCreate(t.Context(), api.WorktreeCreateParams{Dir: root, CreateWorktree: api.CreateWorktree{
+		Name: "feat", Start: api.Start{New: &api.StartNew{Line: "feat"}}, OpenIfExists: true,
+	}})
+	if !errors.Is(err, api.ErrExists) || git(t, s, tree.Worktree.Path, "branch", "--show-current") != "scratch" {
+		t.Fatalf("reopen while on scratch: %v", err)
+	}
+}
+
 func TestAnUnrecordedWorktreeOnAnotherLineIsNotAdopted(t *testing.T) {
 	s := sandbox.New(t)
 	root := newRepo(t, s, `return {}`)

@@ -148,6 +148,10 @@ func (m Model) keyLine(mode core.Mode, width int) string {
 // applies reports whether action does something for the selected row, so
 // the key line shows only what works.
 func (m Model) applies(mode core.Mode, action core.Action) bool {
+	if action == core.SessionChanges {
+		entry, ok := m.selectedEntry()
+		return ok && entry.Session.Host == api.LocalHost && m.execDiff != nil && len(m.diffCommand) > 0 && paneForDiff(entry) != ""
+	}
 	if mode == core.ModeInbox {
 		_, ok := m.selectedInboxRow()
 		switch action {

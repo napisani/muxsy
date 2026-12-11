@@ -62,6 +62,7 @@ func runAgentEvent(env environment, args []string) int {
 	if !ok {
 		return 0
 	}
+	event.Run = os.Getenv("MUXSY_AGENT")
 	event.V, event.Agent, event.Pane, event.PID = agents.EventVersion, kind, mux.PaneID(pane), agentPID()
 	paths, err := apiclient.DefaultPaths()
 	if err != nil {

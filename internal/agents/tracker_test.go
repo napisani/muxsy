@@ -22,10 +22,10 @@ func newTracker() *agents.Tracker {
 
 func TestOneAgentPerPaneAndANewSessionReplacesIt(t *testing.T) {
 	tracker := newTracker()
-	if changed, created := tracker.Observe(agents.Event{Agent: claude.Kind, Session: "s1", Pane: "%1", Event: "SessionStart", Detail: "startup"}); !changed || !created {
-		t.Fatalf("changed=%v created=%v", changed, created)
+	if observation := tracker.Observe(agents.Event{Agent: claude.Kind, Session: "s1", Pane: "%1", Event: "SessionStart", Detail: "startup"}); observation != agents.ReportCreated {
+		t.Fatalf("observation=%v", observation)
 	}
-	if _, created := tracker.Observe(agents.Event{Agent: claude.Kind, Session: "s1", Pane: "%1", Event: "UserPromptSubmit", Turn: "p1"}); created {
+	if observation := tracker.Observe(agents.Event{Agent: claude.Kind, Session: "s1", Pane: "%1", Event: "UserPromptSubmit", Turn: "p1"}); observation == agents.ReportCreated {
 		t.Fatal("the same agent was made again")
 	}
 	tracker.Observe(agents.Event{Agent: codex.Kind, Session: "c1", Pane: "%2", Event: "UserPromptSubmit", Turn: "t1"})
@@ -126,7 +126,7 @@ func TestSavedAgentsComeBackRestoredUntilTheyReport(t *testing.T) {
 	if agent := resumed.Agents()[0]; !agent.Restored || agent.State != agents.Working || agent.ID != "a1" {
 		t.Fatalf("restored=%+v", agent)
 	}
-	if changed, _ := resumed.Observe(agents.Event{Agent: claude.Kind, Session: "s1", Pane: "%1", Event: "PreToolUse", Turn: "p1", Tool: "Bash"}); !changed {
+	if observation := resumed.Observe(agents.Event{Agent: claude.Kind, Session: "s1", Pane: "%1", Event: "PreToolUse", Turn: "p1", Tool: "Bash"}); observation != agents.ReportChanged {
 		t.Fatal("confirming a restored agent changed nothing visible")
 	}
 	resumed.Observe(agents.Event{Agent: claude.Kind, Session: "s1", Pane: "%1", Event: "Stop", Turn: "p1"})
@@ -140,8 +140,8 @@ func TestSavedAgentsComeBackRestoredUntilTheyReport(t *testing.T) {
 
 func TestAReportFromAnUnknownProgramChangesNothing(t *testing.T) {
 	tracker := newTracker()
-	if changed, created := tracker.Observe(agents.Event{Agent: "vim", Session: "s", Pane: "%1", Event: "Stop"}); changed || created || len(tracker.Agents()) != 0 {
-		t.Fatalf("changed=%v created=%v agents=%+v", changed, created, tracker.Agents())
+	if observation := tracker.Observe(agents.Event{Agent: "vim", Session: "s", Pane: "%1", Event: "Stop"}); observation != agents.ReportIgnored || len(tracker.Agents()) != 0 {
+		t.Fatalf("observation=%v agents=%+v", observation, tracker.Agents())
 	}
 }
 
@@ -156,15 +156,28 @@ func TestAStartedAgentKeepsItsReservedIDWhenItFirstReports(t *testing.T) {
 	if agent, _ := tracker.Get(id); agent.State != agents.Unknown || agent.Source != agents.Started || agent.Session != "" {
 		t.Fatalf("started=%+v", agent)
 	}
-	if _, created := tracker.Observe(agents.Event{Agent: codex.Kind, Session: "c9", Pane: "%2", Event: "UserPromptSubmit", Turn: "t1"}); created {
+	if observation := tracker.Observe(agents.Event{Agent: codex.Kind, Session: "c9", Pane: "%2", Event: "UserPromptSubmit", Turn: "t1"}); observation == agents.ReportCreated {
 		t.Fatal("the first report made a new agent")
 	}
 	if agent, ok := tracker.Get(id); !ok || agent.Session != "c9" || agent.State != agents.Working || agent.Starts != 1 {
 		t.Fatalf("after its first report=%+v", agent)
 	}
 	// Another program in that pane is another agent.
-	if _, created := tracker.Observe(agents.Event{Agent: pi.Kind, Session: "x", Pane: "%2", Event: "session_start"}); !created {
+	if observation := tracker.Observe(agents.Event{Agent: pi.Kind, Session: "x", Pane: "%2", Event: "session_start"}); observation != agents.ReportCreated {
 		t.Fatal("a different program took over the started agent's record")
+	}
+}
+
+func TestATaggedOldReportCannotReplaceAnUnmanagedSuccessor(t *testing.T) {
+	tracker := newTracker()
+	id := tracker.Reserve()
+	tracker.Spawned(id, claude.Kind, "%1")
+	old := agents.Event{Agent: claude.Kind, Run: id, Session: "first", Pane: "%1", Event: "SessionStart", Detail: "startup"}
+	tracker.Observe(old)
+	tracker.Observe(agents.Event{Agent: pi.Kind, Session: "other", Pane: "%1", Event: "session_start"})
+	old.Event = "Stop"
+	if got := tracker.Observe(old); got != agents.ReportIgnored {
+		t.Fatalf("old launch took back an unmanaged agent's pane: %+v", tracker.Agents())
 	}
 }
 

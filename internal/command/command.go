@@ -357,10 +357,20 @@ func (Local) Converse(ctx context.Context, line func([]byte), name string, args 
 // Find is the path of the program name on PATH.
 func Find(name string) (string, error) { return exec.LookPath(name) }
 
+// InteractiveCommand prepares argv for a caller that owns the terminal.
+func InteractiveCommand(argv []string, dir string, env []string) *exec.Cmd {
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Dir = dir
+	if len(env) > 0 {
+		cmd.Env = append(cmd.Environ(), env...)
+	}
+	return cmd
+}
+
 // Interact runs argv on the given terminal streams until it exits. A
 // non-zero exit is an error naming the status.
 func Interact(argv []string, stdin io.Reader, stdout, stderr io.Writer) error {
-	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd := InteractiveCommand(argv, "", nil)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
 	err := cmd.Run()
 	var exit *exec.ExitError

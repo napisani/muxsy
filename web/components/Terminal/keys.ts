@@ -15,7 +15,7 @@ export function arrowKey(arrow: Arrow, applicationCursor: boolean): string {
 // withCtrl is a typed character held with Ctrl: a letter, or one of @[\]^_,
 // becomes its control code; anything else is sent as typed.
 export function withCtrl(data: string): string {
-  if (data.length !== 1) {
+  if (data.length !== 1 || data.charCodeAt(0) > 0x7f) {
     return data;
   }
   const code = data.toUpperCase().charCodeAt(0);

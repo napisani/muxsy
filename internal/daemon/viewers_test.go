@@ -77,6 +77,28 @@ func TestParkingASessionMovesOnlyItsViewersToTheLandingSession(t *testing.T) {
 	}
 }
 
+func TestSwitchingAwayDuringParkingKeepsTheNewDestination(t *testing.T) {
+	backend := muxtest.New(muxtest.Session("$1", "old"), muxtest.Session("$2", "new"))
+	viewers := newViewers(t, backend)
+	ctx := t.Context()
+	if _, err := viewers.Register(ctx, api.ClientRegisterParams{ID: "viewer", PID: 71}); err != nil {
+		t.Fatal(err)
+	}
+	backend.SetClients(mux.Client{ID: "/dev/a", PID: 71, Session: "$1"})
+	done := make(chan error, 2)
+	go func() { done <- viewers.Switch(ctx, "viewer", "$2") }()
+	go func() { done <- viewers.Park(ctx, "$1") }()
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	clients, err := backend.Clients(ctx)
+	if err != nil || len(clients) != 1 || clients[0].Session != "$2" || storedViewers(t, viewers)["viewer"].Session != "$2" {
+		t.Fatalf("viewer did not reach and remember its destination: %+v, %v", clients, err)
+	}
+}
+
 func TestReconcileParksViewersOfASessionKilledOutsideMuxsy(t *testing.T) {
 	backend := muxtest.New(muxtest.Session("$1", "web"), muxtest.Session("$2", "db"), muxtest.Session("$3", "notes"))
 	viewers := newViewers(t, backend)

@@ -5,7 +5,7 @@ import { Split } from "../../components/Split/Split.tsx";
 import { useNow } from "../../hooks/useNow.ts";
 import { useWide } from "../../hooks/useWide.ts";
 import { AutomationDetail } from "./AutomationDetail/AutomationDetail.tsx";
-import { lastText, matches, nextText, stateLabel, trigger } from "./automations.ts";
+import { lastText, matches, nextText, sourceLabel, stateLabel, trigger } from "./automations.ts";
 import styles from "./AutomationsPage.module.css";
 import { useAutomations } from "./useAutomations.ts";
 
@@ -38,7 +38,10 @@ export function AutomationsPage({ selected }: { selected?: string }) {
           <span className="visually-hidden">Filter automations</span>
           <input type="search" value={query} placeholder="Filter by name, trigger or what it does" onChange={(event) => setQuery(event.target.value)} />
         </label>
-        <p className={styles.bar} role="status">{rows.length} {rows.length === 1 ? "automation" : "automations"}</p>
+        <div className={styles.bar}>
+          <p role="status">{rows.length} {rows.length === 1 ? "automation" : "automations"}</p>
+          {rows.length > 0 ? <span>Source</span> : null}
+        </div>
         {listed.warnings.length > 0
           ? (
             <details className={styles.warning}>
@@ -61,6 +64,7 @@ export function AutomationsPage({ selected }: { selected?: string }) {
                 >
                   <span className={styles.state}>{stateLabel(automation)}</span>
                   <span className={styles.name}>{automation.address}</span>
+                  <span className={styles.source}><span className="visually-hidden">Source: </span>{sourceLabel(automation.source)}</span>
                   <span className={styles.age}>{nextText(automation, now)}</span>
                   <span className={styles.what}>{[trigger(automation), lastText(automation.last_run, now)].filter(Boolean).join(" · ")}</span>
                 </a>

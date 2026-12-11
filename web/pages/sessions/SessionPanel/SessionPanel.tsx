@@ -7,7 +7,7 @@ import { Screen } from "../../../components/Screen/Screen.tsx";
 import { LiveTerminal } from "../../../components/Terminal/LiveTerminal.tsx";
 import { useDaemon } from "../../../hooks/useDaemon.ts";
 import { lampOf } from "../../../model/lamp.ts";
-import { agentsIn, displayName, hostOf, qualified, sessionKey, statusIcons, windowName } from "../../../model/present.ts";
+import { AgentState, agentsIn, displayName, hostOf, qualified, sessionKey, statusIcons, windowName } from "../../../model/present.ts";
 import styles from "./SessionPanel.module.css";
 import { SessionActions } from "./SessionActions.tsx";
 import { useSessionPreview } from "./useSessionPreview.ts";
@@ -66,6 +66,7 @@ function shownPane(session: Session, window: Window | undefined): string | undef
 export function SessionPanel({ session, window: windowId, agents, checkoutNotices }: { session: Session; window?: string; agents: readonly Agent[]; checkoutNotices?: readonly string[] }) {
   const window = session.windows.find((candidate) => candidate.id === windowId);
   const own = agentsIn(session.host, window ? [window] : session.windows, agents)
+    .filter((agent) => agent.state !== AgentState.exited)
     .toSorted((a, b) => urgency.indexOf(lampOf(a)) - urgency.indexOf(lampOf(b)));
   const [picked, setPicked] = useState<string>();
   const agent = own.find((candidate) => candidate.id === picked) ?? own[0];

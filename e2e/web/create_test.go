@@ -12,6 +12,7 @@ import (
 
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/e2e/browser"
+	"github.com/napisani/muxsy/e2e/remote"
 	"github.com/napisani/muxsy/e2e/sandbox"
 )
 
@@ -45,6 +46,25 @@ func TestCreatingASessionInTheHomeDirectoryOpensIt(t *testing.T) {
 	created(t, s, page, "delta")
 	if home, _ := filepath.EvalSymlinks(s.Home); paneDir(s, "delta") != home {
 		t.Fatalf("delta starts in %s, not %s", paneDir(s, "delta"), home)
+	}
+}
+
+func TestBrowserCreatesOnlyOnTheSelectedHost(t *testing.T) {
+	s := world(t, `hosts = { remote = "remote" }`)
+	peer := remote.Start(t, s, "remote")
+	peer.Run("tmux -L default new-session -d -s db")
+	page := openForm(t, s)
+	page.ExpectIn(page.Role(playwright.AriaRoleCombobox, "Host"), "remote", "the available hosts")
+	page.Choose("Host", "remote")
+	page.Fill("Name", "made-there")
+	page.Click(playwright.AriaRoleButton, "Create and open")
+	created(t, s, page, "made-there")
+	if got := session(t, s, "made-there"); got.Host != "remote" {
+		t.Fatalf("created session on %q", got.Host)
+	}
+	peer.Run("tmux -L default has-session -t =made-there")
+	if s.Command("tmux", "has-session", "-t", "=made-there").Run() == nil {
+		t.Fatal("remote create also created a local session")
 	}
 }
 
@@ -106,6 +126,20 @@ func TestAWorktreeNameWithASlashNamesItsBranchAndSession(t *testing.T) {
 	}
 }
 
+func TestBrowserShowsHowToSetUpAForkPullRequest(t *testing.T) {
+	t.Parallel()
+	s, root := repoWorld(t, "")
+	s.ForkPullRequest(root)
+	page := openForm(t, s)
+	chooseApp(t, page)
+	page.Choose("Start from", "Pull request")
+	page.Fill("Pull request", "9")
+	page.Click(playwright.AriaRoleButton, "Create and open")
+	created(t, s, page, "app")
+	page.Expect("comes from a fork")
+	page.Expect("setup --files muxsy-pr-9")
+}
+
 func TestMobileNewFromABranchMakesAnIndependentWorktree(t *testing.T) {
 	t.Parallel()
 	s, root := repoWorld(t, "")
@@ -141,6 +175,8 @@ func TestAPromptStartsTheDefaultAgentInTheNewSession(t *testing.T) {
 	page := openForm(t, s)
 	chooseApp(t, page)
 	page.Fill("Prompt", "say hello")
+	page.Fill("Model", "anthropic/claude-e2e")
+	page.Choose("Effort", "high")
 	page.ExpectIn(page.Playwright().GetByLabel("Agent", playwright.PageGetByLabelOptions{Exact: playwright.Bool(true)}), "pi (default)", "the agent choices")
 	page.Click(playwright.AriaRoleButton, "Create and open")
 	created(t, s, page, "app")
@@ -152,6 +188,7 @@ func TestAPromptStartsTheDefaultAgentInTheNewSession(t *testing.T) {
 		return agent.Kind == "pi", fmt.Sprintf("app's agent is %+v", agent)
 	})
 	lastReply(t, s, "app", "ok: say hello")
+	s.ExpectPiTuning("anthropic/claude-e2e", "high")
 }
 
 // Fork… on an agent starts a copy of its conversation in a new worktree off

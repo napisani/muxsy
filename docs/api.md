@@ -55,7 +55,7 @@ methods and fields; a client ignores fields it does not know. A daemon refuses
 a client of another major version with `426 Upgrade Required`, naming its
 host in `Muxsy-Host` and saying which side to upgrade. `apiclient.Connect`
 also refuses a daemon older than itself, which may lack what it needs. The
-current protocol is `3.23`. Upgrade participating daemons together and
+current protocol is `3.25`. Upgrade participating daemons together and
 re-pair network clients when moving to typed pairings. The relay does not
 connect to peers older than protocol 3.19.
 
@@ -146,7 +146,8 @@ host.
 | `session.set` | `SessionSetParams` | `{}`; sets `category`, `alert` or `remove-blocked`, an empty value clearing it |
 | `session.enrich` | `SessionEnrichParams` | `SessionEnrichResult`: each lookup's state and the session's metadata with every answer applied |
 | `session.preview` | `SessionPreviewParams` | `SessionPreview` (3.4): the active pane of the session's shown window, or of `window`, and its visible screen with colors as escape sequences, which a client must filter before drawing |
-| `session.changes` | `SessionChangesParams` (3.18): `session`, `pane`, optional `host`, `contains` and `path` | `SessionChanges`: Git checkout root and changed paths against `HEAD`, including non-ignored untracked files. A file supplies its status and a patch, `deferred` if its patch must be requested separately, or a reason no text is available. `path` selects one literal checkout-relative changed file, not an arbitrary filesystem path. `contains` matches current changed-file text with a Go regular expression, case-insensitive unless it includes an uppercase letter; full file contents are not sent. `unsearched` counts files skipped by content search. The checkout itself is always resolved from the named pane. |
+| `session.changes` | `SessionChangesParams` (3.18): `session`, `pane`, optional `host`, `contains`, `path`, and `full_context` (3.24) | `SessionChanges`: Git checkout root and changed paths against `HEAD`, including non-ignored untracked files. A file supplies its status and a patch, `deferred` if its patch must be requested separately, or a reason no text is available. `path` selects one literal checkout-relative changed file, not an arbitrary filesystem path. `contains` matches current changed-file text with a Go regular expression, case-insensitive unless it includes an uppercase letter; search does not send matching file contents beyond the usual patch. `unsearched` counts files skipped by content search. `full_context` requires an exact changed `path` and no `contains`; the response echoes it and returns all context for that comparison, subject to preview limits. Renames Git detects include `previous_path`. The checkout itself is always resolved from the named pane. |
+| `session.diff_context` | `SessionDiffParams` (3.25): `session`, `pane`, optional `agent` run ID | `SessionDiffContext`: checkout root for a live pane, optionally its live agent kind and conversation ID. The explicit run, when given, must match that pane; it never substitutes another agent. Only a person on the owning daemon's local socket may call it. It does not launch a process or return a transcript. |
 
 A session's `windows` carry, from 3.10, each window's `size` and `layout` (a
 tree of pane ids: a leaf has `pane`, a split has `first` and `second`, with

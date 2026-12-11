@@ -109,11 +109,23 @@ func TestRevokingAPairingClosesItsConnections(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer remote.Close()
+	other, err := apiclient.Pair(ctx, apiclient.Remote{Address: address}, mintCode(t, paths, "desktop", api.PairPeer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	survivor, err := apiclient.DialNetwork(ctx, apiclient.Remote{Address: address}, other.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer survivor.Close()
 	if err := dial(t, paths).Call(ctx, api.MethodPairRevoke, api.PairRevokeParams{Pairing: "laptop"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	callCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
+	if _, err := survivor.ListSessions(callCtx); err != nil {
+		t.Fatalf("revoking laptop disconnected desktop: %v", err)
+	}
 	if _, err := remote.ListSessions(callCtx); err == nil {
 		t.Fatal("a revoked host's connection still works")
 	}

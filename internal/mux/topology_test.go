@@ -65,6 +65,24 @@ func TestAnLShapedWindowNestsASplit(t *testing.T) {
 	}
 }
 
+func TestANestedLayoutKeepsTheSameRegionsInAnyEnumerationOrder(t *testing.T) {
+	for _, border := range []int{0, 1} {
+		panes := []Pane{at("left", 0, 0, 28, 20), at("upper", 28+border, 0, 51, 8), at("lower", 28+border, 8+border, 51, 12-border)}
+		for first := range panes {
+			for second := range panes {
+				if first == second {
+					continue
+				}
+				window := Window{Panes: []Pane{panes[first], panes[second], panes[3-first-second]}}
+				layout := window.Layout()
+				if !layout.Horizontal || layout.Second == nil || layout.Second.Horizontal || !slices.Equal(ids(layout), []string{"left", "upper", "lower"}) {
+					t.Fatalf("border=%d order=%d,%d: %+v", border, first, second, layout)
+				}
+			}
+		}
+	}
+}
+
 func TestPanesNoSplitExplainsComeBackAsAnEvenRowInScreenOrder(t *testing.T) {
 	// A pinwheel: no line runs the whole way across.
 	layout := Window{Panes: []Pane{at("d", 0, 11, 29, 13), at("b", 51, 0, 29, 16), at("a", 0, 0, 50, 10), at("c", 30, 17, 50, 7)}}.Layout()

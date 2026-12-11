@@ -33,8 +33,9 @@ type Preview struct {
 
 // previewKey is one Entry read one way: its screen, or its agent's reply.
 type previewKey struct {
-	entry EntryKey
-	reply bool
+	entry   EntryKey
+	shortID string
+	reply   bool
 }
 
 // PreviewShown reports whether the preview is shown.
@@ -75,7 +76,7 @@ func (c *Core) rememberPreview(key, value string) Task {
 // screen again when it has none. It returns nil while the preview is hidden
 // or the same read is in flight.
 func (c *Core) LoadPreview(entry Entry) Task {
-	key := previewKey{entry: entry.Key(), reply: c.previewReply}
+	key := previewKey{entry: entry.Key(), shortID: entry.Session.ShortID, reply: c.previewReply}
 	if !c.previewShown || c.previewing[key] {
 		return nil
 	}
@@ -124,28 +125,36 @@ func (c *Core) LoadPreview(entry Entry) Task {
 // PreviewOf is entry's latest read, the way the preview shows it now; false
 // before the first.
 func (c *Core) PreviewOf(entry Entry) (Preview, bool) {
-	preview, ok := c.previews[previewKey{entry: entry.Key(), reply: c.previewReply}]
+	preview, ok := c.previews[previewKey{entry: entry.Key(), shortID: entry.Session.ShortID, reply: c.previewReply}]
 	return preview, ok
 }
 
 func (c *Core) recordPreview(event PreviewLoaded) {
+	if !c.previewing[event.key] {
+		return
+	}
 	delete(c.previewing, event.key)
 	c.previews[event.key] = event.Preview
 }
 
 // prunePreviews forgets the reads of Sessions no longer listed.
 func (c *Core) prunePreviews() {
-	listed := make(map[api.SessionRef]bool, len(c.rows))
+	listed := make(map[api.SessionRef]string, len(c.rows))
 	for _, row := range c.rows {
-		listed[row.Ref()] = true
+		listed[row.Ref()] = row.ShortID
+	}
+	for key := range c.previewing {
+		if id, ok := listed[key.entry.Ref]; !ok || id != key.shortID {
+			delete(c.previewing, key)
+		}
 	}
 	for key := range c.previews {
-		if !listed[key.entry.Ref] {
+		if id, ok := listed[key.entry.Ref]; !ok || id != key.shortID {
 			delete(c.previews, key)
 		}
 	}
 	for ref := range c.unfolded {
-		if !listed[ref] {
+		if _, ok := listed[ref]; !ok {
 			delete(c.unfolded, ref)
 		}
 	}

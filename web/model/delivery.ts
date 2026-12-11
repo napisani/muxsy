@@ -1,23 +1,35 @@
-import { Method, sendSchema } from "../api/contracts.ts";
+import { Method, sendSchema, type Send } from "../api/contracts.ts";
 import type { WebDaemon } from "../hooks/useDaemon.ts";
 
-export type Delivery = { state: "idle" | "sending" } | { state: "done"; note: string } | { state: "failed"; problem: string };
+export type Delivery =
+  | { state: "idle" | "sending" }
+  | { state: "pending"; id: string; note: string }
+  | { state: "done"; note: string }
+  | { state: "failed"; problem: string };
 
-function sentNote(state: string, reason: string | undefined): Delivery {
+export function deliveryBusy(delivery: Delivery): boolean {
+  return delivery.state === "sending" || delivery.state === "pending";
+}
+
+function sentNote({ id, state, reason }: Send): Delivery {
   switch (state) {
     case "submitted":
-      return { state: "done", note: "Sent." };
+      return { state: "done", note: `Sent (${id}).` };
     case "queued":
     case "held":
     case "submitting":
-      return { state: "done", note: "It takes your message once it can." };
+      return { state: "pending", id, note: `Waiting for delivery (${id})${reason ? `: ${reason}` : ""}.` };
     case "dropped":
       return { state: "failed", problem: `Not sent: ${reason ?? "the daemon dropped it"}.` };
+    default:
+      return { state: "failed", problem: `Delivery unconfirmed (${id}). Check the agent before sending again.` };
   }
-  return { state: "done", note: "It may not have gone in; look at its screen." };
 }
 
 export async function sendMessage(store: WebDaemon, address: string, text: string): Promise<Delivery> {
-  const result = await store.call(Method.send, { agent: address, text }, sendSchema);
-  return sentNote(result.state, result.reason);
+  return sentNote(await store.call(Method.send, { agent: address, text }, sendSchema));
+}
+
+export async function checkSend(store: WebDaemon, id: string): Promise<Delivery> {
+  return sentNote(await store.call(Method.sendStatus, { send: id }, sendSchema));
 }

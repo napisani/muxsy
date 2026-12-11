@@ -3,9 +3,12 @@ package agents
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
+
+	"pgregory.net/rapid"
 )
 
 type skillSource func(ctx context.Context) ([]Skill, error)
@@ -96,4 +99,60 @@ func TestSkillCatalogCachesEachKindAndDirectoryUntilExpiry(t *testing.T) {
 	if _, at, err := catalog.List(t.Context(), "pi", source, "/a", false); err != nil || !at.Equal(now) || source.calls != 5 {
 		t.Fatalf("retry: calls=%d at=%s err=%v", source.calls, at, err)
 	}
+}
+
+func TestSkillHistoriesStayInTheirScope(t *testing.T) {
+	rapid.Check(t, func(rt *rapid.T) {
+		now := time.Unix(0, 0)
+		catalog := NewSkillCatalog(SetupEnv{Home: "/home"}, func() time.Time { return now })
+		type entry struct {
+			value   Skill
+			scanned time.Time
+		}
+		ledger := map[int]entry{}
+		unreadable := errors.New("scan failed")
+		read := func(key int, refresh, fail bool, version int) {
+			kind := []Kind{"pi", "claude"}[key/2]
+			dir := []string{"/a", "/b"}[key%2]
+			skill := Skill{Name: fmt.Sprintf("v%d", version), Insert: "/run"}
+			scans := 0
+			source := skillSource(func(context.Context) ([]Skill, error) {
+				scans++
+				if fail {
+					return nil, unreadable
+				}
+				return []Skill{skill}, nil
+			})
+			got, at, err := catalog.List(t.Context(), kind, source, dir, refresh)
+			old, exists := ledger[key]
+			needsScan := refresh || !exists || !now.Before(old.scanned.Add(time.Minute))
+			if (needsScan && scans != 1) || (!needsScan && scans != 0) {
+				rt.Fatalf("%s %s: scans=%d want scan=%t", kind, dir, scans, needsScan)
+			}
+			if needsScan && fail {
+				if !errors.Is(err, unreadable) {
+					rt.Fatalf("%s %s: expected scan error, got %v", kind, dir, err)
+				}
+				return
+			}
+			if needsScan {
+				ledger[key] = entry{skill, now}
+			}
+			want := ledger[key]
+			if err != nil || !slices.Equal(got, []Skill{want.value}) || !at.Equal(want.scanned) {
+				rt.Fatalf("%s %s: got %v at %v, %v; want %+v", kind, dir, got, at, err, want)
+			}
+		}
+		for key := range 4 {
+			read(key, false, false, key)
+		}
+		for i := range rapid.IntRange(1, 24).Draw(rt, "steps") {
+			key := rapid.IntRange(0, 3).Draw(rt, "scope")
+			now = now.Add(rapid.SampledFrom([]time.Duration{0, time.Second, time.Minute - time.Second, time.Minute}).Draw(rt, "advance"))
+			read(key, rapid.Bool().Draw(rt, "refresh"), rapid.Bool().Draw(rt, "scanFails"), i+4)
+		}
+		for key := range 4 {
+			read(key, false, false, key+100)
+		}
+	})
 }

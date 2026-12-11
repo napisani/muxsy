@@ -370,6 +370,31 @@ func TestADeliveryLedgerSavesWithTheAgentsInOneTransaction(t *testing.T) {
 	}
 }
 
+func TestAFailedAgentSaveRollsBackTheDeliveryAndBothCounters(t *testing.T) {
+	db := sqlitetest.Open(t)
+	ledger := delivery.Ledger{Next: 1, Sends: map[string]delivery.Send{"m1": {ID: "m1", State: delivery.Queued}}}
+	base := agents.Snapshot{Next: 1, Agents: map[string]agents.Agent{"a1": {ID: "a1", Starts: 1}}}
+	if err := db.Deliveries().Save(ctx, ledger, &base); err != nil {
+		t.Fatal(err)
+	}
+	ledger.Sends = map[string]delivery.Send{"m2": {ID: "m2", State: delivery.Submitted}}
+	ledger.Next = 2
+	base.Agents = map[string]agents.Agent{"a2": {ID: "a2", Starts: 2}}
+	// SQLite cannot store this unsigned counter; the other writes have already run.
+	base.Next = ^uint64(0)
+	if err := db.Deliveries().Save(ctx, ledger, &base); err == nil {
+		t.Fatal("save accepted an unrepresentable agent counter")
+	}
+	got, err := db.Deliveries().Load(ctx)
+	if err != nil || got.Next != 1 || len(got.Sends) != 1 || got.Sends["m1"].State != delivery.Queued {
+		t.Fatalf("delivery after rollback: %+v, %v", got, err)
+	}
+	seen, err := db.Agents().Load(ctx)
+	if err != nil || seen.Next != 1 || len(seen.Agents) != 1 || seen.Agents["a1"].Starts != 1 {
+		t.Fatalf("agents after rollback: %+v, %v", seen, err)
+	}
+}
+
 func TestAutomationSuspensionKeepsItsFirstTimestampUntilCleared(t *testing.T) {
 	jobs := sqlitetest.Open(t).Automations()
 	first := time.Date(2026, 11, 24, 10, 0, 0, 123, time.UTC)

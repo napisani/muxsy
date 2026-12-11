@@ -25,6 +25,25 @@ func TestALastReplyNeedsAKnownSessionFile(t *testing.T) {
 	}
 }
 
+func TestAnIncompleteTranscriptRecordCannotReplaceTheLastCompleteReply(t *testing.T) {
+	first := `{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"first"}]}}`
+	next := `{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall"},{"type":"text","text":"second"}]}}`
+	path := filepath.Join(t.TempDir(), "session.jsonl")
+	for cut := 0; cut <= len(next); cut++ {
+		if err := os.WriteFile(path, []byte(first+"\n"+next[:cut]), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		want := "first"
+		if cut == len(next) {
+			want = "second"
+		}
+		got, err := MessageReply(path, func(kind string) bool { return kind == "message" })
+		if err != nil || got != want {
+			t.Fatalf("after %d bytes: %q, %v; want %q", cut, got, err, want)
+		}
+	}
+}
+
 func TestMessageReplyIsTheTextAfterTheLastToolCallOrPrompt(t *testing.T) {
 	isMessage := func(lineType string) bool { return lineType == "message" }
 	path := writeTranscript(t,

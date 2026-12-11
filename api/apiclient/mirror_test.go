@@ -43,6 +43,30 @@ func TestAMirrorKeepsEachHostsRowsStateAndAgentsApart(t *testing.T) {
 	}
 }
 
+func TestRemovingAPeerDoesNotRewriteAnEarlierMirrorSnapshot(t *testing.T) {
+	initial := api.SessionList{
+		HostStates: []api.HostState{{Name: "alpha"}, {Name: "beta"}},
+		Agents:     []api.Agent{{Host: "alpha", ID: "a1"}, {Host: "beta", ID: "a1"}},
+	}
+	m := NewMirror(initial, 1)
+	before := m.List()
+	m.Apply(api.Event{Type: api.EventHostRemoved, Seq: 2, List: &api.SessionList{HostStates: []api.HostState{{Name: "alpha"}}}})
+	for _, list := range []api.SessionList{initial, before} {
+		if list.HostStates[0].Name != "alpha" || list.HostStates[1].Name != "beta" || list.Agents[0].Host != "alpha" || list.Agents[1].Host != "beta" {
+			t.Fatalf("removal rewrote the earlier snapshot: hosts=%+v agents=%+v", list.HostStates, list.Agents)
+		}
+	}
+}
+
+func TestReplayedRemovalCannotDeleteTheSnapshotRow(t *testing.T) {
+	row := api.Session{Host: "beta", ShortID: "s1", Name: "replacement"}
+	mirror := NewMirror(api.SessionList{All: []api.Session{row}}, 7)
+	mirror.Apply(api.Event{Seq: 7, Type: api.EventSessionRemoved, Session: &row})
+	if got := mirror.List().All; len(got) != 1 || got[0].Name != row.Name {
+		t.Fatalf("replayed removal changed the snapshot row: %+v", got)
+	}
+}
+
 // rowsOf makes a list from bytes: each names a host, a short id and a
 // name; a later byte for the same host and id is dropped.
 func rowsOf(data []byte) api.SessionList {

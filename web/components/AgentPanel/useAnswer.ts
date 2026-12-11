@@ -26,7 +26,8 @@ export function useAnswer(address: string, hash: string | undefined) {
         return { state: "failed", problem: "Its screen changed before your answer went in. Read it again, then answer." };
       }
       if (error instanceof RpcError && error.code === ErrorCode.notWaiting) {
-        return sendMessage(store, address, text);
+        const sent = await sendMessage(store, address, text);
+        return sent.state === "pending" ? { state: "done", note: "It takes your message once it can." } : sent;
       }
       throw error;
     }

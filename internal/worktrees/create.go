@@ -169,6 +169,15 @@ func (m *Manager) create(ctx context.Context, repo Repo, cfg *repoconfig.Config,
 		if err := canReopen(existing.Line); err != nil {
 			return Created{}, err
 		}
+		if existing.Origin != store.Supplied && line != "" {
+			current, err := m.deps.VCS.Line(ctx, path)
+			if err != nil {
+				return Created{}, err
+			}
+			if current != line {
+				return Created{}, &ExistsError{Path: path, Line: current, Wanted: line}
+			}
+		}
 		return m.reopen(ctx, path, existing, cfg, request)
 	}
 	onDisk, err := m.deps.VCS.List(ctx, repo.Root)

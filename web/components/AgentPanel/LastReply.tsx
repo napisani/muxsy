@@ -6,17 +6,17 @@ import { JumpToLatest } from "../Screen/JumpToLatest.tsx";
 import styles from "./AgentPanel.module.css";
 import { TextAnnotation } from "./TextAnnotation.tsx";
 
-export function LastReply({ text, empty, question, address }: { text: string; empty: ReactNode; question?: string; address?: string }) {
-  const { ref, onScroll, away, toEnd, jumpTo } = usePinnedScroll<HTMLDivElement, string>(`${text}\n${question ?? ""}`);
+export function LastReply({ text, empty, waitingPane, address }: { text: string; empty: ReactNode; waitingPane?: string; address?: string }) {
+  const { ref, onScroll, away, toEnd, jumpTo } = usePinnedScroll<HTMLDivElement, string>(`${text}\n${waitingPane ?? ""}`);
   const content = useRef<HTMLDivElement>(null);
   return (
     <section className={styles.lastReply} aria-label="Last reply">
       <div ref={ref} onScroll={onScroll} className={styles.markdown} role="region" aria-label="Reply text" tabIndex={0}>
         {text ? <div ref={content} className={styles.passage}><Markdown remarkPlugins={[remarkGfm]}>{text}</Markdown></div> : empty}
-        {question ? (
-          <section className={styles.question} aria-label="What it asks">
+        {waitingPane ? (
+          <section className={styles.waitingPane} aria-label="Waiting pane">
             <h3>Waiting for your answer</h3>
-            <p>{question}</p>
+            <p>{waitingPane}</p>
           </section>
         ) : null}
       </div>

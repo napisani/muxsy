@@ -15,8 +15,9 @@ const (
 	SelectionFirst Action = "selection.first"
 	SelectionLast  Action = "selection.last"
 
-	SessionSwitch Action = "session.switch"
-	SessionRemove Action = "session.remove"
+	SessionSwitch  Action = "session.switch"
+	SessionChanges Action = "session.open_changes"
+	SessionRemove  Action = "session.remove"
 	// SessionCreate asks for a new Session; a view gathers its host, repo,
 	// worktree, name and an optional first prompt for an agent.
 	SessionCreate Action = "session.create"
@@ -124,6 +125,7 @@ var registry = map[Action]actionSpec{
 	SelectionFirst:          {summary: "Select the first row."},
 	SelectionLast:           {summary: "Select the last row."},
 	SessionSwitch:           {summary: "Switch the invoking client to the selected Session.", busy: true, removing: true},
+	SessionChanges:          {summary: "Open the selected local pane's checkout in the configured diff viewer.", busy: true, removing: true},
 	SessionRemove:           {summary: "Ask to confirm, then start a Removal of the selected Session.", busy: true},
 	SessionCreate:           {summary: "Create a Session in a home directory, repo or new worktree of any Host, with an agent when given a prompt, and switch to it.", busy: true},
 	SessionReassignCategory: {summary: "Move the selected Session to another Category.", busy: true},

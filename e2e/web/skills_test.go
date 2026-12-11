@@ -50,6 +50,14 @@ func TestMobilePromptCompletionWorksInNewReplyAndFork(t *testing.T) {
 	page.Expect("session updated")
 	page.Press("Tab")
 	assertPrompt(t, reply, "before /audit-code after")
+	page.Fill("Message claude", "Check this with /aud")
+	page.ExpectVisible(option, "the skill at the end of the reply")
+	if err := option.Tap(); err != nil {
+		t.Fatal(err)
+	}
+	assertPrompt(t, reply, "Check this with /audit-code ")
+	page.Press("Enter")
+	lastReply(t, s, "skill-demo", "ok: Check this with /audit-code")
 
 	if err := page.Link("Fork…").Tap(); err != nil {
 		t.Fatal(err)

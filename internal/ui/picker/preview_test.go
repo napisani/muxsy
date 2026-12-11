@@ -165,7 +165,7 @@ func TestReplyPreviewUsesPickerColors(t *testing.T) {
 				t.Errorf("inline code did not use the picker color without the preset background: %q", line)
 			}
 		case strings.Contains(visible, "var result"):
-			if !strings.Contains(line, "\x1b[38;5;211mvar") {
+			if !hexSequence(t, "#f38ba8", "38").MatchString(line) {
 				t.Errorf("code block did not use the Mocha keyword color: %q", line)
 			}
 		}

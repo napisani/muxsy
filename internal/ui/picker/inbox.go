@@ -203,6 +203,11 @@ func (m Model) updateInbox(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		m.moveInbox(0)
 	case core.SelectionLast:
 		m.moveInbox(len(m.inboxRows()) - 1)
+	case core.SessionChanges:
+		if !selected {
+			return m, nil
+		}
+		return m.openChanges(row.Agent.ID)
 	case core.SessionSwitch:
 		if !selected {
 			return m, nil

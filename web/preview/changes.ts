@@ -55,8 +55,28 @@ const checkout: ChangedFile[] = [
   },
 ];
 
-export function previewChanges(session: string, contains: string | undefined): SessionChanges {
-  const files = session === "s-checkout" ? checkout : [];
+function fixtureContext(file: ChangedFile): ChangedFile {
+  const hunk = /^@@ -(\d+),(\d+) \+\d+,(\d+) @@[^\n]*\n/.exec(file.patch);
+  if (file.status !== "modified" || !hunk) {
+    return file;
+  }
+  const comment = file.path.endsWith(".md") ? "<!-- Checkout notes -->" : "// Checkout example";
+  const before = Number(hunk[1]) - 1;
+  const after = 40;
+  return {
+    ...file,
+    patch: `@@ -1,${before + Number(hunk[2]) + after} +1,${before + Number(hunk[3]) + after} @@\n`
+      + ` ${comment}\n`.repeat(before) + file.patch.slice(hunk[0].length) + ` ${comment}\n`.repeat(after),
+  };
+}
+
+export function previewChanges({ session, contains, path, full_context }: {
+  session: string; contains?: string; path?: string; full_context?: boolean;
+}): SessionChanges {
+  const files = session === "s-checkout" ? checkout.filter((file) => !path || file.path === path) : [];
+  if (full_context) {
+    return { root: "/demo/storefront", files: files.map(fixtureContext), unsearched: 0, full_context };
+  }
   if (!contains) {
     return { root: "/demo/storefront", files, unsearched: 0 };
   }

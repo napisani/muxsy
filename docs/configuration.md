@@ -227,7 +227,7 @@ state from `ui.get` and `ui.set`.
 ```lua
 ui_config = {
   web = { sort = "branch", inbox_view = "text" },
-  picker = { sort = "pr-number", preview = true, preview_text = "agent" },
+  picker = { sort = "pr-number", preview = true, preview_text = "agent", theme = "kanagawa-dragon" },
   ["my-tui"] = {
     theme = "catppuccin-mocha",
     keymaps = { quit = "q" },
@@ -243,15 +243,29 @@ in the UI still works during the current connection.
 | Client | Supported Lua fields |
 |---|---|
 | `web` | `sort`: `recency`, `branch`, or `pr-number`; `category`: tab name; `view` and `inbox_view`: `text` or `terminal`. |
-| `picker` | `sort`: `recency`, `branch`, or `pr-number`; `category`: tab name; `preview`: boolean; `preview_text`: `agent` or `terminal`. |
+| `picker` | `sort`: `recency`, `branch`, or `pr-number`; `category`: tab name; `preview`: boolean; `preview_text`: `agent` or `terminal`; `theme`: `kanagawa-dragon` (default) or `catppuccin-mocha`; `diff_command`: an array with the executable and its arguments. |
 
 Custom clients request their block with `ui.config`, passing
 `{"ui":"my-tui"}`. Go clients can call `client.UIConfig(ctx, "my-tui")`.
 Read it from the daemon the client is connected to, not from a session's
 owning peer. Use a distinct ID of 1–64 lowercase letters, digits, dots,
 underscores, or hyphens, starting with a letter or digit. Document the
-accepted fields. Themes and keymaps here are custom-client fields, not
-built-in settings.
+accepted fields. The keymap in this example is a custom-client field.
+The built-in picker theme colors its interface and Markdown preview; it
+does not recolor captured terminal output or change the terminal background.
+
+For example, set `ui_config.picker.diff_command` to
+`{ "nvim", "-c", "DiffviewOpen" }` to open Diffview with capital `C` in
+the terminal Inbox or Sessions command mode. Diffview's default view separates
+staged and unstaged changes. For one combined view against HEAD, including
+untracked files, use a viewer or adapter that supports that comparison.
+Use a program on `PATH` or an absolute executable path. Muxsy passes the
+arguments as written, without a shell, and runs the command with the
+selected local pane's checkout as its working directory. The command gets
+`MUXSY_DIFF_ROOT` and `MUXSY_DIFF_BASE` (`HEAD`). If the daemon can
+identify the selected pane's live agent, it also provides
+`MUXSY_DIFF_AGENT_KIND` and `MUXSY_DIFF_CONVERSATION`; otherwise those
+values are empty. This setting is not a daemon, browser, or MCP launcher.
 
 Each block is a JSON object up to 64 KiB. Lua strings, finite numbers,
 booleans, named tables, and dense lists pass through. An empty table is

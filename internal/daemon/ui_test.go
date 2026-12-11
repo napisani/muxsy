@@ -61,4 +61,21 @@ func TestAClientHasAtMost64Settings(t *testing.T) {
 	if err := client.UISet(ctx, "picker", "k", "changed"); err != nil {
 		t.Fatalf("changing a kept setting: %v", err)
 	}
+	for _, step := range []api.UISetParams{
+		{UI: "web", Key: "one-more", Value: "other"},
+		{UI: "picker", Key: "kx", Value: ""},
+		{UI: "picker", Key: "one-more", Value: "new"},
+	} {
+		if err := client.UISet(ctx, step.UI, step.Key, step.Value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	picker, err := client.UIGet(ctx, "picker")
+	if err != nil || len(picker) != 64 || picker["k"] != "changed" || picker["one-more"] != "new" {
+		t.Fatalf("after reusing the slot: %v, %v", picker, err)
+	}
+	web, err := client.UIGet(ctx, "web")
+	if err != nil || len(web) != 1 || web["one-more"] != "other" {
+		t.Fatalf("other client: %v, %v", web, err)
+	}
 }

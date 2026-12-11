@@ -108,8 +108,8 @@ export class MockDaemon implements WebDaemon {
       case Method.preview:
         return { pane: "%shell", screen: "\x1b[36m$ tail -f server.log\x1b[0m\ninfo  Server listening on port 3000\ninfo  GET /health 200 4ms" };
       case Method.changes: {
-        const { session, contains } = z.object({ session: z.string(), contains: z.string().optional() }).parse(params);
-        return previewChanges(session, contains);
+        const input = z.object({ session: z.string(), contains: z.string().optional(), path: z.string().optional(), full_context: z.boolean().optional() }).parse(params);
+        return previewChanges(input);
       }
       case Method.repos:
         return { repos: [{ name: "storefront", root: "/demo/storefront", default_line: "main" }] };

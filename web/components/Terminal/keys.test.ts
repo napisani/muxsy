@@ -19,6 +19,12 @@ describe("withCtrl", () => {
   });
 });
 
+it("passes through non-ASCII text even when its uppercase spelling starts with an ASCII letter", () => {
+  for (const text of ["ß", "ı", "ſ", "é", "🫶", "e\u0301"]) {
+    expect(withCtrl(text)).toBe(text);
+  }
+});
+
 describe("fontSizeFor", () => {
   it("fits the pane's columns in half pixels, between the bounds", () => {
     expect(fontSizeFor(600, 80, 0.6)).toBe(12);

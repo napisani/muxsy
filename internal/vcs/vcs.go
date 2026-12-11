@@ -64,8 +64,9 @@ func (c Changes) Clean() bool { return !c.Uncommitted && !c.Untracked }
 
 // DiffQuery limits a review to one exact path or searches current changed-file text.
 type DiffQuery struct {
-	Path     string
-	Contains *regexp.Regexp
+	FullContext bool
+	Path        string
+	Contains    *regexp.Regexp
 }
 
 // WorktreeDiff is a checkout's local changes against HEAD.
@@ -77,11 +78,12 @@ type WorktreeDiff struct {
 
 // FileDiff is one changed path, including files without a text patch.
 type FileDiff struct {
-	Path     string
-	Status   string
-	Patch    string
-	Problem  string
-	Deferred bool
+	PreviousPath string
+	Path         string
+	Status       string
+	Patch        string
+	Problem      string
+	Deferred     bool
 }
 
 // StartKind is what a new Worktree checks out.

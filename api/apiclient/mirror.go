@@ -15,8 +15,7 @@ type Mirror struct {
 
 // NewMirror starts from a subscription's snapshot.
 func NewMirror(list api.SessionList, seq uint64) *Mirror {
-	list.All = slices.Clone(list.All)
-	return &Mirror{list: list, seq: seq}
+	return &Mirror{list: snapshotRows(list), seq: seq}
 }
 
 // Seq is the number of the last Event applied.
@@ -88,7 +87,13 @@ func remoteAgents(all []api.Agent) []api.Agent {
 
 // List is the current SessionList, its rows in no particular order.
 func (m *Mirror) List() api.SessionList {
-	list := m.list
-	list.All = slices.Clone(m.list.All)
+	return snapshotRows(m.list)
+}
+
+// Apply compacts these slices in place. Other list fields are replaced whole.
+func snapshotRows(list api.SessionList) api.SessionList {
+	list.All = slices.Clone(list.All)
+	list.HostStates = slices.Clone(list.HostStates)
+	list.Agents = slices.Clone(list.Agents)
 	return list
 }

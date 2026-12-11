@@ -22,21 +22,34 @@ const (
 	changeBytes   = 1 << 20
 	metadataBytes = 256 << 10
 	previewFiles  = 300
+	contextRows   = 12_000
 	fileBytes     = 128 << 10
 )
 
-// WorktreeChanges reads this host's checkout against HEAD. Only changed regular
-// text files are opened for content search; their contents never leave the host.
+// WorktreeRoot finds the checkout that owns dir, not its main repository.
+func WorktreeRoot(ctx context.Context, dir string) (string, error) {
+	var runner command.Local
+	top, err := runner.RunBounded(ctx, fileBytes, "git", "-C", dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", fmt.Errorf("find the pane's Git checkout: %w", err)
+	}
+	return strings.TrimSuffix(string(top), "\n"), nil
+}
+
+// WorktreeChanges reads this host's checkout against HEAD. Content search
+// returns matches by path; full context is confined to one changed path.
 func WorktreeChanges(ctx context.Context, dir string, query vcs.DiffQuery) (vcs.WorktreeDiff, error) {
 	if query.Path != "" && (!filepath.IsLocal(query.Path) || filepath.Clean(query.Path) != query.Path || query.Path == ".") {
 		return vcs.WorktreeDiff{}, errors.New("expected an exact checkout-relative changed path")
 	}
-	var runner command.Local
-	top, err := runner.RunBounded(ctx, fileBytes, "git", "-C", dir, "rev-parse", "--show-toplevel")
-	if err != nil {
-		return vcs.WorktreeDiff{}, fmt.Errorf("find the pane's Git checkout: %w", err)
+	if query.FullContext && (query.Path == "" || query.Contains != nil) {
+		return vcs.WorktreeDiff{}, errors.New("full context requires one exact changed path")
 	}
-	path := strings.TrimSuffix(string(top), "\n")
+	path, err := WorktreeRoot(ctx, dir)
+	if err != nil {
+		return vcs.WorktreeDiff{}, err
+	}
+	var runner command.Local
 	root, err := os.OpenRoot(path)
 	if err != nil {
 		return vcs.WorktreeDiff{}, err
@@ -46,7 +59,7 @@ func WorktreeChanges(ctx context.Context, dir string, query vcs.DiffQuery) (vcs.
 	if err != nil {
 		return vcs.WorktreeDiff{}, err
 	}
-	files, remaining, err := listChanges(ctx, runner, prefix, query.Path)
+	files, remaining, err := listChanges(ctx, runner, prefix, query)
 	if err != nil {
 		return vcs.WorktreeDiff{}, err
 	}
@@ -85,6 +98,10 @@ func WorktreeChanges(ctx context.Context, dir string, query vcs.DiffQuery) (vcs.
 			}
 			if file.Status == "untracked" {
 				file.Patch, file.Problem = addedPatch(text), problem
+				if query.FullContext && strings.Count(file.Patch, "\n") > contextRows {
+					file.Patch = ""
+					file.Problem = "Full context exceeds the diff preview limit."
+				}
 				if len(file.Patch) > remaining {
 					file.Patch, file.Deferred = "", true
 				}
@@ -96,20 +113,12 @@ func WorktreeChanges(ctx context.Context, dir string, query vcs.DiffQuery) (vcs.
 	return view, nil
 }
 
-func listChanges(ctx context.Context, runner command.Local, prefix []string, path string) ([]vcs.FileDiff, int, error) {
+func listChanges(ctx context.Context, runner command.Local, prefix []string, query vcs.DiffQuery) ([]vcs.FileDiff, int, error) {
 	paths := []string{"--"}
-	if path != "" {
-		paths = append(paths, path)
+	if query.Path != "" {
+		paths = append(paths, query.Path)
 	}
-	diff := append(slices.Clone(prefix), "diff", "--no-color", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-relative", "--ignore-submodules=dirty", "--submodule=short", "-z")
-	patchArgs := append(slices.Clone(diff), "--raw", "--patch", "--unified=12", "--line-prefix=", "--output-indicator-new=+", "--output-indicator-old=-", "--output-indicator-context= ", "HEAD")
-	patches, err := runner.RunBounded(ctx, changeBytes, "git", append(patchArgs, paths...)...)
-	var files []vcs.FileDiff
-	if errors.Is(err, command.ErrOutputLimit) {
-		files, err = changedNames(ctx, runner, append(append(diff, "--name-status", "HEAD"), paths...), path != "")
-	} else if err == nil {
-		files, err = trackedChanges(string(patches))
-	}
+	files, remaining, err := trackedPreview(ctx, runner, prefix, query)
 	if err != nil {
 		return nil, 0, fmt.Errorf("compare the checkout with HEAD: %w", err)
 	}
@@ -127,27 +136,122 @@ func listChanges(ctx context.Context, runner command.Local, prefix []string, pat
 			files = append(files, vcs.FileDiff{Path: name, Status: "untracked"})
 		}
 	}
-	return files, changeBytes - len(patches), nil
+	return files, remaining, nil
 }
 
-func changedNames(ctx context.Context, runner command.Local, args []string, selected bool) ([]vcs.FileDiff, error) {
+func trackedPreview(ctx context.Context, runner command.Local, prefix []string, query vcs.DiffQuery) ([]vcs.FileDiff, int, error) {
+	diff := append(slices.Clone(prefix), "diff", "--no-color", "--find-renames", "-l200", "--no-ext-diff", "--no-textconv", "--no-relative", "--ignore-submodules=dirty", "--submodule=short", "-z")
+	names := append(slices.Clone(diff), "--name-status", "HEAD", "--")
+	paths := []string{"--"}
+	var selected vcs.FileDiff
+	if query.Path != "" {
+		// Restricting Git to the destination alone loses the rename's source.
+		files, err := changedNames(ctx, runner, names)
+		if err != nil {
+			return nil, 0, err
+		}
+		index := slices.IndexFunc(files, func(file vcs.FileDiff) bool { return file.Path == query.Path })
+		if index < 0 {
+			return nil, changeBytes, nil
+		}
+		selected = files[index]
+		paths = append(paths, selected.Path)
+		if selected.PreviousPath != "" {
+			paths = append(paths, selected.PreviousPath)
+		}
+	}
+	contextLines := "--unified=12"
+	if query.FullContext {
+		// Every line that could fit within the byte limit fits this context.
+		contextLines = "--unified=" + strconv.Itoa(changeBytes)
+	}
+	patchArgs := append(slices.Clone(diff), "--raw", "--patch", "--no-abbrev", "--full-index", contextLines, "--line-prefix=", "--output-indicator-new=+", "--output-indicator-old=-", "--output-indicator-context= ", "HEAD")
+	patches, err := runner.RunBounded(ctx, changeBytes, "git", append(patchArgs, paths...)...)
+	if errors.Is(err, command.ErrOutputLimit) {
+		if query.Path != "" {
+			selected.Problem = "This file exceeds the diff preview limit."
+			return []vcs.FileDiff{selected}, 0, nil
+		}
+		files, namesErr := changedNames(ctx, runner, names)
+		for index := range files {
+			files[index].Deferred = true
+		}
+		return files, changeBytes, namesErr
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	files, err := trackedChanges(string(patches))
+	if err == nil && query.FullContext {
+		for i := range files {
+			if files[i].Path == selected.Path && files[i].PreviousPath == selected.PreviousPath {
+				files[i] = completeContext(ctx, runner, prefix, string(patches), files[i])
+			}
+		}
+	}
+	return files, changeBytes - len(patches), err
+}
+
+func completeContext(ctx context.Context, runner command.Local, prefix []string, output string, file vcs.FileDiff) vcs.FileDiff {
+	if !strings.Contains(file.Patch, "\n@@ ") && !strings.HasPrefix(file.Patch, "@@ ") && !strings.Contains(file.Patch, "\nBinary files ") {
+		// Mode-only and exact renames have no hunk. The raw record names the
+		// immutable blob that Git compared, even if HEAD moves before this read.
+		meta, _, _ := strings.Cut(output, "\x00")
+		fields := strings.Fields(meta)
+		if len(fields) == 5 && (fields[0] == ":100644" || fields[0] == ":100755") &&
+			(fields[1] == "100644" || fields[1] == "100755") && fields[4] != "U" {
+			text, err := runner.RunBounded(ctx, changeBytes-len(output), "git", append(slices.Clone(prefix), "cat-file", "blob", fields[2])...)
+			switch {
+			case errors.Is(err, command.ErrOutputLimit):
+				file.Problem = "Full context exceeds the diff preview limit."
+			case err != nil:
+				file.Problem = "Could not read the original text."
+			case !utf8.Valid(text) || bytes.ContainsRune(text, '\x00'):
+				file.Problem = "Binary file."
+			case len(text) != 0:
+				body := strings.TrimSuffix(string(text), "\n")
+				count := strings.Count(body, "\n") + 1
+				file.Patch += fmt.Sprintf("@@ -1,%d +1,%d @@\n %s\n", count, count, strings.ReplaceAll(body, "\n", "\n "))
+			}
+		}
+	}
+	if len(file.Patch) > changeBytes || strings.Count(file.Patch, "\n") > contextRows {
+		file.Patch = ""
+		file.Problem = "Full context exceeds the diff preview limit."
+	}
+	return file
+}
+
+func changedNames(ctx context.Context, runner command.Local, args []string) ([]vcs.FileDiff, error) {
 	output, err := runner.RunBounded(ctx, metadataBytes, "git", args...)
 	if err != nil || len(output) == 0 {
 		return nil, err
 	}
 	fields := strings.Split(strings.TrimSuffix(string(output), "\x00"), "\x00")
-	if len(fields)%2 != 0 {
-		return nil, errors.New("Git returned an invalid file list")
-	}
-	files := make([]vcs.FileDiff, 0, len(fields)/2)
-	for pair := range len(fields) / 2 {
-		file := vcs.FileDiff{Path: fields[pair*2+1], Status: changeStatus(fields[pair*2]), Deferred: !selected}
-		if selected {
-			file.Problem = "This file exceeds the diff preview limit."
+	var files []vcs.FileDiff
+	for len(fields) != 0 {
+		file, rest, err := changedPath(fields[0], fields[1:])
+		if err != nil {
+			return nil, err
 		}
-		files = append(files, file)
+		files, fields = append(files, file), rest
 	}
 	return files, nil
+}
+
+func changedPath(status string, fields []string) (vcs.FileDiff, []string, error) {
+	if len(fields) == 0 || fields[0] == "" || status == "" {
+		return vcs.FileDiff{}, nil, errors.New("Git returned an invalid file record")
+	}
+	file := vcs.FileDiff{Path: fields[0], Status: changeStatus(status)}
+	if status[0] == 'R' {
+		if len(fields) < 2 || fields[1] == "" {
+			return vcs.FileDiff{}, nil, errors.New("Git returned an incomplete rename")
+		}
+		file.PreviousPath, file.Path = file.Path, fields[1]
+		return file, fields[2:], nil
+	}
+	return file, fields[1:], nil
 }
 
 func diffOptions(ctx context.Context, runner command.Local, dir string) ([]string, error) {
@@ -180,16 +284,22 @@ func trackedChanges(output string) ([]vcs.FileDiff, error) {
 		return nil, errors.New("Git did not separate file metadata from patches")
 	}
 	records := strings.Split(meta, "\x00")
-	patches := strings.Split(strings.TrimPrefix(patch, "diff --git "), "\ndiff --git ")
-	if len(records)%2 != 0 {
-		return nil, errors.New("Git returned an invalid file record")
+	patch, ok = strings.CutPrefix(patch, "diff --git ")
+	if !ok {
+		return nil, errors.New("Git did not include a patch section")
 	}
-	files := make([]vcs.FileDiff, 0, len(records)/2)
-	for pair := range len(records) / 2 {
-		header := strings.Fields(records[pair*2])
+	patches := strings.Split(patch, "\ndiff --git ")
+	var files []vcs.FileDiff
+	for len(records) != 0 {
+		header := strings.Fields(records[0])
 		if len(header) != 5 || len(patches) == 0 {
 			return nil, errors.New("Git returned an invalid file record")
 		}
+		file, rest, err := changedPath(header[4], records[1:])
+		if err != nil {
+			return nil, err
+		}
+		records = rest
 		_, body, _ := strings.Cut(patches[0], "\n")
 		patches = patches[1:]
 		if header[4] == "T" {
@@ -201,7 +311,8 @@ func trackedChanges(output string) ([]vcs.FileDiff, error) {
 			body += "\n" + added
 			patches = patches[1:]
 		}
-		files = append(files, vcs.FileDiff{Path: records[pair*2+1], Status: changeStatus(header[4]), Patch: body})
+		file.Patch = body
+		files = append(files, file)
 	}
 	if len(patches) != 0 {
 		return nil, errors.New("Git returned extra patch sections")

@@ -200,14 +200,49 @@ func windowSize(t *testing.T, runner socketRunner, session mux.SessionID) string
 	return strings.TrimSpace(string(pinned))
 }
 
-// settled waits until tmux has answered every command the stream sent: a
-// redraw's screen comes after the replies to all before it.
-func settled(t *testing.T, stream mux.Terminal, got *received, from int) int {
+// A reply to this client's own marker, unlike a layout redraw notification,
+// cannot predate the fit whose window facts the client is waiting for.
+func settled(t *testing.T, stream mux.Terminal) {
 	t.Helper()
-	if err := stream.Redraw(context.Background()); err != nil {
+	client, ok := stream.(*terminal)
+	if !ok {
+		t.Fatal("not a control stream")
+	}
+	answered := make(chan struct{})
+	if err := client.send("display-message -p ordered", func([]string, bool) { close(answered) }); err != nil {
 		t.Fatal(err)
 	}
-	return got.waitFor(t, from, "a redraw after the fits", func(output mux.TerminalOutput) bool { return output.Screen != nil })
+	select {
+	case <-answered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("tmux did not answer the marker")
+	}
+}
+
+func TestALateFitReplyCannotRepinAReleasedWindow(t *testing.T) {
+	commands, err := os.CreateTemp(t.TempDir(), "control")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer commands.Close()
+	runner := &scriptRunner{}
+	stream := terminal{backend: New(runner), pane: "%1", stdin: commands}
+	if err := stream.Fit(t.Context(), mux.Size{Width: 40, Height: 10}); err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.Fit(t.Context(), mux.Size{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"%begin 1 1 1", "@1 80 24 80 24", "%end 1 1 1"} {
+		stream.line([]byte(line))
+	}
+	sent, err := os.ReadFile(commands.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(sent, []byte("display-message")) || bytes.Contains(sent, []byte("resize-window")) || len(runner.calls) != 0 || len(stream.backend.fits) != 0 {
+		t.Fatalf("release followed by late facts: control=%q commands=%v holders=%v", sent, runner.calls, stream.backend.fits)
+	}
 }
 
 func TestAFitGivenBackAtOnceLeavesTheWindowAndOnlyTheLastHolderUnpinsIt(t *testing.T) {
@@ -228,18 +263,17 @@ func TestAFitGivenBackAtOnceLeavesTheWindowAndOnlyTheLastHolderUnpinsIt(t *testi
 		t.Fatal(err)
 	}
 	pane := read.Sessions[0].Windows[0].Panes[0].ID
-	open := func() (mux.Terminal, *received) {
-		var got received
+	open := func() mux.Terminal {
 		streamCtx, stop := context.WithCancel(ctx)
 		t.Cleanup(stop)
-		stream, err := backend.OpenTerminal(streamCtx, pane, got.add)
+		stream, err := backend.OpenTerminal(streamCtx, pane, func(mux.TerminalOutput) {})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return stream, &got
+		return stream
 	}
-	first, firstGot := open()
-	second, secondGot := open()
+	first := open()
+	second := open()
 
 	// Given back before tmux answered the fit, the fit is dropped.
 	if err := first.Fit(ctx, mux.Size{Width: 40, Height: 10}); err != nil {
@@ -248,7 +282,7 @@ func TestAFitGivenBackAtOnceLeavesTheWindowAndOnlyTheLastHolderUnpinsIt(t *testi
 	if err := first.Fit(ctx, mux.Size{}); err != nil {
 		t.Fatal(err)
 	}
-	firstNext := settled(t, first, firstGot, 0)
+	settled(t, first)
 	if pinned := windowSize(t, runner, session); pinned != "" {
 		t.Fatalf("a fit given back at once left window-size %q", pinned)
 	}
@@ -259,22 +293,22 @@ func TestAFitGivenBackAtOnceLeavesTheWindowAndOnlyTheLastHolderUnpinsIt(t *testi
 			t.Fatal(err)
 		}
 	}
-	firstNext = settled(t, first, firstGot, firstNext)
-	secondNext := settled(t, second, secondGot, 0)
+	settled(t, first)
+	settled(t, second)
 	if pinned := windowSize(t, runner, session); pinned != "manual" {
 		t.Fatalf("two fits left window-size %q", pinned)
 	}
 	if err := first.Fit(ctx, mux.Size{}); err != nil {
 		t.Fatal(err)
 	}
-	settled(t, first, firstGot, firstNext)
+	settled(t, first)
 	if pinned := windowSize(t, runner, session); pinned != "manual" {
 		t.Fatalf("one stream let go and unpinned the other's fit: %q", pinned)
 	}
 	if err := second.Fit(ctx, mux.Size{}); err != nil {
 		t.Fatal(err)
 	}
-	settled(t, second, secondGot, secondNext)
+	settled(t, second)
 	if pinned := windowSize(t, runner, session); pinned != "" {
 		t.Fatalf("the last stream let go and left window-size %q", pinned)
 	}

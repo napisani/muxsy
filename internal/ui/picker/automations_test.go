@@ -56,7 +56,7 @@ func TestTheAutomationsScreenListsEveryHostsAutomations(t *testing.T) {
 	}
 	model, _ = keys(t, model, key("j"))
 	content = plain(model.View().Content)
-	for _, want := range []string{"mbp/nudge · definition", "check the deploy", "session ops", "agent a3 (claude)", "cap 20 an hour"} {
+	for _, want := range []string{"mbp/nudge · definition", "check the deploy", "Session: ops", "Host default", "agent a3 (claude)", "cap 20 an hour"} {
 		if !strings.Contains(content, want) {
 			t.Errorf("nudge's detail lacks %q:\n%s", want, content)
 		}

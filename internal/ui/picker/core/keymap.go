@@ -57,7 +57,7 @@ func DefaultKeymap() Keymap {
 			{"p", CategoryPrev}, {"h", CategoryPrev}, {"left", CategoryPrev}, {"ctrl+p", CategoryPrev}, {"ctrl+h", CategoryPrev},
 			{"/", FilterFocus},
 			{"enter", SessionSwitch},
-			{"c", SessionCreate},
+			{"c", SessionCreate}, {"C", SessionChanges},
 			{"r", AgentReply},
 			{"F", AgentFork}, {"R", AgentRestart},
 			{"x", SessionRemove},
@@ -77,7 +77,7 @@ func DefaultKeymap() Keymap {
 		ModeInbox: {
 			{"j", SelectionDown}, {"down", SelectionDown}, {"k", SelectionUp}, {"up", SelectionUp},
 			{"g", SelectionFirst}, {"G", SelectionLast},
-			{"enter", SessionSwitch},
+			{"S", SessionSwitch}, {"C", SessionChanges},
 			{"r", AgentReply},
 			{"e", InboxSeen}, {"d", InboxSettle}, {"z", InboxSnooze}, {"p", InboxPin}, {"H", InboxHidden},
 			{"v", PreviewToggle}, {"t", PreviewText},
@@ -129,6 +129,7 @@ func DefaultKeymap() Keymap {
 		},
 		ModeAnswer: {
 			{"ctrl+]", AnswerLeave},
+			{"ctrl+u", PreviewScrollUp}, {"ctrl+d", PreviewScrollDown},
 		},
 		ModeCategoryChooser: {
 			{"esc", ChooserCancel}, {"ctrl+c", ChooserCancel},
@@ -224,6 +225,7 @@ var hintLayouts = map[Mode][]hintEntry{
 		{label: "filter", group: GroupMove, actions: []Action{FilterFocus}, footer: true},
 		{label: "reply/answer", group: GroupAgent, actions: []Action{AgentReply}, footer: true},
 		{label: "new", group: GroupSession, actions: []Action{SessionCreate}, footer: true},
+		{label: "changes", group: GroupSession, actions: []Action{SessionChanges}, footer: true},
 		{label: "fork the agent", group: GroupAgent, actions: []Action{AgentFork}},
 		{label: "windows", group: GroupMove, actions: []Action{WindowsToggle}, footer: true},
 		{label: "preview", group: GroupPicker, actions: []Action{PreviewToggle}, footer: true},
@@ -246,9 +248,10 @@ var hintLayouts = map[Mode][]hintEntry{
 		{label: "keys", group: GroupPicker, actions: []Action{HelpToggle}, primary: true},
 	},
 	ModeInbox: {
-		{label: "open", actions: []Action{SessionSwitch}, footer: true},
+		{label: "switch", actions: []Action{SessionSwitch}, footer: true},
 		{label: "reply/answer", actions: []Action{AgentReply}, footer: true},
 		{label: "seen", actions: []Action{InboxSeen}, footer: true},
+		{label: "changes", actions: []Action{SessionChanges}, footer: true},
 		{label: "settle", actions: []Action{InboxSettle}, footer: true},
 		{label: "snooze", actions: []Action{InboxSnooze}, footer: true},
 		{label: "pin", actions: []Action{InboxPin}, footer: true},
@@ -291,8 +294,9 @@ var hintLayouts = map[Mode][]hintEntry{
 		{label: "cancel", actions: []Action{ReplyCancel}, primary: true, footer: true},
 	},
 	ModeAnswer: {
-		{label: "every other key goes to the agent", footer: true},
 		{label: "stop answering", actions: []Action{AnswerLeave}, primary: true, footer: true},
+		{label: "scroll screen", actions: []Action{PreviewScrollUp, PreviewScrollDown}, primary: true, footer: true},
+		{label: "arrow keys and Enter go to the agent", footer: true},
 	},
 	ModeConfirm: {
 		{label: "remove", actions: []Action{ConfirmRemove}, footer: true},

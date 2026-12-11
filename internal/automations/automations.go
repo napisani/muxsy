@@ -564,7 +564,7 @@ func (e *Engine) Begin(occurrence Occurrence, checkedSends []string, pending boo
 	if !run.Acted {
 		run.Ended, run.Outcome = now, Skipped
 	}
-	state.Runs = keep(append(state.Runs, run))
+	state.Runs = keep(append(state.Runs, run), state.Running)
 	e.saved.States[key] = state
 	return automation, run, e.save()
 }
@@ -596,11 +596,19 @@ func (e *Engine) run(name, id string) (string, State, int, bool) {
 	return "", State{}, 0, false
 }
 
-func keep(runs []Run) []Run {
-	if len(runs) > runsKept {
-		return runs[len(runs)-runsKept:]
+func keep(runs []Run, running string) []Run {
+	if len(runs) <= runsKept {
+		return runs
 	}
-	return runs
+	oldest := len(runs) - runsKept
+	for _, run := range runs[:oldest] {
+		if run.ID == running {
+			// Sent and Finish still address this record while newer skips fill the history.
+			runs[oldest] = run
+			break
+		}
+	}
+	return runs[oldest:]
 }
 
 // Finish records how the run ended and what its program called. A failure

@@ -74,10 +74,10 @@ func TestAnInputAnswersAWaitingAgentOnTheScreenTheCallerSaw(t *testing.T) {
 	if _, err := client.Input(ctx, api.InputParams{Agent: "a1", ScreenHash: moved.ScreenHash, Keys: []string{"Up", "Up", ";", "Enter"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.Input(ctx, api.InputParams{Agent: "a1", ScreenHash: moved.ScreenHash, Text: "use staging"}); err != nil {
+	if _, err := client.Input(ctx, api.InputParams{Agent: "a1", ScreenHash: moved.ScreenHash, Text: "é 界 😀"}); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"keys %$1 Down", "keys %$1 Up Up", "type %$1 ;", "keys %$1 Enter", "type %$1 use staging"}
+	want := []string{"keys %$1 Down", "keys %$1 Up Up", "type %$1 ;", "keys %$1 Enter", "type %$1 é 界 😀"}
 	if input := pressed(backend.Operations); !slices.Equal(input, want) {
 		t.Fatalf("pressed %q, want %q", input, want)
 	}
@@ -93,7 +93,7 @@ func TestAnInputAnswersAWaitingAgentOnTheScreenTheCallerSaw(t *testing.T) {
 		t.Fatalf("a person's input: %+v", entry)
 	}
 	// Characters typed may be a secret: the log keeps only how many.
-	if entries[3].Detail != "keys Up Up * Enter (the screen did not change)" || entries[4].Detail != "text of 11 characters (the screen did not change)" {
+	if entries[3].Detail != "keys Up Up * Enter (the screen did not change)" || entries[4].Detail != "text of 5 characters (the screen did not change)" {
 		t.Fatalf("what the log keeps of typing: %q, %q", entries[3].Detail, entries[4].Detail)
 	}
 }

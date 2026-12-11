@@ -341,6 +341,27 @@ func TestMetadataFailureKeepsTheRowUnlessTheLookupReturnedStaleData(t *testing.T
 	}
 }
 
+func TestAReplacementSessionNeverInheritsTheOldRowsPR(t *testing.T) {
+	for _, delayed := range []bool{true, false} {
+		old := local("$1", "feature")
+		old.ShortID = "s1"
+		replacement := local("$1", "unrelated")
+		replacement.ShortID = "s2"
+		c := open(&coretest.Fake{LookupResult: api.Metadata{PullRequest: api.PullRequest{Found: true, Number: 7}}}, old)
+		answer := c.Enrich(old, false)()
+		if !delayed {
+			c.Apply(answer)
+		}
+		c.Apply(core.SnapshotChanged{Current: api.SessionList{All: []api.Session{replacement}}})
+		if delayed {
+			c.Apply(answer)
+		}
+		if got := c.Rows()[0]; got.Metadata.PullRequest.Found || c.Enriched(got.Ref()) {
+			t.Errorf("delayed=%t: replacement treated as looked up, metadata=%+v", delayed, got.Metadata)
+		}
+	}
+}
+
 func TestAFailedRefreshKeepsTheEarlierAnswerAsStale(t *testing.T) {
 	row := api.Session{Host: api.LocalHost, ID: "$1", Name: "feature"}
 	fake := &coretest.Fake{LookupResult: api.Metadata{Project: "monorepo", PullRequest: api.PullRequest{Found: true, Number: 9}}}

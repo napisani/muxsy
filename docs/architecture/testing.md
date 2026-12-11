@@ -1,11 +1,9 @@
 # Testing
 
-muxsy is tested end to end. The rules for writing a test are in muxsy's
-`AGENTS.md`; this page is how the harness works. A test builds the real `muxsy` binary and runs
-it against a real tmux server, real ssh, real git and real terminals, then
-asserts on what a person or a script would see. Unit tests stay for pure
-logic: parsers, state machines, the picker's core. Behaviour gets an end-to-end
-test on the surface that shows it.
+This page explains how to choose a test and run the real-code harness.
+Muxsy tests core rules at the boundary that decides them and user-visible
+behavior on the surface that shows it. The end-to-end harness builds the
+real `muxsy` binary and exercises it with tmux, ssh, Git and terminals.
 
 Only two things are replaced:
 
@@ -13,6 +11,55 @@ Only two things are replaced:
   inference. Fakes reproduce what muxsy observes of them.
 - **Other hosts**, which run in a container instead of on another machine.
   The container is a real host: sshd, tmux, git, mosh and a Linux muxsy.
+
+For proposed checks and the behavior each would protect, see the [future test coverage backlog](../future-test-coverage.md).
+
+## Choosing a test
+
+1. **Name the promise and its observer.** State what would go wrong and who
+   could tell. Prioritize lost files, a wrong recipient, duplicate side effects,
+   stale ownership and false success. Resolve an ambiguous promise before
+   turning current behavior into a test.
+2. **Check existing evidence.** Look at the closest tests, [registered
+   checks](../../verification/cases) and [client parity](../client-parity.md).
+   Name a plausible fault they would miss. Extend the nearest check that can
+   see it. If it already fails for that fault, cite it and stop unless a
+   separate boundary still needs evidence.
+3. **Choose by failure mode.** Use the cheapest real boundary that can
+   distinguish correct from wrong. Add a second strategy only if it answers a
+   different question.
+
+| Risk | Check | Evidence that matters |
+|---|---|---|
+| Known example, regression or small finite policy matrix | Unit test or exhaustive table in Go or Vitest. Use a temporary real database or Git checkout for storage semantics. | Observable result and side effects, including what remained untouched on refusal. |
+| Many valid inputs obey one rule | Generate structured inputs with rapid in Go or fast-check in Vitest. Construct legal collisions and edge cases. | Compare with an independent expectation, not a copy of the algorithm. Retain a minimized witness and replay information. Fixed examples need no generator. |
+| Unexpected input shapes at a decoder or normalization boundary | Seed Go’s coverage-guided `testing.F` with realistic and boundary inputs. Use fast-check for generated web inputs; it does not supply coverage feedback. | Assert meaningful refusal, round trip, output bound or conservation rule, not only absence of a crash. Normal Go tests replay the seed corpus; active fuzzing is a separate run. |
+| A sequence of valid actions can break a core invariant | Drive real code against a small reference model. Use bounded TLA+/TLC for high-consequence ordering, concurrency or restart risks. | Map each model step to an actual operation; name bounds and assumptions. A guard or replay checks code; a TLC pass covers the model. |
+| Wiring, timing or native behavior may differ from the core | Use the existing sandbox and the real API, CLI, MCP, picker PTY or Playwright surface. For shared picker/web tasks, cover both per the parity checklist. | Observe target and outcome, including empty states. Control completion order or wait for events rather than sleeping. |
+| A consequential assertion might accept a plausible wrong answer | Mutate one production decision in a disposable copy. Predict which assertion should fail. | Green baseline, intended assertion failure, green unmodified rerun. Compilation errors, flakes and timeouts are inconclusive; no repository-wide score target. |
+
+For example, assert in a real scratch repo that refused worktree removal
+preserves the checkout and ref. Model the ordering if a session could open
+during removal. Another UI confirmation snapshot adds no evidence for either
+promise. Conversely, a mobile Back action losing focus needs a browser test,
+not a daemon model.
+
+4. **Choose the formal workflow when applicable.** For a covered change,
+   follow [muxsy-verify](../../.agents/skills/muxsy-verify/SKILL.md). For an
+   uncovered invariant, use `/create-formal-verification-skill` to extend
+   that runbook and register the check. If a merge or refactor bypassed it,
+   use `/maintain-formal-verification-skill` to check drift from the recorded
+   sync commit, including new writers and changes to Go/web observations.
+   A surviving old model is not evidence its steps still match the code.
+5. **Stop when the remaining risk is explicit.** Report the promise, the
+   narrow command run and what it cannot establish. For a fix, demonstrate
+   the failure before the fix where feasible. Keep deterministic regressions
+   cheap; budget longer campaigns separately. Record unfinished coverage in
+   the backlog instead of duplicating a passing test at another layer.
+
+The [pilot batch](../future-test-coverage.md#first-pilot-batch) lists runnable
+examples. Run `make test-mutations` from muxsy for the opt-in
+[mutation suite](../../verification/README.md#mutation-tests).
 
 ## The harness
 

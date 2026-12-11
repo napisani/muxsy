@@ -19,21 +19,22 @@ The test names below omit `Test`. **P** = [picker PTY tests](../e2e/picker/picke
 | Open a repo | Create → repo; P `CreatingASessionInARepoRootNamesItAfterTheRepo` | New → Where; C same test |
 | Create a worktree | Create → New worktree; P `CreatingASessionInANewWorktreeMakesTheWorktree` | New → New worktree; C same test |
 | Start from a named branch | Create → Branch; P `NewFromBranchSwitchesToASessionInTheExistingCheckout` | New → Start from Branch; C `MobileNewFromABranchMakesAnIndependentWorktree` |
-| Start from a PR | Create → Pull request; P `PickerShowsForkReviewInstructionsBeforeSwitching` | New → Start from Pull request; gap: no browser E2E for a fork PR's checkout instructions |
-| Choose the host to create on | Create → host; [hosts E2E](../e2e/hosts/hosts_test.go) `ThePickerCreatesASessionOnAnotherHostAndSwitchesToIt` | New → Host; gap: browser creation tests use the local host |
-| Start an agent with a prompt | Create → Prompt; P `APromptStartsTheDefaultAgentInTheNewSession` | New → Prompt; C same test. Both forms offer installed agents and their model/effort choices; gap: non-default tuning not proved by these tests |
-| Fork an agent | `F` → fork form; [picker skills E2E](../e2e/picker/skills_test.go) opens the form; gap: doesn't submit the fork | Agent → Fork; C `ForkingAnAgentOpensTheCopy` |
+| Start from a PR | Create → Pull request; P `PickerShowsForkReviewInstructionsBeforeSwitching` | New → Start from Pull request; C `BrowserShowsHowToSetUpAForkPullRequest` checks the instructions for the created checkout |
+| Choose the host to create on | Create → host; [hosts E2E](../e2e/hosts/hosts_test.go) `ThePickerCreatesASessionOnAnotherHostAndSwitchesToIt` | New → Host; C `BrowserCreatesOnlyOnTheSelectedHost` verifies the remote session exists and no local session was created |
+| Start an agent with a prompt | Create → Prompt; P `APromptStartsTheDefaultAgentInTheNewSession` | New → Prompt; C same test. Both tests read Pi's actual launch arguments for the selected non-default model and effort |
+| Fork an agent | `F` → fork form; [picker skills E2E](../e2e/picker/skills_test.go) submits the fork, switches to the copy and checks its first reply without changing the original's last reply | Agent → Fork; C `ForkingAnAgentOpensTheCopy` |
 | Complete a skill name | `/` in New, Reply or Fork; [picker skills E2E](../e2e/picker/skills_test.go) | Prompt suggestions; [browser skills E2Es](../e2e/web/skills_test.go) |
 | See running agent status | Session rows; P `ThePickerShowsItsSessionsAgentsAsTheyWork` | Session rows; A `ThePageShowsItsSessionsAgentsAsTheyWork` |
 | Inspect a pane or last reply | Preview, `t` for text; P `ThePreviewShowsTheTerminalOrTheAgentsReply` | Agent → Terminal / Text; A `TheTerminalAndTextViewsShowTheAgent` |
-| Send a reply | `r`, Enter; P `AReplyFromThePickerReachesTheAgent` | Reply → Send; A `AReplyFromThePageReachesTheAgent` |
-| Answer a question | Interactive answer; P `AQuestionIsAnsweredFromThePicker` | Agent terminal; A `AQuestionIsAnsweredFromTheLiveTerminal` |
+| Send a reply | `r`, Enter; P `AReplyFromThePickerReachesTheAgent` and the [Inbox reply ending in a skill](../e2e/picker/skills_test.go) | Reply → Send; A `AReplyFromThePageReachesTheAgent` and the [mobile skill reply](../e2e/web/skills_test.go) |
+| Answer a question | Full-width, scrollable answer view from either list; P `AQuestionIsAnsweredFromThePicker`, `TheInboxAnswersAQuestionInAShortPopup` | Agent terminal; A `AQuestionIsAnsweredFromTheLiveTerminal` |
 | Answer an approval | Interactive answer; P `ABlockedAgentIsAnsweredFromThePicker` | Agent terminal; A `ABlockedAgentIsAnsweredFromTheLiveTerminal`. Human-only; never automate a decision |
-| Find the agent that needs attention | `I` → agent; P `TheInboxListsWhatNeedsYouAndOpensIt` | Inbox → agent; A same test |
+| Find the agent that needs attention | `I` → agent; capital `S` switches to its window; P `TheInboxListsWhatNeedsYouAndOpensIt` | Inbox → agent; A same test |
 | Mark a reply seen | Inbox `e`; P `TheInboxListsWhatNeedsYouAndOpensIt` | Inbox → Mark seen; A same test |
 | Pin or unpin | Inbox `p`; P `TheInboxListsWhatNeedsYouAndOpensIt` | Pin / Unpin; A `AnAgentIsPinnedSnoozedAndSettledFromThePage` |
 | Snooze or bring back | Inbox `z`, `H` for hidden rows; P same Inbox test | Snooze / End snooze; A same mark test |
 | Settle or reopen attention | Inbox `d`; P same Inbox test | Settle / Unsettle; A same mark test |
+| See an automation's source and launch settings | Automations → Source and definition; P `TheAutomationsShowSourcesAndLaunchSettings` | Automations → Source and Definition; A same test, on phone and desktop |
 | Inspect an automation definition | `a` → rule; P `TheAutomationsScreenManagesAutomations` | Automations → rule; A same test |
 | Pause or resume an automation | Space; P same automation test | Pause / Resume; A same test |
 | Run an automation now | `r`; P same automation test | Run now; A same test. Neither bypasses the owning daemon's admission checks |
@@ -44,5 +45,6 @@ The test names below omit `Test`. **P** = [picker PTY tests](../e2e/picker/picke
 
 - **Restart a run:** `R` in the owning host's TUI ([restart E2E](../e2e/picker/restart_test.go)). No web RPC authority, button or indirect restart. Open the owning host's TUI to do it.
 - **Quick-jump tags:** a terminal navigation aid, not shared metadata. The browser uses searchable session links; it does not assign tags. Modal key help, leaving a popup, folding panes of the interface and scrolling have client-native controls, not shared daemon actions.
+- **Theme:** `ui_config.picker.theme` colors the TUI and its Markdown previews, not the pane's own terminal output or the browser. Both clients still offer the Terminal and Text views above.
 - **Live terminal:** a browser only streams its own host's panes; peer previews aren't remote terminal grants. Use a paired browser on the owning host for its live terminal.
-- **Changes and annotations:** web-only. [Changes](../e2e/web/changes_test.go) and [annotation](../e2e/web/annotations_test.go) tests exercise diff review and submitting one annotated reply. No terminal diff editor is implied.
+- **Changes and annotations:** the browser renders diffs and submits its own annotations. The terminal picker can hand the same live comparison to a configured local viewer with capital `C`; it does not render diffs itself or share browser drafts. [Browser Changes tests](../e2e/web/changes_test.go) and [picker PTY tests](../e2e/picker/changes_test.go) exercise the two paths.

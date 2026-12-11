@@ -65,10 +65,9 @@ The code is the source of truth, and the docs describe it as built:
 
 When a TUI task changes, exercise the same outcome in the bundled web UI and update the [client parity checklist](docs/client-parity.md) with both E2Es. Reviewers check actions from empty states as well as populated lists. Record intentional client differences and owner-only operations; never relax daemon policy to match a control.
 
-Test behaviour end to end, on the surface that shows it, against the real
-binary; keep unit tests for pure logic such as parsers, state machines and
-the picker's core. `docs/architecture/testing.md` is how the harness works;
-read it before adding a driver or a fake.
+Before adding a test, follow [Choosing a test](docs/architecture/testing.md#choosing-a-test).
+Check the core promise where it is decided and user-visible behavior on the real
+surface. Read the harness guide before adding a driver or fake.
 
 The end-to-end suite is the `e2e` module, a Go module of its own beside
 muxsy's, on the same Go version; change both `go.mod` files together. Each

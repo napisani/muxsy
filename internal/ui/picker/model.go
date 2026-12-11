@@ -40,11 +40,17 @@ type Model struct {
 	// updatesPaused is set while the footer says updates stopped.
 	updatesPaused bool
 	styles        *theme.Styles
+	themeName     string
+	diffCommand   []string
+	execDiff      func([]string, api.SessionDiffContext, tea.ExecCallback) tea.Cmd
+	diffTarget    func(context.Context, api.SessionDiffParams) (api.SessionDiffContext, error)
+	openingDiff   bool
 	// previewLoop counts the preview's refresh loops started; the ticks of
 	// earlier ones, stopped by hiding it, are ignored.
 	previewLoop int
 	// previewScroll is how many of the preview's newest lines are paged away.
 	previewScroll int
+	answerScroll  int
 	markdown      *markdown
 	// footerSeq counts the messages shown, so a clear meant for one never
 	// clears a later one; log keeps the warnings and errors for the help view.
@@ -135,10 +141,22 @@ func (m Model) WithWarning(text string) Model {
 }
 
 // WithStyles sets the styles the view draws with. Unset, the view uses
-// Catppuccin Mocha.
+// Kanagawa Dragon.
 func (m Model) WithStyles(styles theme.Styles) Model {
 	m.styles = &styles
+	m.markdown = &markdown{}
 	return m
+}
+
+func (m Model) withTheme(name string) Model {
+	if name == m.themeName {
+		return m
+	}
+	m.themeName = name
+	if builtin, ok := theme.Builtin(name); ok {
+		return m.WithStyles(builtin.Styles())
+	}
+	return m.WithStyles(defaultStyles)
 }
 
 // Init looks up the selected Session's metadata, starts the preview's
@@ -223,6 +241,14 @@ func (m Model) update(message tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 	case markdownRendered:
 		m.markdown.store(msg)
+		return m, nil
+	case diffResolved:
+		return m.launchDiff(msg)
+	case diffClosed:
+		m.openingDiff = false
+		if msg.err != nil {
+			m.say(failure("run the diff viewer", msg.err), footerError)
+		}
 		return m, nil
 	case previewTicked:
 		if msg.loop != m.previewLoop {
@@ -321,6 +347,10 @@ func (m Model) handleEvent(event core.Event) (Model, tea.Cmd) {
 		m.reconcileInbox()
 		return m, nil
 	case core.SnapshotChanged:
+		if msg.Preferences != nil {
+			m = m.withTheme(msg.Preferences[themePreference])
+			m.diffCommand = diffCommandOf(msg.Preferences)
+		}
 		m.reconcileSelection(m.selected)
 		if m.core.Screen() == core.ScreenInbox {
 			m.reconcileInbox()
@@ -395,6 +425,11 @@ func (m Model) handleEvent(event core.Event) (Model, tea.Cmd) {
 		m.say(replyOutcome(msg))
 		m.previewScroll = 0
 		return m, m.loadPreview()
+	case core.AnswerSent:
+		if msg.Result.Changed || errors.Is(msg.Err, api.ErrScreenChanged) {
+			m.answerScroll = 0
+		}
+		return m, nil
 	case core.SwitchFinished:
 		if msg.Err != nil {
 			m.say(failure("switch", msg.Err), footerError)
@@ -591,6 +626,8 @@ func (m Model) updateKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		if backspaced(&m.query) {
 			m.selectFirst()
 		}
+	case core.SessionChanges:
+		return m.openChanges("")
 	case core.SessionSwitch:
 		entry, ok := m.selectedEntry()
 		if !ok {
@@ -642,6 +679,7 @@ func (m Model) openReply() (Model, tea.Cmd) {
 		return m, nil
 	}
 	if task, ok := m.core.OpenAnswer(entry); ok {
+		m.answerScroll = 0
 		m.say("", footerNormal)
 		// The screen refreshes while answering, the preview shown or not.
 		m.previewLoop++
@@ -721,13 +759,21 @@ func (m Model) updateReply(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 // updateAnswer passes a key to the agent being answered, but the one that
 // stops answering.
 func (m Model) updateAnswer(msg tea.KeyPressMsg) (Model, tea.Cmd) {
-	if action, _ := m.keymap.Lookup(core.ModeAnswer, msg.String()); action == core.AnswerLeave {
+	action, _ := m.keymap.Lookup(core.ModeAnswer, msg.String())
+	switch action {
+	case core.AnswerLeave:
 		m.core.CloseAnswer()
 		m.say("Stopped answering", footerNormal)
 		m.previewLoop++
 		if m.core.PreviewShown() {
 			return m, tea.Batch(m.loadPreview(), m.tickPreview())
 		}
+		return m, nil
+	case core.PreviewScrollUp:
+		m.scrollAnswer(1)
+		return m, nil
+	case core.PreviewScrollDown:
+		m.scrollAnswer(-1)
 		return m, nil
 	}
 	keys := answerKeys(msg)
@@ -736,6 +782,13 @@ func (m Model) updateAnswer(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	}
 	m.say("", footerNormal)
 	return m, run(m.core.AnswerKeys(keys...))
+}
+
+func (m *Model) scrollAnswer(pages int) {
+	answering, _ := m.core.Answer()
+	rows := m.answerHeight() - 2
+	hidden := max(len(m.answerLines(answering, m.width))-rows, 0)
+	m.answerScroll = min(max(min(m.answerScroll, hidden)+pages*max(rows-1, 1), 0), hidden)
 }
 
 // answerNames are the keys passed to an agent by their agent.input names.
@@ -1024,7 +1077,7 @@ func (m Model) columns() (list, preview int) {
 	if width <= 0 {
 		width = 80
 	}
-	shown := m.core.PreviewShown() || m.answering()
+	shown := m.core.PreviewShown()
 	space := m.height - chromeHeight - m.extraStatusRows()
 	if !shown || width < besideWidth || space < minPreviewHeight || m.core.Screen() == core.ScreenAutomations {
 		return width, 0
@@ -1039,7 +1092,7 @@ func (m Model) columns() (list, preview int) {
 // and the column headings'. box is zero when the preview is hidden or has no
 // room.
 func (m Model) layout(entries int) (page, box int) {
-	shown := m.core.PreviewShown() || m.answering()
+	shown := m.core.PreviewShown()
 	if _, preview := m.columns(); preview > 0 {
 		space := m.height - chromeHeight - m.extraStatusRows()
 		return space, space + 1

@@ -59,7 +59,7 @@ func TestCapitalIOpensTheInboxWithWhatNeedsYouFirstAndIAgainClosesIt(t *testing.
 	if strings.Index(content, "web") > strings.Index(content, "db") {
 		t.Fatalf("an agent that needs you is not first:\n%s", content)
 	}
-	if status, keyLine := lastLines(t, model); status != "" || !strings.HasPrefix(keyLine, "⏎ open") {
+	if status, keyLine := lastLines(t, model); status != "" || !strings.HasPrefix(keyLine, "S switch") {
 		t.Fatalf("status=%q keys=%q", status, keyLine)
 	}
 	model, _ = keys(t, model, key("I"))
@@ -90,7 +90,7 @@ func TestTheInboxFoldsSnoozedAndSettledAgentsUntilAskedFor(t *testing.T) {
 	}
 }
 
-func TestEnterInTheInboxSwitchesToTheAgentsWindowAndLeavesThePicker(t *testing.T) {
+func TestTheInboxIgnoresEnterAndSwitchesToTheAgentsWindowWithCapitalS(t *testing.T) {
 	fake := &fakeActions{}
 	model := openInbox(t, fake)
 	model, _ = keys(t, model, key("j"))
@@ -98,6 +98,11 @@ func TestEnterInTheInboxSwitchesToTheAgentsWindowAndLeavesThePicker(t *testing.T
 		t.Fatalf("selected %q", model.inbox.selected)
 	}
 	model, cmd := keys(t, model, special(tea.KeyEnter))
+	model = settle(t, model, cmd)
+	if model.core.Mode() != core.ModeInbox || model.inbox.selected != "a%2" || model.core.Busy() || len(fake.Switched) != 0 || len(fake.Marks) != 0 {
+		t.Fatalf("Enter changed the inbox: mode=%s selected=%s switched=%v marks=%v", model.core.Mode(), model.inbox.selected, fake.Switched, fake.Marks)
+	}
+	model, cmd = keys(t, model, key("S"))
 	model = settle(t, model, cmd)
 	if fake.LastSwitch() != local("$2") || len(fake.Windows) != 1 || fake.Windows[0] != "@%2" {
 		t.Fatalf("switched=%v windows=%v", fake.Switched, fake.Windows)
@@ -175,7 +180,7 @@ func TestAnEmptyInboxSaysNothingNeedsYou(t *testing.T) {
 		t.Fatalf("empty inbox:\n%s", content)
 	}
 	// Keys with nothing selected do nothing.
-	model, cmd := keys(t, model, key("e"), special(tea.KeyEnter), key("j"))
+	model, cmd := keys(t, model, key("e"), special(tea.KeyEnter), key("S"), key("j"))
 	if cmd != nil || model.footer != "" {
 		t.Fatalf("a key on an empty inbox did something: footer=%q", model.footer)
 	}
@@ -326,7 +331,7 @@ func TestAWarningAfterARemoteOpenLeavesThePickerOpen(t *testing.T) {
 	model := newModelFromSnapshot(api.SessionList{All: []Row{row}, Agents: []api.Agent{agent}}, fake)
 	model.width, model.height = 110, 30
 	model, _ = keys(t, model, key("I"))
-	model, cmd := keys(t, model, special(tea.KeyEnter))
+	model, cmd := keys(t, model, key("S"))
 	model = settle(t, model, cmd)
 	if fake.LastSwitch() != (api.SessionRef{Host: "beta", ID: "$1"}) {
 		t.Fatalf("switched=%v", fake.Switched)

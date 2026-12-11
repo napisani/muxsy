@@ -1,6 +1,7 @@
 package web_test
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -100,6 +101,82 @@ func TestAReplyFromThePageReachesTheAgent(t *testing.T) {
 	page.Press("Enter")
 	lastReply(t, s, "agent", "ok: and again")
 	page.Expect("ok: and again")
+}
+
+func TestTextViewKeepsTheFullPaneForLongQuestions(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	spawned, err := s.Client().Spawn(t.Context(), api.SpawnParams{Kind: "pi", Name: "asker", Dir: s.Home, Prompt: "choose a strategy [question]"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Eventually(20*time.Second, func() (bool, string) {
+		screen := s.Tmux("capture-pane", "-p", "-t", "=asker:")
+		return strings.Contains(screen, "Which file should I use?"), "waiting for the fake Pi's dialog"
+	})
+
+	const prompt = "How should the new package share its source?"
+	const lastOption = "4. Type your own"
+	rule := strings.Repeat("─", 40)
+	frame := []string{"Old terminal output", rule, " Choose a migration strategy", "", " ←  ☐ Shared source   ☰ Review  →", "", " " + prompt, ""}
+	frame = append(frame,
+		"❯ 1. Generate a compatibility copy",
+		"     Edit migrated code in the new repo.",
+		"     A sync check keeps the copy current.",
+		"     Existing sessions keep working.",
+		"  2. Freeze the old implementation",
+		"     Keep the current source in place.",
+		"     Migrate a copy into the new repo.",
+		"     Fixes will not flow back.",
+		"  3. Publish a shared package",
+		"     Import a versioned package.",
+		"     No source copies are needed.",
+		"     Builds require coordination.",
+		"  "+lastOption, "", " t question type · Enter confirm", rule, "Terminal footer",
+	)
+	// Replay the dialog without replacing the agent or letting tmux scroll it out.
+	s.Tmux("resize-window", "-t", "=asker:", "-x", "100", "-y", "40")
+	tty := s.Tmux("display-message", "-p", "-t", "=asker:", "#{pane_tty}")
+	file, err := os.OpenFile(tty, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, writeErr := file.WriteString("\x1b[2J\x1b[H" + strings.Join(frame, "\r\n"))
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	s.Eventually(5*time.Second, func() (bool, string) {
+		screen, err := s.Client().Read(t.Context(), api.ReadParams{Agent: spawned.Agent, Colors: true})
+		wholePane := strings.Contains(screen.Screen, "Old terminal output") && strings.Contains(screen.Screen, "Terminal footer")
+		return err == nil && wholePane, "waiting for the complete pane snapshot"
+	})
+	page := browser.Open(t, s, browser.Size{Width: 320, Height: 620, Phone: true}, "#/inbox/"+spawned.Agent)
+	pane := page.Role(playwright.AriaRoleRegion, "Waiting pane")
+	page.ExpectIn(pane, lastOption, "the last option")
+	page.ExpectIn(pane, prompt, "the question prompt")
+	page.ExpectIn(pane, "Old terminal output", "the start of the pane")
+	page.ExpectIn(pane, "Terminal footer", "the end of the pane")
+	if err := page.Role(playwright.AriaRoleRegion, "Reply text").Press("Home"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := page.Playwright().WaitForFunction(`prompt => {
+		const region = document.querySelector('[aria-label="Reply text"]');
+		const text = region?.querySelector('[aria-label="Waiting pane"] p')?.firstChild;
+		const start = text?.textContent?.indexOf(prompt) ?? -1;
+		if (!region || !text || start < 0 || region.scrollHeight <= region.clientHeight) return false;
+		const range = document.createRange();
+		range.setStart(text, start);
+		range.setEnd(text, start + prompt.length);
+		const bounds = range.getBoundingClientRect();
+		const view = region.getBoundingClientRect();
+		return bounds.top >= view.top && bounds.bottom <= view.bottom;
+	}`, prompt); err != nil {
+		t.Fatalf("cannot scroll up to read the question prompt: %v", err)
+	}
+	page.ExpectVisible(page.Role(playwright.AriaRoleTextbox, "Answer pi"), "the answer field")
 }
 
 // An agent that asks a question is answered from its live terminal, key by
@@ -218,7 +295,7 @@ func TestAPhoneOpensAnAgentFromTheInbox(t *testing.T) {
 	tap(t, page.Link("needs"))
 	page.ExpectRoute("#/inbox/" + id)
 	page.ExpectVisible(page.Role(playwright.AriaRoleHeading, "needs"), "needs' panel")
-	page.ExpectIn(page.Role(playwright.AriaRoleRegion, "What it asks"), "Do you want to create probe.txt?", "the plain-text question")
+	page.ExpectIn(page.Role(playwright.AriaRoleRegion, "Waiting pane"), "Do you want to create probe.txt?", "the plain-text question")
 	expect := playwright.NewPlaywrightAssertions(10_000)
 	if err := expect.Locator(page.Playwright().GetByRole(*playwright.AriaRoleFigure)).ToHaveCount(0); err != nil {
 		t.Fatal(err)
@@ -227,6 +304,59 @@ func TestAPhoneOpensAnAgentFromTheInbox(t *testing.T) {
 	page.Fill("Answer claude", "1")
 	tap(t, page.Role(playwright.AriaRoleButton, "Answer"))
 	lastReply(t, s, "needs", "ok: write the file")
+}
+
+func TestTheAutomationsShowSourcesAndLaunchSettings(t *testing.T) {
+	t.Parallel()
+	s := world(t, `automations = {
+		["config-rule"] = {
+			host = muxsy_host, schedule = { every = "1h" }, prompt = "check in",
+			target = { new = "review-{date}", kind = "claude", model = "sonnet", effort = "high",
+				dir = "~/code/app", worktree = "review-{date}", profile = "review" },
+		},
+	}`)
+	if result := s.Muxsy("automation", "add", "--name", "runtime-rule", "--every", "1h", "--session", "alpha", "check in"); result.Code != 0 {
+		t.Fatalf("add runtime rule: %s", result.Stderr)
+	}
+	page := browser.Open(t, s, browser.Phone, "#/automations")
+	configured, runtime := page.Link("/config-rule"), page.Link("/runtime-rule")
+	expectSources := func(width int) {
+		t.Helper()
+		if err := page.Playwright().SetViewportSize(width, 800); err != nil {
+			t.Fatal(err)
+		}
+		label := page.Playwright().GetByText("Source", playwright.PageGetByTextOptions{Exact: playwright.Bool(true)}).First()
+		page.ExpectVisible(label, "the source column label")
+		page.ExpectIn(configured, "Source: Config", "the configured rule's row")
+		page.ExpectIn(runtime, "Source: Runtime", "the runtime rule's row")
+	}
+	expectField := func(name, value string) {
+		t.Helper()
+		term := page.Playwright().GetByText(name, playwright.PageGetByTextOptions{Exact: playwright.Bool(true)})
+		field := page.Playwright().Locator("dl div").Filter(playwright.LocatorFilterOptions{Has: term}).Locator("dd")
+		page.ExpectIn(field, value, "the "+name+" field")
+	}
+
+	expectSources(320)
+	tap(t, configured)
+	for _, field := range []struct{ name, value string }{
+		{name: "Source", value: "Config"},
+		{name: "Target", value: "New session: review-{date}"},
+		{name: "Agent", value: "claude"},
+		{name: "Model", value: "sonnet"},
+		{name: "Effort", value: "high"},
+		{name: "Directory", value: "~/code/app"},
+		{name: "Worktree", value: "review-{date}"},
+		{name: "Profile", value: "review"},
+	} {
+		expectField(field.name, field.value)
+	}
+	expectSources(1280)
+	if err := runtime.Click(); err != nil {
+		t.Fatal(err)
+	}
+	expectField("Source", "Runtime")
+	expectField("Launch", "Requires an existing agent")
 }
 
 // The automations screen lists them, pauses one, shows one added meanwhile

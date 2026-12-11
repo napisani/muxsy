@@ -67,39 +67,40 @@ func (m Model) previewWidth() int {
 // previewBox draws the selected row's pane in a box height rows tall: its
 // screen, or its agent's last reply, at its newest lines unless paged back.
 func (m Model) previewBox(width, height int) []string {
-	if answering, open := m.core.Answer(); open {
-		return m.answerBox(answering, width, height)
-	}
-	inner, rows := max(width-4, 1), height-2
-	title, position := "preview", ""
-	var body []string
 	if entry, ok := m.selectedEntry(); ok {
-		title = m.previewTitle(entry)
-		all := m.previewLines(entry, inner)
-		end := len(all) - min(m.previewScroll, max(len(all)-rows, 0))
-		start := max(end-rows, 0)
-		body = all[start:end]
-		var marks []string
-		if start > 0 {
-			marks = append(marks, fmt.Sprintf("↑ %d more", start))
-		}
-		if end < len(all) {
-			marks = append(marks, fmt.Sprintf("↓ %d newer", len(all)-end))
-		}
-		position = strings.Join(marks, " · ")
+		body := m.previewLines(entry, max(width-4, 1))
+		return m.scrollBox(m.previewTitle(entry), body, width, height, m.previewScroll)
 	}
-	return m.box(title, position, body, width, height)
+	return m.box("preview", "", nil, width, height)
 }
 
-// answerBox draws the screen of the agent being answered, its last rows
-// where its dialog is.
+func (m Model) answerHeight() int { return max(m.height-2, 3) }
+
+func (m Model) answerLines(answering core.Answering, width int) []string {
+	if !answering.Loaded {
+		return []string{m.activeStyles().Stale.Render("Reading its screen…")}
+	}
+	screen := strings.TrimRight(present.Colors(answering.Screen), "\n ")
+	return compact(wrapText(screen, max(width-4, 1), nil))
+}
+
 func (m Model) answerBox(answering core.Answering, width, height int) []string {
 	title := fmt.Sprintf("answering %s › %s %s", answering.Session, answering.Agent.Kind, present.StateText(answering.Agent))
-	body := []string{m.activeStyles().Stale.Render("Reading its screen…")}
-	if answering.Loaded {
-		body = compact(strings.Split(strings.TrimRight(present.Colors(answering.Screen), "\n "), "\n"))
+	return m.scrollBox(title, m.answerLines(answering, width), width, height, m.answerScroll)
+}
+
+func (m Model) scrollBox(title string, body []string, width, height, scroll int) []string {
+	rows := height - 2
+	end := len(body) - min(scroll, max(len(body)-rows, 0))
+	start := max(end-rows, 0)
+	var marks []string
+	if start > 0 {
+		marks = append(marks, fmt.Sprintf("↑ %d more", start))
 	}
-	return m.box(title, "", body[max(len(body)-(height-2), 0):], width, height)
+	if end < len(body) {
+		marks = append(marks, fmt.Sprintf("↓ %d newer", len(body)-end))
+	}
+	return m.box(title, strings.Join(marks, " · "), body[start:end], width, height)
 }
 
 // box draws body in a bordered box height rows tall, with title and where
@@ -167,7 +168,7 @@ func (m Model) previewLines(entry core.Entry, width int) []string {
 	case preview.Agent != "" && strings.TrimSpace(preview.Reply) == "":
 		return []string{styles.Stale.Render("No reply yet from " + present.Printable(preview.Agent))}
 	case preview.Agent != "":
-		return m.markdown.lines(preview.Reply, width)
+		return m.markdown.lines(preview.Reply, width, styles.Text)
 	}
 	var notice []string
 	if preview.NoAgent != nil {

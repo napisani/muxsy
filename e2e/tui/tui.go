@@ -83,6 +83,20 @@ func (term *Terminal) Expect(text string) {
 	}
 }
 
+// ExpectForeground accepts either truecolor or its terminal palette index.
+func (term *Terminal) ExpectForeground(text, rgb, indexed string) {
+	term.t.Helper()
+	match := term.client.GetByText(text, tuitest.TextSelectorOptions{})
+	locator, err := match.GetByStyle(tuitest.TextStyle{Foreground: &rgb}, tuitest.StyleSelectorOptions{}).
+		Or(match.GetByStyle(tuitest.TextStyle{Foreground: &indexed}, tuitest.StyleSelectorOptions{}))
+	if err != nil {
+		term.t.Fatal(err)
+	}
+	if err := locator.Any().Expect(tuitest.LocatorExpectOptions{Timeout: tuitest.Ptr(wait)}); err != nil {
+		term.t.Fatalf("waiting for %q in %s or palette index %s: %v\n%s", text, rgb, indexed, err, term.Screen())
+	}
+}
+
 // ExpectGone waits until text is off the screen.
 func (term *Terminal) ExpectGone(text string) {
 	term.t.Helper()

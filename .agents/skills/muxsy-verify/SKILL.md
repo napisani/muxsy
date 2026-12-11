@@ -12,6 +12,20 @@ callers at once. Each model step names the code it stands for, and Go
 design holds; its guard tests passing say the code still has that design.
 Pure functions are checked with Go fuzz targets on generated inputs.
 
+## Choose the workflow
+
+Use this runbook for changes to a covered area. For a new high-consequence
+invariant, use `/create-formal-verification-skill` to extend this index, its
+area references and `verification/cases` rather than starting another runner.
+When changes landed without checking the model, use
+`/maintain-formal-verification-skill` to audit drift since the area's sync
+commit. For cross-client checks, record the Go and web observations separately
+and the guard or replay that exercises each one. A change on either side can
+invalidate the mapping without changing the spec.
+
+For choosing between formal verification and a test on real code, see
+[Choosing a test](../../../docs/architecture/testing.md#choosing-a-test).
+
 ## Areas
 
 Each area's reference holds its properties, guards, scope, covered code
@@ -29,7 +43,8 @@ the open findings and what is not verified yet, with why.
 | `layouts` | saving the layout and pinning the last run's across a multiplexer restart | [layouts.md](references/layouts.md) |
 | `pairing` | tickets, network connections and revoking a pairing | [pairing.md](references/pairing.md) |
 | `clients` | the event feed a client mirrors and resumes; the picker's reply bar | [clients.md](references/clients.md) |
-| `functions` | pure functions on generated inputs: layouts, list diffs, printable text, envelopes, attention, schedules, short ids | [functions.md](references/functions.md) |
+| `terminal-fit` | releasing a fitted window while tmux still owes a reply; two streams sharing a window | [terminal-fit/README.md](../../../verification/terminal-fit/README.md) |
+| `functions` | pure functions on generated inputs: layouts, list diffs, printable text, envelopes, attention, schedules, short ids, Git patch ownership | [functions.md](references/functions.md) |
 
 ## Steps
 

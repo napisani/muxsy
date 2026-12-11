@@ -9,7 +9,7 @@ LDFLAGS := -X 'main.Version=$(VERSION)' \
 # Skill assets contain illustrative Go snippets, not buildable module packages.
 GO_PACKAGES := ./api/... ./cmd/... ./internal/... ./examples/tui
 
-.PHONY: all build test vet lint e2e clean install web web-check web-lint web-mock web-example
+.PHONY: all build test test-mutations vet lint e2e clean install web web-check web-lint web-mock web-example
 
 WEB_EXAMPLE_OUT ?= $(CURDIR)/dist/session-board
 
@@ -41,6 +41,9 @@ web-lint: web/node_modules/.package-lock.json
 
 test:
 	go test $(GO_PACKAGES)
+
+test-mutations: web/node_modules/.package-lock.json
+	python3 -B -m unittest discover -v -s verification/mutations
 
 vet:
 	go vet $(GO_PACKAGES)

@@ -207,6 +207,14 @@ func TestTheLiveTerminalTypesIntoAPaneAndFitsIt(t *testing.T) {
 	terminal := page.Role(playwright.AriaRoleRegion, "alpha's terminal")
 	page.ExpectVisible(terminal, "alpha's terminal")
 	page.Expect("Live · select Type to use the pane")
+	if _, err := page.Playwright().WaitForFunction(`() => {
+		const rows = document.querySelector('.xterm-rows');
+		const family = '"Muxsy DejaVu Sans Mono"';
+		return rows && getComputedStyle(rows).fontFamily.startsWith(family) &&
+			document.fonts.check('400 14px ' + family);
+	}`, nil, playwright.PageWaitForFunctionOptions{Timeout: playwright.Float(5000)}); err != nil {
+		t.Fatalf("the live terminal did not switch to loaded DejaVu Sans Mono: %v", err)
+	}
 	if err := terminal.Click(); err != nil {
 		t.Fatal(err)
 	}

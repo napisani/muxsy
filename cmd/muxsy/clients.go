@@ -7,8 +7,11 @@ import (
 	"fmt"
 	"os"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/api/apiclient"
+	"github.com/napisani/muxsy/internal/command"
 	"github.com/napisani/muxsy/internal/github/ghcli"
 	"github.com/napisani/muxsy/internal/ui/cli"
 	"github.com/napisani/muxsy/internal/ui/picker"
@@ -60,7 +63,7 @@ func runTUI(env environment, args []string) int {
 	}
 	err := picker.Run(picker.Options{View: view,
 		Connect: connectDaemon, Caller: api.CallerFrom(os.Getenv), GitHub: ghcli.New(env.local),
-		Logger: env.logger, Program: env.runProgram,
+		Logger: env.logger, Program: env.runProgram, ExecDiff: execDiff,
 	})
 	if errors.Is(err, picker.ErrUnavailable) {
 		if paths, pathsErr := apiclient.DefaultPaths(); pathsErr == nil {
@@ -74,6 +77,17 @@ func runTUI(env environment, args []string) int {
 		return 1
 	}
 	return 0
+}
+
+func execDiff(argv []string, target api.SessionDiffContext, done tea.ExecCallback) tea.Cmd {
+	// Override inherited identifiers even when the selected pane has no agent.
+	cmd := command.InteractiveCommand(argv, target.Root, []string{
+		"MUXSY_DIFF_ROOT=" + target.Root,
+		"MUXSY_DIFF_BASE=HEAD",
+		"MUXSY_DIFF_AGENT_KIND=" + target.AgentKind,
+		"MUXSY_DIFF_CONVERSATION=" + target.Conversation,
+	})
+	return tea.ExecProcess(cmd, done)
 }
 
 // showFailure prints err and, on a terminal, waits for Enter: the picker runs

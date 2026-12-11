@@ -153,13 +153,13 @@
   font-weight: 600;
 }
 
-.question {
+.waitingPane {
   margin-top: 12px;
   padding: 0 0 4px 12px;
   border-inline-start: 2px solid var(--color-ask-edge);
 }
 
-.question p {
+.waitingPane p {
   white-space: pre-wrap;
 }
 

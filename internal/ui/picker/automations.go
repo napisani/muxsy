@@ -1,6 +1,7 @@
 package picker
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"time"
@@ -224,7 +225,8 @@ func (m Model) automationLines(width int) []string {
 	page, box := m.automationLayout(len(shown))
 	now := m.now()
 	widths := automationWidths(shown, now, width)
-	lines = append(lines, styles.Heading.Render(automationRow("STATE", "AUTOMATION", "TRIGGER", "NEXT", "LAST", widths)))
+	header := automationRow("STATE", "AUTOMATION", "SOURCE", "TRIGGER", "NEXT", "LAST", widths)
+	lines = append(lines, styles.Heading.Render(fitCell(header, width)))
 	loaded, err := m.core.AutomationsLoadedOnce()
 	switch {
 	case !loaded && err != nil:
@@ -240,7 +242,16 @@ func (m Model) automationLines(width int) []string {
 	end := min(offset+page, len(shown))
 	for index := offset; index < end; index++ {
 		automation := shown[index]
-		line := automationRow(stateLabel(automation), automation.Address, present.Trigger(automation), nextText(automation, now), lastText(automation.LastRun, now), widths)
+		line := automationRow(
+			stateLabel(automation),
+			automation.Address,
+			sourceLabel(automation.Source),
+			present.Trigger(automation),
+			nextText(automation, now),
+			lastText(automation.LastRun, now),
+			widths,
+		)
+		line = fitCell(line, width)
 		if index == m.auto.cursor {
 			line = selectedLine(line, styles)
 		} else if automation.Pause != "" {
@@ -297,12 +308,15 @@ func (m Model) automationFilterLine(shown, width int) string {
 	return m.queryLine("AUTOMATIONS", m.auto.query, m.core.TypingFilter(), right, width)
 }
 
-type automationColumns struct{ state, address, trigger, next, last int }
+type automationColumns struct{ state, address, source, trigger, next, last int }
 
 // automationWidths fits the columns to the rows; the address gives way
 // first on a narrow popup.
 func automationWidths(shown []api.Automation, now time.Time, width int) automationColumns {
-	columns := automationColumns{state: len("STATE"), address: len("AUTOMATION"), trigger: len("TRIGGER"), next: len("NEXT"), last: len("LAST")}
+	columns := automationColumns{
+		state: len("STATE"), address: len("AUTOMATION"), source: len("Runtime"),
+		trigger: len("TRIGGER"), next: len("NEXT"), last: len("LAST"),
+	}
 	for _, automation := range shown {
 		columns.state = max(columns.state, utf8.RuneCountInString(stateLabel(automation)))
 		columns.address = max(columns.address, utf8.RuneCountInString(automation.Address))
@@ -310,16 +324,34 @@ func automationWidths(shown []api.Automation, now time.Time, width int) automati
 		columns.next = max(columns.next, utf8.RuneCountInString(nextText(automation, now)))
 		columns.last = max(columns.last, utf8.RuneCountInString(lastText(automation.LastRun, now)))
 	}
-	rest := columns.state + columns.trigger + columns.next + columns.last + 9
+	rest := columns.state + columns.source + columns.trigger + columns.next + columns.last + 11
 	columns.address = max(min(columns.address, width-rest), 8)
 	return columns
 }
 
 // automationRow lays a row out in columns, after the gap the selection bar
 // takes.
-func automationRow(state, address, trigger, next, last string, widths automationColumns) string {
-	return fmt.Sprintf(" %s  %s  %s  %s  %s", padCell(state, widths.state), padCell(address, widths.address),
-		padCell(trigger, widths.trigger), padCell(next, widths.next), fitCell(last, widths.last))
+func automationRow(state, address, source, trigger, next, last string, widths automationColumns) string {
+	return fmt.Sprintf(
+		" %s  %s  %s  %s  %s  %s",
+		padCell(state, widths.state),
+		padCell(address, widths.address),
+		padCell(source, widths.source),
+		padCell(trigger, widths.trigger),
+		padCell(next, widths.next),
+		fitCell(last, widths.last),
+	)
+}
+
+func sourceLabel(source api.AutomationSource) string {
+	switch source {
+	case api.SourceConfig:
+		return "Config"
+	case api.SourceRuntime:
+		return "Runtime"
+	default:
+		return "—"
+	}
 }
 
 // stateLabel is where an automation stands, in a word or two.
@@ -422,21 +454,23 @@ func (m Model) definitionLines(automation api.Automation, width int) []string {
 	if next := nextText(automation, m.now()); next != "—" {
 		when += " (next " + next + ")"
 	}
+	field("Source", sourceLabel(automation.Source))
 	field("When", when)
 	field("Does", present.Does(automation))
-	field("Prompt", automation.Prompt)
 	if target := automation.Target; target != nil {
-		var parts []string
-		for _, part := range []struct{ name, value string }{
-			{"session", target.Session}, {"new", target.New}, {"dir", target.Dir}, {"agent", target.Kind},
-			{"model", target.Model}, {"effort", target.Effort}, {"worktree", target.Worktree}, {"profile", target.Profile},
-		} {
-			if part.value != "" {
-				parts = append(parts, part.name+" "+part.value)
-			}
-		}
-		field("Target", strings.Join(parts, " · "))
+		destination, launch := targetDescription(*target)
+		field("Target", destination)
+		field("Agent", cmp.Or(target.Kind, "Host default"))
+		field("Model", cmp.Or(target.Model, "Default"))
+		field("Effort", cmp.Or(target.Effort, "Default"))
+		field("Directory", target.Dir)
+		field("Worktree", target.Worktree)
+		field("Profile", target.Profile)
+		field("Launch", launch)
+	} else if automation.Run != "" {
+		field("Launch", "The Lua program decides whether and how to start agents.")
 	}
+	field("Prompt", automation.Prompt)
 	field("Policy", fmt.Sprintf("cap %d an hour · timeout %s · missed runs: %s", automation.Cap, automation.Timeout, automation.Missed))
 	field("From", creatorText(automation))
 	state := "running on its trigger"
@@ -457,6 +491,17 @@ func (m Model) definitionLines(automation api.Automation, width int) []string {
 		}
 	}
 	return lines
+}
+
+func targetDescription(target api.AutomationTarget) (destination, launch string) {
+	if target.New != "" {
+		return "New session: " + target.New, "Starts a new agent each run."
+	}
+	destination = "Session: " + target.Session
+	if target.Dir == "" {
+		return destination, "Requires an existing agent (no directory set)."
+	}
+	return destination, "Uses the existing agent, or starts one with these settings if needed."
 }
 
 // creatorText is where an automation came from.

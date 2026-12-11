@@ -81,17 +81,24 @@ func TestCatppuccinMochaRoleStyles(t *testing.T) {
 // Text stays readable on the base: WCAG's 4.5:1, less a rounding margin for
 // the dimmest role, stale rows.
 func TestEveryTextRoleIsReadableOnTheBase(t *testing.T) {
-	p := CatppuccinMocha().Palette
-	for role, color := range map[string]string{
-		"Header": p.Header, "Filter": p.Filter, "Heading": p.Heading, "Footer": p.Footer, "Text": p.Text,
-		"Key": p.Key, "Error": p.Error, "Success": p.Success, "Warning": p.Warning, "Stale": p.Stale,
-	} {
-		if ratio := contrast(color, "#1e1e2e"); ratio < 4.4 {
-			t.Errorf("%s %s is %.2f:1 on the base", role, color, ratio)
-		}
-	}
-	if ratio := contrast(p.Text, p.Selected); ratio < 4.5 {
-		t.Errorf("text on the selection is %.2f:1", ratio)
+	for _, test := range []struct {
+		theme Theme
+		base  string
+	}{{theme: KanagawaDragon(), base: "#1f1f28"}, {theme: CatppuccinMocha(), base: "#1e1e2e"}} {
+		t.Run(test.theme.Name, func(t *testing.T) {
+			p := test.theme.Palette
+			for role, color := range map[string]string{
+				"Header": p.Header, "Filter": p.Filter, "Heading": p.Heading, "Footer": p.Footer, "Text": p.Text,
+				"Key": p.Key, "Error": p.Error, "Success": p.Success, "Warning": p.Warning, "Stale": p.Stale,
+			} {
+				if ratio := contrast(color, test.base); ratio < 4.4 {
+					t.Errorf("%s %s is %.2f:1 on the base", role, color, ratio)
+				}
+			}
+			if ratio := contrast(p.Text, p.Selected); ratio < 4.5 {
+				t.Errorf("text on the selection is %.2f:1", ratio)
+			}
+		})
 	}
 }
 
@@ -153,12 +160,13 @@ func TestRampWrapsAndSurvivesBeingEmpty(t *testing.T) {
 }
 
 func TestBuiltinLooksThemesUpByName(t *testing.T) {
-	got, ok := Builtin("catppuccin-mocha")
-	if !ok || got.Name != "catppuccin-mocha" {
-		t.Fatalf("Builtin(catppuccin-mocha) = %+v, %v", got, ok)
-	}
-	if !reflect.DeepEqual(got, CatppuccinMocha()) {
-		t.Fatal("Builtin must return the Catppuccin Mocha theme")
+	for name, want := range map[string]Theme{"catppuccin-mocha": CatppuccinMocha(), "kanagawa-dragon": KanagawaDragon()} {
+		t.Run(name, func(t *testing.T) {
+			got, ok := Builtin(name)
+			if !ok || !reflect.DeepEqual(got, want) {
+				t.Fatalf("Builtin(%q) = %+v, %v", name, got, ok)
+			}
+		})
 	}
 	if _, ok := Builtin("no-such-theme"); ok {
 		t.Fatal("unknown theme name reported as found")
@@ -166,8 +174,10 @@ func TestBuiltinLooksThemesUpByName(t *testing.T) {
 }
 
 func TestBuiltinThemesValidate(t *testing.T) {
-	if err := CatppuccinMocha().Validate(); err != nil {
-		t.Fatalf("built-in theme invalid: %v", err)
+	for _, builtin := range []Theme{KanagawaDragon(), CatppuccinMocha()} {
+		if err := builtin.Validate(); err != nil {
+			t.Errorf("built-in theme invalid: %v", err)
+		}
 	}
 }
 

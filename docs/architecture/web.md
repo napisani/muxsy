@@ -7,6 +7,12 @@ daemon serves on its network listener. Its conventions are in
 [`web/AGENTS.md`](../../web/AGENTS.md); its look is in `PRODUCT.md` and the
 surface brief under `.impeccable/`.
 
+Code, diffs and terminal output use bundled DejaVu Sans Mono WOFF2 fonts.
+Menus, labels and prose keep their system sans-serif font. An installed
+Meslo Nerd Font can supply missing terminal icons without being bundled.
+The live terminal starts in the fallback font and measures its cells again
+when DejaVu loads, without reconnecting its pane stream.
+
 ## Reaching the daemon
 
 Browser admission is opt-in with `capabilities.web = true`. It neither
@@ -159,14 +165,15 @@ bottom into the header at 768px and hide during full-screen Inbox detail.
 The Inbox-wide Text/Terminal switch uses `inbox_view` (Text by default),
 separate from Sessions' `view` (Terminal by default). The modes are mutually
 exclusive in both views. Text renders the last reply as markdown
-(`agent.read` with `last_reply`, every 2 s), shows a waiting question as
-plain text, and keeps the composer below the output scroller. Terminal
-streams the pane when the host supports it or polls a colored screen; it
-mounts neither the text output nor the composer.
+(`agent.read` with `last_reply`, every 2 s) and keeps the composer below
+the output scroller. While the agent waits, the full visible pane appears
+as plain text below the last reply, without interpreting prompts or menus.
+Terminal streams the pane when the host supports it or polls a colored
+screen; it mounts neither the text output nor the composer.
 
 Both modes start at the bottom. Scrolling up pauses following; **Jump to
 latest** returns to the bottom and resumes it. In Text, an answer goes
-through `agent.input` against the hash of the screen the question came from.
+through `agent.input` against the hash of the pane snapshot.
 Enter follows only if it still waits, since typing a menu's number can
 answer by itself. A changed screen is refused. If it no longer waits, the
 message goes through `agent.send` as usual.
@@ -181,21 +188,31 @@ changes; it does not write the checkout or run diff drivers or clean filters.
 
 A phone alternates between the changed-file tree and one unified diff. A
 wider pane keeps the tree beside the diff; desktop can show split code or
-set the agent's last reply alongside a unified diff. Select a file or use
-Previous/Next to move through the filtered list. Viewed marks are stored in
-this browser by host, checkout, and patch fingerprint. Content search runs
+set the agent's last reply alongside a unified diff. Each file gets one row
+with a change mark, a file-kind icon, and a checkmark if viewed. The row
+names those states for screen readers and keeps a full-size tap target on
+touch screens. Select a file or use Previous/Next to move through the
+filtered list. Viewed marks are stored in this browser by host, checkout,
+and patch fingerprint. Content search runs
 on the owning daemon. Large reviews keep their file lists and load deferred
 patches when selected. Changed token and Hide viewed only check patches
 already included in the list response; they don't scan deferred diffs.
+Checked filter options include their files. The diff colors supported file
+formats with Shiki's Kanagawa Dragon theme, loaded only in Changes. Each
+hunk is colored separately on both sides so a change in one side's syntax
+does not affect the other. Unsupported or oversized patches stay readable
+as plain text; highlighting never changes annotation line numbers or text.
 
 ## Annotations
 
 In Text, selecting any part of the rendered reply offers **Annotate** beside
 the selection. The waiting-question preview is not part of the reply.
-In Changes for an agent's pane, either gutter opens the same annotation
-editor. A range stays on one side of one diff hunk. On narrow screens the
-editor is a bottom sheet and the draft opens above the composer. With room,
-the draft sits beside the source.
+In Changes for an agent's pane, click or tap a diff line to annotate it.
+The line-number buttons still work by keyboard and let you pick an explicit
+side. Clicking unchanged code in unified view uses the worktree side unless
+you are extending a range on HEAD. A range stays on one side of one diff
+hunk. On narrow screens the editor is a bottom sheet and the draft opens
+above the composer. With room, the draft sits beside the source.
 
 Text and diff annotations and the message compose one draft per agent in the
 current browser tab. The draft survives navigation and Text/Terminal
@@ -205,7 +222,12 @@ shows the selected text or diff lines again if they still match; the draft
 keeps the original excerpt if they don't.
 
 Send appends the excerpts and annotations to one ordinary `agent.send`
-message. No change is sent before Send, and a failure keeps the draft.
+message. A queued send keeps the full draft in the tab while the page
+checks its receipt with `agent.send_status`. The draft clears only on
+confirmed submission. Dropped or unclear sends keep the draft; the page
+does not retry them. If the agent or pane goes away, the Changes page
+offers the original message for copying without sending it to a replacement
+agent. If the session still exists, the return link opens it directly.
 Text answers still go through the existing answer flow without attachments.
 Changes doesn't offer an answer box or send annotations while the agent
 waits for an answer.

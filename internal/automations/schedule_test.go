@@ -54,6 +54,36 @@ func TestDailyOnWeekdaysCrossesAWeekendAndADSTChange(t *testing.T) {
 	}
 }
 
+func TestDailySkipsAMissingClockAndRunsOnceAtARepeatedClock(t *testing.T) {
+	ny := zone(t)
+	sunday := automations.Schedule{Daily: &automations.Clock{Hour: 2, Minute: 30}, Weekdays: []time.Weekday{time.Sunday}}
+	before := time.Date(2026, 3, 1, 2, 30, 0, 0, ny)
+	if next, ok := sunday.After(before, before); !ok || !next.Equal(time.Date(2026, 3, 15, 2, 30, 0, 0, ny)) {
+		t.Fatalf("missing Sunday: next=%v", next)
+	}
+	sunday.Daily.Hour = 1
+	once, _ := sunday.First(time.Date(2026, 11, 1, 0, 0, 0, 0, ny))
+	if once.Format("2006-01-02 15:04") != "2026-11-01 01:30" {
+		t.Fatalf("repeated Sunday: first=%v", once)
+	}
+	if next, _ := sunday.After(once, once); !next.Equal(time.Date(2026, 11, 8, 1, 30, 0, 0, ny)) {
+		t.Fatalf("ran twice on the same Sunday: %v then %v", once, next)
+	}
+}
+
+func TestAnIntervalKeepsItsPhaseOnBothSidesOfAClockChange(t *testing.T) {
+	ny := zone(t)
+	s := automations.Schedule{Every: 2 * time.Hour}
+	for _, day := range []time.Time{time.Date(2026, 3, 8, 0, 30, 0, 0, ny), time.Date(2026, 11, 1, 0, 30, 0, 0, ny)} {
+		now := day.Add(5*time.Hour + time.Minute)
+		next, ok := s.After(day, now)
+		want := day.UTC().Add(6 * time.Hour)
+		if !ok || !next.Equal(want) {
+			t.Fatalf("from %v after %v: %v, want %v", day, now, next, want)
+		}
+	}
+}
+
 func TestAtIsDueOnceEvenWhenAlreadyPast(t *testing.T) {
 	now := time.Date(2026, 11, 24, 10, 0, 0, 0, zone(t))
 	once := automations.Schedule{At: now.Add(-time.Minute)}

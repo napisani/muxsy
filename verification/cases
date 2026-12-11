@@ -4,6 +4,7 @@
 # AREA e2e    PACKAGE    GO-TEST-REGEX (run with --e2e; PACKAGE in ../e2e)
 # The muxsy-verify skill names what each area covers.
 
+send-delivery guards ./internal/daemon ^TestAnInterruptedAutomationNeverRetypesOrConfirmsItsUncertainSend$
 send-delivery model send/SendDelivery Recovery pass
 send-delivery model send/SendDelivery RetryOnCrash NoDuplicatePaste
 send-delivery model send/SendDelivery UnguardedPaste NoPasteOverShownDraft finding
@@ -33,6 +34,7 @@ worktrees guards ./internal/worktrees ^TestARemovalResumedAtStartKeepsACheckoutA
 worktrees guards ./internal/vcs/git ^(TestRemoveChecksTheMovedCheckoutAndPutsItBackOnARefusal|TestRemoveRefusesChangesUnlessForcedAndFreesThePathAtOnce)$
 worktrees e2e ./worktrees ^(TestASessionOpenedDuringTeardownKeepsTheWorktree|TestAnInterruptedRemovalPreservesTheLineAndAnyLiveWorktree|TestAWorktreeWithChangesOrAFailingTeardownIsKept|TestRemovingTheLastSessionReleasesTheWorktree)$
 
+automations guards ./internal/automations ^TestDailySkipsAMissingClockAndRunsOnceAtARepeatedClock$
 automations model automation-admission/AutomationAdmission Admission pass
 automations model automation-admission/AutomationAdmission StaleSendCheck NoRunWhilePriorSendPending
 automations model automation-cause/AutomationCause Cause pass
@@ -43,6 +45,7 @@ automations guards ./internal/store/sqlite ^TestAutomationSuspensionKeepsItsFirs
 automations guards ./internal/agents/delivery ^TestTheCauseOfATurnIsTheLastSendTypedBeforeItsRest$
 automations e2e ./automations ^(TestAnEventTriggerFollowsATurnButNotTheTurnItStarted|TestATurnTypedByHandAfterTheAutomationsTurnTriggersIt)$
 
+agents guards ./internal/daemon ^TestARetiredRunsReportCannotEndItsReplacementsTurn$
 agents model agent-observation/AgentObservation Observe pass
 agents model agent-observation/AgentObservation StaleFinding NewReportStands
 agents model agent-input/AgentInput Input pass
@@ -69,6 +72,9 @@ layouts model layout-pin/LayoutPin LateCapture PinBelongsToPreviousBoot
 layouts guards ./internal/restore ^(TestALateCaptureCannotReplaceThePinFromThePreviousBoot|TestARestartedServerPinsTheLastLayoutAndCannotOverwriteIt|TestALayoutSeenOnAnotherBootStartsItsWaitAgain|TestAnEmptyServerOrNoServerSavesNothing|TestAChangeThatDoesNotStandStillIsNotSaved)$
 layouts e2e ./restore .
 
+clients guards ./internal/relay ^TestAReconnectingPeerCannotReplaceItsNeighborsRows$
+clients e2e ./web ^TestWebSendsOnlyTheSelectedAgentsAnnotatedDraft$
+clients e2e ./hosts ^TestAnotherHostsReposAndWorktreesAreItsDaemons$
 clients model picker-reconnect/PickerReconnect Reconnect pass
 clients model picker-reconnect/PickerReconnect HiddenReplay VisibleAfterReplay
 clients model picker-reconnect/PickerReconnect HiddenSnapshot VisibleAfterSnapshot
@@ -78,7 +84,18 @@ clients model picker-reply/PickerReply LateFailure DraftStaysInItsEditor
 clients guards ./internal/ui/picker ^TestTheFeedShowsChangesWhenTheFirstReconnectSucceeds$
 clients guards ./internal/ui/picker/core ^(TestAnOpenReplyCannotBeSentToAReplacementAgent|TestALateFailedReplyDoesNotFillAnotherAgentsEditor)$
 clients guards ./internal/daemon ^(TestEveryCursorAcrossRingWrapCanRebuildTheCurrentLocalList|TestPastTheRingASubscriberGetsASnapshot|TestResumingReplaysOnlyTheMissedEvents)$
+clients guards ./api/apiclient ^TestReplayedRemovalCannotDeleteTheSnapshotRow$
+clients e2e ./web ^TestExternalWebClient(KeepsTheOtherHostsSameID|RecoversAfterDaemonRestart)$
 
+terminal-fit model terminal-fit/WindowCommands Ordered pass
+terminal-fit model terminal-fit/WindowCommands Independent WindowFollowsHolders
+terminal-fit guards ./internal/mux/tmux ^TestADelayedReleaseCannotUndoAnotherConnectionsFit$
+terminal-fit model terminal-fit/TerminalFit Fit pass
+terminal-fit model terminal-fit/TerminalFit LateReply OnlyCurrentFitsHold
+terminal-fit guards ./internal/mux/tmux ^(TestALateFitReplyCannotRepinAReleasedWindow|TestAFitGivenBackAtOnceLeavesTheWindowAndOnlyTheLastHolderUnpinsIt)$
+terminal-fit e2e ./web ^TestTheLiveTerminalTypesIntoAPaneAndFitsIt$
+
+functions fuzz ./internal/vcs/git FuzzTrackedPatchOwnership
 functions fuzz ./internal/mux FuzzLayoutHoldsEveryPaneOnce
 functions fuzz ./api/apiclient FuzzAMirrorRebuildsTheNextList
 functions fuzz ./internal/agents/delivery FuzzPrintableLeavesNoControlCharacters

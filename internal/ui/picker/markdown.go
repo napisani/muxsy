@@ -1,13 +1,10 @@
 package picker
 
 import (
-	"fmt"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/glamour/v2"
-	"charm.land/glamour/v2/ansi"
-	glamourstyles "charm.land/glamour/v2/styles"
 	"charm.land/lipgloss/v2"
 
 	"github.com/napisani/muxsy/internal/ui/picker/theme"
@@ -28,6 +25,7 @@ type markdown struct {
 
 // markdownRendered is a reply rendered width cells wide.
 type markdownRendered struct {
+	cache *markdown
 	text  string
 	width int
 	lines []string
@@ -35,11 +33,11 @@ type markdownRendered struct {
 
 // lines is text as the preview shows it width cells wide: rendered, or plain
 // until it is.
-func (m *markdown) lines(text string, width int) []string {
+func (m *markdown) lines(text string, width int, style lipgloss.Style) []string {
 	if lines, ok := m.rendered[text]; ok && m.width == width {
 		return lines
 	}
-	return wrapText(present.Printable(text), width, nil)
+	return wrapText(present.Printable(text), width, style.Render)
 }
 
 // render renders text width cells wide in styles' colors, unless that is
@@ -52,18 +50,17 @@ func (m *markdown) render(text string, width int, styles theme.Styles) tea.Cmd {
 		return nil
 	}
 	m.pending[text] = true
-	style := markdownStyle(styles)
 	return func() tea.Msg {
-		return markdownRendered{text: text, width: width, lines: renderMarkdown(text, width, style)}
+		return markdownRendered{cache: m, text: text, width: width, lines: renderMarkdown(text, width, styles)}
 	}
 }
 
 // store keeps a rendering made for the current width.
 func (m *markdown) store(done markdownRendered) {
-	delete(m.pending, done.text)
-	if done.width != m.width {
+	if done.cache != m || done.width != m.width {
 		return
 	}
+	delete(m.pending, done.text)
 	if len(m.rendered) >= markdownKept {
 		m.rendered = make(map[string][]string)
 	}
@@ -72,54 +69,19 @@ func (m *markdown) store(done markdownRendered) {
 
 // renderMarkdown is text rendered as markdown, made as safe to draw as a
 // pane capture; text that does not render is wrapped as it is.
-func renderMarkdown(text string, width int, style ansi.StyleConfig) []string {
+func renderMarkdown(text string, width int, styles theme.Styles) []string {
 	text = present.Printable(text)
-	renderer, err := glamour.NewTermRenderer(glamour.WithStyles(style), glamour.WithWordWrap(width))
+	renderer, err := glamour.NewTermRenderer(
+		glamour.WithStyles(styles.Markdown),
+		glamour.WithWordWrap(width),
+		glamour.WithChromaFormatter("terminal16m"),
+	)
 	if err != nil {
-		return wrapText(text, width, nil)
+		return wrapText(text, width, styles.Text.Render)
 	}
 	out, err := renderer.Render(text)
 	if err != nil {
-		return wrapText(text, width, nil)
+		return wrapText(text, width, styles.Text.Render)
 	}
 	return strings.Split(strings.Trim(present.Colors(out), "\n"), "\n")
-}
-
-// markdownStyle is Glamour's dark style in the theme's colors, without the
-// margins and blank lines it puts around a document, which a box has.
-func markdownStyle(styles theme.Styles) ansi.StyleConfig {
-	style := glamourstyles.DarkStyleConfig
-	text, accent, muted := hex(styles.Text), hex(styles.Key), hex(styles.Heading)
-	zero := uint(0)
-	style.Document = ansi.StyleBlock{StylePrimitive: ansi.StylePrimitive{Color: &text}, Margin: &zero}
-	style.Heading.Color = &accent
-	// Headings are told apart by color and weight; the "##" marks Glamour
-	// keeps would spend a narrow box's columns.
-	for _, heading := range []*ansi.StyleBlock{&style.H1, &style.H2, &style.H3, &style.H4, &style.H5, &style.H6} {
-		*heading = ansi.StyleBlock{StylePrimitive: ansi.StylePrimitive{Bold: style.Heading.Bold}}
-	}
-	style.BlockQuote.Color = &muted
-	style.HorizontalRule.Color = &muted
-	style.Link.Color = &accent
-	style.LinkText.Color = &accent
-	inlineCode := hex(styles.Filter)
-	style.Code.Color = &inlineCode
-	style.Code.BackgroundColor = nil
-
-	style.CodeBlock.Margin = &zero
-	// Glamour prefers its embedded Chroma palette over a named theme.
-	style.CodeBlock.Chroma = nil
-	style.CodeBlock.Theme = "catppuccin-mocha"
-	return style
-}
-
-// hex is a style's foreground as "#rrggbb", the form Glamour takes; empty,
-// which Glamour leaves uncolored, when the style sets none.
-func hex(style lipgloss.Style) string {
-	foreground := style.GetForeground()
-	if _, none := foreground.(lipgloss.NoColor); none || foreground == nil {
-		return ""
-	}
-	r, g, b, _ := foreground.RGBA()
-	return fmt.Sprintf("#%02x%02x%02x", r>>8, g>>8, b>>8)
 }

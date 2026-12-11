@@ -60,8 +60,10 @@ const EventVersion = 1
 
 // Event is one report from an adapter: one JSON line.
 type Event struct {
-	V     int  `json:"v"`
-	Agent Kind `json:"agent"`
+	// Run is the launch ID from MUXSY_AGENT, absent for unmanaged programs.
+	Run   string `json:"run,omitempty"`
+	V     int    `json:"v"`
+	Agent Kind   `json:"agent"`
 	// Session is the agent's own session id.
 	Session string     `json:"session"`
 	Pane    mux.PaneID `json:"pane"`
@@ -90,7 +92,9 @@ type Event struct {
 
 // Agent is what the daemon knows about one agent process.
 type Agent struct {
-	ID string `json:"id"`
+	// Launch is the reserved MUXSY_AGENT ID, even if the native conversation changes.
+	Launch string `json:"launch,omitempty"`
+	ID     string `json:"id"`
 	// Host is the host the agent runs on, set on agents relayed from
 	// another host's daemon.
 	Host    host.Name  `json:"host,omitempty"`

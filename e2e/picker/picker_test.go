@@ -199,6 +199,13 @@ func TestRemovingASessionKillsIt(t *testing.T) {
 	term.Press("Escape")
 	term.Type("x")
 	term.Expect("Remove gamma? It ends its window.")
+	term.Press("Escape")
+	term.ExpectGone("Remove gamma?")
+	if err := s.Command("tmux", "has-session", "-t", "=gamma").Run(); err != nil {
+		t.Fatal("cancelling confirmation removed gamma")
+	}
+	term.Type("x")
+	term.Expect("Remove gamma? It ends its window.")
 	term.Press("Enter")
 	term.Expect("✓ Removed")
 	if err := s.Command("tmux", "has-session", "-t", "=gamma").Run(); err == nil {
@@ -373,22 +380,7 @@ func TestNewFromBranchSwitchesToASessionInTheExistingCheckout(t *testing.T) {
 func TestPickerShowsForkReviewInstructionsBeforeSwitching(t *testing.T) {
 	t.Parallel()
 	s, term, root := repoWorld(t)
-	origin := filepath.Join(s.Root, "origin.git")
-	for _, args := range [][]string{
-		{"clone", "-q", "--bare", root, origin},
-		{"remote", "add", "origin", origin},
-		{"push", "-q", "origin", "HEAD:refs/pull/9/head"},
-	} {
-		if output, err := s.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, output)
-		}
-	}
-	gh := `#!/bin/sh
-printf '%s\n' '{"number":9,"headRefName":"patch","baseRefName":"main","isCrossRepository":true,"headRepositoryOwner":{"login":"friend"},"headRepository":{"name":"app"}}'
-`
-	if err := os.WriteFile(filepath.Join(s.Bin, "gh"), []byte(gh), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	s.ForkPullRequest(root)
 	current := shown(s)
 	pick(term)
 	openForm(term)
@@ -427,9 +419,14 @@ default_agent = "pi"`)
 	term.Type("say hello")
 	term.Expect("Agent")
 	term.Expect("Creates a session running pi")
+	term.Press("Tab", "Tab")
+	term.Type("anthropic/claude-e2e")
+	term.Press("Tab")
+	term.Type("h")
 	term.Press("Enter")
 	closed(s, term)
 	waitShown(s, "app")
+	s.ExpectPiTuning("anthropic/claude-e2e", "high")
 	if got := shownPath(s); got != root {
 		t.Fatalf("app starts in %s, not %s", got, root)
 	}
@@ -540,21 +537,23 @@ func TestAWindowRowSwitchesToThatWindow(t *testing.T) {
 	}
 }
 
-// The preview shows the selected session's terminal, and Ctrl-T its agent's
-// last reply alone.
 func TestRefreshingAndOpeningTheSelectedPullRequest(t *testing.T) {
 	t.Parallel()
 	s, term, root := repoWorld(t)
 	s.ReviewSession(root)
 	pick(term)
 	term.Type("review")
+	term.Expect("#17 Review checkout")
 	term.Press("Escape")
+	term.Expect("NORMAL")
 	term.Type("M")
 	term.Expect("Project and PR refreshed")
 	term.Type("o")
 	term.Expect("Opened the pull request")
 }
 
+// The preview shows the selected session's terminal, and Ctrl-T its agent's
+// last reply alone.
 func TestThePreviewShowsTheTerminalOrTheAgentsReply(t *testing.T) {
 	t.Parallel()
 	s, term := world(t)
@@ -576,6 +575,34 @@ func TestThePreviewShowsTheTerminalOrTheAgentsReply(t *testing.T) {
 	term.Expect("· reply")
 	term.ExpectGone("-- INSERT --")
 	term.Expect("ok: say hello")
+}
+
+func TestThePickerUsesTheChosenThemeInItsHeaderAndMarkdown(t *testing.T) {
+	type ink struct{ rgb, indexed string }
+	for _, test := range []struct {
+		name, preference string
+		header, code     ink
+	}{
+		{name: "Dragon by default", header: ink{rgb: "#c4a7e7", indexed: "182"}, code: ink{rgb: "#a3d4d5", indexed: "152"}},
+		{name: "Mocha by request", preference: `theme = "catppuccin-mocha",`,
+			header: ink{rgb: "#89b4fa", indexed: "111"}, code: ink{rgb: "#cba6f7", indexed: "183"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s := sandbox.New(t)
+			s.WriteConfig(`ui_config = { picker = { ` + test.preference + ` preview = true, preview_text = "agent" } }`)
+			s.NewSession("alpha")
+			s.Tmux("bind-key", "f", "display-popup", "-E", "muxsy tui")
+			if result := s.Muxsy("agent", "spawn", "--name", "agent", "claude", "run `check-color`"); result.Code != 0 {
+				t.Fatalf("spawn: %s", result.Stderr)
+			}
+			term := tui.Attach(t, s, "alpha")
+			pick(term)
+			term.Type("agent")
+			term.Expect("· reply")
+			term.ExpectForeground("muxsy", test.header.rgb, test.header.indexed)
+			term.ExpectForeground("check-color", test.code.rgb, test.code.indexed)
+		})
+	}
 }
 
 // r types a reply to the selected session's agent, which answers it while
@@ -617,6 +644,63 @@ func TestQuestionMarkOpensTheHelp(t *testing.T) {
 	term.Press("Escape")
 	term.ExpectGone("every session's windows")
 	term.Expect(header)
+}
+
+func TestTheAutomationsShowSourcesAndLaunchSettings(t *testing.T) {
+	t.Parallel()
+	s := sandbox.New(t)
+	s.WriteConfig(`automations = {
+		["config-rule"] = {
+			host = muxsy_host, schedule = { every = "1h" }, prompt = "check in",
+			target = { new = "review-{date}", kind = "claude", model = "sonnet", effort = "high",
+				dir = "~/code/app", worktree = "review-{date}", profile = "review" },
+		},
+	}`)
+	s.NewSession("alpha")
+	if result := s.Muxsy("automation", "add", "--name", "runtime-rule", "--every", "1h", "--session", "alpha", "check in"); result.Code != 0 {
+		t.Fatalf("add runtime rule: %s", result.Stderr)
+	}
+	s.Tmux("bind-key", "f", "display-popup", "-E", "muxsy tui automations")
+	term := tui.Attach(t, s, "alpha")
+	pick(term)
+	term.Expect("SOURCE")
+	term.Expect("config-rule")
+	term.Expect("runtime-rule")
+	screen := term.Screen()
+	for _, row := range []struct{ name, source string }{
+		{name: "config-rule", source: "Config"},
+		{name: "runtime-rule", source: "Runtime"},
+	} {
+		found := false
+		for line := range strings.SplitSeq(screen, "\n") {
+			if strings.Contains(line, row.name) && strings.Contains(line, " "+row.source+" ") {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("missing %s on the %s row:\n%s", row.source, row.name, screen)
+		}
+	}
+
+	term.Expect("config-rule · definition")
+	term.Expect("sonnet")
+	detail := strings.Join(strings.Fields(term.Screen()), " ")
+	for _, want := range []string{
+		"Source Config", "Target New session: review-{date}", "Agent claude", "Model sonnet",
+		"Effort high", "Directory ~/code/app", "Worktree review-{date}", "Profile review",
+	} {
+		if !strings.Contains(detail, want) {
+			t.Errorf("missing %q from the definition:\n%s", want, detail)
+		}
+	}
+
+	term.Press("Down")
+	term.Expect("runtime-rule · definition")
+	term.Expect("Requires an existing agent")
+	if detail := strings.Join(strings.Fields(term.Screen()), " "); !strings.Contains(detail, "Source Runtime") {
+		t.Fatalf("runtime definition is missing its source:\n%s", detail)
+	}
 }
 
 // a shows the automations: Space pauses one, one added meanwhile appears
@@ -715,6 +799,31 @@ func TestAQuestionIsAnsweredFromThePicker(t *testing.T) {
 	term.Expect(header)
 }
 
+func TestTheInboxAnswersAQuestionInAShortPopup(t *testing.T) {
+	t.Parallel()
+	s, term := world(t)
+	spawnWaiting(t, s, "asker", "pick a file [question]", api.AgentAwaitingInput)
+	s.Tmux("new-window", "-t", "asker")
+	s.Tmux("bind-key", "f", "display-popup", "-w", "78", "-h", "12", "-E", "muxsy tui inbox")
+	pick(term)
+	term.Expect("NEEDS YOU (1)")
+	term.Expect("asking a question")
+	term.Type("r")
+	term.Expect("stop answering")
+	term.Expect("2. other.txt")
+	term.Press("Ctrl+u")
+	term.Expect("Which file should I use?")
+	term.Expect("newer")
+	term.Press("Down")
+	term.ExpectGone("newer")
+	term.Expect("❯ 2. other.txt")
+	term.Press("Enter")
+	lastReply(t, s, "asker", "ok: pick a file (chose other.txt)")
+	term.Expect("muxsy · Inbox")
+	term.Expect("UNREAD (1)")
+	waitShown(s, "alpha")
+}
+
 // A dialog nothing reports shows as a blocked agent, which r answers too;
 // Ctrl-] stops answering, and keys are the picker's again.
 func TestABlockedAgentIsAnsweredFromThePicker(t *testing.T) {
@@ -737,8 +846,8 @@ func TestABlockedAgentIsAnsweredFromThePicker(t *testing.T) {
 }
 
 // Capital I shows the inbox: the agent that asks first, then the one that
-// finished. Marking the finished one seen moves it to idle, and Enter on the
-// one that asks switches to its session.
+// finished. Enter leaves the inbox open, marking seen moves the finished
+// one to idle, and S switches to the selected agent's session.
 func TestTheInboxListsWhatNeedsYouAndOpensIt(t *testing.T) {
 	t.Parallel()
 	s, term := world(t)
@@ -782,6 +891,8 @@ func TestTheInboxListsWhatNeedsYouAndOpensIt(t *testing.T) {
 	term.Expect("waiting for approval")
 	term.Expect("finished")
 
+	term.Expect("S switch")
+	term.Press("Enter")
 	// The selection starts on what needs you; j moves to the finished one.
 	term.Type("j")
 	term.Type("e")
@@ -790,8 +901,10 @@ func TestTheInboxListsWhatNeedsYouAndOpensIt(t *testing.T) {
 	term.Expect("IDLE (1)")
 	term.Type("p")
 	term.Expect("Pinned")
+	term.Expect("📌")
 	term.Type("p")
 	term.Expect("Unpinned")
+	term.ExpectGone("📌")
 	term.Type("z")
 	term.Expect("folded away")
 	term.Type("H")
@@ -804,8 +917,9 @@ func TestTheInboxListsWhatNeedsYouAndOpensIt(t *testing.T) {
 	term.Type("d")
 	term.Expect("IDLE (1)")
 
+	waitShown(s, "alpha")
 	term.Type("k")
-	term.Press("Enter")
+	term.Type("S")
 	closed(s, term)
 	waitShown(s, "needs")
 }

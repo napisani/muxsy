@@ -241,6 +241,20 @@ func TestARunStillRunningHoldsBackTheNext(t *testing.T) {
 	}
 }
 
+func TestAStillRunningProgramCanFinishAfterItsHistoryFillsWithSkips(t *testing.T) {
+	engine, _ := newEngine(t, every("ci", time.Minute))
+	first := due(t, engine, start.Add(time.Minute))[0]
+	for minute := 2; minute <= 32; minute++ {
+		if run := due(t, engine, start.Add(time.Duration(minute)*time.Minute))[0]; run.Acted {
+			t.Fatalf("acted during first run: %+v", run)
+		}
+	}
+	finish(t, engine, "ci", first, automations.Done)
+	if next := due(t, engine, start.Add(33*time.Minute))[0]; !next.Acted {
+		t.Fatalf("could not act after completion: %+v", next)
+	}
+}
+
 func TestTheCapPausesAnAutomationThatRunsTooOften(t *testing.T) {
 	engine, _ := newEngine(t, onSettled("review", "impl"))
 	ev := automations.Event{Name: "agent.settled", Session: "impl", Outcome: "ok", At: start}

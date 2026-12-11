@@ -8,7 +8,11 @@ import (
 	"github.com/napisani/muxsy/api/apiclient"
 	"github.com/napisani/muxsy/internal/ui/picker/core"
 	"github.com/napisani/muxsy/internal/ui/picker/sortorder"
+	"github.com/napisani/muxsy/internal/ui/picker/theme"
 )
+
+const themePreference = "theme"
+const diffCommandPreference = "diff_command"
 
 func readPreferences(ctx context.Context, client *apiclient.Client, logger *slog.Logger) map[string]string {
 	if logger == nil {
@@ -22,6 +26,8 @@ func readPreferences(ctx context.Context, client *apiclient.Client, logger *slog
 	if remembered == nil {
 		remembered = make(map[string]string)
 	}
+	delete(remembered, themePreference)
+	delete(remembered, diffCommandPreference)
 	data, err := client.UIConfig(ctx, UI)
 	var configured map[string]json.RawMessage
 	if err == nil {
@@ -49,6 +55,20 @@ func configuredPreference[T any](configured map[string]json.RawMessage, key stri
 }
 
 func applyPreferences(settings map[string]string, configured map[string]json.RawMessage, logger *slog.Logger) {
+	if argv := configuredPreference[[]string](configured, diffCommandPreference, logger); argv != nil && len(*argv) > 0 {
+		if validDiffCommand(*argv) {
+			settings[diffCommandPreference] = string(configured[diffCommandPreference])
+		} else {
+			logger.Warn("picker.config", "key", diffCommandPreference, "err", "use a program from PATH or an absolute path, with separate arguments")
+		}
+	}
+	if name := configuredPreference[string](configured, themePreference, logger); name != nil {
+		if _, ok := theme.Builtin(*name); ok {
+			settings[themePreference] = *name
+		} else {
+			logger.Warn("picker.config", "key", themePreference, "err", "want kanagawa-dragon or catppuccin-mocha")
+		}
+	}
 	if sort := configuredPreference[string](configured, core.SettingSort, logger); sort != nil {
 		if sortorder.Parse(*sort) == sortorder.Order(*sort) {
 			settings[core.SettingSort] = *sort

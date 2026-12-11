@@ -50,6 +50,10 @@ func TestShortIDsSurviveAndAReusedMuxIDGetsANewOne(t *testing.T) {
 	if again := shortIDs(t, client); again["alpha"] != first["alpha"] || again["beta"] != first["beta"] {
 		t.Fatalf("ids changed: %v then %v", first, again)
 	}
+	backend.SetSessions(created(muxtest.Session("$1", "renamed"), "100"), created(muxtest.Session("$2", "alpha"), "200"))
+	if ids := shortIDs(t, client); ids["renamed"] != first["alpha"] || ids["alpha"] != first["beta"] {
+		t.Fatalf("IDs followed a name instead of its session: %v", ids)
+	}
 	// A restarted server numbers sessions again: $1 is now another session.
 	backend.SetSessions(created(muxtest.Session("$1", "gamma"), "300"))
 	after := shortIDs(t, client)
@@ -134,6 +138,24 @@ func TestAnAddressMatchesAnIDBeforeANameAndRefusesAnAmbiguousName(t *testing.T) 
 	current.All = append(current.All, snapshot.Session{Host: host.Local, ShortID: "s5", Name: "project/task"})
 	if found, err := sessions.Resolve("project/task", current, "laptop"); err != nil || found.ShortID != "s5" {
 		t.Fatalf("a name with a slash: %+v err=%v", found, err)
+	}
+}
+
+func TestPeerIDsAndNamesCannotResolveAsLocalSessions(t *testing.T) {
+	sessions := daemon.NewSessions(nil, "tmux/default", nil)
+	local := snapshot.Session{Host: host.Local, ShortID: "s1", Name: "peer/name"}
+	remote := snapshot.Session{Host: "peer", ShortID: "s1", Name: "remote-only"}
+	for _, rows := range [][]snapshot.Session{{remote, local}, {local, remote}} {
+		current := snapshot.Snapshot{All: rows}
+		for _, address := range []string{"s1", "local/s1", "box/s1", "peer/name", "box/peer/name"} {
+			got, err := sessions.Resolve(address, current, "box")
+			if err != nil || got.Host != host.Local || got.ShortID != local.ShortID {
+				t.Fatalf("%q resolved to %+v, %v", address, got, err)
+			}
+		}
+		if _, err := sessions.Resolve("local/remote-only", current, "box"); !errors.Is(err, api.ErrNoSession) {
+			t.Fatalf("peer-only name: %v", err)
+		}
 	}
 }
 

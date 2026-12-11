@@ -7,6 +7,7 @@ package audit
 import (
 	"context"
 	"time"
+	"unicode/utf8"
 )
 
 // Entry is one action an agent took.
@@ -30,7 +31,11 @@ const MaxDetail = 500
 // Bounded is entry with its detail cut to MaxDetail.
 func (e Entry) Bounded() Entry {
 	if len(e.Detail) > MaxDetail {
-		e.Detail = e.Detail[:MaxDetail] + "…"
+		end := MaxDetail
+		for end > 0 && !utf8.RuneStart(e.Detail[end]) {
+			end--
+		}
+		e.Detail = e.Detail[:end] + "…"
 	}
 	return e
 }

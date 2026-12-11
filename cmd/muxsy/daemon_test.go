@@ -401,6 +401,8 @@ func withStdin(t *testing.T, env environment, text string) environment {
 
 func TestAgentEventReportsAHookAndStaysSilent(t *testing.T) {
 	deps := daemontest.Deps(t, muxtest.New(muxtest.Session("$1", "alpha")), nil)
+	launch := deps.Agents.Reserve()
+	t.Setenv("MUXSY_AGENT", launch)
 	serveDeps(t, deps)
 	t.Setenv("TMUX_PANE", "%$1")
 	env, stderr := testEnv(&fakeTmux{})
@@ -410,7 +412,7 @@ func TestAgentEventReportsAHookAndStaysSilent(t *testing.T) {
 	if code := runWith([]string{"internal", "agent-event", "claude"}, withStdin(t, env, payload)); code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
 		t.Fatalf("exit=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
-	if tracked := deps.Agents.Agents(); len(tracked) != 1 || tracked[0].State != agents.AwaitingApproval || tracked[0].Tool != "Bash" || tracked[0].PID == 0 {
+	if tracked := deps.Agents.Agents(); len(tracked) != 1 || tracked[0].State != agents.AwaitingApproval || tracked[0].Tool != "Bash" || tracked[0].PID == 0 || tracked[0].Launch != launch {
 		t.Fatalf("agents=%+v", tracked)
 	}
 

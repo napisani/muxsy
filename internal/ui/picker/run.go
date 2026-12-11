@@ -37,6 +37,8 @@ type Options struct {
 	Logger *slog.Logger
 	// Program runs the view until it closes.
 	Program func(tea.Model) error
+	// ExecDiff lends the picker terminal to the locally configured viewer.
+	ExecDiff func([]string, api.SessionDiffContext, tea.ExecCallback) tea.Cmd
 }
 
 // Run opens the picker over the local daemon and returns once it closes.
@@ -55,7 +57,19 @@ func Run(options Options) error {
 	}
 	list := feed.mirror.List()
 	c := core.New(core.Deps{Daemon: daemonAPI{client: client, caller: options.Caller}, GitHub: options.GitHub, Logger: options.Logger}, list, preferences)
-	model := New(c)
+	model := New(c).withTheme(preferences[themePreference])
+	model.diffCommand = diffCommandOf(preferences)
+	model.execDiff = options.ExecDiff
+	model.diffTarget = func(ctx context.Context, params api.SessionDiffParams) (api.SessionDiffContext, error) {
+		var result api.SessionDiffContext
+		conn, err := options.Connect(ctx)
+		if err != nil {
+			return result, err
+		}
+		defer func() { _ = conn.Close() }()
+		err = conn.Call(ctx, api.MethodSessionDiff, params, &result)
+		return result, err
+	}
 	switch options.View {
 	case "inbox":
 		model, model.startup = model.openInbox()

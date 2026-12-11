@@ -330,7 +330,7 @@ func (c *Core) Apply(event Event) bool {
 		c.answerListed()
 		c.dropGone()
 	case EnrichFinished:
-		c.recordLookups(ev)
+		return c.recordLookups(ev)
 	case SkillsLoaded:
 		if ev.request != c.skills.request {
 			return false

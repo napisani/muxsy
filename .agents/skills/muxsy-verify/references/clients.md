@@ -20,6 +20,12 @@ draft to the agent it opened for.
 | the reply bar keeps its recipient (`replyingTo`) and refuses a changed target; `rememberFailedReply` keeps a failed draft for its recipient | `TestAnOpenReplyCannotBeSentToAReplacementAgent`, `TestALateFailedReplyDoesNotFillAnotherAgentsEditor` | `ChangedRecipient`, `LateFailure` |
 | `hub.subscribe` replays the ring from a known cursor, else sends a snapshot | `TestEveryCursorAcrossRingWrapCanRebuildTheCurrentLocalList`, `TestPastTheRingASubscriberGetsASnapshot`, `TestResumingReplaysOnlyTheMissedEvents` | the exhaustive test fails |
 
+For browser row identity, run `cd web && npm test -- api/mirror.history.test.ts`
+from muxsy. The generated histories compare replay and snapshot checkpoints
+with an independent host/ID map. `--e2e clients` also runs
+`TestExternalWebClientKeepsTheOtherHostsSameID` on a paired external board
+with a real peer. These exercise implementations, not the TLC picker model.
+
 ## Scope
 
 - One picker, one reconnect, one daemon restart; two agent identities and

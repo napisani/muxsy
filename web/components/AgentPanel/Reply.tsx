@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { deliveryBusy } from "../../model/delivery.ts";
 import { useAnnotationDraft } from "../Annotations/draftContext.ts";
 import { PromptInput } from "../PromptInput/PromptInput.tsx";
 import styles from "./AgentPanel.module.css";
@@ -13,7 +14,7 @@ export function Reply({ address, kind, waiting, hash }: { address: string; kind:
   const draft = useAnnotationDraft(address);
   const text = waiting ? answer : draft.text;
   const reply = waiting ? answerState : draft.delivery;
-  const sending = reply.state === "sending";
+  const sending = deliveryBusy(reply);
   const ready = Boolean(text.trim()) || (!waiting && draft.annotations.length > 0);
 
   async function go(event: FormEvent) {
@@ -53,7 +54,7 @@ export function Reply({ address, kind, waiting, hash }: { address: string; kind:
           ? <p id={`${id}-helper`} className={styles.helper}>{helper}</p>
           : (
             <p id={`${id}-helper`} className={reply.state === "failed" ? styles.problem : styles.note} role="status">
-              {reply.state === "done" ? reply.note : null}
+              {reply.state === "done" || reply.state === "pending" ? reply.note : null}
               {reply.state === "failed" ? reply.problem : null}
               {reply.state === "sending" ? "Sending…" : null}
             </p>

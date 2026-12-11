@@ -329,7 +329,8 @@ func (g Git) Ignored(ctx context.Context, root string, names []string) ([]string
 }
 
 func (g Git) Changes(ctx context.Context, path string) (vcs.Changes, error) {
-	status, err := g.git(ctx, path, "status", "--porcelain")
+	// A display preference must not hide files from the removal check.
+	status, err := g.git(ctx, path, "status", "--porcelain", "--untracked-files=normal")
 	if err != nil {
 		return vcs.Changes{}, err
 	}

@@ -125,91 +125,66 @@ func (t *terminal) finish(err error) {
 		t.err = err
 	}
 	t.ended = true
-	fitted := t.fitted
-	t.fitted = ""
 	t.mu.Unlock()
 	t.cancel()
-	if fitted != "" && t.backend.releaseFit(fitted) {
-		ctx, cancel := context.WithTimeout(context.Background(), command.DefaultTimeout)
-		_, _ = t.backend.run(ctx, unfitWindow(fitted)...)
-		cancel()
-	}
+	t.fitting.Lock()
+	_ = t.applyFit(context.Background(), "", 0, 0)
+	t.fitting.Unlock()
 	close(t.done)
 }
 
-// holdFit counts a stream holding window at a fitted size.
-func (b *Backend) holdFit(window string) {
+// applyFit runs under fitting. Independent control clients can drain out of order;
+// keep the backend lock until tmux has applied the corresponding window command.
+func (t *terminal) applyFit(ctx context.Context, window string, width, height int) error {
+	b := t.backend
 	b.fitMu.Lock()
 	defer b.fitMu.Unlock()
-	if b.fits == nil {
-		b.fits = make(map[string]int)
+	if old := t.fitted; old != "" && old != window {
+		t.fitted = ""
+		b.fits[old]--
+		if b.fits[old] == 0 {
+			delete(b.fits, old)
+			if _, err := b.run(ctx, "set-option", "-w", "-u", "-t", old, "window-size"); err != nil {
+				return err
+			}
+		}
 	}
-	b.fits[window]++
-}
-
-// releaseFit lets go of a stream's hold on window, and reports whether no
-// stream holds it any more, so its size may go back to its clients.
-func (b *Backend) releaseFit(window string) bool {
-	b.fitMu.Lock()
-	defer b.fitMu.Unlock()
-	b.fits[window]--
-	if b.fits[window] > 0 {
-		return false
-	}
-	delete(b.fits, window)
-	return true
-}
-
-// unfit lets go of the window this stream fitted, unpinning it when no other
-// stream holds it; over the stream's own connection, tmux runs it after any
-// resize sent before.
-func (t *terminal) unfit() error {
-	t.mu.Lock()
-	fitted := t.fitted
-	t.fitted = ""
-	t.mu.Unlock()
-	if fitted == "" || !t.backend.releaseFit(fitted) {
+	if window == "" {
 		return nil
 	}
-	return t.send(strings.Join(unfitWindow(fitted), " "), ignore)
-}
-
-// unfitWindow drops the size Fit pinned on window: tmux sizes it to its
-// clients again at once.
-func unfitWindow(window string) []string {
-	return []string{"set-option", "-w", "-u", "-t", window, "window-size"}
+	if _, err := b.run(ctx, "resize-window", "-t", window, "-x", strconv.Itoa(width), "-y", strconv.Itoa(height)); err != nil {
+		return err
+	}
+	if t.fitted != window {
+		if b.fits == nil {
+			b.fits = make(map[string]int)
+		}
+		b.fits[window]++
+		t.fitted = window
+	}
+	return nil
 }
 
 // Fit pins the pane's window at the size that gives the pane size, keeping
 // the layout's proportions; resize-window makes the window's size manual.
-func (t *terminal) Fit(_ context.Context, size mux.Size) error {
+func (t *terminal) Fit(ctx context.Context, size mux.Size) error {
 	t.fitting.Lock()
 	defer t.fitting.Unlock()
-	t.mu.Lock()
 	t.fits++
 	fit := t.fits
-	t.mu.Unlock()
 	if size == (mux.Size{}) {
-		return t.unfit()
+		return t.applyFit(ctx, "", 0, 0)
 	}
 	return t.send(fmt.Sprintf("display-message -p -t %s '%s'", t.pane, windowFacts), func(reply []string, failed bool) {
 		window, width, height, ok := windowFor(reply, size)
 		t.fitting.Lock()
 		defer t.fitting.Unlock()
 		t.mu.Lock()
-		stale, held := fit != t.fits || t.ended, t.fitted
+		ended := t.ended
 		t.mu.Unlock()
-		if failed || !ok || stale {
-			return
+		if !failed && ok && !ended && fit == t.fits {
+			_ = t.applyFit(context.Background(), window, width, height)
 		}
-		if held != window {
-			_ = t.unfit()
-			t.backend.holdFit(window)
-			t.mu.Lock()
-			t.fitted = window
-			t.mu.Unlock()
-		}
-		_ = t.send(fmt.Sprintf("resize-window -t %s -x %d -y %d", window, width, height), ignore)
 	})
 }
 

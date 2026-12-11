@@ -94,6 +94,11 @@ inserts the native command and a space. Enter still submits the draft.
   `picker` (`ui.get`/`ui.set`), so they persist from one open to the next.
   On open or reconnect, the picker applies the supported values from
   `ui.config` over its remembered state without saving those values back.
+  The configured theme is view-only: it selects both picker styles and the
+  reply's Markdown and syntax colors. Changing it discards cached reply renders.
+- **Changes.** The local daemon resolves the selected live pane and optional
+  agent conversation. The picker lends its terminal to its configured
+  command in that checkout and resumes the same model on exit.
 - **Enrichment.** Project, branch and pull request are asked for per session
   (`session.enrich`) when the list arrives and on `metadata.refresh`.
 - **The preview** reads the selected entry's active pane (`session.preview`)
@@ -106,9 +111,12 @@ inserts the native command and a space. Enter still submits the draft.
   its original recipient.
 - **Answers.** `r` on an agent that waits (`awaiting_approval`,
   `awaiting_input`, `blocked`) opens answer mode instead (`core/answer.go`):
-  the box shows its screen (`agent.read` with colors), and every key but
-  `Ctrl-]` goes to it through `agent.input`, one at a time, each naming the
-  hash the one before it returned; keys pressed meanwhile queue. A refused
+  the answer view takes the popup instead of sharing space with the list.
+  It wraps the pane's screen (`agent.read` with colors); `Ctrl-u` / `Ctrl-d`
+  page through it locally. Keys sent to the agent go through `agent.input`,
+  one at a time, each naming the hash the one before it returned; keys
+  pressed meanwhile queue. An input that changes the screen returns the
+  view to its newest lines. A refused
   key, for a screen that moved on, drops the queue and shows the screen now.
   The box refreshes every second for show only, so a key never names a
   screen the person may not have taken in. Answer mode ends on `Ctrl-]`, on

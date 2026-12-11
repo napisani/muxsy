@@ -35,6 +35,8 @@
 }
 
 .bar {
+  display: flex;
+  justify-content: space-between;
   padding: 8px 0 4px;
   color: var(--color-text-muted);
   font-size: var(--text-sm);
@@ -64,8 +66,8 @@
 .row,
 .selectedRow {
   display: grid;
-  grid-template-columns: 5.5rem minmax(0, 1fr) auto;
-  grid-template-areas: "state name age" "state what what";
+  grid-template-columns: 5.5rem minmax(0, 1fr) 4rem;
+  grid-template-areas: "state name source" "age what source";
   column-gap: 11px;
   row-gap: 2px;
   padding: 10px var(--gutter);
@@ -98,6 +100,13 @@
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.source {
+  grid-area: source;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  text-align: end;
 }
 
 .age {

@@ -104,10 +104,11 @@ export function Terminal({ pane, label }: { pane: string; label: string }) {
       return;
     }
     const style = getComputedStyle(element);
-    const fontFamily = style.getPropertyValue("--font-mono").trim() || "monospace";
+    const fallbackFont = style.getPropertyValue("--font-mono-fallback").trim() || "monospace";
+    const fontFamily = style.getPropertyValue("--font-mono").trim() || fallbackFont;
     const term = new Xterm({
       theme: themeOf(style),
-      fontFamily,
+      fontFamily: fallbackFont,
       fontSize: MAX_FONT,
       lineHeight: LINE_HEIGHT,
       scrollback: 1000,
@@ -116,7 +117,7 @@ export function Terminal({ pane, label }: { pane: string; label: string }) {
     });
     term.open(element);
     const handlers = swallowQueries(term);
-    const advance = advanceOf(fontFamily);
+    let advance = advanceOf(fallbackFont);
     let framePinned = true;
     const updateAway = () => {
       const { viewportY, baseY } = term.buffer.active;
@@ -183,6 +184,18 @@ export function Terminal({ pane, label }: { pane: string; label: string }) {
     });
     resized.observe(outer);
     live.current = { term, stream, fitTo };
+    // xterm caches cell measurements, so change its font only after it loads.
+    void document.fonts.load(`400 ${MAX_FONT}px ${fontFamily}`).catch(() => []).then((faces) => {
+      if (faces.length === 0 || live.current?.term !== term) {
+        return;
+      }
+      term.options.fontFamily = fontFamily;
+      advance = advanceOf(fontFamily);
+      fit();
+      if (fitting) {
+        fitTo(true);
+      }
+    });
     return () => {
       clearTimeout(refit);
       outer.removeEventListener("scroll", scrolled);

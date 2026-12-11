@@ -66,14 +66,17 @@ func (s *Server) applyAgentReport(ctx context.Context, event agents.Event, peer 
 		s.deps.Logger.Debug("agent.nested", "agent", string(event.Agent), "pid", event.PID, "in", outer.ID)
 		return false
 	}
-	moved, created := s.deps.Agents.Observe(event)
+	observation := s.deps.Agents.Observe(event)
+	if observation == agents.ReportIgnored {
+		return false
+	}
 	s.rememberAgent(ctx, event)
-	if created {
+	if observation == agents.ReportCreated {
 		if text, ok := s.screen(event.Pane); ok {
 			s.deps.Agents.Baseline(event.Pane, text)
 		}
 	}
-	return moved
+	return observation == agents.ReportCreated || observation == agents.ReportChanged
 }
 
 func (s *Server) rememberAgent(ctx context.Context, event agents.Event) {

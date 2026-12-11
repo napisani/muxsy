@@ -87,6 +87,68 @@ func TestLargeChangesStillListFilesAndLoadSmallPatches(t *testing.T) {
 	}
 }
 
+func TestSelectedRenameCanRevealTheWholeComparison(t *testing.T) {
+	root := repo(t)
+	rows := make([]string, 90)
+	for i := range rows {
+		rows[i] = fmt.Sprintf("original line %d\n", i+1)
+	}
+	commit(t, root, "old name.txt", strings.Join(rows, ""), "context fixture")
+	run(t, root, "mv", "old name.txt", "new name.txt")
+	rows[44] = "changed line\n"
+	if err := os.WriteFile(filepath.Join(root, "new name.txt"), []byte(strings.Join(rows, "")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []vcs.DiffQuery{{}, {Path: "new name.txt"}, {Path: "new name.txt", FullContext: true}} {
+		result, err := WorktreeChanges(t.Context(), root, query)
+		if err != nil || len(result.Files) != 1 {
+			t.Fatalf("%+v: %+v, %v", query, result, err)
+		}
+		file := result.Files[0]
+		if file.PreviousPath != "old name.txt" || file.Path != "new name.txt" || !strings.Contains(file.Patch, "-original line 45\n+changed line") {
+			t.Fatalf("%+v: %+v", query, file)
+		}
+		if strings.Contains(file.Patch, " original line 1\n") != query.FullContext || strings.Contains(file.Patch, " original line 90\n") != query.FullContext {
+			t.Fatalf("the first and last lines must appear only in full context: %+v", query)
+		}
+	}
+	for _, path := range []string{"README", "old name.txt"} {
+		result, err := WorktreeChanges(t.Context(), root, vcs.DiffQuery{Path: path, FullContext: true})
+		if err != nil || len(result.Files) != 0 {
+			t.Fatalf("context for a path not in the change list: %+v, %v", result, err)
+		}
+	}
+}
+
+func TestFullContextIncludesExactRenamesButNotUnchangedPaths(t *testing.T) {
+	root := repo(t)
+	commit(t, root, "original.txt", "unchanged text\n", "original")
+	run(t, root, "mv", "original.txt", "renamed.txt")
+	result, err := WorktreeChanges(t.Context(), root, vcs.DiffQuery{Path: "renamed.txt", FullContext: true})
+	if err != nil || len(result.Files) != 1 {
+		t.Fatalf("full context: %+v %v", result, err)
+	}
+	if file := result.Files[0]; file.PreviousPath != "original.txt" || !strings.Contains(file.Patch, "@@ -1,1 +1,1 @@\n unchanged text\n") {
+		t.Fatalf("missing the text of the rename: %+v", file)
+	}
+	if _, err := WorktreeChanges(t.Context(), root, vcs.DiffQuery{FullContext: true}); err == nil {
+		t.Fatal("full context without an exact path was accepted")
+	}
+}
+
+func TestFullContextRejectsAnExcessiveNumberOfShortRows(t *testing.T) {
+	root := repo(t)
+	body := strings.Repeat("same\n", contextRows+1)
+	commit(t, root, "long.txt", body, "original")
+	if err := os.WriteFile(filepath.Join(root, "long.txt"), []byte(body+"new\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	result, err := WorktreeChanges(t.Context(), root, vcs.DiffQuery{Path: "long.txt", FullContext: true})
+	if err != nil || len(result.Files) != 1 || result.Files[0].Problem == "" || result.Files[0].Patch != "" {
+		t.Fatalf("expected a bounded refusal, got %d files, %v", len(result.Files), err)
+	}
+}
+
 func TestWorktreeChangesHandleTypeAndModeChanges(t *testing.T) {
 	root := repo(t)
 	name := filepath.Join(root, "README")

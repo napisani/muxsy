@@ -85,9 +85,9 @@ func TestRemovalsThroughTheDaemonReportInOneBatch(t *testing.T) {
 
 func TestTheFeedSaysWhenItLosesTheDaemonAndResumesWithANewOne(t *testing.T) {
 	paths := daemontest.ShortPaths(t)
-	serveSessions := func(sort string, sessions ...mux.Session) context.CancelFunc {
+	serveSessions := func(sort, themeName string, sessions ...mux.Session) context.CancelFunc {
 		path := filepath.Join(t.TempDir(), "init.lua")
-		if err := os.WriteFile(path, []byte(`ui_config = { picker = { sort = "`+sort+`", preview = "yes" } }`), 0o600); err != nil {
+		if err := os.WriteFile(path, []byte(`ui_config = { picker = { sort = "`+sort+`", preview = "yes", theme = "`+themeName+`" } }`), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		engine, err := config.Load(path, config.Deps{Settings: []hook.Decoder{daemon.UIConfigSetting}})
@@ -108,7 +108,7 @@ func TestTheFeedSaysWhenItLosesTheDaemonAndResumesWithANewOne(t *testing.T) {
 		}
 		return func() { cancel(); <-done }
 	}
-	stop := serveSessions("branch", muxtest.Session("$1", "alpha"))
+	stop := serveSessions("branch", "catppuccin-mocha", muxtest.Session("$1", "alpha"))
 	connect := func(ctx context.Context) (*apiclient.Client, error) {
 		return apiclient.Connect(ctx, paths, func() (<-chan error, error) { return nil, errors.New("no daemon for now") })
 	}
@@ -122,7 +122,7 @@ func TestTheFeedSaysWhenItLosesTheDaemonAndResumesWithANewOne(t *testing.T) {
 	}
 	feed := &feed{connect: connect}
 	settings, err := feed.subscribe(ctx)
-	if err != nil || settings[core.SettingSort] != "branch" || settings[core.SettingPreview] != "off" {
+	if err != nil || settings[core.SettingSort] != "branch" || settings[core.SettingPreview] != "off" || settings[themePreference] != "catppuccin-mocha" {
 		t.Fatalf("initial preferences=%v err=%v", settings, err)
 	}
 	stop()
@@ -131,9 +131,9 @@ func TestTheFeedSaysWhenItLosesTheDaemonAndResumesWithANewOne(t *testing.T) {
 	if !ok || !strings.Contains(paused.Problem, "live updates paused") || len(paused.Current.Visible()) != 1 {
 		t.Fatalf("paused=%+v", paused)
 	}
-	defer serveSessions("pr-number", muxtest.Session("$1", "alpha"), muxtest.Session("$2", "beta"))()
+	defer serveSessions("pr-number", "kanagawa-dragon", muxtest.Session("$1", "alpha"), muxtest.Session("$2", "beta"))()
 	resumed, ok := feed.next().(core.SnapshotChanged)
-	if !ok || resumed.Problem != "" || len(resumed.Current.Visible()) != 2 {
+	if !ok || resumed.Problem != "" || len(resumed.Current.Visible()) != 2 || resumed.Preferences[themePreference] != "kanagawa-dragon" {
 		t.Fatalf("resumed=%+v", resumed)
 	}
 	c := core.New(core.Deps{}, paused.Current, settings)

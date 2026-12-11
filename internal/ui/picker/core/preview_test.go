@@ -116,6 +116,26 @@ func TestAPreviewIsReadOnceAtATimeTheWayItIsShown(t *testing.T) {
 	}
 }
 
+func TestALatePreviewDoesNotBelongToAReplacementWithTheSameMuxID(t *testing.T) {
+	old := local("$1", "old")
+	old.ShortID = "s1"
+	replacement := local("$1", "replacement")
+	replacement.ShortID = "s2"
+	fake := &coretest.Fake{Screens: map[string]string{"s1": "old screen", "s2": "new screen"}}
+	c := open(fake, old)
+	late := c.LoadPreview(core.Entry{Session: old})()
+	c.Apply(core.SnapshotChanged{Current: api.SessionList{All: []api.Session{replacement}}})
+	entry := core.Entry{Session: replacement}
+	c.Apply(late)
+	if got, loaded := c.PreviewOf(entry); loaded {
+		t.Fatalf("replacement inherited a retired session's preview: %+v", got)
+	}
+	c.Apply(c.LoadPreview(entry)())
+	if got, ok := c.PreviewOf(entry); !ok || got.Screen != "new screen" {
+		t.Fatalf("replacement preview: %+v", got)
+	}
+}
+
 func TestAFailedReadIsShownAndTriedAgain(t *testing.T) {
 	fake := &coretest.Fake{PreviewErr: errors.New("host down")}
 	c := open(fake, local("$1", "web"))

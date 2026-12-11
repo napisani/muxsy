@@ -157,6 +157,10 @@ func TestMCPPolicyRestrictsToolsButNotTheLocalCLI(t *testing.T) {
 			if !errors.As(err, &refused) || refused.Code != api.CodeForbidden {
 				t.Fatalf("restricted MCP transport accepted a mutation: %v", err)
 			}
+			list, err := s.Client().ListSessions(ctx)
+			if err != nil || len(list.All) != 1 || list.All[0].Alert != "" {
+				t.Fatalf("refusal changed the session: %+v, %v", list.All, err)
+			}
 			if result := s.Muxsy("session", "set", "alpha", "alert", "person"); result.Code != 0 {
 				t.Fatal(result.Stderr)
 			}

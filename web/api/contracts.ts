@@ -12,7 +12,7 @@ function list<T extends z.ZodType>(item: T) {
 }
 
 // The protocol this page speaks; the daemon refuses another major version.
-export const PROTOCOL = "3.23";
+export const PROTOCOL = "3.25";
 
 export const LOCAL_HOST = "local";
 
@@ -280,12 +280,13 @@ export const sessionPreviewSchema = z.object({ pane: z.string(), screen: z.strin
 
 const changedFileSchema = z.object({
   path: z.string(),
+  previous_path: z.string().optional(),
   status: z.enum(["added", "deleted", "modified", "untracked"]),
   patch: z.string(),
   problem: z.string().optional(),
   deferred: z.boolean().optional(),
 });
-export const sessionChangesSchema = z.object({ root: z.string(), files: list(changedFileSchema), unsearched: z.number() });
+export const sessionChangesSchema = z.object({ root: z.string(), files: list(changedFileSchema), unsearched: z.number(), full_context: z.boolean().optional() });
 export type SessionChanges = z.output<typeof sessionChangesSchema>;
 export type ChangedFile = z.output<typeof changedFileSchema>;
 
@@ -336,6 +337,7 @@ export const Method = {
   uiSet: "ui.set",
   read: "agent.read",
   send: "agent.send",
+  sendStatus: "agent.send_status",
   input: "agent.input",
   preview: "session.preview",
   changes: "session.changes",
@@ -369,7 +371,7 @@ export const WORKTREE_TIMEOUT_MS = 30 * 60 * 1000;
 export const LIFECYCLE_TIMEOUT_MS = 15 * 60 * 1000;
 
 // The daemon's error codes the page acts on.
-export const ErrorCode = { untrusted: 1012, configAutomation: 1018, notWaiting: 1019, screenChanged: 1020, noSnapshot: 1022, disabled: 1023, forbidden: 1024 } as const;
+export const ErrorCode = { invalidParams: -32602, untrusted: 1012, configAutomation: 1018, notWaiting: 1019, screenChanged: 1020, noSnapshot: 1022, disabled: 1023, forbidden: 1024 } as const;
 
 export const Event = {
   sessionAdded: "session.added",

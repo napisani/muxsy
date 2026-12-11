@@ -26,7 +26,7 @@ let transcript = "";
 // The promise settles when it is answered or given up on.
 function report(event: Record<string, unknown>): Promise<void> {
   const body = JSON.stringify({
-    v: EVENT_VERSION, agent: "pi", pane: pane(), pid: process.pid,
+    v: EVENT_VERSION, agent: "pi", pane: pane(), pid: process.pid, run: process.env.MUXSY_AGENT,
     transcript: transcript || undefined, ...event,
   }) + "\n";
   return new Promise((resolve) => {

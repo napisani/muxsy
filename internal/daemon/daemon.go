@@ -116,6 +116,7 @@ type Deps struct {
 	Enrichers     []enrich.Enricher
 	// CheckoutChanges reads a local checkout for the browser's review.
 	CheckoutChanges func(context.Context, string, vcs.DiffQuery) (vcs.WorktreeDiff, error)
+	CheckoutRoot    func(context.Context, string) (string, error)
 	// Deliverer types messages into agents; Audit records what agents did.
 	// Either may be nil.
 	Deliverer *delivery.Deliverer

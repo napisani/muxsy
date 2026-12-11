@@ -3,7 +3,7 @@ import { list, session } from "../model/fixtures.ts";
 import { BrowserClient } from "./browserClient.ts";
 import { PROTOCOL, type DaemonEvent } from "./contracts.ts";
 import { DaemonStore } from "./daemonStore.ts";
-import type { JsonValue } from "./rpc.ts";
+import { RpcSocket, type JsonValue } from "./rpc.ts";
 
 type Call = { id: number; method: string; params: Record<string, string | number | undefined> };
 
@@ -85,6 +85,23 @@ afterEach(() => {
 async function live(store: DaemonStore) {
   await vi.waitFor(() => expect(store.snapshot().connection.state).toBe("live"));
 }
+
+it("delivers out-of-order config replies to the client that requested each one", async () => {
+  const socket = new RpcSocket("ticket");
+  try {
+    FakeSocket.answer = (wire) => {
+      if (wire.sent.length === 2) {
+        for (const pending of [...wire.sent].reverse()) {
+          wire.reply(pending.id, { title: String(pending.params.ui) });
+        }
+      }
+    };
+    const answers = await Promise.all([socket.uiConfig("board"), socket.uiConfig("picker")]);
+    expect(answers).toEqual([{ title: "board" }, { title: "picker" }]);
+  } finally {
+    socket.close();
+  }
+});
 
 describe("DaemonStore", () => {
   it("connects with its pairing, subscribes, and folds the daemon's events in", async () => {

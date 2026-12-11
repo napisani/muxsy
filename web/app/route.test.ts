@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { href, routeOf } from "./route.ts";
 
 describe("route", () => {
+  it("opens a pasted link with an incomplete percent escape without throwing", () => {
+    expect(routeOf("#/sessions/peer%2")).toEqual({ view: "sessions" });
+  });
   it("reads a view and what is open in it, a host-qualified address included", () => {
     expect(routeOf("")).toEqual({ view: "inbox", selected: undefined, window: undefined });
     expect(routeOf("#/sessions")).toEqual({ view: "sessions", selected: undefined, window: undefined });

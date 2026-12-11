@@ -16,8 +16,9 @@ events is involved, so no TLA+ model.
 | `FuzzAttentionKeepsAnAskingAgentInView` (`internal/agents`) | An asking agent is never settled away, nor snoozed once it asks after the snooze; a snooze ends at its time; marking twice is marking once and changes no state (ADR 0025). | A person never sees an agent waiting on them. | holds |
 | `FuzzTheNextTimeIsLaterThanNowAndOnTheSchedule` (`internal/automations`) | A schedule's next time is after now and on its grid: whole intervals after the occurrence, or the daily clock on an allowed weekday within a week. | An automation runs twice at once, or drifts off its schedule. | holds |
 | `FuzzAShortIDIsNeverReused` (`internal/store/sqlite`) | Over any run of tmux sessions, including tmux reusing an id, a short id names one session, and a living session keeps its id (ADR 0009). | A command addressed to one session acts on another. | holds |
+| `FuzzTrackedPatchOwnership` (`internal/vcs/git`) | A raw Git record gets its own patch(es), or a missing section is rejected. | A user reviews the wrong diff or a falsely empty one. | holds |
 
-Each target failed on a scratch break of the code it guards: `evenRow`
+The Git target exposed a missing patch accepted as empty. Each earlier target failed on a scratch break of the code it guards: `evenRow`
 dropping a pane, `Mirror.Apply` ignoring removals, `Printable` keeping
 `0x9b`, `Envelope` printing the session unquoted, `Attention` settling an
 asking agent, `Schedule.After` returning now, `reconciled` ignoring the
@@ -31,6 +32,8 @@ input as a regression seed. If the input is outside what the function is
 promised (the property is wrong), narrow the generator and say why.
 
 ## Coverage
+
+Git parser: `changes.go:trackedChanges`, baseline `ded52900` plus the missing-section fix.
 
 Sync commit: `0b4b44f0`.
 

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -23,7 +24,8 @@ func TestWebSendsTextAndDiffAnnotationsInOneMessage(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("keep this\nold behavior\n")
+	context := strings.Repeat("unchanged\n", 38) + "outside the diff\nend of the file\n"
+	write("keep this\nold behavior\n" + context)
 	commit := s.Command("git", "-C", root, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "source fixture")
 	if output, err := s.Command("git", "-C", root, "add", "source.txt").CombinedOutput(); err != nil {
 		t.Fatalf("add fixture: %v\n%s", err, output)
@@ -31,7 +33,7 @@ func TestWebSendsTextAndDiffAnnotationsInOneMessage(t *testing.T) {
 	if output, err := commit.CombinedOutput(); err != nil {
 		t.Fatalf("commit fixture: %v\n%s", err, output)
 	}
-	write("keep this\nnew behavior\n")
+	write("keep this\nnew behavior\n" + context)
 	prompt := "say **hello** again" + strings.Repeat(" and follow up", 160)
 	spawned, err := s.Client().Spawn(t.Context(), api.SpawnParams{Kind: "claude", Name: "agent", Dir: root, Prompt: prompt})
 	if err != nil {
@@ -65,10 +67,11 @@ func TestWebSendsTextAndDiffAnnotationsInOneMessage(t *testing.T) {
 	tap(t, page.Role(playwright.AriaRoleLink, "Changes"))
 	tap(t, page.Role(playwright.AriaRoleButton, "Files (2)"))
 	tap(t, page.Playwright().GetByTitle("source.txt"))
-	tap(t, page.Role(playwright.AriaRoleButton, "Annotate HEAD line 2"))
+	patch := page.Role(playwright.AriaRoleRegion, "File diff")
+	tap(t, patch.GetByText("old behavior", playwright.LocatorGetByTextOptions{Exact: playwright.Bool(true)}))
 	page.ExpectIn(editor, "old behavior", "the removed line")
 	tap(t, page.Role(playwright.AriaRoleButton, "Select a line range"))
-	tap(t, page.Role(playwright.AriaRoleButton, "End range at HEAD line 1"))
+	tap(t, patch.GetByText("keep this", playwright.LocatorGetByTextOptions{Exact: playwright.Bool(true)}))
 	page.ExpectIn(editor, "source.txt:1–2 · HEAD", "the selected HEAD range")
 	page.Fill("Annotation", "Keep this context.")
 	tap(t, page.Role(playwright.AriaRoleButton, "Add annotation"))
@@ -83,6 +86,33 @@ func TestWebSendsTextAndDiffAnnotationsInOneMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := page.Playwright().SetViewportSize(1280, 620); err != nil {
+		t.Fatal(err)
+	}
+	page.ExpectIn(patch, "After · worktree", "the split diff on desktop")
+	added := patch.GetByText("new behavior", playwright.LocatorGetByTextOptions{Exact: playwright.Bool(true)})
+	selectDiffText(t, page, added)
+	if err := need.Locator(editor).ToHaveCount(0); err != nil {
+		t.Fatalf("dragging to select diff text opened an annotation: %v", err)
+	}
+	if err := added.Click(); err != nil {
+		t.Fatal(err)
+	}
+	page.ExpectIn(editor, "source.txt:2 · worktree", "the clicked worktree row")
+	if err := editor.GetByRole(*playwright.AriaRoleButton, playwright.LocatorGetByRoleOptions{Name: "Cancel", Exact: playwright.Bool(true)}).Click(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := page.Playwright().GetByLabel("File view").SelectOption(playwright.SelectOptionValues{Values: &[]string{"worktree"}}); err != nil {
+		t.Fatal(err)
+	}
+	first := page.Role(playwright.AriaRoleButton, "Annotate worktree line 41")
+	last := page.Role(playwright.AriaRoleButton, "Annotate worktree line 42")
+	if _, err := first.Evaluate(`element => element.scrollIntoView({block: "center"})`, nil); err != nil {
+		t.Fatal(err)
+	}
+	dragGutter(t, page, first, last)
+	page.ExpectIn(editor, "source.txt:41–42 · worktree", "the dragged range outside the original hunk")
+	page.ExpectIn(editor, "outside the diff", "the original text of the range")
+	if err := editor.GetByRole(*playwright.AriaRoleButton, playwright.LocatorGetByRoleOptions{Name: "Cancel", Exact: playwright.Bool(true)}).Click(); err != nil {
 		t.Fatal(err)
 	}
 	page.Click(playwright.AriaRoleLink, "Go to source: Last reply")
@@ -112,6 +142,109 @@ func TestWebSendsTextAndDiffAnnotationsInOneMessage(t *testing.T) {
 	assertLastPrompt(t, s.Home, 2, want)
 }
 
+func dragGutter(t *testing.T, page *browser.Page, first, last playwright.Locator) {
+	t.Helper()
+	start, err := first.BoundingBox()
+	if start == nil || err != nil {
+		t.Fatalf("locate the first gutter: %v", err)
+	}
+	end, err := last.BoundingBox()
+	if end == nil || err != nil {
+		t.Fatalf("locate the last gutter: %v", err)
+	}
+	mouse := page.Playwright().Mouse()
+	if err := mouse.Move(start.X+start.Width/2, start.Y+start.Height/2); err != nil {
+		t.Fatal(err)
+	}
+	if err := mouse.Down(); err != nil {
+		t.Fatal(err)
+	}
+	if err := mouse.Move(end.X+end.Width/2, end.Y+end.Height/2, playwright.MouseMoveOptions{Steps: playwright.Int(5)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := mouse.Up(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func selectDiffText(t *testing.T, page *browser.Page, line playwright.Locator) {
+	t.Helper()
+	box, err := line.BoundingBox()
+	if err != nil || box == nil {
+		t.Fatalf("locate the diff line: %v", err)
+	}
+	mouse := page.Playwright().Mouse()
+	y := box.Y + box.Height/2
+	if err := mouse.Move(box.X+1, y); err != nil {
+		t.Fatal(err)
+	}
+	if err := mouse.Down(); err != nil {
+		t.Fatal(err)
+	}
+	if err := mouse.Move(box.X+40, y, playwright.MouseMoveOptions{Steps: playwright.Int(5)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := mouse.Up(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := page.Playwright().WaitForFunction(`() => Boolean(window.getSelection()?.toString())`, nil); err != nil {
+		t.Fatalf("dragging did not select diff text: %v", err)
+	}
+}
+
+func TestWebKeepsAnAnnotationWhenTheQueuedSendLosesItsAgent(t *testing.T) {
+	t.Parallel()
+	s, root := repoWorld(t, "")
+	if err := os.WriteFile(filepath.Join(root, "notes.txt"), []byte("proposed change\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	client := s.Client()
+	s.Tmux("new-session", "-d", "-s", "review", "-c", root, "/bin/sh", "-c", `"$1"; exec /bin/sh`, "review", filepath.Join(s.Bin, "pi"))
+	var agent api.Agent
+	s.Eventually(15*time.Second, func() (bool, string) {
+		agent = agentOf(t, s, "review")
+		return agent.ID != "" && agent.PID > 0, "waiting for Pi in the review pane"
+	})
+	busy, err := client.Send(t.Context(), api.SendParams{Agent: agent.ID, Text: "keep working [slow 40s]"})
+	if err != nil || busy.State == api.SendDropped {
+		t.Fatalf("start a busy turn: %v (%s)", err, busy.State)
+	}
+	s.Eventually(15*time.Second, func() (bool, string) {
+		return agentOf(t, s, "review").State == api.AgentWorking, "waiting for the turn to start"
+	})
+	page := browser.Open(t, s, browser.Phone, sessionRoute(t, s, "review"))
+	tap(t, page.Role(playwright.AriaRoleLink, "Changes"))
+	tap(t, page.Role(playwright.AriaRoleButton, "Files (2)"))
+	tap(t, page.Playwright().GetByTitle("notes.txt"))
+	tap(t, page.Role(playwright.AriaRoleButton, "Annotate worktree line 1"))
+	page.Fill("Annotation", "Please keep this note.")
+	tap(t, page.Role(playwright.AriaRoleButton, "Add annotation"))
+	tap(t, page.Role(playwright.AriaRoleButton, "Send"))
+	page.Expect("Waiting for delivery")
+	page.ExpectVisible(page.Role(playwright.AriaRoleComplementary, "Draft annotations"), "the draft while delivery is pending")
+
+	if output, err := s.Command("kill", "-TERM", strconv.Itoa(agent.PID)).CombinedOutput(); err != nil {
+		t.Fatalf("exit the test agent without closing its session: %v\n%s", err, output)
+	}
+	page.Expect("Not sent: the agent is gone")
+	tap(t, page.Text("Recover draft for "+agent.ID))
+	need := playwright.NewPlaywrightAssertions(10_000)
+	want := "Annotations\n\n1. \"notes.txt\":1 · worktree\n\n> proposed change\n\nAnnotation: Please keep this note."
+	if err := need.Locator(page.Role(playwright.AriaRoleTextbox, "Unsent message for "+agent.ID)).ToHaveValue(want); err != nil {
+		t.Fatal(err)
+	}
+	if err := need.Locator(page.Role(playwright.AriaRoleButton, "Send")).ToHaveCount(0); err != nil {
+		t.Fatal(err)
+	}
+	tap(t, page.Role(playwright.AriaRoleLink, "Back to session"))
+	page.ExpectVisible(page.Role(playwright.AriaRoleDialog, "review"), "the same session after its agent exits")
+	tap(t, page.Role(playwright.AriaRoleLink, "Changes"))
+	tap(t, page.Text("Recover draft for "+agent.ID))
+	if err := need.Locator(page.Role(playwright.AriaRoleTextbox, "Unsent message for "+agent.ID)).ToHaveValue(want); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestWebAnswersLiterallyWhileAnAnnotationIsPending(t *testing.T) {
 	t.Parallel()
 	s := world(t, "")
@@ -131,6 +264,37 @@ func TestWebAnswersLiterallyWhileAnAnnotationIsPending(t *testing.T) {
 	page.Click(playwright.AriaRoleButton, "Send")
 	lastReply(t, s, "agent", "ok: Review this.")
 	assertLastPrompt(t, s.Home, 3, "Review this.\nKeep the reference.\n\nAnnotations\n\n1. Last reply\n\n> hello\n\nAnnotation: Explain the greeting.")
+}
+
+func TestWebSendsOnlyTheSelectedAgentsAnnotatedDraft(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	first := spawnReplied(t, s)
+	second, err := s.Client().Spawn(t.Context(), api.SpawnParams{Kind: "pi", Name: "second", Prompt: "another conversation"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lastReply(t, s, "second", "ok: another conversation")
+	page := browser.Open(t, s, browser.Desktop, "#/inbox/"+first)
+	addGreetingAnnotation(t, page)
+	page.Fill("Message claude", "For the first agent.")
+	page.Goto("#/inbox/" + second.Agent)
+	need := playwright.NewPlaywrightAssertions(10_000)
+	if err := need.Locator(page.Role(playwright.AriaRoleTextbox, "Message pi")).ToHaveValue(""); err != nil {
+		t.Fatal(err)
+	}
+	page.Fill("Message pi", "For the second agent.")
+	page.Goto("#/inbox/" + first)
+	page.Expect("Explain the greeting.")
+	page.Click(playwright.AriaRoleButton, "Send")
+	lastReply(t, s, "agent", "ok: For the first agent.")
+	assertLastPrompt(t, s.Home, 2, "For the first agent.\n\nAnnotations\n\n1. Last reply\n\n> hello\n\nAnnotation: Explain the greeting.")
+	page.Goto("#/inbox/" + second.Agent)
+	if err := need.Locator(page.Role(playwright.AriaRoleTextbox, "Message pi")).ToHaveValue("For the second agent."); err != nil {
+		t.Fatal(err)
+	}
+	page.Click(playwright.AriaRoleButton, "Send")
+	lastReply(t, s, "second", "ok: For the second agent.")
 }
 
 func TestWebKeepsAnUnsentDraftWhenPairingAgain(t *testing.T) {

@@ -181,6 +181,8 @@ muxsy tui inbox        # or: automations, create
 - Press `c` in command mode to create a session in a directory or worktree,
   with an optional agent and first prompt.
 - Reply or answer an agent from the picker. Press `?` for key help.
+- The picker and its Markdown preview use Kanagawa Dragon by default. Choose
+  another [picker theme](docs/configuration.md#configure-clients-with-ui_config) in Lua.
 
 ![Terminal picker Inbox with a waiting checkout agent and its pane preview.](docs/images/picker-inbox.webp)
 
@@ -327,4 +329,5 @@ Run `muxsy --help` to browse commands, then `muxsy agent --help` or
 
 ## License
 
-Muxsy is released under the [MIT License](LICENSE).
+Muxsy is released under the [MIT License](LICENSE). The web UI bundles
+DejaVu Sans Mono under [its own font license](web/public/font-licenses/dejavu.txt).

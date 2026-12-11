@@ -85,8 +85,13 @@ func TestThePollCatchesWhatNoHookReports(t *testing.T) {
 		t.Fatal(err)
 	}
 	backend.SetSessions(muxtest.Session("$1", "alpha"), muxtest.Session("$2", "beta"))
-	if added := next(t, subscription); added.Type != api.EventSessionAdded {
+	added := next(t, subscription)
+	if added.Type != api.EventSessionAdded || added.Session.Name != "beta" {
 		t.Fatalf("event=%+v", added)
+	}
+	backend.SetSessions(muxtest.Session("$1", "alpha"))
+	if removed := next(t, subscription); removed.Type != api.EventSessionRemoved || removed.Session.Host != added.Session.Host || removed.Session.ShortID != added.Session.ShortID {
+		t.Fatalf("poll didn't remove beta: %+v", removed)
 	}
 }
 

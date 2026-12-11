@@ -17,7 +17,17 @@ export type MarkParams = { agent: string; action: string; until?: string; throug
 export type Mark = { kind: MarkKind; label: string; params: MarkParams };
 
 function settled(attention: NonNullable<Agent["attention"]>): boolean {
-  return attention.settled_at !== undefined && Date.parse(attention.returned_at) <= Date.parse(attention.settled_at);
+  if (!attention.settled_at) {
+    return false;
+  }
+  const returned = Date.parse(attention.returned_at);
+  const marked = Date.parse(attention.settled_at);
+  if (returned !== marked) {
+    return returned < marked;
+  }
+  // Go sends RFC3339Nano. Date.parse discards everything below a millisecond.
+  const fraction = (stamp: string) => (/\.(\d+)/.exec(stamp)?.[1] ?? "").padEnd(9, "0");
+  return fraction(attention.returned_at) <= fraction(attention.settled_at);
 }
 
 function snoozed(attention: NonNullable<Agent["attention"]>, now: number): boolean {

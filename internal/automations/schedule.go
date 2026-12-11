@@ -62,16 +62,18 @@ func (s Schedule) After(due, now time.Time) (time.Time, bool) {
 // daily is the first time after now on the clock and one of the weekdays.
 func (s Schedule) daily(now time.Time) time.Time {
 	year, month, day := now.Date()
-	for offset := range 8 {
-		// time.Date moves a time a DST change skips to one that exists.
+	// A skipped weekly clock may not exist again until the following week.
+	for offset := range 15 {
 		candidate := time.Date(year, month, day+offset, s.Daily.Hour, s.Daily.Minute, 0, 0, now.Location())
+		if candidate.Hour() != s.Daily.Hour || candidate.Minute() != s.Daily.Minute {
+			continue
+		}
 		if candidate.After(now) && (len(s.Weekdays) == 0 || slices.Contains(s.Weekdays, candidate.Weekday())) {
 			return candidate
 		}
 	}
-	// PANICS: no weekdays is every day, and any listed weekday comes round
-	// within the eight days tried.
-	panic("automations: a daily schedule matched no day in a week")
+	// PANICS: a validated weekday must recur within two weeks, even across a skipped day.
+	panic("automations: a daily schedule matched no day in two weeks")
 }
 
 func maxTime(a, b time.Time) time.Time {

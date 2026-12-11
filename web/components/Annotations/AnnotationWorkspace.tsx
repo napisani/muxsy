@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { deliveryBusy } from "../../model/delivery.ts";
 import { useAgentView } from "../AgentPanel/useAgentView.ts";
 import { anchorLabel } from "./annotation.ts";
 import { ToolsContext, type Editor, type Tools } from "./annotationTools.ts";
@@ -71,7 +72,7 @@ export function AnnotationWorkspace({ address, children, composer }: { address: 
   const tray = useRef<HTMLElement>(null);
   const id = useId();
   const count = draft.annotations.length;
-  const enabled = draft.delivery.state !== "sending";
+  const enabled = !deliveryBusy(draft.delivery);
   const { jump, clearJump } = draft;
   const tools = useMemo<Tools>(() => ({
     enabled, jump, clearJump,

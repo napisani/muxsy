@@ -107,12 +107,12 @@ func TestCtrlSCyclesSortPersistsAndPreservesSelection(t *testing.T) {
 	actions := &fakeActions{}
 	model := newModel([]Row{
 		{Host: api.LocalHost, ID: "$3", Name: "three", Metadata: api.Metadata{Branch: "charlie", PullRequest: api.PullRequest{Number: 30}}},
-		{Host: api.LocalHost, ID: "$1", Name: "one", Metadata: api.Metadata{Branch: "alpha", PullRequest: api.PullRequest{Number: 10}}},
+		{Host: "peer", ID: "$3", Name: "one", Metadata: api.Metadata{Branch: "alpha", PullRequest: api.PullRequest{Number: 10}}},
 	}, actions)
 	for _, want := range []sortorder.Order{sortorder.Branch, sortorder.PRNumber, sortorder.Recency} {
 		updated, persist := model.Update(key("s"))
 		model = asModel(t, updated)
-		if persist == nil || model.core.SortOrder() != want || model.selected.Ref.ID != "$3" {
+		if persist == nil || model.core.SortOrder() != want || model.selected.Ref != (api.SessionRef{Host: api.LocalHost, ID: "$3"}) {
 			t.Fatalf("sort=%q selected=%q persist=%v", model.core.SortOrder(), model.selected.Ref.ID, persist)
 		}
 		updated, _ = model.Update(persist())

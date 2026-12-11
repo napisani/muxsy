@@ -3,6 +3,7 @@ package hosts_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -102,8 +103,8 @@ func TestAnotherHostsSessionsAreListedAndChangedThroughItsDaemon(t *testing.T) {
 func TestAHostWhoseDaemonStopsIsStaleUntilItsBack(t *testing.T) {
 	t.Parallel()
 	s, host := linked(t)
-	remoteSession(t, s, "db")
-	host.Run("muxsy daemon stop")
+	original := remoteSession(t, s, "db")
+	host.Run("muxsy daemon stop; tmux -L default rename-session -t =db renamed")
 	s.Eventually(60*time.Second, func() (bool, string) {
 		list, err := s.Client().ListSessions(context.Background())
 		if err != nil {
@@ -116,7 +117,16 @@ func TestAHostWhoseDaemonStopsIsStaleUntilItsBack(t *testing.T) {
 		}
 		return false, fmt.Sprintf("hosts=%+v", list.HostStates)
 	})
-	remoteSession(t, s, "db")
+	recovered := remoteSession(t, s, "renamed")
+	list, err := s.Client().ListSessions(t.Context())
+	if err != nil || len(list.All) != 2 || recovered.ShortID != original.ShortID {
+		t.Fatalf("after peer restart: %+v, %v", list.All, err)
+	}
+	for _, row := range list.All {
+		if row.Host == api.LocalHost && row.Name != "main" || row.Host == "remote" && row.Name != "renamed" {
+			t.Fatalf("replayed an obsolete row: %+v", row)
+		}
+	}
 }
 
 // muxsy doctor shows another host's own report, from its daemon, held to
@@ -253,6 +263,30 @@ func TestAnotherHostsReposAndWorktreesAreItsDaemons(t *testing.T) {
 	}
 	if local, _ := s.Client().WorktreeList(context.Background(), api.WorktreeListParams{}); len(local.Worktrees) != 0 {
 		t.Fatalf("this host lists remote's worktree: %+v", local.Worktrees)
+	}
+	before, err := s.Client().ListSessions(t.Context())
+	if err != nil || len(before.HostStates) != 1 || before.HostStates[0].Capabilities == nil || !before.HostStates[0].Capabilities.Worktrees {
+		t.Fatalf("initial owner advertisement: %+v, %v", before.HostStates, err)
+	}
+	tip := host.Run("git -C ~/code/app rev-parse feat")
+	host.Run("echo 'capabilities.vcs = { worktrees = false }' >> ~/.config/muxsy/init.lua && muxsy daemon stop")
+	s.Eventually(60*time.Second, func() (bool, string) {
+		list, err := s.Client().ListSessions(t.Context())
+		for _, state := range list.HostStates {
+			if state.Name == "remote" && state.Freshness == api.Live && state.Capabilities != nil && !state.Capabilities.Worktrees {
+				return true, ""
+			}
+		}
+		return false, fmt.Sprintf("advertised capabilities: %+v, %v", list.HostStates, err)
+	})
+	// The client made this choice using the earlier advertisement.
+	_, err = s.Client().WorktreeRemove(t.Context(), api.WorktreeRemoveParams{Host: "remote", Worktree: worktree.Worktree.Path, Force: true})
+	var refused *api.Error
+	if !errors.As(err, &refused) || refused.Code != api.CodeDisabled {
+		t.Fatalf("remove on disabled owner: %v", err)
+	}
+	if gone(host, worktree.SessionName) || host.Run("git -C "+worktree.Worktree.Path+" rev-parse HEAD") != tip {
+		t.Fatal("refused removal changed the owner's session or checkout")
 	}
 }
 

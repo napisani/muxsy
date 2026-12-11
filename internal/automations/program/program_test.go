@@ -105,7 +105,11 @@ func TestAProgramPromptsWhenItsCheckFails(t *testing.T) {
 }
 
 func TestSkipEndsTheRunAsSkippedEvenWhenCaught(t *testing.T) {
-	result := run(t, runtime(`pcall(muxsy.skip, "nothing to do"); muxsy.prompt("impl", "never")`), &fakeFunctions{}, nil)
+	fns := &fakeFunctions{}
+	result := run(t, runtime(`pcall(muxsy.skip, "nothing to do"); muxsy.prompt("impl", "never")`), fns, nil)
+	if len(fns.prompts) != 0 {
+		t.Fatalf("a skipped program delivered %+v", fns.prompts)
+	}
 	if result.Outcome != automations.Skipped || result.Reason != "nothing to do" {
 		t.Fatalf("result=%+v", result)
 	}

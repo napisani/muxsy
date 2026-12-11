@@ -16,6 +16,7 @@ const (
 	MethodSessionEnrich  = "session.enrich"
 	MethodSessionPreview = "session.preview"
 	MethodSessionChanges = "session.changes"
+	MethodSessionDiff    = "session.diff_context"
 	MethodSubscribe      = "events.subscribe"
 	// MethodUIGet and MethodUISet keep each client's own settings, which the
 	// daemon stores without reading them.
@@ -65,7 +66,7 @@ const (
 
 // Methods are every method the daemon serves, as hello's caps list them.
 var Methods = []string{
-	MethodSessionList, MethodSessionSwitch, MethodSessionCreate, MethodSessionRemove, MethodSessionSet, MethodSessionEnrich, MethodSessionPreview, MethodSessionChanges, MethodSubscribe,
+	MethodSessionList, MethodSessionSwitch, MethodSessionCreate, MethodSessionRemove, MethodSessionSet, MethodSessionEnrich, MethodSessionPreview, MethodSessionChanges, MethodSessionDiff, MethodSubscribe,
 	MethodUIConfig, MethodUIGet, MethodUISet,
 	MethodPairCreate, MethodPairList, MethodPairRevoke,
 	MethodSessionGit, MethodSessionCache, MethodClientRegister, MethodClientSwitch,
