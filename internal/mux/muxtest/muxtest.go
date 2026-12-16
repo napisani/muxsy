@@ -68,8 +68,9 @@ type Backend struct {
 	Boot      string
 	Notifiers [][]string
 
-	counter   int
-	terminals []*Terminal
+	counter                int
+	terminals              []*Terminal
+	hostWindowDestinations map[mux.SessionID]string
 }
 
 var (
@@ -335,7 +336,7 @@ func (b *Backend) Process(_ context.Context, pane mux.PaneID) (int, error) {
 // screen and cursor hash as seen's.
 func (b *Backend) WriteIfShown(ctx context.Context, pane mux.PaneID, seen mux.View, inputs []mux.Input) (bool, error) {
 	current, err := b.View(ctx, pane)
-	if err != nil || current.Hash() != seen.Hash() {
+	if err != nil || current.InputDisabled || current.Hash() != seen.Hash() {
 		return false, err
 	}
 	for _, input := range inputs {
@@ -380,13 +381,26 @@ func (b *Backend) SetScreen(pane mux.PaneID, screen string, x, y int) {
 
 // OpenHostWindow creates a session as CreateSession does, and records its
 // spec in Windows too.
-func (b *Backend) OpenHostWindow(ctx context.Context, name string, command []string) (mux.SessionID, error) {
+func (b *Backend) OpenHostWindow(ctx context.Context, name, destination string, command []string) (mux.SessionID, error) {
 	spec := mux.SessionSpec{Name: name, Command: command}
-	b.mu.Lock()
-	b.Windows = append(b.Windows, spec)
-	b.mu.Unlock()
 	id, _, err := b.CreateSession(ctx, spec)
-	return id, err
+	if err != nil {
+		return "", err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.Windows = append(b.Windows, spec)
+	if b.hostWindowDestinations == nil {
+		b.hostWindowDestinations = make(map[mux.SessionID]string)
+	}
+	b.hostWindowDestinations[id] = destination
+	return id, nil
+}
+
+func (b *Backend) HostWindowDestination(_ context.Context, id mux.SessionID) (string, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.hostWindowDestinations[id], nil
 }
 
 func (b *Backend) CreateSession(_ context.Context, spec mux.SessionSpec) (mux.SessionID, string, error) {
@@ -419,6 +433,7 @@ func (b *Backend) KillSession(_ context.Context, id mux.SessionID) error {
 		return err
 	}
 	b.Sessions = slices.DeleteFunc(b.Sessions, func(session mux.Session) bool { return session.ID == id })
+	delete(b.hostWindowDestinations, id)
 	return nil
 }
 

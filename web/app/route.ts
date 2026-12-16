@@ -3,35 +3,37 @@
 // page for every route.
 import { useSyncExternalStore } from "react";
 
-export type View = "inbox" | "sessions" | "automations" | "new" | "fork" | "changes";
+export type View = "inbox" | "sessions" | "automations" | "settings" | "new" | "fork" | "changes";
 
-const views: readonly View[] = ["inbox", "sessions", "automations", "new", "fork", "changes"];
+const views: readonly View[] = ["inbox", "sessions", "automations", "settings", "new", "fork", "changes"];
 
 function viewOf(name: string | undefined): View {
   return views.find((view) => view === name) ?? "inbox";
 }
 
-// Route is a view and what is open in it: an agent's address in the inbox or
-// the fork form, a session's host/short_id in sessions, and one of its
-// windows, an automation's address in automations; the new-session form
-// opens on a host. Changes names a session and pane, with an optional return
-// address in the Inbox.
-export type Route = { view: View; selected?: string; window?: string; fromAgent?: string };
+/** The open view and selection. New session and Changes can return to Inbox. */
+export type Route = { view: View; selected?: string; window?: string; fromAgent?: string; comparison?: string; cancelHref?: string };
 
 // Each part is one segment of the fragment, encoded whole, so an address
 // that holds a slash stays one part.
 export function routeOf(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/");
   try {
-    const [view, selected, window, fromAgent] = parts.map(decodeURIComponent);
-    return { view: viewOf(view), selected: selected || undefined, window: window || undefined, fromAgent: fromAgent || undefined };
+    const [view, selected, detail, fromAgent, comparison] = parts.map(decodeURIComponent);
+    if (view === "changes" && comparison) {
+      return { view, selected, window: detail, fromAgent: fromAgent || undefined, comparison };
+    }
+    if (view === "new" && detail === "inbox") {
+      return { view, selected, cancelHref: href("inbox", fromAgent) };
+    }
+    return { view: viewOf(view), selected: selected || undefined, window: detail || undefined, fromAgent: fromAgent || undefined };
   } catch {
     return { view: viewOf(parts[0]) };
   }
 }
 
-export function href(view: View, selected?: string, window?: string, fromAgent?: string): string {
-  return [`#/${view}`, selected, selected ? window : undefined, window ? fromAgent : undefined]
+export function href(view: View, selected?: string, detail?: string, fromAgent?: string): string {
+  return [`#/${view}`, selected, selected ? detail : undefined, detail ? fromAgent : undefined]
     .filter((part) => part !== undefined)
     .map((part, index) => (index === 0 ? part : encodeURIComponent(part ?? "")))
     .join("/");

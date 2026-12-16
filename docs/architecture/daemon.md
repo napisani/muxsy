@@ -160,6 +160,17 @@ prunes to the newest 50000 entries of the last 90 days; `audit.query`
   and branch from Git, read on the session's own host, and its pull request,
   asked of GitHub by the daemon the client called, so a host without `gh`
   still shows pull requests. Answers are cached in the session's settings.
+- **Comparisons** (`changes.go`, `reviews.go`): the session host checks the
+  live pane and keeps the 256 most recently used reviews in memory. A handle
+  must match the multiplexer instance, session IDs and pane. Each read
+  resolves the pane's checkout again, not its current revision. Subdirectories
+  of the same checkout work; a different root requires a new comparison.
+  Restart drops all handles. No diff contents are cached. Unlike enrichment,
+  PR review always uses the session host's own forge credentials. It resolves
+  the published versions only at open; a relay must negotiate 3.28 for PR
+  selections. A live PR review also checks the local branch and revision.
+  The local-person-only `session.diff_context` uses the same resolver
+  for editor handoff (3.29) but does not allocate a browser read handle.
 - **Preview** (`preview.go`): `session.preview` captures a session's or
   window's active pane, with colors.
 - **Checks** (`doctor.go`): `host.check` reports this host's setup, from the

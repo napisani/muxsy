@@ -126,7 +126,7 @@ function CheckoutFields({ answers, set, showWorktree }: { answers: CreateAnswers
 // CreatePage is the picker's new-session form: a session at home or in a
 // repo, or a new worktree of one, with an agent when a prompt is given. It
 // opens the session it made.
-export function CreatePage({ host, onCheckout }: { host?: string; onCheckout: (made: Made, messages: string[]) => void }) {
+export function CreatePage({ host, cancelHref = href("sessions"), onCheckout }: { host?: string; cancelHref?: string; onCheckout: (made: Made, messages: string[]) => void }) {
   const store = useDaemonStore();
   const { list } = useDaemon();
   const hosts = [LOCAL_HOST, ...(list?.host_states.map((state) => state.name) ?? [])];
@@ -206,7 +206,7 @@ export function CreatePage({ host, onCheckout }: { host?: string; onCheckout: (m
           <button type="submit" className={form.submit} disabled={submitting.state === "busy"}>
             {submitting.state === "busy" ? "Creating…" : "Create and open"}
           </button>
-          <a className={form.cancel} href={href("sessions")}>Cancel</a>
+          <a className={form.cancel} href={cancelHref}>Cancel</a>
         </div>
         {submitting.state === "failed" ? <p className={form.problem} role="alert">{submitting.problem}</p> : null}
         {submitting.state === "busy" ? <p className={form.note} role="status">A worktree's checkout and an agent's start can take a while.</p> : null}

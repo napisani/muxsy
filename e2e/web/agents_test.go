@@ -13,16 +13,16 @@ import (
 	"github.com/napisani/muxsy/e2e/sandbox"
 )
 
-// The page shows each session's agents' states, live: working, then done,
-// with the picker's icons.
 func TestThePageShowsItsSessionsAgentsAsTheyWork(t *testing.T) {
 	t.Parallel()
 	s := world(t, "")
 	spawn(t, s, "agent", "think it over [slow 4s]")
 	page := browser.Open(t, s, browser.Desktop, "#/sessions")
 	row := page.Link("agent")
-	page.ExpectIn(row, "🤖", "agent's row while it works")
-	page.ExpectIn(row, "✅", "agent's row once it finished")
+	for _, state := range []string{"working", "finished"} {
+		icon := row.GetByRole(*playwright.AriaRoleImg, playwright.LocatorGetByRoleOptions{Name: state})
+		page.ExpectVisible(icon, "the session’s agent status: "+state)
+	}
 }
 
 // spawnReplied starts claude in session agent and waits for its first reply.
@@ -76,6 +76,7 @@ func TestInboxDefaultsToTheSelectedAgentsLastReplyAndKeepsItsOwnView(t *testing.
 	page.Expect("ok: a different response")
 	page.ExpectGone("ok: say hello")
 
+	page.Click(playwright.AriaRoleButton, "Inbox view options")
 	page.Click(playwright.AriaRoleButton, "Terminal")
 	page.ExpectIn(page.Role(playwright.AriaRoleRegion, "claude in second's terminal"), "-- INSERT --", "the selected agent's terminal")
 	s.Eventually(5*time.Second, func() (bool, string) {
@@ -84,6 +85,7 @@ func TestInboxDefaultsToTheSelectedAgentsLastReplyAndKeepsItsOwnView(t *testing.
 	})
 	page.Reload()
 	page.ExpectIn(page.Role(playwright.AriaRoleRegion, "claude in second's terminal"), "-- INSERT --", "the remembered Inbox terminal view")
+	page.Click(playwright.AriaRoleButton, "Inbox view options")
 	page.Click(playwright.AriaRoleButton, "Text")
 	page.Expect("ok: a different response")
 	page.Goto(sessionRoute(t, s, "second"))
@@ -186,7 +188,8 @@ func TestAQuestionIsAnsweredFromTheLiveTerminal(t *testing.T) {
 	s := world(t, "")
 	id := spawnWaiting(t, s, "asker", "pick a file [question]", api.AgentAwaitingInput)
 	page := browser.Open(t, s, browser.Desktop, "#/inbox/"+id)
-	page.ExpectVisible(page.Text("💬"), "the asking icon")
+	page.ExpectVisible(page.Role(playwright.AriaRoleImg, "asking a question").First(), "the asking icon")
+	page.Click(playwright.AriaRoleButton, "Inbox view options")
 	page.Click(playwright.AriaRoleButton, "Terminal")
 	terminal := page.Role(playwright.AriaRoleRegion, "claude in asker's terminal")
 	page.ExpectIn(terminal, "1. probe.txt", "the question")
@@ -206,7 +209,8 @@ func TestABlockedAgentIsAnsweredFromTheLiveTerminal(t *testing.T) {
 	s := world(t, "")
 	id := spawnWaiting(t, s, "deployer", "deploy it [dialog]", api.AgentBlocked)
 	page := browser.Open(t, s, browser.Desktop, "#/inbox/"+id)
-	page.ExpectVisible(page.Text("⏸"), "the blocked icon")
+	page.ExpectVisible(page.Role(playwright.AriaRoleImg, "waiting on something on its screen").First(), "the blocked icon")
+	page.Click(playwright.AriaRoleButton, "Inbox view options")
 	page.Click(playwright.AriaRoleButton, "Terminal")
 	terminal := page.Role(playwright.AriaRoleRegion, "claude in deployer's terminal")
 	page.ExpectIn(terminal, "1. staging", "the dialog")
@@ -233,6 +237,16 @@ func TestTheInboxListsWhatNeedsYouAndOpensIt(t *testing.T) {
 	page.ExpectIn(sections.Nth(0), "Needs you", "the first section")
 	page.ExpectIn(sections.Nth(1), "Unread", "the second section")
 	page.Expect("waiting for approval")
+	page.Fill("Filter agents", "zz")
+	page.Expect("No agents match the filter.")
+	page.Fill("Filter agents", "NDS")
+	expect := playwright.NewPlaywrightAssertions(10_000)
+	if err := expect.Locator(page.Role(playwright.AriaRoleHeading, "Unread")).ToHaveCount(0); err != nil {
+		t.Fatal(err)
+	}
+	page.ExpectVisible(page.Link("needs"), "the fuzzy session match")
+	page.Fill("Filter agents", "")
+	page.ExpectIn(sections.Nth(1), "Unread", "the second section after clearing the filter")
 	if err := page.Link("done").Click(); err != nil {
 		t.Fatal(err)
 	}
@@ -246,6 +260,70 @@ func TestTheInboxListsWhatNeedsYouAndOpensIt(t *testing.T) {
 	}
 	page.ExpectRoute("#/inbox/" + needs)
 	page.ExpectVisible(page.Role(playwright.AriaRoleHeading, "needs"), "needs' panel")
+	page.Click(playwright.AriaRoleLink, "Sessions")
+	page.ExpectRoute("#/sessions")
+}
+
+func TestInboxBulkMarksOnlyMatchingResults(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	spawnWaiting(t, s, "batch-ask", "approve [ask]", api.AgentAwaitingApproval)
+	spawnWaiting(t, s, "batch-done", "ready", api.AgentSettled)
+	spawnWaiting(t, s, "batch-failed", "check [fail]", api.AgentSettled)
+	spawnWaiting(t, s, "outside", "later", api.AgentSettled)
+	page := browser.Open(t, s, browser.Phone, "#/inbox")
+	page.Fill("Filter agents", "batch")
+	page.Expect("its turn failed")
+	menu := page.Role(playwright.AriaRoleButton, "Inbox view options")
+	tap(t, menu)
+	tap(t, page.Role(playwright.AriaRoleButton, "Mark all seen 2"))
+	page.Expect("Marked seen: 2")
+	s.Eventually(10*time.Second, func() (bool, string) {
+		return status(t, s, "batch-done") == api.AttentionIdle && status(t, s, "batch-failed") == api.AttentionIdle, "waiting for both results to become idle"
+	})
+	tap(t, menu)
+	tap(t, page.Role(playwright.AriaRoleButton, "Settle all 2"))
+	page.Expect("Settled: 2")
+	page.Expect("Show 2 snoozed or settled")
+	page.Fill("Filter agents", "")
+	page.ExpectVisible(page.Link("batch-ask"), "the unanswered approval")
+	page.ExpectVisible(page.Link("outside"), "the excluded result")
+	if got := status(t, s, "outside"); got != api.AttentionUnread {
+		t.Fatalf("unmatched agent: %s", got)
+	}
+}
+
+func TestTheInboxRemembersCategoryGrouping(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	page := browser.Open(t, s, browser.Desktop, "#/inbox")
+	page.Expect("Nothing needs you.")
+	page.Click(playwright.AriaRoleButton, "Inbox view options")
+	page.Click(playwright.AriaRoleCheckbox, "Group by category")
+	page.Press("Escape")
+	s.Eventually(5*time.Second, func() (bool, string) {
+		settings, err := s.Client().UIGet(t.Context(), "web")
+		return err == nil && settings["inbox_group_by_category"] == "on", "waiting for category grouping to be saved"
+	})
+	spawnWaiting(t, s, "needs-review", "write the file [ask]", api.AgentAwaitingApproval)
+	if err := s.Client().SetSession(t.Context(), api.SessionSetParams{
+		Session: "needs-review", Setting: api.SettingCategory, Value: "PR",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	page.Reload()
+	waiting := page.Locator("section[aria-labelledby='section-needs_you']")
+	page.ExpectIn(waiting, "needs-review", "the needs-you section")
+	category := page.Role(playwright.AriaRoleHeading, "PR")
+	page.ExpectVisible(category, "the remembered category heading")
+	page.Click(playwright.AriaRoleButton, "Inbox view options")
+	page.Click(playwright.AriaRoleCheckbox, "Group by category")
+	expect := playwright.NewPlaywrightAssertions(10_000)
+	if err := expect.Locator(category).ToHaveCount(0); err != nil {
+		t.Fatal(err)
+	}
+	page.ExpectIn(waiting, "needs-review", "the needs-you section after ungrouping")
 }
 
 // Pin, snooze and settle each mark the agent, and the same button undoes it.
@@ -264,10 +342,10 @@ func TestAnAgentIsPinnedSnoozedAndSettledFromThePage(t *testing.T) {
 		return api.Attention{}
 	}
 
-	page.Click(playwright.AriaRoleButton, "📌 Pin")
+	page.Click(playwright.AriaRoleButton, "Pin")
 	s.Eventually(10*time.Second, func() (bool, string) { return attention().Pinned, "done is not pinned" })
 	page.ExpectVisible(page.Role(playwright.AriaRoleImg, "pinned"), "the pin on its row")
-	page.Click(playwright.AriaRoleButton, "📌 Unpin")
+	page.Click(playwright.AriaRoleButton, "Unpin")
 	s.Eventually(10*time.Second, func() (bool, string) { return !attention().Pinned, "done is still pinned" })
 
 	page.Click(playwright.AriaRoleButton, "Snooze 1h")
@@ -292,6 +370,7 @@ func TestAPhoneOpensAnAgentFromTheInbox(t *testing.T) {
 	s := world(t, "")
 	id := spawnWaiting(t, s, "needs", "write the file [ask]", api.AgentAwaitingApproval)
 	page := browser.Open(t, s, browser.Phone, "#/inbox")
+	page.Fill("Filter agents", "nds")
 	tap(t, page.Link("needs"))
 	page.ExpectRoute("#/inbox/" + id)
 	page.ExpectVisible(page.Role(playwright.AriaRoleHeading, "needs"), "needs' panel")
@@ -375,6 +454,7 @@ func TestTheAutomationsScreenManagesAutomations(t *testing.T) {
 	if err := page.Link("Automations").Click(); err != nil {
 		t.Fatal(err)
 	}
+	page.Expect("This host")
 	page.Expect("every 1h")
 	page.Expect("prompts alpha")
 	page.Click(playwright.AriaRoleButton, "Pause")
@@ -385,7 +465,18 @@ func TestTheAutomationsScreenManagesAutomations(t *testing.T) {
 	page.Click(playwright.AriaRoleButton, "Resume")
 	page.Expect("Resumed.")
 	page.Click(playwright.AriaRoleButton, "Run now")
+	page.Expect("Automation duration")
+	page.Click(playwright.AriaRoleButton, "Run now")
+	inspect := page.Role(playwright.AriaRoleSlider, "Inspect run, oldest to newest")
+	page.ExpectVisible(inspect, "both runs before opening Runs")
+	if err := inspect.Press("Home"); err != nil {
+		t.Fatal(err)
+	}
+	if value, err := inspect.InputValue(); err != nil || value != "0" {
+		t.Fatalf("oldest run: value=%q err=%v", value, err)
+	}
 	page.Click(playwright.AriaRoleButton, "Runs")
+	page.ExpectVisible(inspect, "duration history above Runs")
 	page.Expect("manual")
 	add("later")
 	later := page.Link("/later")
@@ -399,4 +490,10 @@ func TestTheAutomationsScreenManagesAutomations(t *testing.T) {
 	if listed := s.Muxsy("automation", "list"); strings.Count(listed.Stdout, "\n") != 1 {
 		t.Fatalf("after removing one of two:\n%s", listed.Stdout)
 	}
+	page.Click(playwright.AriaRoleLink, "Inbox")
+	page.ExpectRoute("#/inbox")
+	page.Click(playwright.AriaRoleLink, "Automations")
+	page.ExpectRoute("#/automations")
+	page.Click(playwright.AriaRoleLink, "Sessions")
+	page.ExpectRoute("#/sessions")
 }

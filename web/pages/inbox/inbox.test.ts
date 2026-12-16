@@ -1,14 +1,32 @@
 import { describe, expect, it } from "vitest";
+import marks from "../../../internal/ui/picker/core/testdata/marks.json";
 import fixture from "../../../internal/ui/present/testdata/inbox.json";
 import { sessionListSchema, type Agent } from "../../api/contracts.ts";
 import { agent, list, session } from "../../model/fixtures.ts";
-import { inbox, what } from "./inbox.ts";
+import { bulkMarks, filterInbox, inbox, inboxCategoryIndex, inboxCategoryName, what } from "./inbox.ts";
 
 const attention = (status: string, returned: string, more = {}) => ({ status, returned_at: returned, ...more });
 
 describe("inbox", () => {
-  it("orders the fixture the picker's Go test orders", () => {
-    expect(inbox(sessionListSchema.parse(fixture.list)).map((row) => row.address)).toEqual(fixture.want);
+  it.each(marks.bulk)("bulk marks for $status / $reason match the picker", ({ status, reason, seen, settle }) => {
+    const through = "2026-11-29T09:00:00.000002Z";
+    const rows = inbox(list({ agents: [agent("a1", { host: "beta", attention: attention(status, through, { reason }) })] }));
+    expect(bulkMarks(rows, "seen")).toEqual(seen ? [{ agent: "beta/a1", action: "seen", through }] : []);
+    expect(bulkMarks(rows, "settle")).toEqual(settle ? [{ agent: "beta/a1", action: "settle", through }] : []);
+  });
+
+  it.each(fixture.cases)("filters and orders the shared fixture for $query", ({ query, want }) => {
+    const rows = inbox(sessionListSchema.parse(fixture.list));
+    expect(filterInbox(rows, query).map((row) => row.address)).toEqual(want);
+  });
+
+  it("groups by category within each attention section as the picker does", () => {
+    const list = sessionListSchema.parse(fixture.list);
+    const rows = inbox(list, true);
+    expect(rows.map((row) => ({
+      address: row.address,
+      category: inboxCategoryName(list.categories, inboxCategoryIndex(row, list.categories)),
+    }))).toEqual(fixture.grouped);
   });
 
   it("groups agents in reading order, pinned first, then the latest to return", () => {

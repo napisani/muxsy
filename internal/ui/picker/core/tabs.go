@@ -1,6 +1,6 @@
 package core
 
-import "strings"
+import "github.com/napisani/muxsy/internal/ui/present"
 
 // tabs are the Categories the daemon lists, in order: the first is the
 // default for a Session without one, and cycling wraps around.
@@ -21,12 +21,7 @@ func (t tabs) Resolve(value string) string { return t.names[t.Index(value)] }
 // Index is the position of the tab named value, ignoring case; an unknown
 // name is the default's.
 func (t tabs) Index(value string) int {
-	for index, name := range t.names {
-		if strings.EqualFold(name, value) {
-			return index
-		}
-	}
-	return 0
+	return present.CategoryIndex(t.names, value)
 }
 
 func (t tabs) Next(value string, delta int) string {

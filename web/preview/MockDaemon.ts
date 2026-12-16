@@ -9,6 +9,25 @@ import { previewAutomations } from "./automations.ts";
 import { previewChanges } from "./changes.ts";
 import { longReply, previewList, previewScreen } from "./data.ts";
 
+function markedStatus(agent: Agent, marks: NonNullable<Agent["attention"]>) {
+  if (marks.snoozed_until && Date.parse(marks.snoozed_until) > Date.now()) {
+    return Attention.snoozed;
+  }
+  if (asking(agent)) {
+    return Attention.needsYou;
+  }
+  if (marks.returned_at <= (marks.settled_at ?? "")) {
+    return Attention.settled;
+  }
+  if (agent.state === AgentState.working) {
+    return Attention.working;
+  }
+  if (marks.returned_at > (marks.seen_at ?? "")) {
+    return marks.reason === "failed" ? Attention.needsYou : Attention.unread;
+  }
+  return Attention.idle;
+}
+
 const addressParams = z.object({ agent: z.string() });
 const automationParams = z.object({ automation: z.string() });
 const agentKind = z.enum(["claude", "codex", "pi"]);
@@ -107,8 +126,10 @@ export class MockDaemon implements WebDaemon {
         return { agent: this.#mark(markParams.parse(params)) };
       case Method.preview:
         return { pane: "%shell", screen: "\x1b[36m$ tail -f server.log\x1b[0m\ninfo  Server listening on port 3000\ninfo  GET /health 200 4ms" };
+      case Method.restore:
+        throw new RpcError(ErrorCode.noSnapshot, "No saved layout in the mock preview.");
       case Method.changes: {
-        const input = z.object({ session: z.string(), contains: z.string().optional(), path: z.string().optional(), full_context: z.boolean().optional() }).parse(params);
+        const input = z.object({ comparison: z.string().optional(), handle: z.string().optional(), session: z.string(), contains: z.string().optional(), path: z.string().optional(), full_context: z.boolean().optional() }).parse(params);
         return previewChanges(input);
       }
       case Method.repos:
@@ -168,28 +189,21 @@ export class MockDaemon implements WebDaemon {
     const attention = { ...agent.attention };
     switch (action) {
       case "seen": attention.seen_at = through; break;
-      case "settle": attention.settled_at = new Date().toISOString(); break;
+      case "settle":
+        if (through && through !== attention.returned_at) {
+          throw new Error("The agent changed since it was shown.");
+        }
+        attention.settled_at = new Date().toISOString();
+        attention.seen_at = attention.settled_at;
+        break;
       case "unsettle": delete attention.settled_at; break;
       case "snooze": attention.snoozed_until = until; break;
       case "unsnooze": delete attention.snoozed_until; break;
       case "pin": attention.pinned = true; break;
       case "unpin": attention.pinned = false; break;
     }
-    const returned = attention.returned_at;
-    let status: string = Attention.idle;
-    if (asking(agent)) {
-      status = Attention.needsYou;
-    } else if (agent.state === AgentState.working) {
-      status = Attention.working;
-    } else if (agent.outcome === "ok" && returned > (attention.seen_at ?? "")) {
-      status = Attention.unread;
-    }
-    if (attention.snoozed_until && Date.parse(attention.snoozed_until) > Date.now()) {
-      status = Attention.snoozed;
-    } else if (returned <= (attention.settled_at ?? "")) {
-      status = Attention.settled;
-    }
-    const updated = { ...agent, attention: { ...attention, status } };
+    attention.status = markedStatus(agent, attention);
+    const updated = { ...agent, attention };
     this.#updateAgent(agent, updated);
     return updated;
   }

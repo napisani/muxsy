@@ -18,7 +18,7 @@
           pname = "muxsy-web";
           inherit version;
           src = ./web;
-          npmDepsHash = "sha256-be1uPEiFxr8YzyGKFJ6j9F339UKuDuGOuXazPisi0FM=";
+          npmDepsHash = "sha256-emgcKD1Y72GCIZESF2iD3kXVnYvRUDGDw19UiLO4X/w=";
           # npm run build writes into the Go tree beside web/, outside this src.
           buildPhase = ''
             runHook preBuild
@@ -48,7 +48,7 @@
             cp -r ${web}/. internal/webui/dist/
           '';
           subPackages = [ "cmd/muxsy" ];
-          vendorHash = "sha256-zh8380N6j82/h+j+BdRpaOGVRwq8ZQ2ETt/Y6Mxg4nk=";
+          vendorHash = "sha256-n4mC7VIJxkjmjM9ore9gF2RNnt3qvLhZ/TZ7c6d0rtE=";
           ldflags = [
             "-s"
             "-w"

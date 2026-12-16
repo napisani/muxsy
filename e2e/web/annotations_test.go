@@ -33,6 +33,7 @@ func TestWebSendsTextAndDiffAnnotationsInOneMessage(t *testing.T) {
 	if output, err := commit.CombinedOutput(); err != nil {
 		t.Fatalf("commit fixture: %v\n%s", err, output)
 	}
+	base := gitHead(t, s, root)
 	write("keep this\nnew behavior\n" + context)
 	prompt := "say **hello** again" + strings.Repeat(" and follow up", 160)
 	spawned, err := s.Client().Spawn(t.Context(), api.SpawnParams{Kind: "claude", Name: "agent", Dir: root, Prompt: prompt})
@@ -68,7 +69,13 @@ func TestWebSendsTextAndDiffAnnotationsInOneMessage(t *testing.T) {
 	tap(t, page.Role(playwright.AriaRoleButton, "Files (2)"))
 	tap(t, page.Playwright().GetByTitle("source.txt"))
 	patch := page.Role(playwright.AriaRoleRegion, "File diff")
-	tap(t, patch.GetByText("old behavior", playwright.LocatorGetByTextOptions{Exact: playwright.Bool(true)}))
+	removed := patch.GetByText("old behavior", playwright.LocatorGetByTextOptions{Exact: playwright.Bool(true)})
+	tap(t, removed)
+	if err := need.Locator(editor).ToHaveCount(0); err != nil {
+		t.Fatalf("tapping text while reading opened the annotation editor: %v", err)
+	}
+	tap(t, page.Role(playwright.AriaRoleButton, "Annotate"))
+	tap(t, removed)
 	page.ExpectIn(editor, "old behavior", "the removed line")
 	tap(t, page.Role(playwright.AriaRoleButton, "Select a line range"))
 	tap(t, patch.GetByText("keep this", playwright.LocatorGetByTextOptions{Exact: playwright.Bool(true)}))
@@ -82,13 +89,14 @@ func TestWebSendsTextAndDiffAnnotationsInOneMessage(t *testing.T) {
 	tap(t, page.Role(playwright.AriaRoleButton, "Save annotation"))
 	tap(t, page.Role(playwright.AriaRoleButton, "Previous file"))
 	tap(t, page.Role(playwright.AriaRoleLink, "Go to source: source.txt:1–2 · HEAD"))
-	if err := need.Locator(page.Role(playwright.AriaRoleButton, "Annotate HEAD line 1")).ToBeFocused(); err != nil {
+	if err := need.Locator(patch.Locator(`[data-side="before"][data-line="1"]`)).ToBeFocused(); err != nil {
 		t.Fatal(err)
 	}
 	if err := page.Playwright().SetViewportSize(1280, 620); err != nil {
 		t.Fatal(err)
 	}
 	page.ExpectIn(patch, "After · worktree", "the split diff on desktop")
+	page.Click(playwright.AriaRoleButton, "Annotate")
 	added := patch.GetByText("new behavior", playwright.LocatorGetByTextOptions{Exact: playwright.Bool(true)})
 	selectDiffText(t, page, added)
 	if err := need.Locator(editor).ToHaveCount(0); err != nil {
@@ -101,9 +109,7 @@ func TestWebSendsTextAndDiffAnnotationsInOneMessage(t *testing.T) {
 	if err := editor.GetByRole(*playwright.AriaRoleButton, playwright.LocatorGetByRoleOptions{Name: "Cancel", Exact: playwright.Bool(true)}).Click(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := page.Playwright().GetByLabel("File view").SelectOption(playwright.SelectOptionValues{Values: &[]string{"worktree"}}); err != nil {
-		t.Fatal(err)
-	}
+	page.Click(playwright.AriaRoleButton, "Show later lines")
 	first := page.Role(playwright.AriaRoleButton, "Annotate worktree line 41")
 	last := page.Role(playwright.AriaRoleButton, "Annotate worktree line 42")
 	if _, err := first.Evaluate(`element => element.scrollIntoView({block: "center"})`, nil); err != nil {
@@ -132,13 +138,19 @@ func TestWebSendsTextAndDiffAnnotationsInOneMessage(t *testing.T) {
 	if err := need.Locator(page.Role(playwright.AriaRoleTextbox, "Message claude")).ToHaveValue("Review these together."); err != nil {
 		t.Fatal(err)
 	}
+	// Identical lines at a new base must not silently take over an old note.
+	if output, err := s.Command("git", "-C", root, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-qm", "move base").CombinedOutput(); err != nil {
+		t.Fatalf("move base: %v\n%s", err, output)
+	}
+	page.Click(playwright.AriaRoleLink, "Go to source: source.txt:1–2 · HEAD")
+	page.Expect("This annotation belongs to another comparison or a missing file.")
 	page.Click(playwright.AriaRoleButton, "Send")
 	lastReply(t, s, "agent", "ok: Review these together.")
 	if err := need.Locator(page.Role(playwright.AriaRoleComplementary, "Draft annotations")).ToHaveCount(0); err != nil {
 		t.Fatal(err)
 	}
 	want := "Review these together.\n\nAnnotations\n\n1. Last reply\n\n> say hello\n\nAnnotation: Explain the greeting.\n\n" +
-		"2. \"source.txt\":1–2 · HEAD\n\n> keep this\n> old behavior\n\nAnnotation: Keep this context."
+		"2. \"source.txt\":1–2 · HEAD\nComparison: " + base + " → live worktree\n\n> keep this\n> old behavior\n\nAnnotation: Keep this context."
 	assertLastPrompt(t, s.Home, 2, want)
 }
 
@@ -212,15 +224,20 @@ func TestWebKeepsAnAnnotationWhenTheQueuedSendLosesItsAgent(t *testing.T) {
 	s.Eventually(15*time.Second, func() (bool, string) {
 		return agentOf(t, s, "review").State == api.AgentWorking, "waiting for the turn to start"
 	})
+	held, err := client.Send(t.Context(), api.SendParams{Agent: agent.ID, Text: "next task"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	page := browser.Open(t, s, browser.Phone, sessionRoute(t, s, "review"))
 	tap(t, page.Role(playwright.AriaRoleLink, "Changes"))
 	tap(t, page.Role(playwright.AriaRoleButton, "Files (2)"))
 	tap(t, page.Playwright().GetByTitle("notes.txt"))
+	tap(t, page.Role(playwright.AriaRoleButton, "Annotate"))
 	tap(t, page.Role(playwright.AriaRoleButton, "Annotate worktree line 1"))
 	page.Fill("Annotation", "Please keep this note.")
 	tap(t, page.Role(playwright.AriaRoleButton, "Add annotation"))
 	tap(t, page.Role(playwright.AriaRoleButton, "Send"))
-	page.Expect("Waiting for delivery")
+	page.Expect("behind " + held.ID + ": the agent is busy")
 	page.ExpectVisible(page.Role(playwright.AriaRoleComplementary, "Draft annotations"), "the draft while delivery is pending")
 
 	if output, err := s.Command("kill", "-TERM", strconv.Itoa(agent.PID)).CombinedOutput(); err != nil {
@@ -229,7 +246,7 @@ func TestWebKeepsAnAnnotationWhenTheQueuedSendLosesItsAgent(t *testing.T) {
 	page.Expect("Not sent: the agent is gone")
 	tap(t, page.Text("Recover draft for "+agent.ID))
 	need := playwright.NewPlaywrightAssertions(10_000)
-	want := "Annotations\n\n1. \"notes.txt\":1 · worktree\n\n> proposed change\n\nAnnotation: Please keep this note."
+	want := "Annotations\n\n1. \"notes.txt\":1 · worktree\nComparison: " + gitHead(t, s, root) + " → live worktree\n\n> proposed change\n\nAnnotation: Please keep this note."
 	if err := need.Locator(page.Role(playwright.AriaRoleTextbox, "Unsent message for "+agent.ID)).ToHaveValue(want); err != nil {
 		t.Fatal(err)
 	}

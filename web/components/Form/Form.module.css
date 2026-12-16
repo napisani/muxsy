@@ -20,8 +20,8 @@
 .form {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  margin-top: 20px;
+  gap: 12px;
+  margin-top: 14px;
 }
 
 .field {
@@ -50,8 +50,8 @@
 .field input,
 .field select,
 .field textarea {
-  min-height: var(--touch);
-  padding: 8px 10px;
+  min-height: var(--field-height);
+  padding: 4px 8px;
   border: 1px solid var(--color-rule-strong);
   border-radius: var(--radius-md);
   background: var(--color-well);
@@ -82,8 +82,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: var(--touch);
-  padding: 0 12px;
+  min-height: var(--control-height);
+  padding: 0 8px;
   border: 1px solid var(--color-rule-strong);
   border-radius: var(--radius-md);
   color: var(--color-text);
@@ -104,8 +104,8 @@
 }
 
 .submit {
-  min-height: var(--touch);
-  padding: 0 18px;
+  min-height: var(--control-height);
+  padding: 0 12px;
   border: 0;
   border-radius: var(--radius-md);
   background: var(--color-primary);
@@ -120,6 +120,9 @@
 }
 
 .cancel {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height);
   color: var(--color-text-muted);
   font-size: var(--text-sm);
 }

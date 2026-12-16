@@ -1,24 +1,62 @@
 package api
 
+const (
+	CompareWorktree  = "worktree"
+	ComparePublished = "published"
+	CompareLocal     = "pr-local"
+)
+
 // SessionChangesParams names a pane in a session and optionally filters changed
 // files by a smart-case regular expression over their current text.
 type SessionChangesParams struct {
 	Host        string `json:"host,omitempty"`
 	Session     string `json:"session"`
 	Pane        string `json:"pane"`
+	Comparison  string `json:"comparison,omitempty"`
+	Handle      string `json:"handle,omitempty"`
 	Contains    string `json:"contains,omitempty"`
 	Path        string `json:"path,omitempty"`
 	FullContext bool   `json:"full_context,omitempty"`
 }
 
 func (p SessionChangesParams) RequiredProtocol() Protocol {
+	if p.Comparison != "" && p.Comparison != CompareWorktree {
+		return Protocol{Major: 3, Minor: 28}
+	}
+	if p.Comparison != "" || p.Handle != "" {
+		return Protocol{Major: 3, Minor: 27}
+	}
 	if p.FullContext {
 		return Protocol{Major: 3, Minor: 24}
 	}
 	return Protocol{Major: 3, Minor: 18}
 }
 
+// Review identifies an open comparison. Handle is temporary and scoped to
+// the original session, pane and checkout. Key is stable across opens.
+type Review struct {
+	Handle     string      `json:"handle"`
+	Key        string      `json:"key"`
+	Comparison string      `json:"comparison"`
+	Before     string      `json:"before"`
+	After      string      `json:"after,omitempty"`
+	Live       bool        `json:"live"`
+	Pull       *ReviewPull `json:"pull,omitempty"`
+}
+
+// ReviewPull describes the published revisions, not the computed fork point.
+type ReviewPull struct {
+	Number         int    `json:"number"`
+	Repository     string `json:"repository"`
+	HeadRepository string `json:"head_repository"`
+	BaseLine       string `json:"base_line"`
+	HeadLine       string `json:"head_line"`
+	Base           string `json:"base"`
+	Head           string `json:"head"`
+}
+
 type SessionChanges struct {
+	Review      *Review       `json:"review,omitempty"`
 	FullContext bool          `json:"full_context,omitempty"`
 	Root        string        `json:"root"`
 	Files       []ChangedFile `json:"files"`
@@ -28,14 +66,19 @@ type SessionChanges struct {
 // SessionDiffParams names the pane for a local picker's external diff viewer.
 // Agent, if supplied, is the run selected in the Inbox.
 type SessionDiffParams struct {
-	Session string `json:"session"`
-	Pane    string `json:"pane"`
-	Agent   string `json:"agent,omitempty"`
+	Session    string `json:"session"`
+	Pane       string `json:"pane"`
+	Agent      string `json:"agent,omitempty"`
+	Comparison string `json:"comparison,omitempty"`
 }
 
-// SessionDiffContext contains only the checkout and optional live conversation identity.
+// SessionDiffContext gives the local viewer resolved versions, not a read handle.
 type SessionDiffContext struct {
 	Root         string `json:"root"`
+	Comparison   string `json:"comparison,omitempty"`
+	Before       string `json:"before,omitempty"`
+	After        string `json:"after,omitempty"`
+	Live         bool   `json:"live,omitempty"`
 	AgentKind    string `json:"agent_kind,omitempty"`
 	Conversation string `json:"conversation,omitempty"`
 }

@@ -16,6 +16,22 @@ export function previewAutomations(now = Date.now()): PreviewAutomation[] {
       run: "function",
       next_due: at(18),
       runs: [
+        ...[14, 26, 18, 0, 38, 21, 27, 19, 22, 33, 47, 24, 12, 0, 29, 36, 42, 18].map((seconds, index) => {
+          const started = -42 - (18 - index) * 30;
+          let outcome = "done";
+          let reason;
+          if (seconds === 0) {
+            outcome = "skipped";
+            reason = "Build already in progress";
+          } else if (index === 4 || index === 10) {
+            outcome = "failed";
+            reason = "Build check failed";
+          }
+          return {
+            id: `build-${index}`, trigger: "schedule", started: at(started), ended: at(started + seconds / 60),
+            outcome, reason, calls: [],
+          };
+        }),
         { id: "health-1", trigger: "schedule", started: at(-42), ended: at(-41), outcome: "skipped", reason: "Build already in progress", calls: [] },
         { id: "health-2", trigger: "schedule", started: at(-12), ended: at(-11), outcome: "done", calls: [{ fn: "run_command", target: LOCAL_HOST, exit: 0 }] },
       ],

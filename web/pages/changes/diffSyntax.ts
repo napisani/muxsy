@@ -56,7 +56,7 @@ export async function highlightPatch(path: string, hunks: readonly { lines: read
   const after = new Map<Line, readonly ThemedToken[]>();
 
   function color(lines: readonly Line[], side: DiffSide, result: Map<Line, readonly ThemedToken[]>) {
-    const source = lines.filter((line) => (side === "HEAD" ? line.before : line.after) !== undefined);
+    const source = lines.filter((line) => (side === "before" ? line.before : line.after) !== undefined);
     const tokens = highlighter.codeToTokensBase(source.map((line) => line.text).join("\n"), {
       lang, theme, tokenizeMaxLineLength: 2000, tokenizeTimeLimit: 15,
     });
@@ -70,8 +70,8 @@ export async function highlightPatch(path: string, hunks: readonly { lines: read
 
   // A hunk cannot inherit lexical state across lines that the patch omits.
   for (const hunk of hunks) {
-    color(hunk.lines, "HEAD", before);
-    color(hunk.lines, "worktree", after);
+    color(hunk.lines, "before", before);
+    color(hunk.lines, "after", after);
   }
-  return { HEAD: before, worktree: after };
+  return { before, after };
 }

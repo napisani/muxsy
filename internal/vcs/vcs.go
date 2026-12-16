@@ -62,16 +62,30 @@ type Changes struct {
 // Clean reports whether discarding the worktree loses nothing uncommitted.
 func (c Changes) Clean() bool { return !c.Uncommitted && !c.Untracked }
 
-// DiffQuery limits a review to one exact path or searches current changed-file text.
+// DiffQuery selects an exact path or searches the after side of changed files.
 type DiffQuery struct {
 	FullContext bool
 	Path        string
 	Contains    *regexp.Regexp
 }
 
-// WorktreeDiff is a checkout's local changes against HEAD.
-type WorktreeDiff struct {
-	Root       string
+// Baseline identifies an immutable version in a particular checkout.
+// Only its source-control backend interprets Version.
+type Baseline struct {
+	Root    string
+	Version string
+}
+
+// Range compares the base to either a fixed version or the live checkout.
+// A missing version never implicitly selects the checkout.
+type Range struct {
+	Base  Baseline
+	After string
+	Live  bool
+}
+
+// Diff holds changed files and the count a content search could not inspect.
+type Diff struct {
 	Files      []FileDiff
 	Unsearched int
 }

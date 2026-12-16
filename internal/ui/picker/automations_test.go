@@ -48,7 +48,7 @@ func TestTheAutomationsScreenListsEveryHostsAutomations(t *testing.T) {
 	}
 	content := plain(model.View().Content)
 	for _, want := range []string{"AUTOMATIONS  /", "2 of 2 automations", "STATE", "box/deps", "⏸ paused", "daily 09:00",
-		"mbp/nudge", "▶ on", "every 30m", "in 12m", "✓ done 3m ago", "box/deps · definition", "runs its init.lua program",
+		"mbp (1)", "nudge", "▶ on", "every 30m", "in 12m", "✓ done 3m ago", "box/deps · definition", "runs its init.lua program",
 		"init.lua on box", "down: not reachable"} {
 		if !strings.Contains(content, want) {
 			t.Errorf("the screen lacks %q:\n%s", want, content)
@@ -63,6 +63,74 @@ func TestTheAutomationsScreenListsEveryHostsAutomations(t *testing.T) {
 	}
 	if model, _ = keys(t, model, key("a")); model.core.Mode() != core.ModeNormal || !strings.Contains(plain(model.View().Content), "web") {
 		t.Fatalf("a did not go back to the sessions: mode=%s", model.core.Mode())
+	}
+}
+
+func TestAutomationHeadersKeepDuplicateNamesOnTheirHosts(t *testing.T) {
+	fake := automationFake(time.Now())
+	fake.AutomationsListed.Automations = append(fake.AutomationsListed.Automations,
+		api.Automation{Host: "box", Address: "box/nudge", Name: "nudge"},
+		api.Automation{Host: "alpha", Address: "alpha/nudge", Name: "nudge"})
+	deps := fake.Deps()
+	deps.Self = "mbp"
+	model := New(core.New(deps, api.SessionList{}, nil))
+	model.core.TypeFilter(false)
+	model.width, model.height = 96, 30
+	model = openScreen(t, model)
+	content := plain(model.View().Content)
+	first, second, third := strings.Index(content, "THIS HOST · mbp (1)"), strings.Index(content, "alpha (1)"), strings.Index(content, "box (2)")
+	if first < 0 || second <= first || third <= second || strings.Contains(content, "alpha/nudge") {
+		t.Fatalf("expected this host first and short names:\n%s", content)
+	}
+	model.height = 13
+	for _, address := range []string{"mbp/nudge", "alpha/nudge", "box/deps", "box/nudge"} {
+		job, ok := model.selectedAutomation()
+		view := plain(model.View().Content)
+		if !ok || job.Address != address || !strings.Contains(view, job.Host+" (") || !strings.Contains(view, address+" · definition") {
+			t.Fatalf("expected selected %s under its heading:\n%s", address, view)
+		}
+		model, _ = keys(t, model, key("j"))
+	}
+	model, cmd := keys(t, model, key(" "))
+	model = settle(t, model, cmd)
+	if !slices.Equal(fake.AutomationCalls, []string{"pause box/nudge"}) {
+		t.Fatalf("wrong target: %v", fake.AutomationCalls)
+	}
+	if jobs := model.core.AutomationList("ALPHA"); len(jobs) != 1 || jobs[0].Address != "alpha/nudge" {
+		t.Fatalf("host filter returned %v", jobs)
+	}
+}
+
+func TestAutomationDurationOnBothDetailViews(t *testing.T) {
+	now := time.Now()
+	fake := automationFake(now)
+	start := now.Add(-10 * time.Second)
+	fake.RunsOf["box/deps"] = []api.AutomationRun{
+		{Started: start, Ended: start, Outcome: api.RunSkipped},
+		{Started: start, Ended: start.Add(4500 * time.Millisecond), Outcome: api.RunSkipped},
+		{Started: start, Ended: start.Add(time.Second), Outcome: api.RunFailed},
+		{Started: start, Ended: start.Add(time.Second), Outcome: api.RunInterrupted},
+		{Started: start, Ended: start.Add(time.Second), Outcome: api.RunDone},
+		{Started: start},
+	}
+	model := newModel(nil, fake)
+	model.width, model.height, model.now = 110, 28, func() time.Time { return now }
+	model = openScreen(t, model)
+	for _, title := range []string{"definition", "runs"} {
+		content := plain(model.View().Content)
+		for _, want := range []string{"box/deps · " + title, "Automation duration · last 6 · max 10s", "2 skipped", "1 interrupted", "1 running", "1 failed", "1 done", "▁▁"} {
+			if !strings.Contains(content, want) {
+				t.Fatalf("missing %q:\n%s", want, content)
+			}
+		}
+		model, _ = keys(t, model, key("t"))
+	}
+	compact := model.durationChart(fake.RunsOf["box/deps"], 80, 6)
+	if len(compact) != 1 || !strings.Contains(plain(compact[0]), "max 10s") {
+		t.Fatalf("short terminal: %v", compact)
+	}
+	if d := durationLabel(runDuration(fake.RunsOf["box/deps"][1], now)); d != "4.5s" {
+		t.Fatalf("nonzero skip duration: %s", d)
 	}
 }
 
@@ -110,7 +178,7 @@ func TestTheDetailShowsRunsAndTheFilterNarrowsTheList(t *testing.T) {
 			t.Errorf("the runs lack %q:\n%s", want, content)
 		}
 	}
-	model, cmd = keys(t, model, key("/"), key("n"), key("u"), special(tea.KeyEscape))
+	model, cmd = keys(t, model, key("/"), key("n"), key("u"), special(tea.KeyEscape), special(tea.KeyEscape))
 	model = settle(t, model, cmd)
 	content = plain(model.View().Content)
 	if model.core.Mode() != core.ModeAutomations || !strings.Contains(content, "1 of 2 automations") || strings.Contains(content, "box/deps") {
@@ -188,7 +256,10 @@ func TestTheDetailPagesNoFurtherThanItsEnd(t *testing.T) {
 	model := newModel(nil, fake)
 	model.width, model.height = 120, 17
 	model = openScreen(t, model)
-	model, _ = keys(t, model, key("j"), ctrl('d'), ctrl('d'), ctrl('d'), ctrl('d'), ctrl('d'))
+	model, _ = keys(t, model, key("j"))
+	for range model.detailEnd()/model.detailPage() + 2 {
+		model, _ = keys(t, model, ctrl('d'))
+	}
 	end := model.auto.scroll
 	if end == 0 || end != model.detailEnd() {
 		t.Fatalf("scroll=%d end=%d", end, model.detailEnd())

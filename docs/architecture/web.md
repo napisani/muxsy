@@ -106,10 +106,13 @@ so the two agree: the inbox's sections and order (`pages/inbox/inbox.ts`, from
 (`model/present.ts`), the category tabs, filter and sort orders
 (`pages/sessions/sessions.ts`, from the picker's core), and a screen's colors,
 of which only SGR is drawn (`model/screen.ts`, as `present.Colors`). The
-inbox order, the filter and sort orders, the mirror, agents' state icons and
-the inbox marks are each tested on one fixture both clients read:
+inbox order and filter, session and automation filtering and sorting, the
+skill suggestions, mirror, agents' state icons and inbox marks each have a fixture both clients
+read:
 `internal/ui/present/testdata/inbox.json`,
 `internal/ui/picker/core/testdata/order.json`,
+`internal/ui/picker/core/testdata/automations.json`,
+`internal/ui/picker/core/testdata/skills.json`,
 `api/apiclient/testdata/mirror.json`, `internal/ui/present/testdata/icons.json`,
 `internal/ui/picker/core/testdata/marks.json`,
 `internal/ui/present/testdata/windows.json` (windows and programs named for
@@ -118,32 +121,52 @@ session form's fields, default names and requests). Change a rule on both sides 
 
 ## Layout
 
-Rows of two lines, led by each agent's state as the picker draws it
-(`stateIcon`, `statusIcons`: 🤖 working, ✋ approval, 💬 a question, ⏸
-blocked, ✅ ⏹ ❌ how its turn ended, ❔ unconfirmed), from
-`internal/ui/present/testdata/icons.json`, which both clients read. An open
-agent offers the inbox's marks (`model/marks.ts`, from `core.MarkAgent`):
-seen while unread, settle, snooze for an hour and pin, each undoing itself.
-An open session offers remove, after a confirm, its category, a refresh of its
-project and pull request, and restoring its host's sessions; Sessions unfolds
+Rows lead with the agent's state. `stateIcon` and `statusIcons` follow the
+picker's fixture (`internal/ui/present/testdata/icons.json`); the browser
+draws the corresponding SVG with a text label. An open agent offers the
+inbox's marks (`model/marks.ts`, from `core.MarkAgent`): seen while unread,
+settle, snooze for an hour and pin, each undoing itself. In compact Inbox views
+**More** groups settle, snooze, pin and fork. In compact Sessions, **Changes**
+stays in the header beside **Session actions**, a single popover for the
+view switch, agent marks, fork and session controls.
+The Inbox’s **+** link opens the shared New session form. Its route carries
+an explicit selection’s host and a return address for Cancel.
+Inbox view options beside search also holds **Mark all seen** and **Settle all**.
+Both snapshot the filtered rows and issue up to four `agent.mark` calls at a
+time, with the same eligibility fixture as the picker. A failed mark does
+not cancel the others.
+An open session offers remove, after a confirm, its category and a refresh
+of its project and pull request. Restore is on **Settings** (`#/settings`),
+reachable from the header even with no session rows. Sessions unfolds
 every session's windows at once. Sessions' New opens the picker's create form
 (`#/new`, rules in `pages/new/createForm.ts` from `core.CreateForm`), with a
 single Name for the session or worktree. An open agent's Fork… opens its fork
 form (`#/fork/<agent>`); each form opens the session it
 made once the list holds it (`useOpenWhenListed`). Automations (`#/automations`)
-is the picker's automations screen: every host's automations with a filter,
-each one's definition or latest runs, and pause, resume, run now and remove,
-read again on each `automation.changed` event. The Text view's reply box sends on Enter, and
+groups automations by host, putting the daemon named in the handshake first.
+Both clients resolve `local` to that name for grouping and search. They sort
+hosts and jobs by code point, independent of locale, and keep the original
+addresses for actions.
+The selected address keys the detail and its history request. A lazy-loaded
+Recharts bar chart and the Runs list share the same history, refreshed on
+`automation.changed`. The list shows newest first; bars read oldest first. The Text view's reply box sends on Enter, and
 Shift and Enter starts a new line, as pi's editor does. New, Fork, and Reply
 share `PromptInput`. `/` at the caret looks up the selected agent's skills
-on the target host; Tab or tapping a suggestion replaces only that token.
+on the target host. As in the picker, matches ignore case and rank exact
+names before prefixes and other substrings, then stop at five suggestions.
+Tab or tapping a suggestion replaces only that token.
 A waiting agent's answer box uses the same input without completion.
 The fragment names the view and what is
 open in it, each part one encoded segment (`#/inbox/supermicro%2Fa3`,
 `#/sessions/local%2Fs4/%4012` for a session's window), so back closes it.
 Sessions is a tree: a disclosure leads a session's row and folds its windows,
 each of which opens on its own agent or screen; the category tabs, filter and
-sort stick to the top while the rows scroll. Names are drawn without the
+sort stick to the top while the rows scroll. Inbox and Sessions both use
+`ListFilter` and the same fuzzy matcher (`model/search.ts`, mirroring
+`present.SearchMatches`); filters do not change either list's ordering. Inbox category grouping
+subdivides the attention sections without changing their priority and is
+remembered in the browser client's settings.
+Names are drawn without the
 private-use characters only a Nerd Font has (`displayName`). A row's second line says
 where the session is (another host, its project and branch) and what its
 agents do, with `stateWord`'s "unconfirmed" for one not heard from since the
@@ -151,11 +174,12 @@ daemon restarted; the open agent spells that out. A session whose host is
 offline says when it was last seen. The header lists every host's link by
 name on a wide screen and as "1 of 3 hosts online" that opens the list on a
 narrow one; a down host's dot is hollow and the host says "offline".
-The Inbox follows the [responsive web guidelines](responsive-web.md). Below
-56rem it shows the list or the routed agent detail full screen, with **Back
-to Inbox**. From 56rem it puts a 17rem list beside the detail; from 75rem the
-list widens with the window. The same toolbar and detail stay mounted across
-these widths. The Inbox restores list scroll and focus when returning from
+The Inbox follows the [responsive web guidelines](responsive-web.md). At
+50rem wide and 32rem tall it puts an 18rem list beside the detail; from
+75rem the list widens with the window. Smaller windows show the list or
+the routed detail full screen, with **Back to Inbox**. Focusing the default
+agent's composer selects that agent in the URL so rotation keeps the same
+detail mounted. The Inbox restores list scroll and focus when returning from
 compact detail. Sessions and Automations still use `Split`: side by side
 from 768px and a `Sheet` on narrower screens. The app's tabs move from the
 bottom into the header at 768px and hide during full-screen Inbox detail.
@@ -182,20 +206,33 @@ message goes through `agent.send` as usual.
 
 An agent or pane's **Changes** link opens a web-only review at
 `#/changes/<session>/<pane>`. The owning daemon resolves the pane directory
-and reads its Git checkout against `HEAD`. The browser never supplies a
-filesystem path. Refresh rereads staged, unstaged and non-ignored untracked
-changes; it does not write the checkout or run diff drivers or clean filters.
+and opens one comparison. The header selector defaults to Worktree;
+PR routes append `/<agent-or-empty>/published` or `/<agent-or-empty>/pr-local`
+to the pane route. Routes carry the choice, never a read handle or raw
+revision. Reopening resolves fresh versions. A response must identify
+the requested mode or echo the requested handle.
+The browser uses the returned handle for
+deferred patches, context and content searches, never a root or revision.
+A reconnect keeps the open comparison; an expired handle needs Refresh.
+Refresh opens a new comparison against the latest base. Replies to the old
+handle cannot replace its files. Live reads include staged, unstaged and
+non-ignored untracked changes. Published reads use only the pinned versions.
 
-A phone alternates between the changed-file tree and one unified diff. A
-wider pane keeps the tree beside the diff; desktop can show split code or
+A compact window alternates between a searchable file list (with an optional
+tree) and one unified diff. A wider pane keeps the tree beside the diff;
+desktop can show split code or
 set the agent's last reply alongside a unified diff. Each file gets one row
 with a change mark, a file-kind icon, and a checkmark if viewed. The row
 names those states for screen readers and keeps a full-size tap target on
 touch screens. Select a file or use Previous/Next to move through the
-filtered list. Viewed marks are stored in this browser by host, checkout,
-and patch fingerprint. Content search runs
+filtered list. Viewed marks are stored in this browser by host, stable
+comparison key and patch fingerprint. Content search runs
 on the owning daemon. Large reviews keep their file lists and load deferred
-patches when selected. Changed token and Hide viewed only check patches
+patches when selected. The diff folds unchanged lines inline. Expanding
+past a preview boundary requests full context for that file on the same
+handle. The browser checks the blob identities, paths and changed lines
+before revealing more text. Viewed marks and hunk navigation still use the
+original patch. Changed token and Hide viewed only check patches
 already included in the list response; they don't scan deferred diffs.
 Checked filter options include their files. The diff colors supported file
 formats with Shiki's Kanagawa Dragon theme, loaded only in Changes. Each
@@ -208,9 +245,12 @@ as plain text; highlighting never changes annotation line numbers or text.
 In Text, selecting any part of the rendered reply offers **Annotate** beside
 the selection. The waiting-question preview is not part of the reply.
 In Changes for an agent's pane, click or tap a diff line to annotate it.
+On touch screens and narrow windows, enable **Annotate** first to expand
+the line-number targets.
 The line-number buttons still work by keyboard and let you pick an explicit
 side. Clicking unchanged code in unified view uses the worktree side unless
-you are extending a range on HEAD. A range stays on one side of one diff
+you are extending a range on the before side. Published comparisons use
+the published head for unchanged lines. A range stays on one side of one diff
 hunk. On narrow screens the editor is a bottom sheet and the draft opens
 above the composer. With room, the draft sits beside the source.
 
@@ -218,10 +258,13 @@ Text and diff annotations and the message compose one draft per agent in the
 current browser tab. The draft survives navigation and Text/Terminal
 switches and re-pairing in the same tab, but not reloads. Terminal has no
 annotation UI. A source link
-shows the selected text or diff lines again if they still match; the draft
-keeps the original excerpt if they don't.
+shows the selected text or diff lines again if they still match. Diff links
+and note counts also require the same comparison key, even if identical
+lines occur in a new comparison. The draft keeps the original excerpt.
 
-Send appends the excerpts and annotations to one ordinary `agent.send`
+Diff annotations retain the original before/after range and use the old
+path for the before side of a rename. Send includes the range and PR
+provenance without the daemon handle. It appends the excerpts and annotations to one ordinary `agent.send`
 message. A queued send keeps the full draft in the tab while the page
 checks its receipt with `agent.send_status`. The draft clears only on
 confirmed submission. Dropped or unclear sends keep the draft; the page

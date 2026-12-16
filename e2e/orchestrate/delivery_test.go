@@ -2,6 +2,7 @@ package orchestrate_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,8 +12,60 @@ import (
 
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/e2e/agents/claude"
+	"github.com/napisani/muxsy/e2e/agents/pi"
 	"github.com/napisani/muxsy/e2e/sandbox"
 )
+
+func TestDisabledPaneHoldsPiSendUntilInputReturns(t *testing.T) {
+	t.Parallel()
+	s := sandbox.New(t)
+	id, first := spawn(t, s, pi.Agent{}, "ready")
+	if got := wait(t, s, first); got != "reached" {
+		t.Fatalf("initial turn: %q", got)
+	}
+	pane := agent(t, s, id).Pane
+	s.Tmux("select-pane", "-d", "-t", pane)
+	// tmux accepts both commands even when it discards the input.
+	writes := filepath.Join(s.Root, "writes")
+	for _, command := range []string{"paste-buffer", "send-keys"} {
+		s.Tmux("set-hook", "-g", "after-"+command, fmt.Sprintf("run-shell 'echo %s >> %s'", command, writes))
+	}
+	client := s.Client()
+	message := "review\n" + strings.Repeat("check the diff → report findings\n", 30) + "end"
+	send, err := client.Send(t.Context(), api.SendParams{Agent: id, Text: message})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Eventually(5*time.Second, func() (bool, string) {
+		got, err := client.SendStatus(t.Context(), api.SendStatusParams{Send: send.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if data, err := os.ReadFile(writes); !os.IsNotExist(err) {
+			t.Fatalf("writes with input disabled: %q (err=%v)", data, err)
+		}
+		return got.State == api.SendHeld && strings.Contains(got.Reason, "input is disabled"), got.State + ": " + got.Reason
+	})
+
+	s.Tmux("select-pane", "-e", "-t", pane)
+	if got := wait(t, s, send.ID); got != "reached" {
+		t.Fatalf("after enabling input: %q", got)
+	}
+	if data, err := os.ReadFile(writes); err != nil || string(data) != "paste-buffer\nsend-keys\n" {
+		t.Fatalf("want one paste and Enter, got %q (err=%v)", data, err)
+	}
+	files, err := filepath.Glob(filepath.Join(s.Home, ".pi", "agent", "sessions", "*", "*.jsonl"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("Pi transcripts: %v (err=%v)", files, err)
+	}
+	quoted, err := json.Marshal(message)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(files[0]); err != nil || bytes.Count(data, quoted) != 1 {
+		t.Fatalf("expected the complete prompt once in Pi's transcript (err=%v)", err)
+	}
+}
 
 func TestALateStartReportCannotConfirmTheNextSend(t *testing.T) {
 	s := sandbox.New(t)
@@ -65,6 +118,13 @@ func TestALateStartReportCannotConfirmTheNextSend(t *testing.T) {
 		t.Errorf("second Send = %s (%s), want held because of %s", observed.State, observed.Reason, first)
 	} else if _, err := os.Stat(report); !os.IsNotExist(err) {
 		t.Errorf("the held Send still pressed Enter (release marker: %v)", err)
+	}
+	third, err := client.Send(ctx, api.SendParams{Agent: id, Text: "third"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := status(third.ID); got.State != api.SendQueued || !strings.Contains(got.Reason, second.ID) || !strings.Contains(got.Reason, first) {
+		t.Errorf("third Send = %s (%s), want queued behind %s because of %s", got.State, got.Reason, second.ID, first)
 	}
 	if err := os.WriteFile(report, nil, 0o600); err != nil {
 		t.Fatal(err)

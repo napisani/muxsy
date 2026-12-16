@@ -80,6 +80,7 @@ type PullRequestOpener interface {
 
 // Deps is everything a Core needs from outside.
 type Deps struct {
+	Self   string
 	Daemon Daemon
 	GitHub PullRequestOpener
 	Logger *slog.Logger
@@ -116,7 +117,9 @@ type Core struct {
 	deps Deps
 	rows []api.Session
 	// inboxRows are the inbox's rows, kept until the rows or agents change.
-	inboxRows []present.InboxRow
+	inboxRows           []present.InboxRow
+	inboxGrouped        bool
+	savingInboxGrouping bool
 	// marking are the agents, by address, whose mark has not answered.
 	marking      map[string]bool
 	hostStates   []api.HostState
@@ -185,6 +188,7 @@ func (c *Core) applyPreferences(settings map[string]string) {
 	c.category = c.tabs.Resolve(settings[SettingCategory])
 	c.previewShown = settings[SettingPreview] != "off"
 	c.previewReply = settings[SettingPreviewText] == "agent"
+	c.setInboxGrouping(settings[SettingInboxGrouping] == "on")
 }
 
 // Rows is every visible Session, most recently attached first. Callers must
@@ -350,6 +354,11 @@ func (c *Core) Apply(event Event) bool {
 		c.form = &form
 	case PreviewLoaded:
 		c.recordPreview(ev)
+	case InboxGroupingSaved:
+		c.savingInboxGrouping = false
+		if ev.Err == nil {
+			c.setInboxGrouping(ev.Grouped)
+		}
 	case AgentMarked:
 		c.applyMarked(ev)
 	case ReplySent:
@@ -359,6 +368,9 @@ func (c *Core) Apply(event Event) bool {
 	case AutomationsLoaded:
 		c.applyAutomations(ev)
 	case RunsLoaded:
+		if ev.load != c.automations.runsLoad {
+			return false
+		}
 		c.applyRuns(ev)
 	}
 	return true

@@ -33,8 +33,24 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: var(--touch);
+  min-height: var(--field-height);
   padding: 0 var(--gutter);
+}
+
+.settings {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--field-height);
+  height: var(--field-height);
+  color: var(--color-text-muted);
+  border-radius: var(--radius-sm);
+}
+
+.settings:hover,
+.settings[aria-current="page"] {
+  background: var(--color-raised);
+  color: var(--color-primary);
 }
 
 .word {
@@ -100,7 +116,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: var(--touch);
+  min-height: var(--field-height);
   list-style: none;
   cursor: pointer;
 }
@@ -142,7 +158,7 @@
 }
 
 .summary {
-  padding: 0 var(--gutter) 8px;
+  padding: 0 var(--gutter) 4px;
   color: var(--color-text-muted);
   font-size: var(--text-sm);
 }
@@ -176,7 +192,11 @@
   }
 }
 
-@media (width < 56rem) {
+@media (width < 50rem), (height < 32rem) {
+  .shell[data-view="changes"] :is(.top, .summary, .bottomNav) {
+    display: none;
+  }
+
   .inboxDetail :is(.top, .summary, .bottomNav) {
     display: none;
   }
@@ -208,7 +228,7 @@
   align-items: center;
   justify-content: center;
   gap: 2px;
-  min-height: 50px;
+  min-height: var(--touch);
   color: var(--color-text-muted);
   font-size: var(--text-xs);
   text-decoration: none;
@@ -251,7 +271,7 @@
   .wideNav .tab {
     flex-direction: row;
     gap: 6px;
-    min-height: var(--touch);
+    min-height: var(--field-height);
     font-size: var(--text-md);
     border-bottom: 2px solid transparent;
   }

@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"path/filepath"
+	"os"
 	"strconv"
 
 	"github.com/napisani/muxsy/api/apiclient"
@@ -63,15 +63,34 @@ func (t *SSH) Code(ctx context.Context, label string) (string, error) {
 // peer's loopback port. A TCP port here could be taken by another local user
 // between choosing and binding it, and handed this host's token.
 func (t *SSH) Tunnel(ctx context.Context, port int) (apiclient.Remote, <-chan error, error) {
-	socket := filepath.Join(t.tunnelDir, "peer-"+string(t.config.Name)+".sock")
+	// Each attempt needs its own socket so it cannot read a retiring tunnel.
+	placeholder, err := os.CreateTemp(t.tunnelDir, "peer-*.sock")
+	if err != nil {
+		return apiclient.Remote{}, nil, err
+	}
+	socket := placeholder.Name()
+	if err := placeholder.Close(); err != nil {
+		_ = os.Remove(socket)
+		return apiclient.Remote{}, nil, err
+	}
 	done, err := command.Background(ctx, "ssh", "-N",
 		"-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
 		"-o", "ControlMaster=no", "-o", "ControlPath=none",
 		// A tunnel that cannot bind, or a peer that stops answering, ends the
 		// process, which the link then sees.
 		"-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
-		// A previous tunnel's socket is stale once this link runs.
+		// OpenSSH replaces the reserved path when it creates the socket.
 		"-o", "StreamLocalBindUnlink=yes",
 		"-L", socket+":127.0.0.1:"+strconv.Itoa(port), "--", t.config.Target)
-	return apiclient.Remote{Socket: socket}, done, err
+	if err != nil {
+		_ = os.Remove(socket)
+		return apiclient.Remote{}, nil, err
+	}
+	exited := make(chan error, 1)
+	go func() {
+		outcome := <-done
+		_ = os.Remove(socket)
+		exited <- outcome
+	}()
+	return apiclient.Remote{Socket: socket}, exited, nil
 }

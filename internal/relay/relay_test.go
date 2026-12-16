@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -68,26 +69,159 @@ func (d direct) Tunnel(ctx context.Context, port int) (apiclient.Remote, <-chan 
 	return apiclient.Remote{Address: "127.0.0.1:" + strconv.Itoa(port)}, done, nil
 }
 
+type flakyRoute struct {
+	direct
+	ensures atomic.Int32
+	closed  atomic.Bool
+	drop    chan error
+}
+
+func (d *flakyRoute) Ensure(ctx context.Context) (apiclient.Reach, error) {
+	d.ensures.Add(1)
+	if d.closed.Load() {
+		return apiclient.Reach{}, errors.New("destination is offline")
+	}
+	return d.direct.Ensure(ctx)
+}
+
+func (d *flakyRoute) Tunnel(_ context.Context, port int) (apiclient.Remote, <-chan error, error) {
+	return apiclient.Remote{Address: "127.0.0.1:" + strconv.Itoa(port)}, d.drop, nil
+}
+
+func TestTheRelayUsesAFallbackAndKeepsItFirstOnReconnect(t *testing.T) {
+	peer := startNode(t, "fallback-peer", muxtest.New(muxtest.Session("$1", "db")))
+	primary := &flakyRoute{direct: direct{paths: peer.paths}, drop: make(chan error, 1)}
+	backup := &flakyRoute{direct: direct{paths: peer.paths}, drop: make(chan error, 1)}
+	primary.closed.Store(true)
+	tokens := &memory{}
+	links := relay.New("caller", tokens, func(route host.Config) relay.Transport {
+		if route.Target == "lan" {
+			return primary
+		}
+		return backup
+	}, func([]api.Event) {}, slog.New(slog.DiscardHandler))
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	config := host.Config{Name: "peer", Target: "lan", Fallbacks: []string{"tailnet"}}
+	if err := links.Configure(ctx, []host.Config{config}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := links.Await(ctx, "peer")
+	if err != nil || first.Destination != "tailnet" || len(first.RouteFailures) != 1 {
+		t.Fatalf("first connection: route=%q failures=%v err=%v", first.Destination, first.RouteFailures, err)
+	}
+	list := links.Merge(api.SessionList{})
+	if len(list.All) != 1 || list.All[0].Host != "peer" || len(list.HostStates) != 1 {
+		t.Fatalf("fallback did not retain one logical host: %+v", list)
+	}
+	primary.closed.Store(false)
+	backup.drop <- errors.New("link ended")
+	for ctx.Err() == nil {
+		next, err := links.Peer("peer")
+		if err == nil && next.Client != first.Client {
+			if next.Destination != "tailnet" || primary.ensures.Load() != 1 {
+				t.Fatalf("reconnect used %q; primary was tried %d times", next.Destination, primary.ensures.Load())
+			}
+			token, _ := tokens.Token(ctx, host.Config{Name: "peer", Target: "lan"})
+			if token != "" {
+				t.Fatal("the fallback's pairing was stored for the primary route")
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("the fallback did not reconnect")
+}
+
+type misdirectedTunnel struct {
+	direct
+	otherPort int
+}
+
+type coldRoute struct{ direct }
+
+func (d coldRoute) Ensure(ctx context.Context) (apiclient.Reach, error) {
+	deadline, ok := ctx.Deadline()
+	if !ok || time.Until(deadline) < 8*time.Second {
+		return apiclient.Reach{}, errors.New("route does not allow enough time for the daemon to start")
+	}
+	return d.direct.Ensure(ctx)
+}
+
+func (d misdirectedTunnel) Tunnel(ctx context.Context, _ int) (apiclient.Remote, <-chan error, error) {
+	return d.direct.Tunnel(ctx, d.otherPort)
+}
+
+func TestTheRelayAllowsAColdStartWithFallbacksConfigured(t *testing.T) {
+	peer := startNode(t, "cold-peer", muxtest.New(muxtest.Session("$1", "build")))
+	links := relay.New("caller", &memory{}, func(route host.Config) relay.Transport {
+		if route.Target == "lan" {
+			return coldRoute{direct: direct{paths: peer.paths}}
+		}
+		return direct{paths: peer.paths}
+	}, func([]api.Event) {}, slog.New(slog.DiscardHandler))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if err := links.Configure(ctx, []host.Config{{Name: "peer", Target: "lan", Fallbacks: []string{"tailnet"}}}); err != nil {
+		t.Fatal(err)
+	}
+	await, stop := context.WithTimeout(ctx, 5*time.Second)
+	defer stop()
+	if live, err := links.Await(await, "peer"); err != nil || live.Destination != "lan" {
+		t.Fatalf("destination=%q failures=%v err=%v", live.Destination, live.RouteFailures, err)
+	}
+}
+
+func TestTheRelayChecksTheTunnelIdentityBeforePairing(t *testing.T) {
+	peer := startNode(t, "wanted-peer", muxtest.New(muxtest.Session("$1", "wanted")))
+	other := startNode(t, "different-peer", muxtest.New(muxtest.Session("$2", "different")))
+	destination := direct{paths: peer.paths}
+	wrong, err := (direct{paths: other.paths}).Ensure(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokens := &memory{}
+	links := relay.New("caller", tokens, func(route host.Config) relay.Transport {
+		if route.Target == "wrong" {
+			return misdirectedTunnel{direct: destination, otherPort: wrong.Port}
+		}
+		return destination
+	}, func([]api.Event) {}, slog.New(slog.DiscardHandler))
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := links.Configure(ctx, []host.Config{{Name: "peer", Target: "wrong", Fallbacks: []string{"right"}}}); err != nil {
+		t.Fatal(err)
+	}
+	live, err := links.Await(ctx, "peer")
+	if err != nil || live.Destination != "right" || len(live.RouteFailures) != 1 ||
+		!strings.Contains(live.RouteFailures[0], "tunnel answered for") {
+		t.Fatalf("route=%q failures=%v err=%v", live.Destination, live.RouteFailures, err)
+	}
+	if token, _ := tokens.Token(ctx, host.Config{Name: "peer", Target: "wrong"}); token != "" {
+		t.Fatal("a mismatched tunnel got a pairing")
+	}
+}
+
 // memory keeps peers' tokens, by host and destination.
 type memory struct {
 	mu     sync.Mutex
-	tokens map[host.Config]string
+	tokens map[[2]string]string
 	sets   int
 }
 
 func (m *memory) Token(_ context.Context, peer host.Config) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.tokens[peer], nil
+	return m.tokens[[2]string{string(peer.Name), peer.Target}], nil
 }
 
 func (m *memory) SetToken(_ context.Context, peer host.Config, token string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.tokens == nil {
-		m.tokens = map[host.Config]string{}
+		m.tokens = map[[2]string]string{}
 	}
-	m.tokens[peer] = token
+	m.tokens[[2]string{string(peer.Name), peer.Target}] = token
 	m.sets++
 	return nil
 }

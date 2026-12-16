@@ -67,7 +67,7 @@ export function SessionRow({ session, agents, unfolded, selected, window: openWi
               <span className="visually-hidden">{unfolded ? "Hide" : "Show"} the {session.windows.length} windows of {name}</span>
             </button>
           )
-          : <span className={styles.leaf} aria-hidden="true" />}
+          : null}
         <a className={styles.link} href={href("sessions", key)} aria-current={selected && !openWindow ? "true" : undefined}>
           <StatusIcons icons={statusIcons(session.host, session.windows, agents)} label={own.map((agent) => stateText(agent)).join(", ")} />
           <span className={styles.name} title={name}>{name}</span>

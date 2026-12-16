@@ -488,8 +488,15 @@ func TestAPeersTokenIsForTheDestinationItWasPairedThrough(t *testing.T) {
 	if token, err := tokens.Token(ctx, paired); err != nil || token != "mxs_secret" {
 		t.Fatal("the token was not kept")
 	}
-	if moved := (host.Config{Name: "supermicro", Target: "nick@elsewhere"}); func() string { token, _ := tokens.Token(ctx, moved); return token }() != "" {
-		t.Fatal("a token went to another destination under the same name")
+	moved := host.Config{Name: "supermicro", Target: "nick@elsewhere"}
+	if token, err := tokens.Token(ctx, moved); err != nil || token != "" {
+		t.Fatalf("the other destination got a token: present=%t err=%v", token != "", err)
+	}
+	if err := tokens.SetToken(ctx, moved, "alternate"); err != nil {
+		t.Fatal(err)
+	}
+	if token, err := tokens.Token(ctx, paired); err != nil || token != "mxs_secret" {
+		t.Fatal("the alternate route replaced the original pairing")
 	}
 }
 

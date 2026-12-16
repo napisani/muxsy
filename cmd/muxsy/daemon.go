@@ -277,8 +277,8 @@ func newServer(ctx context.Context, runner command.Runner, configPath string, db
 		Viewers:         viewers,
 		Windows:         daemon.NewWindows(backend, self, windowCommand(configuredHosts, logger)),
 		CheckoutState:   local.CheckoutState,
-		CheckoutChanges: git.WorktreeChanges,
-		CheckoutRoot:    git.WorktreeRoot,
+		Reviews:         git.LocalReviews{},
+		ReviewForge:     pullRequests,
 		Enrichers:       enrichers,
 		Deliverer:       deliverer,
 		Audit:           db.AuditLog(),
@@ -377,7 +377,10 @@ func newRelay(self host.Name, peers store.Peers, tunnelDir string, logger *slog.
 type storeTokens struct{ peers store.Peers }
 
 func (t storeTokens) Token(ctx context.Context, peer host.Config) (string, error) {
-	saved, ok, err := t.peers.Get(ctx, string(peer.Name))
+	saved, ok, err := t.peers.Get(ctx, peerTokenKey(peer))
+	if err == nil && !ok {
+		saved, ok, err = t.peers.Get(ctx, string(peer.Name))
+	}
 	if err != nil || !ok || saved.Target != peer.Target {
 		return "", err
 	}
@@ -385,7 +388,11 @@ func (t storeTokens) Token(ctx context.Context, peer host.Config) (string, error
 }
 
 func (t storeTokens) SetToken(ctx context.Context, peer host.Config, token string) error {
-	return t.peers.Put(ctx, string(peer.Name), store.Peer{Token: token, Target: peer.Target})
+	return t.peers.Put(ctx, peerTokenKey(peer), store.Peer{Token: token, Target: peer.Target})
+}
+
+func peerTokenKey(peer host.Config) string {
+	return string(peer.Name) + "/" + peer.Target
 }
 
 // selfCommand starts this binary by absolute path, as a pane's shell may not
@@ -554,14 +561,17 @@ const connectTimeout = 8 * time.Second
 
 // windowCommand is the program a window onto a peer runs: muxsy's reconnect
 // loop around ssh, or mosh, to `muxsy internal attach-client` there.
-func windowCommand(hosts func() []host.Config, logger *slog.Logger) func(host.Name, string) ([]string, error) {
-	return func(peer host.Name, id string) ([]string, error) {
+func windowCommand(hosts func() []host.Config, logger *slog.Logger) func(host.Name, string, string) ([]string, error) {
+	return func(peer host.Name, destination, id string) ([]string, error) {
 		configs := hosts()
 		index := slices.IndexFunc(configs, func(config host.Config) bool { return config.Name == peer })
 		if index < 0 {
 			return nil, fmt.Errorf("%s is not in the hosts list", peer)
 		}
 		config := configs[index]
+		if !slices.Contains(config.Destinations(), destination) {
+			return nil, fmt.Errorf("%s's SSH destinations changed; try again once the link reconnects", peer)
+		}
 		controlDir, err := privateControlDir()
 		if err != nil {
 			return nil, err
@@ -574,7 +584,7 @@ func windowCommand(hosts func() []host.Config, logger *slog.Logger) func(host.Na
 		if remote == "" {
 			remote = "muxsy"
 		}
-		ssh := command.NewSSH(config.Target, controlDir)
+		ssh := command.NewSSH(destination, controlDir)
 		var connector host.Connector = host.SSHConnector{SSH: ssh}
 		if config.Attach == host.AttachMosh {
 			if _, err := command.Find("mosh"); err == nil {

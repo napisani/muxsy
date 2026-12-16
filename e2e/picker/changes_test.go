@@ -35,6 +35,89 @@ func agentInSession(t *testing.T, s *sandbox.Sandbox, name string) api.Agent {
 	return api.Agent{}
 }
 
+func TestPickerComparesPublishedAndLocalPRChanges(t *testing.T) {
+	t.Parallel()
+	s, term, root := repoWorld(t)
+	git := func(args ...string) string {
+		t.Helper()
+		output, err := s.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, output)
+		}
+		return strings.TrimSpace(string(output))
+	}
+	commit := func(text string) string {
+		git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", text, "--allow-empty")
+		return git("rev-parse", "HEAD")
+	}
+	git("switch", "-qc", "stack-base")
+	parent := commit("stacked parent")
+	git("switch", "-qc", "feature")
+	head := commit("published")
+	tip := commit("local")
+	git("remote", "add", "origin", "https://github.com/example/app.git")
+	gh := `#!/bin/sh
+if [ "$1" != api ]; then echo '[]'; exit; fi
+printf '%s\n' '[{"number":17,"state":"open","base":{"ref":"stack-base","sha":"` + parent + `","repo":{"full_name":"example/app"}},"head":{"ref":"feature","sha":"` + head + `","repo":{"full_name":"example/app"}}}]'
+`
+	if err := os.WriteFile(filepath.Join(s.Bin, "gh"), []byte(gh), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	viewer := filepath.Join(s.Root, "viewer")
+	const script = `printf 'NO FETCH: %s\n' "$GIT_NO_LAZY_FETCH"
+printf 'VIEW: %s\nBASE: %s\nAFTER: %s.\n' "$MUXSY_DIFF_COMPARISON" "$MUXSY_DIFF_BASE" "$MUXSY_DIFF_AFTER"
+read -r done
+`
+	if err := os.WriteFile(viewer, []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.WriteConfig(fmt.Sprintf(`ui_config = { picker = { diff_comparisons = true, diff_command = { "/bin/sh", %q } } }`, viewer))
+	s.Eventually(10*time.Second, func() (bool, string) {
+		config, err := s.Client().UIConfig(t.Context(), "picker")
+		return strings.Contains(string(config), "diff_comparisons"), fmt.Sprintf("picker config: %s (%v)", config, err)
+	})
+	if result := s.Muxsy("agent", "spawn", "--name", "pr-view", "--dir", root, "pi", "review"); result.Code != 0 {
+		t.Fatal(result.Stderr)
+	}
+	lastReply(t, s, "pr-view", "ok: review")
+	pick(term)
+	term.Type("pr-view")
+	term.ExpectGone("beta")
+	term.Press("Escape")
+	term.Type("C")
+	term.Expect("Published PR")
+	term.Expect("PR + local")
+	term.Press("Escape")
+	term.ExpectGone("Published PR")
+	for _, test := range []struct{ keys, mode, before, after string }{
+		{"", "worktree", tip, ""},
+		{"j", "published", parent, head},
+		{"jj", "pr-local", parent, ""},
+	} {
+		term.Type("C")
+		term.Expect("Published PR")
+		if test.keys != "" {
+			term.Type(test.keys)
+		}
+		term.Press("Enter")
+		term.Expect("VIEW: " + test.mode)
+		term.Expect("NO FETCH: 1")
+		term.Expect("BASE: " + test.before)
+		term.Expect("AFTER: " + test.after + ".")
+		term.Press("Enter")
+		term.Expect(header)
+	}
+	term.Type("I")
+	term.Expect("muxsy · Inbox")
+	term.Type("C")
+	term.Expect("Published PR")
+	term.Press("Down")
+	term.Press("Enter")
+	term.Expect("AFTER: " + head + ".")
+	term.Press("Enter")
+	term.Expect("muxsy · Inbox")
+}
+
 func TestChangesOpensTheSelectedLocalPaneAndReturnsToThePicker(t *testing.T) {
 	t.Parallel()
 	s, term, root := repoWorld(t)

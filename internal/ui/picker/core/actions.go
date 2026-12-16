@@ -73,15 +73,17 @@ const (
 
 	// ScreenSwitch moves between the sessions and the automations.
 	ScreenSwitch Action = "screen.switch"
-	// InboxToggle shows the inbox, or the sessions again; the others mark the
-	// selected agent, each undone by the same key: seen, settled, snoozed for
-	// an hour, pinned; InboxHidden shows the snoozed and settled agents.
-	InboxToggle Action = "inbox.toggle"
-	InboxSeen   Action = "inbox.seen"
-	InboxSettle Action = "inbox.settle"
-	InboxSnooze Action = "inbox.snooze"
-	InboxPin    Action = "inbox.pin"
-	InboxHidden Action = "inbox.hidden"
+	// InboxToggle switches between the inbox and sessions. The All actions
+	// mark matching results without toggling marks on hidden agents.
+	InboxToggle    Action = "inbox.toggle"
+	InboxSeen      Action = "inbox.seen"
+	InboxSeenAll   Action = "inbox.seen_all"
+	InboxSettleAll Action = "inbox.settle_all"
+	InboxSettle    Action = "inbox.settle"
+	InboxSnooze    Action = "inbox.snooze"
+	InboxPin       Action = "inbox.pin"
+	InboxHidden    Action = "inbox.hidden"
+	InboxGroup     Action = "inbox.group"
 	// AutomationPause pauses the selected automation, or resumes a paused
 	// one; AutomationDetail switches the detail box between what it is and
 	// its latest runs.
@@ -156,21 +158,24 @@ var registry = map[Action]actionSpec{
 	HelpToggle:              {summary: "Open or close the help view: every key, the marks' meanings and recent messages."},
 	ScreenSwitch:            {summary: "Show the automations, or the sessions again."},
 	InboxToggle:             {summary: "Show the inbox of agents that need you, or the sessions again."},
+	InboxSeenAll:            {summary: "Mark all matching unread and failed results seen."},
+	InboxSettleAll:          {summary: "Settle matching unread, failed and idle agents."},
 	InboxSeen:               {summary: "Mark the selected agent seen: it is no longer unread until its next turn."},
 	InboxSettle:             {summary: "Settle the selected agent, hiding it until it next changes state, or bring it back."},
 	InboxSnooze:             {summary: "Snooze the selected agent for an hour, or end its snooze; it comes back early when it asks."},
 	InboxPin:                {summary: "Pin the selected agent first in its group, or unpin it."},
 	InboxHidden:             {summary: "Show the snoozed and settled agents, or fold them again."},
+	InboxGroup:              {summary: "Toggle category grouping within the Inbox's attention sections."},
 	AutomationPause:         {summary: "Pause the selected automation, or resume it."},
 	AutomationRun:           {summary: "Run the selected automation now."},
 	AutomationRemove:        {summary: "Ask to confirm, then remove the selected automation."},
 	AutomationDetail:        {summary: "Show what the selected automation is, or its latest runs."},
 	ConfirmRemove:           {summary: "Remove what the confirmation names."},
 	ConfirmKeep:             {summary: "Keep what the confirmation names and close it."},
-	ChooserPrev:             {summary: "Choose the previous Category."},
-	ChooserNext:             {summary: "Choose the next Category."},
+	ChooserPrev:             {summary: "Choose the previous option."},
+	ChooserNext:             {summary: "Choose the next option."},
 	ChooserAssign:           {summary: "Move the Session to the chosen Category."},
-	ChooserCancel:           {summary: "Close the Category chooser."},
+	ChooserCancel:           {summary: "Close the chooser."},
 	FormNext:                {summary: "Move to the next field of the new-Session or fork form."},
 	FormPrev:                {summary: "Move to the previous field of the new-Session or fork form."},
 	FormChooseNext:          {summary: "Choose the next option of the focused field."},

@@ -19,6 +19,7 @@ import (
 	"github.com/napisani/muxsy/internal/audit"
 	"github.com/napisani/muxsy/internal/auth"
 	"github.com/napisani/muxsy/internal/automations"
+	"github.com/napisani/muxsy/internal/comparison"
 	"github.com/napisani/muxsy/internal/github"
 	"github.com/napisani/muxsy/internal/host"
 	"github.com/napisani/muxsy/internal/lifecycle"
@@ -172,6 +173,21 @@ func wireGitFacts(facts vcs.State) api.GitFacts {
 
 func gitFactsOf(facts api.GitFacts) vcs.State {
 	return vcs.State{RemoteURL: facts.RemoteURL, Line: facts.Branch, UpstreamRemote: facts.UpstreamRemote, UpstreamRef: facts.UpstreamRef}
+}
+
+func wireReview(review comparison.Review, host, selection, handle string) api.Review {
+	versions := review.Versions()
+	result := api.Review{
+		Handle: handle, Key: review.Key(host, selection), Comparison: selection,
+		Before: versions.Base.Version, After: versions.After, Live: versions.Live,
+	}
+	if pr := review.PullRequest(); pr.Number > 0 {
+		result.Pull = &api.ReviewPull{
+			Number: pr.Number, Repository: pr.Repository, HeadRepository: pr.HeadRepository,
+			BaseLine: pr.BaseLine, HeadLine: pr.HeadLine, Base: pr.Base, Head: pr.Head,
+		}
+	}
+	return result
 }
 
 // wireError encodes err for a response, keeping the kinds a client acts on.

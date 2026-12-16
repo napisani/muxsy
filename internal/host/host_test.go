@@ -164,6 +164,28 @@ func TestTheHostsSettingReadsDestinationsAndTables(t *testing.T) {
 	}
 }
 
+func TestSSHListsPreserveOrderAndCanNameSelfByAFallback(t *testing.T) {
+	configs, err := Setting.Decode(map[string]hook.Value{
+		"laptop": map[string]hook.Value{"ssh": []hook.Value{"nick@lan.local", "mac.tailnet.ts.net"}, "attach": "mosh"},
+	})
+	if err != nil || len(configs) != 1 {
+		t.Fatalf("configs=%+v err=%v", configs, err)
+	}
+	if got := configs[0].Destinations(); !slices.Equal(got, []string{"nick@lan.local", "mac.tailnet.ts.net"}) {
+		t.Fatalf("destinations=%v", got)
+	}
+	if own, ok := Own(configs, "mac"); !ok || own.Name != "laptop" {
+		t.Fatalf("own=%+v found=%v", own, ok)
+	}
+	for _, invalid := range []hook.Value{
+		[]hook.Value{}, []hook.Value{"good", ""}, []hook.Value{"good", "good"}, []hook.Value{"good", "-oProxyCommand=x"},
+	} {
+		if _, err := Setting.Decode(map[string]hook.Value{"laptop": map[string]hook.Value{"ssh": invalid}}); err == nil {
+			t.Errorf("accepted ssh=%#v", invalid)
+		}
+	}
+}
+
 func TestTheHostsSettingRefusesAMisspelledKey(t *testing.T) {
 	_, err := Setting.Decode(map[string]hook.Value{"omarchylab": map[string]hook.Value{"ssh": "nick@omarchylab.local", "atach": "mosh"}})
 	if err == nil || err.Error() != `omarchylab: unknown key "atach"; known: attach, listen, muxsy, ssh` {

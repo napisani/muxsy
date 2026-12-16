@@ -147,10 +147,20 @@ muxsy agent input --screen HASH AGENT Down Enter   # answer what it waits on
 muxsy agent mark AGENT seen             # you looked: its result is no longer unread
 ```
 
+For long or multiline prompts, use `muxsy agent send AGENT - < prompt.md`.
+The CLI reads up to 8 MiB from stdin. The whole JSON request, including
+escaping, must fit in 16 MiB. Muxsy sends the text in one paste; the agent's
+own input and context limits still apply. If another message blocks yours,
+`muxsy agent wait --timeout 0 SEND` shows the earlier ID and why it waits.
+Check before resending: queued copies can still go through.
+
 A message reaches an agent only between turns. It is typed into the agent's
 prompt when the agent is settled, with no question or dialog on screen and
-nothing half-typed in its prompt. Until then
-the send is `held`. Muxsy pastes it, presses Enter, and marks it `submitted`
+nothing half-typed in its prompt. Until then the send is `held`. If tmux
+pane input is disabled, Muxsy holds the send and resumes automatically
+when input is enabled. You don't need to resend it.
+
+Muxsy pastes the message, presses Enter, and marks it `submitted`
 when it observes a turn start. An unconfirmed paste is `indeterminate` and
 never retried. Every step is saved before it touches the pane, so a daemon
 that stops mid-send also leaves it `indeterminate`.
@@ -310,8 +320,19 @@ In both the picker and the browser, **Source** shows **Config** for
 automations defined in `init.lua` and **Runtime** for ones added through the
 CLI or API.
 
-In the picker, `a` in normal mode shows every host's automations, kept
-current as they change: their state, source, trigger, next run and last run.
+Press `a` in the picker's normal mode or open **Automations** in the browser.
+Both show the connected machine first (**This host**), then the other hosts
+alphabetically. Each heading counts the matching automations. Filter by
+hostname to narrow the list to one machine, or by name, trigger or action.
+
+The duration chart above **Definition** and **Runs** shows up to 20 runs,
+oldest on the left. Each bar is one run, not a time interval. Its height
+shows how long the automation ran; even a zero-second skip leaves a mark.
+The colors and counts distinguish done, skipped, failed, interrupted and
+running. For a prompt, **done** means the prompt was queued, not that the
+agent finished. Hover, tap or use the arrow keys on the browser chart to
+inspect a run. **Runs** lists durations and reasons, newest first.
+
 Both clients' definition views show the source again and list the target's
 agent, model, effort, directory, worktree, and profile separately. These are
 launch settings, not the live settings of an existing agent. A Lua program
@@ -320,8 +341,9 @@ decides whether and how to launch agents at run time.
 Below the picker list is the selected one's definition, or with `t` its
 latest runs and the calls each made. `Space` pauses or resumes, `r` runs now, `x` removes one
 added through the CLI or MCP (an init.lua one can only be paused there), `/`
-filters, `v` hides the detail and `Ctrl-U` / `Ctrl-D` page it, and `a` goes
-back to the sessions.
+filters, `v` hides the detail and `Ctrl-U` / `Ctrl-D` page it. `Esc` stops
+editing the filter without leaving Automations. Press `P` for the session
+picker or `I` for the inbox.
 
 ## Every host's sessions
 
@@ -375,6 +397,53 @@ says the session ended; a session killed outside muxsy sends it there too.
 Windows close when their terminal detaches or their host leaves `hosts`. Set
 `attach = "mosh"` in a host's entry to attach over mosh instead, which needs
 `mosh` here and `mosh-server` there; without `mosh` here the window uses ssh.
+Put an ordered list in a host's `ssh` field to try more than one destination
+for the same machine, such as its LAN and tailnet names.
+`muxsy doctor` shows the destination it connected through.
+
+### Set up SSH login between peers
+
+```sh
+muxsy mesh status
+muxsy mesh exchange-ssh buildbox
+muxsy mesh exchange-ssh --all
+```
+
+`mesh status` checks public-key login from this machine against each
+destination in `hosts`. It does not need the daemon and never adds keys.
+If it reports an unverified host key, you can save a verified key and
+exchange login keys in one command:
+
+```sh
+muxsy mesh exchange-ssh --destination nick@buildbox.local --trust-from 192.0.2.10 buildbox
+muxsy mesh exchange-ssh --destination nick@buildbox.local --host-key "$VERIFIED_FINGERPRINT" buildbox
+```
+
+`--destination` must be an exact SSH destination from that host's config.
+`--trust-from` looks up the address or name as recorded in your
+`~/.ssh/known_hosts` (for example, `[buildbox]:2222` for a nondefault port).
+Or pass the server's `SHA256:…` host-key fingerprint with `--host-key`;
+get it through a separate trusted channel, such as the server console.
+The two proof options are alternatives and cannot be used with `--all`.
+Muxsy asks before saving a matching key to the local `~/.ssh/known_hosts`;
+it won't replace existing records. For a proxy or custom `UserKnownHostsFile`,
+establish trust with OpenSSH directly instead.
+This step doesn't change the peer's `known_hosts`.
+
+`mesh exchange-ssh` requires a terminal, and asks separately before adding
+a login key in each direction. Without `--destination`, it uses the first
+destination that already accepts a public-key login, or the first verified
+destination that denies that login so you can authenticate interactively. It defaults to
+`~/.ssh/id_ed25519.pub` on both ends; use `--public-key PATH` for the local
+file and `--peer-key NAME.pub` for another file in the peer's `~/.ssh`.
+It appends only the approved key to the normal `authorized_keys` file,
+leaves existing keys and restrictions alone, and never generates keys.
+It can verify outbound public-key login but not the reverse route. If the
+outbound step succeeds but the reverse key is not authorized, exchange
+reports that partial result and exits with status 1. Use `mesh status`
+from the other machine to check that direction. Both commands
+respect the network and SSH policy on each machine; they do not connect
+tailnets or change access rules.
 Window sizes follow tmux's default `window-size latest`: a session shown in two
 terminals takes the size of the one used last.
 
@@ -451,7 +520,7 @@ muxsy restore --host work   # the same on another host
 muxsy restore --discard     # forget that layout, once you are done with it
 ```
 
-Combine `--dry-run` with `--layout-only` to preview just the layout. In the browser, open **Sessions → Restore workspace**, choose a host, and select **Restore missing sessions** for a normal restore. No session row is needed.
+Combine `--dry-run` with `--layout-only` to preview just the layout. In the browser, open **Settings → Restore workspace** (gear in the header), choose a host, and select **Restore missing sessions** for a normal restore. No session row is needed.
 
 A session whose name is live is skipped, so you may run it twice. A restored
 session is a new session: it keeps its category and removal block, and gets a
@@ -599,8 +668,8 @@ selected row in the current mode, the most used first; `?` opens the help:
 every key, what each mark in the list means, and this launch's warnings and
 errors.
 
-The picker has two modes, as Vim does. It opens in **insert mode**, typing
-into the filter; `Esc` goes to **normal mode**, where single keys are
+The picker has two modes, as Vim does. The Sessions list opens in **insert
+mode**, typing into the filter; `Esc` goes to **normal mode**, where single keys are
 commands and the filter stays as it was, and `/` goes back to the filter.
 The filter line shows `NORMAL` in normal mode. A key typed just after `Esc`
 counts even if tmux merges the two into an `Alt` key.
@@ -608,7 +677,8 @@ counts even if tmux merges the two into an `Alt` key.
 In insert mode:
 
 - Type to filter session names, quick-jump tags, PR numbers, and remote host
-  names in the displayed category; `Backspace` deletes
+  names in the displayed category. Matching ignores case and allows gaps
+  (for example, `gma` matches `gamma`); `Backspace` deletes
 - `↑` / `↓` to select, `Enter` to switch
 - `Ctrl-N` / `Ctrl-L` / `→` and `Ctrl-P` / `Ctrl-H` / `←` to cycle forward/backward through the configured categories
 - `Esc` for normal mode, `Ctrl-C` to close
@@ -678,7 +748,10 @@ In normal mode:
   `Enter` forks and switches to the copy's session, `Esc` cancels. Uncommitted
   changes stay with the source.
 - In New, Fork, and Reply prompts, type `/` at the start of a word for that
-  agent's skills. `↑` / `↓` choose, `Tab` inserts its native command without
+  agent's skills. Type any part of a name: `/bugs` finds `diagnosing-bugs`.
+  Both clients ignore case and show up to five suggestions: exact names
+  first, then names starting with your text, then other matches.
+  `↑` / `↓` choose, `Tab` inserts its native command without
   sending, and `Esc` dismisses the list. In the web app you can also tap a
   skill. Answering a waiting agent and typing into its live terminal do not
   use completion.
@@ -691,7 +764,7 @@ In normal mode:
   restarted (the host of the picker, with no session listed); see
   [Saving and restoring sessions](#saving-and-restoring-sessions)
 - `?` for the help; `↑` / `↓` or `j` / `k` scroll it, `Esc`, `?` or `q` close it
-- `a` for the automations screen, and `a` again for the sessions (see
+- `a` for the automations screen, then `P` for the session picker or `I` for the inbox (see
   [Automations](#automations))
 - `I` for the inbox: every agent grouped by what it needs from you, the ones
   that ask or failed first, then the unread, working and idle ones, each
@@ -702,12 +775,24 @@ In normal mode:
   undone by pressing the same key again; `H` shows the snoozed and settled
   ones, which are folded away. The preview
   shows the selected agent's terminal or last reply, as on the sessions
-  screen. `I` or `Esc` goes back. See
+  screen. Press `/` to fuzzy-filter by session name, agent kind or address.
+  `Enter` or `Esc` returns to normal mode and keeps the Inbox query.
+  Press `c` to create a session, even in an empty Inbox. `Esc` in the form
+  returns to the same Inbox filter.
+  Capital `E` marks all matching unread and failed results seen. Capital
+  `D` settles those and all matching idle agents. Both act immediately,
+  skip working, waiting, snoozed and settled agents, and report the counts.
+  Press `b` to group by session category within each attention section,
+  or press it again to turn grouping off. The picker remembers the choice.
+  `P` (Shift+P) or `I` returns to the session picker. See
   [What needs you](#orchestrating-agents).
 - Capital `C` in the Inbox or Sessions command mode opens the selected local
   pane's Changes in your [configured diff viewer](configuration.md#configure-clients-with-ui_config).
-  It compares the live checkout with HEAD; quitting the viewer returns to
-  the picker without switching sessions or marking the agent seen.
+  With a comparison-aware viewer, choose **Worktree**, **Published PR**
+  or **PR + local** with j/k or the arrows. Enter opens the comparison;
+  Escape cancels. Worktree is selected first. Legacy viewers open the
+  worktree directly. Quitting returns to the picker without switching
+  sessions or marking the agent seen.
 - `R` to restart and resume the selected agent in its local tmux pane. The
   agent must own the pane and be idle, with a saved conversation, an empty
   composer, no dialog, and no pending delivery. Restart requires tmux's
@@ -845,11 +930,25 @@ can be copied into a consumer project.
 
 #### Using the bundled UI
 
-The inbox groups agents as the picker's does. On a phone, tap an agent to
+The inbox groups agents as the picker's does. Use **Filter agents** to search
+by session name, agent kind or address without changing the group order.
+Select **+** beside Inbox search to open **New session**. **Cancel** returns
+to the Inbox.
+
+Under **Inbox view options** beside search, **Group by category** adds
+category headings inside each attention section. **Mark all seen** clears
+unread and failed results. **Settle all** hides those and idle agents until
+their next state change. Both buttons show how many agents match your
+search and act immediately. Questions, approvals, working agents and
+snoozed or settled agents are left alone.
+Agents with no visible session go under **No session**. The browser
+remembers grouping separately from the terminal picker.
+On a phone, tap an agent to
 open its detail full screen, and use **Back to Inbox** to return. On a roomy
 tablet or desktop, the Inbox shows the list beside the detail. The Inbox-wide
-**Text / Terminal** switch sits above the list or in the full-screen top
-bar. It defaults to Text and remembers its choice separately from Sessions,
+**Text / Terminal** switch is in **Inbox view options** beside search, or
+beside **Back to Inbox** when the agent fills the screen.
+It defaults to Text and remembers its choice separately from Sessions,
 which defaults to Terminal. Text shows the selected agent's last reply, any
 waiting question in plain text, and an input at the bottom. Terminal shows
 only the pane, without the reply input. Both open at the bottom; scroll up to
@@ -860,9 +959,11 @@ In Text, Enter answers what the agent asks or sends a message between turns;
 Shift and Enter adds a new line. Answers apply only to the screen you saw.
 Sessions has the picker's category tabs, filter and sort orders, kept
 under the page's own settings, and folds each session's windows open, or all
-of them at once; open one to see its agent, or its screen, and to remove it,
-move it to another category, refresh its project and pull request, or restore
-its host's sessions after a restart. New makes a session as the picker's
+of them at once. On a phone, open a session and tap the sliders beside
+**Changes** for **Session actions**. Switch between Text and Terminal, mark
+or fork an agent, change category, refresh the project and pull request, or
+remove the session. To restore sessions after a restart, open **Settings**
+from the header. New makes a session as the picker's
 create form does, at home, in a repo or in a new worktree, with an agent when
 you give a prompt; Fork… on an open agent starts a copy of its conversation.
 Both open the session they made. Automations lists every host's automations,
@@ -883,23 +984,51 @@ anywhere else.
 
 #### Review and annotate changes
 
-In the web app, **Changes** on a session or Inbox agent reviews the selected
-pane’s Git worktree against `HEAD`, including staged, unstaged, and untracked
-files Git doesn't ignore. Filter the file tree by name, path glob, current
-contents, changed token, file kind, change type, Viewed status, or draft
-annotations. **Find file** jumps by path; **Find in file** goes through text
-matches in the open diff or full-file view. **High contrast** strengthens the
-line and search highlights. In **File view**, choose **Diff
-with more context** to reveal unchanged lines, or open the full **HEAD** or
-**worktree** file. Large files may exceed the preview limit.
+In the web app, open **Changes** on a session or Inbox agent. The selector
+in the header chooses what to compare in the selected pane:
+
+- **Worktree** (default): staged changes, unstaged edits and non-ignored
+  new files against `HEAD` at open, or an empty tree before the first commit.
+- **Published PR**: pushed changes only, from the common ancestor with the
+  PR's actual base to its published head. Stacked PRs use their own base,
+  not the repository default. Muxsy renders the diff locally; GitHub's
+  presentation can differ.
+- **PR + local**: compare the live checkout with its common ancestor with
+  the PR base. This includes local commits and edits. If the local branch
+  doesn't contain the published head, choose **Published PR** or update
+  the branch first.
+
+The two PR choices need authenticated `gh` and Git with `--no-lazy-fetch`
+support on the **session host**. Published diffs also use `--attr-source`.
+Muxsy looks up a tracked GitHub.com PR or the unique open PR matching the
+branch and its upstream repository, including a tracked fork. It never
+checks out or fetches a PR for review. If revisions are missing, fetch the
+relevant history yourself on that host. **More** shows the resolved PR,
+branches and versions. Choose **More → Refresh** after a push or daemon
+restart, or if the local revision changes during **PR + local**. Published
+reads stay on the original revisions until you refresh or reopen.
+
+Filter the file tree by name, path glob, after-side contents, changed token, file kind, change type, Viewed status, or draft
+annotations. On phones, **Files** opens a searchable list; **Tree** groups it by
+directory. On desktop, **Find file** (Ctrl/⌘+P) jumps by path. **Find** opens
+text search and hunk navigation. **More → High contrast** strengthens the
+line and search highlights. Use **Show earlier lines** or **Show later lines**
+inside the diff to reveal up to 50 unchanged lines at a time. Short gaps
+show the number of lines you can reveal. If the file changed since you
+opened it, refresh before expanding more context. Large files may exceed
+the preview limit.
 
 Review starts one file at a time. **Next unviewed** skips files marked
-**Viewed**, and the hunk buttons can cross file boundaries. Tablets keep the
-tree open; on wide screens, choose split diffs, **Continuous review**, or the
+**Viewed** (on phones, look under **More**). Marks stay in this browser for the same
+comparison and file version. Hunk navigation can cross file boundaries. Tablets with enough
+room keep the tree open; on wide screens, choose split diffs, **Continuous review**, or the
 last reply alongside one file. This view has no terminal-picker counterpart.
 
-Select any text in an agent's reply and choose **Annotate**, or select a line
-number in **Changes** (or drag across line numbers to select a range). Both attach to the same draft for that agent. Review,
+Select text in an agent's reply and choose **Annotate**, or select a line
+number in **Changes**. On touch screens, turn on **Annotate** first. To select
+a range, drag across line numbers or choose **Select a line range**. Both
+attach to the same draft for that agent. If the agent is waiting for an
+answer, choose **Answer agent** before sending your annotations. Review,
 edit, or remove them before **Send**; a message is optional. The browser keeps
 the draft while you navigate, until you reload or send it. Terminal views
 don't show annotations.
@@ -1023,7 +1152,7 @@ make vet
 - Go 1.26 for development
 - Node 22.18 or later (or Node 24 LTS) and npm for the web page and checks
 - `tmux` at runtime, or [Rex](#rex) on macOS
-- `git` and authenticated `gh` for metadata
+- `git` and authenticated `gh` for metadata and pull request reviews
 - for other hosts: `ssh` with key-based login, and muxsy, `tmux` and `git` on
   each host's login `PATH`; `mosh` on both ends for hosts attached over mosh
 

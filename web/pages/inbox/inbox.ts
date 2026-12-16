@@ -2,7 +2,9 @@
 // internal/ui/present/inbox.go groups it, so every client orders it alike.
 import type { Agent, Session, SessionList } from "../../api/contracts.ts";
 import { Attention } from "../../model/lamp.ts";
-import { ago, asking, AgentState, compareText, displayName, hostOf, place, qualified, stateWord } from "../../model/present.ts";
+import type { MarkParams } from "../../model/marks.ts";
+import { ago, asking, AgentState, categoryIndex, compareText, displayName, hostOf, place, qualified, stateWord } from "../../model/present.ts";
+import { searchMatches } from "../../model/search.ts";
 
 const sections = [
   Attention.needsYou,
@@ -40,6 +42,28 @@ export function inboxRowName(row: InboxRow): string {
   return row.session ? displayName(row.session.name) : "no session shows it";
 }
 
+export function filterInbox(rows: readonly InboxRow[], query: string): readonly InboxRow[] {
+  if (!query) {
+    return rows;
+  }
+  return rows.filter((row) => searchMatches(query, row.session?.name ?? "", row.agent.kind, row.address));
+}
+
+export function bulkMarks(rows: readonly InboxRow[], action: "seen" | "settle"): MarkParams[] {
+  const marks: MarkParams[] = [];
+  for (const { agent, address } of rows) {
+    const attention = agent.attention;
+    if (!attention?.returned_at) {
+      continue;
+    }
+    const failed = attention.status === Attention.needsYou && attention.reason === "failed";
+    if (attention.status === Attention.unread || failed || (action === "settle" && attention.status === Attention.idle)) {
+      marks.push({ agent: address, action, through: attention.returned_at });
+    }
+  }
+  return marks;
+}
+
 export function sectionOf(agent: Agent): string {
   if (agent.attention) {
     return agent.attention.status;
@@ -59,7 +83,18 @@ function returned(agent: Agent): number {
   return Date.parse(agent.attention?.returned_at ?? agent.since) || 0;
 }
 
-export function inbox(list: SessionList): InboxRow[] {
+export function inboxCategoryIndex(row: InboxRow, categories: readonly string[]): number {
+  return row.session ? categoryIndex(categories, row.session.category) : Math.max(categories.length, 1);
+}
+
+export function inboxCategoryName(categories: readonly string[], index: number): string {
+  if (index >= Math.max(categories.length, 1)) {
+    return "No session";
+  }
+  return categories[index] || "Default";
+}
+
+export function inbox(list: SessionList, groupByCategory = false): InboxRow[] {
   const sessionOf = place(list.all.filter((session) => !session.hidden));
   const rows = list.agents.map((agent) => ({
     agent,
@@ -69,7 +104,13 @@ export function inbox(list: SessionList): InboxRow[] {
   }));
   return rows.toSorted((a, b) => {
     if (a.section !== b.section) {
-      return rank(a.section) - rank(b.section);
+      return rank(a.section) - rank(b.section) || (groupByCategory ? compareText(a.section, b.section) : 0);
+    }
+    if (groupByCategory) {
+      const category = inboxCategoryIndex(a, list.categories) - inboxCategoryIndex(b, list.categories);
+      if (category !== 0) {
+        return category;
+      }
     }
     const pinned = Number(Boolean(b.agent.attention?.pinned)) - Number(Boolean(a.agent.attention?.pinned));
     if (pinned !== 0) {

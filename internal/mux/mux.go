@@ -88,7 +88,7 @@ type PaneRestarter interface {
 	RestartPane(ctx context.Context, restart PaneRestart, exited func()) (warning string, err error)
 }
 
-// View is a pane's screen and where its cursor is on it.
+// View is a pane's screen, cursor and input state.
 type View struct {
 	Screen string
 	// Styled is Screen with its colors, as escape sequences.
@@ -98,6 +98,8 @@ type View struct {
 	Typed string
 	// X is the cursor's column and Y its row, from zero.
 	X, Y int
+	// InputDisabled means the multiplexer discards input to this pane.
+	InputDisabled bool
 }
 
 // Caps lists the optional groups a Backend supports. It is fixed for the
@@ -185,7 +187,10 @@ type HostWindows interface {
 	// The window keeps no prefix or status of its own and passes every key
 	// to command; a failed command stays on screen, and a clean exit
 	// returns the client to its previous session.
-	OpenHostWindow(ctx context.Context, name string, command []string) (SessionID, error)
+	OpenHostWindow(ctx context.Context, name, destination string, command []string) (SessionID, error)
+	// HostWindowDestination reads the route stored on the window, even after
+	// a daemon restart. An unmarked window has no destination.
+	HostWindowDestination(ctx context.Context, id SessionID) (string, error)
 }
 
 // PeerSessions shows another host's sessions in this host's clients, which
@@ -419,7 +424,7 @@ type Input struct {
 // between the two. A key the program has read and not yet drawn can.
 type Guarded interface {
 	// WriteIfShown writes inputs to pane in order, all or none, only if pane
-	// still shows seen, and reports whether it wrote.
+	// accepts input and still shows seen, and reports whether it wrote.
 	WriteIfShown(ctx context.Context, pane PaneID, seen View, inputs []Input) (bool, error)
 }
 

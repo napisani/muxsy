@@ -151,22 +151,22 @@ func TestReconcileParksViewersOfASessionKilledOutsideMuxsy(t *testing.T) {
 func TestAWindowIsOpenedOncePerHostAndClientAndClosedWhenEitherGoes(t *testing.T) {
 	backend := muxtest.New(muxtest.Session("$1", "web"))
 	var attached []string
-	windows := NewWindows(backend, "mbp", func(peer host.Name, id string) ([]string, error) {
+	windows := NewWindows(backend, "mbp", func(peer host.Name, _, id string) ([]string, error) {
 		attached = append(attached, string(peer)+" "+id)
 		return []string{"attach", id}, nil
 	})
 	ctx := context.Background()
-	window, id, err := windows.Open(ctx, "supermicro", "/dev/ttys004")
+	window, id, err := windows.Open(ctx, "supermicro", "supermicro.local", "/dev/ttys004")
 	if err != nil || id != "mbp.ttys004" || backend.Created[0].Name != "_muxsy_to_supermicro_ttys004" {
 		t.Fatalf("window=%q id=%q err=%v created=%+v", window, id, err, backend.Created)
 	}
 	if len(backend.Windows) != 1 || !slices.Equal(backend.Windows[0].Command, []string{"attach", id}) {
 		t.Fatalf("windows=%+v", backend.Windows)
 	}
-	if again, _, err := windows.Open(ctx, "supermicro", "/dev/ttys004"); err != nil || again != window || len(attached) != 1 {
+	if again, _, err := windows.Open(ctx, "supermicro", "supermicro.local", "/dev/ttys004"); err != nil || again != window || len(attached) != 1 {
 		t.Fatalf("reopened=%q err=%v attached=%v", again, err, attached)
 	}
-	if _, _, err := windows.Open(ctx, "omarchylab", "/dev/ttys004"); err != nil {
+	if _, _, err := windows.Open(ctx, "omarchylab", "omarchylab.local", "/dev/ttys004"); err != nil {
 		t.Fatal(err)
 	}
 	backend.SetClients(mux.Client{ID: "/dev/ttys004", PID: 1, Session: window})
@@ -182,6 +182,31 @@ func TestAWindowIsOpenedOncePerHostAndClientAndClosedWhenEitherGoes(t *testing.T
 	}
 	if log := backend.Log(); log[len(log)-1] != "kill "+string(window) {
 		t.Fatalf("operations=%q", log)
+	}
+}
+
+func TestHostWindowRouteSurvivesAWindowsRestart(t *testing.T) {
+	backend := muxtest.New(muxtest.Session("$1", "web"))
+	attach := func(_ host.Name, destination, id string) ([]string, error) {
+		return []string{"attach", destination, id}, nil
+	}
+	ctx := t.Context()
+	windows := NewWindows(backend, "mbp", attach)
+	older, id, err := windows.Open(ctx, "remote", "lan", "/dev/ttys004")
+	if err != nil {
+		t.Fatal(err)
+	}
+	windows = NewWindows(backend, "mbp", attach)
+	kept, keptID, err := windows.Open(ctx, "remote", "lan", "/dev/ttys004")
+	if err != nil || kept != older || keptID != id || len(backend.Windows) != 1 {
+		t.Fatalf("restart replaced a window on an unchanged route: window=%q viewer=%q err=%v", kept, keptID, err)
+	}
+	current, sameID, err := windows.Open(ctx, "remote", "tailnet", "/dev/ttys004")
+	if err != nil || current == older || id != sameID {
+		t.Fatalf("window %q → %q, viewer %q → %q: %v", older, current, id, sameID, err)
+	}
+	if got := backend.Windows[1].Command; !slices.Equal(got, []string{"attach", "tailnet", id}) {
+		t.Fatalf("the replacement did not use the new route: %v", got)
 	}
 }
 

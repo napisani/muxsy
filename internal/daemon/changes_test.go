@@ -3,10 +3,13 @@ package daemon
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/agents"
+	"github.com/napisani/muxsy/internal/snapshot"
+	"github.com/napisani/muxsy/internal/vcs"
 )
 
 func TestDiffContextRequiresALocalPerson(t *testing.T) {
@@ -48,5 +51,132 @@ func TestDiffAgentNeverSubstitutesAnotherRun(t *testing.T) {
 				t.Fatal("unverified agent was associated with the diff")
 			}
 		})
+	}
+}
+
+type reviewSource struct {
+	current vcs.Baseline
+	read    vcs.Range
+}
+
+func (s *reviewSource) Root(context.Context, string) (string, error) {
+	return s.current.Root, nil
+}
+
+func (s *reviewSource) Current(context.Context, string) (vcs.Baseline, error) {
+	return s.current, nil
+}
+
+func (s *reviewSource) Diff(_ context.Context, versions vcs.Range, _ vcs.DiffQuery) (vcs.Diff, error) {
+	s.read = versions
+	return vcs.Diff{}, nil
+}
+
+func TestComparisonReadsStayOnTheOpeningHostAndBase(t *testing.T) {
+	here, owner, _, _ := linked(api.Current)
+	panes := []snapshot.Pane{{ID: "%1", Dir: "/repo"}, {ID: "%2", Dir: "/repo"}}
+	sessions := fakeSnapshots{All: []snapshot.Session{{ID: "$1", ShortID: "s1", Windows: []snapshot.Window{{Panes: panes}}}}}
+	original := vcs.Baseline{Root: "/repo", Version: "original"}
+	source := &reviewSource{current: original}
+	owner.deps.Snapshots, here.deps.Snapshots = sessions, sessions
+	owner.deps.Reviews, here.deps.Reviews = source, source
+	open := api.SessionChangesParams{Host: "supermicro", Session: "s1", Pane: "%1", Comparison: "worktree"}
+	read := func(p api.SessionChangesParams) api.Review {
+		t.Helper()
+		answer, err := call(here, api.MethodSessionChanges, p)
+		got, ok := answer.(api.SessionChanges)
+		if err != nil || !ok || got.Review == nil || got.Review.Handle == "" || got.Review.Key == "" {
+			t.Fatalf("read: %+v, %v", answer, err)
+		}
+		return *got.Review
+	}
+	first, second := read(open), read(open)
+	want := api.Review{Handle: first.Handle, Key: first.Key, Comparison: "worktree", Before: original.Version, Live: true}
+	if first != want || first.Handle == second.Handle || first.Key != second.Key {
+		t.Fatalf("review identity: %+v, %+v", first, second)
+	}
+	source.current.Version = "new"
+	panes[0].Dir = "/repo/src"
+	next := open
+	next.Comparison, next.Handle, next.Path, next.FullContext = "", first.Handle, "file", true
+	if got := read(next); got != first || source.read != (vcs.Range{Base: original, Live: true}) {
+		t.Fatalf("follow-up drifted: %+v %+v", got, source.read)
+	}
+	if got := read(open); got.Key == first.Key || source.read != (vcs.Range{Base: source.current, Live: true}) {
+		t.Fatalf("refresh reused a stale base: %+v", got)
+	}
+
+	reject := func(p api.SessionChangesParams) {
+		t.Helper()
+		source.read = vcs.Range{}
+		_, err := call(here, api.MethodSessionChanges, p)
+		if err == nil || source.read != (vcs.Range{}) {
+			t.Fatalf("read outside comparison scope: %+v, %v", p, err)
+		}
+	}
+	bad := next
+	bad.Host = "local"
+	reject(bad)
+	bad = next
+	bad.Pane = "%2"
+	reject(bad)
+	bad = next
+	bad.Comparison = "worktree"
+	reject(bad)
+	bad = open
+	bad.Comparison = "unknown"
+	reject(bad)
+	panes[0].Dead = true
+	reject(next)
+	panes[0].Dead = false
+	source.current.Root = "/elsewhere"
+	reject(next)
+	source.current.Root = "/repo"
+	restarted := New(owner.deps)
+	if _, err := restarted.sessionChanges(t.Context(), next); err == nil || !strings.Contains(strings.ToLower(err.Error()), "refresh") {
+		t.Fatalf("restart did not ask for refresh: %v", err)
+	}
+}
+
+func TestReviewEvictionKeepsActiveHandles(t *testing.T) {
+	var cache reviewCache
+	scope := reviewScope{pane: "%1"}
+	cache.add(openReview{scope: scope, info: api.Review{Handle: "active"}})
+	cache.add(openReview{scope: scope, info: api.Review{Handle: "idle"}})
+	for range maxReviews - 2 {
+		cache.add(openReview{})
+	}
+	cache.lookup(scope, "active")
+	cache.add(openReview{})
+	if _, ok := cache.lookup(scope, "idle"); ok {
+		t.Fatal("an idle review outlived eviction")
+	}
+	if _, ok := cache.lookup(scope, "active"); !ok {
+		t.Fatal("active review was evicted")
+	}
+}
+
+func TestWorktreeOnlyPeerRejectsPullRequestSelections(t *testing.T) {
+	here, _, _, sent := linked(api.Protocol{Major: 3, Minor: 27})
+	for _, mode := range []string{api.ComparePublished, api.CompareLocal} {
+		p := api.SessionChangesParams{Host: "supermicro", Comparison: mode}
+		var rpcErr *api.Error
+		if _, err := call(here, api.MethodSessionChanges, p); !errors.As(err, &rpcErr) || rpcErr.Code != api.CodeUnsupported || len(*sent) != 0 {
+			t.Fatalf("mode=%s sent=%v err=%v", mode, *sent, err)
+		}
+	}
+}
+
+func TestAnOldPeerCannotIgnoreAComparison(t *testing.T) {
+	here, _, _, sent := linked(api.Protocol{Major: 3, Minor: 26})
+	for _, p := range []api.SessionChangesParams{{Comparison: "worktree"}, {Handle: "opaque", FullContext: true}} {
+		p.Host = "supermicro"
+		var rpcErr *api.Error
+		if _, err := call(here, api.MethodSessionChanges, p); !errors.As(err, &rpcErr) || rpcErr.Code != api.CodeUnsupported || len(*sent) != 0 {
+			t.Fatalf("comparison: sent=%v err=%v", *sent, err)
+		}
+	}
+	if (api.SessionChangesParams{}).RequiredProtocol().Minor != 18 || (api.SessionChangesParams{FullContext: true}).RequiredProtocol().Minor != 24 {
+		t.Fatal("legacy worktree reads require a new daemon")
 	}
 }

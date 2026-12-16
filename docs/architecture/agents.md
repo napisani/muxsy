@@ -216,10 +216,9 @@ shares.
 
 1. `Enqueue` saves the send as `queued` and wakes its pane's worker.
 2. The worker holds it (`held`, with a reason) until the agent is settled (or
-   still `unknown`, as a just-spawned agent is), no dialog is on screen, and
-   the composer is empty, reading the screen
-   through the program's `Prompt`. It rechecks every second, since a draft
-   cleared or a dialog closed raises no event.
+   still `unknown`, as a just-spawned agent is), pane input is enabled, no
+   dialog is on screen, and the composer is empty. It rechecks every second,
+   since enabling input or clearing a draft need not raise an event.
 3. It saves `submitting` with the agent's turn counts, then reads the screen
    again. If the composer is no longer clear or the screen cannot be read,
    it saves `held` without writing to the pane. Otherwise it pastes onto that
@@ -236,8 +235,19 @@ shares.
 
 A send to an agent observed waiting on someone (`State.Asking`: an approval,
 a question or `blocked`) is held. On tmux the final check and the paste are
-one step, so a draft the agent has drawn always holds the send; a key it has
-read and not yet drawn cannot be seen, and Rex has no such step.
+one step. The guard checks `pane_input_off` alongside the screen and cursor:
+tmux can discard input without an error or any visible change. A drawn draft
+holds the send, but a key the agent has read and not yet drawn cannot be
+seen, and Rex has no such guard.
+The text goes through stdin to a named tmux buffer. A separate
+`source-file -` reads the quoted `if-shell -F` check from stdin, so neither
+the prompt nor the screen has to fit in a tmux command argument. A balanced
+tree of comparisons keeps tall panes within tmux's format nesting limit.
+Only an explicit refusal means the paste can safely be retried.
+
+For a queued send, status and waits report the oldest pending send on that
+pane and its reason. The worker and status use the same ordering. The reason
+is derived at read time so it disappears when the earlier send moves on.
 
 Every move is saved before it touches the pane (`delivery.Book`, kept in the
 database by `daemon.StoreBook`). On start, `Restore` makes a send caught

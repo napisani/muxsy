@@ -9,12 +9,17 @@ import (
 	"github.com/napisani/muxsy/api"
 )
 
-// The web page orders its inbox from the same fixture
-// (web/pages/inbox/inbox.test.ts), so the two clients cannot drift apart.
-func TestTheInboxOrdersTheSharedFixtureAsTheWebPageDoes(t *testing.T) {
+func TestTheInboxFiltersAndOrdersTheSharedFixtureAsTheWebPageDoes(t *testing.T) {
 	var fixture struct {
-		List api.SessionList `json:"list"`
-		Want []string        `json:"want"`
+		List    api.SessionList `json:"list"`
+		Grouped []struct {
+			Address  string `json:"address"`
+			Category string `json:"category"`
+		} `json:"grouped"`
+		Cases []struct {
+			Query string   `json:"query"`
+			Want  []string `json:"want"`
+		} `json:"cases"`
 	}
 	data, err := os.ReadFile("testdata/inbox.json")
 	if err != nil {
@@ -23,12 +28,29 @@ func TestTheInboxOrdersTheSharedFixtureAsTheWebPageDoes(t *testing.T) {
 	if err := json.Unmarshal(data, &fixture); err != nil {
 		t.Fatal(err)
 	}
-	var got []string
-	for _, row := range Inbox(fixture.List) {
-		got = append(got, Qualified(AgentHost(row.Agent), row.Agent.ID))
+	rows := Inbox(fixture.List)
+	categories := fixture.List.Categories
+	grouped := InboxByCategory(rows, categories)
+	if len(grouped) != len(fixture.Grouped) {
+		t.Fatalf("grouped inbox has %d rows, want %d", len(grouped), len(fixture.Grouped))
 	}
-	if !slices.Equal(got, fixture.Want) {
-		t.Fatalf("got %q, want %q", got, fixture.Want)
+	for index, row := range grouped {
+		address := Qualified(AgentHost(row.Agent), row.Agent.ID)
+		category := InboxCategoryName(categories, row.CategoryIndex(categories))
+		if want := fixture.Grouped[index]; address != want.Address || category != want.Category {
+			t.Errorf("row %d: got %s in %s, want %s in %s", index, address, category, want.Address, want.Category)
+		}
+	}
+	for _, sample := range fixture.Cases {
+		got := []string{}
+		for _, row := range rows {
+			if row.MatchesSearch(sample.Query) {
+				got = append(got, Qualified(AgentHost(row.Agent), row.Agent.ID))
+			}
+		}
+		if !slices.Equal(got, sample.Want) {
+			t.Errorf("query %q: got %q, want %q", sample.Query, got, sample.Want)
+		}
 	}
 }
 

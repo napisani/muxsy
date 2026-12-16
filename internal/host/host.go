@@ -20,8 +20,9 @@ const Local Name = "local"
 
 // Config is one entry of init.lua's hosts list.
 type Config struct {
-	Name   Name
-	Target string
+	Name      Name
+	Target    string
+	Fallbacks []string
 	// Muxsy is the command that runs muxsy on the host; empty is "muxsy" on
 	// its login shell's PATH.
 	Muxsy string
@@ -46,12 +47,15 @@ func Peers(configs []Config, self Name) ([]Config, error) {
 	var peers []Config
 	seen := make(map[Name]bool)
 	for _, config := range configs {
-		name, target := config.Name, config.Target
+		name := config.Name
 		if !validName.MatchString(string(name)) || name == Local {
 			return nil, fmt.Errorf("invalid host name %q: use lowercase letters, digits and dashes, not %q", name, Local)
 		}
-		if target == "" || strings.HasPrefix(target, "-") || strings.HasPrefix(config.Muxsy, "-") {
-			return nil, fmt.Errorf("invalid ssh target %q for host %s", target, name)
+		if err := sshDestinations(config.Destinations()).Validate(); err != nil {
+			return nil, fmt.Errorf("host %s: %w", name, err)
+		}
+		if strings.HasPrefix(config.Muxsy, "-") {
+			return nil, fmt.Errorf("invalid muxsy command for host %s", name)
 		}
 		if seen[name] {
 			return nil, fmt.Errorf("duplicate host %q", name)
@@ -65,14 +69,27 @@ func Peers(configs []Config, self Name) ([]Config, error) {
 	return peers, nil
 }
 
-// Reaches reports whether the entry is self's own: its name, or its ssh
-// target's host, is self.
+func (c Config) Destinations() []string {
+	return append([]string{c.Target}, c.Fallbacks...)
+}
+
+func (c Config) Equal(other Config) bool {
+	return c.Name == other.Name && c.Target == other.Target && c.Muxsy == other.Muxsy &&
+		c.Attach == other.Attach && c.Listen == other.Listen && slices.Equal(c.Fallbacks, other.Fallbacks)
+}
+
+// Reaches reports whether the entry is self's own by its name or a destination.
 func (c Config) Reaches(self Name) bool {
-	_, targetHost, _ := strings.Cut(c.Target, "@")
-	if targetHost == "" {
-		targetHost = c.Target
+	if self == "" {
+		return false
 	}
-	return self != "" && (c.Name == self || shortName(targetHost) == self)
+	return c.Name == self || slices.ContainsFunc(c.Destinations(), func(target string) bool {
+		_, targetHost, found := strings.Cut(target, "@")
+		if !found {
+			targetHost = target
+		}
+		return shortName(targetHost) == self
+	})
 }
 
 // Own is self's entry in a hosts list, the one Peers drops.
@@ -118,14 +135,35 @@ var Setting = hook.NewSetting("hosts", hostConfigs)
 
 // hostEntry is one entry of the hosts list.
 type hostEntry struct {
-	SSH    string `lua:"ssh"`
-	Muxsy  string `lua:"muxsy,optional"`
-	Attach string `lua:"attach,optional,enum=ssh|mosh"`
-	Listen string `lua:"listen,optional"`
+	SSH    sshDestinations `lua:"ssh"`
+	Muxsy  string          `lua:"muxsy,optional"`
+	Attach string          `lua:"attach,optional,enum=ssh|mosh"`
+	Listen string          `lua:"listen,optional"`
+}
+
+type sshDestinations []string
+
+func (d *sshDestinations) FromString(target string) { *d = []string{target} }
+
+func (d sshDestinations) Validate() error {
+	if len(d) == 0 {
+		return fmt.Errorf("at least one SSH destination is required")
+	}
+	seen := make(map[string]bool, len(d))
+	for _, target := range d {
+		if target == "" || strings.HasPrefix(target, "-") || strings.ContainsAny(target, " \t\r\n\x00") {
+			return fmt.Errorf("invalid SSH destination %q", target)
+		}
+		if seen[target] {
+			return fmt.Errorf("duplicate SSH destination %q", target)
+		}
+		seen[target] = true
+	}
+	return nil
 }
 
 // FromString reads an entry written as just its ssh destination.
-func (e *hostEntry) FromString(target string) { e.SSH = target }
+func (e *hostEntry) FromString(target string) { e.SSH.FromString(target) }
 
 func hostConfigs(entries map[string]hostEntry) ([]Config, error) {
 	configs := make([]Config, 0, len(entries))
@@ -134,7 +172,10 @@ func hostConfigs(entries map[string]hostEntry) ([]Config, error) {
 		if _, err := netip.ParseAddrPort(entry.Listen); entry.Listen != "" && err != nil {
 			return nil, fmt.Errorf("hosts.%s.listen: %w", name, err)
 		}
-		configs = append(configs, Config{Name: Name(name), Target: entry.SSH, Muxsy: entry.Muxsy, Attach: entry.Attach, Listen: entry.Listen})
+		configs = append(configs, Config{
+			Name: Name(name), Target: entry.SSH[0], Fallbacks: append([]string(nil), entry.SSH[1:]...),
+			Muxsy: entry.Muxsy, Attach: entry.Attach, Listen: entry.Listen,
+		})
 	}
 	slices.SortFunc(configs, func(a, b Config) int { return strings.Compare(string(a.Name), string(b.Name)) })
 	if _, err := Peers(configs, ""); err != nil {

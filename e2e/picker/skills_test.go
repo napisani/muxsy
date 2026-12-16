@@ -54,7 +54,7 @@ func TestPickerCompletesSkillsInNewReplyAndForkPrompts(t *testing.T) {
 	term.Expect("muxsy · Inbox")
 	term.Type("r")
 	term.Expect("Reply to pi")
-	term.Type("Check this with /audit-c")
+	term.Type("Check this with /CoD")
 	term.Expect("audit-code — Check a change.")
 	term.Press("Tab")
 	term.Expect("Check this with /skill:audit-code ▌")

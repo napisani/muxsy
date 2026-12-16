@@ -1,0 +1,14 @@
+{
+  "names": [
+    "Review-docs", "auto-pr-review", "code-review", "design-review",
+    "final-review", "peer-review", "review", "review-tests", "test-driver"
+  ],
+  "cases": [
+    { "query": "", "want": ["Review-docs", "auto-pr-review", "code-review", "design-review", "final-review"] },
+    { "query": "ReViEw", "want": ["review", "Review-docs", "review-tests", "auto-pr-review", "code-review"] },
+    { "query": "test", "want": ["test-driver", "review-tests"] },
+    { "query": "PR-re", "want": ["auto-pr-review"] },
+    { "query": "iew", "want": ["Review-docs", "auto-pr-review", "code-review", "design-review", "final-review"] },
+    { "query": "no-match", "want": [] }
+  ]
+}

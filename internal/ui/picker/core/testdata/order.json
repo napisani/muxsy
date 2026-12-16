@@ -178,7 +178,7 @@
   },
   {
    "order": "recency",
-   "query": "SUPER",
+   "query": "SURMC",
    "want": [
     "db"
    ]

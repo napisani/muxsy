@@ -80,7 +80,7 @@ var routes = routeTable(
 		Requires: api.SessionChangesParams.RequiredProtocol,
 	}.route(),
 	Method[api.SessionDiffParams, api.SessionDiffContext]{
-		Name:  api.MethodSessionDiff,
+		Name: api.MethodSessionDiff, Timeout: 15 * time.Second,
 		Local: (*Server).sessionDiffContext,
 	}.route(),
 	Method[api.UIGetParams, json.RawMessage]{
@@ -160,10 +160,15 @@ var routes = routeTable(
 	}.route(),
 	Method[api.MarkParams, api.MarkResult]{
 		Name: api.MethodMark, Changes: true, Audited: true,
-		Local:    (*Server).mark,
-		Prepare:  (*Server).prepareMark,
-		Target:   atAddress(func(p *api.MarkParams) *string { return &p.Agent }),
-		Requires: func(api.MarkParams) api.Protocol { return api.Protocol{Major: 3, Minor: 11} },
+		Local:   (*Server).mark,
+		Prepare: (*Server).prepareMark,
+		Target:  atAddress(func(p *api.MarkParams) *string { return &p.Agent }),
+		Requires: func(p api.MarkParams) api.Protocol {
+			if p.Action == api.MarkSettle && !p.Through.IsZero() {
+				return api.Protocol{Major: 3, Minor: 26}
+			}
+			return api.Protocol{Major: 3, Minor: 11}
+		},
 		FromPeer: func(peer host.Name, r *api.MarkResult) { r.Agent.ID = qualify(peer, r.Agent.ID) },
 	}.route(),
 	Method[api.SpawnParams, api.Spawned]{

@@ -6,6 +6,7 @@ import { StatusIcons } from "../../../components/StateIcon/StateIcon.tsx";
 import { Screen } from "../../../components/Screen/Screen.tsx";
 import { LiveTerminal } from "../../../components/Terminal/LiveTerminal.tsx";
 import { useDaemon } from "../../../hooks/useDaemon.ts";
+import { useMediaQuery } from "../../../hooks/useWide.ts";
 import { lampOf } from "../../../model/lamp.ts";
 import { AgentState, agentsIn, displayName, hostOf, qualified, sessionKey, statusIcons, windowName } from "../../../model/present.ts";
 import styles from "./SessionPanel.module.css";
@@ -55,6 +56,19 @@ function facts(session: Session): string[] {
   return found;
 }
 
+function SessionFacts({ session, checkoutNotices }: { session: Session; checkoutNotices?: readonly string[] }) {
+  const pr = session.metadata.pull_request;
+  return (
+    <>
+      <p className={styles.facts}>
+        {facts(session).join(" · ")}
+        {pr.found && pr.url ? <> · <a href={pr.url} target="_blank" rel="noreferrer">Open the pull request</a></> : null}
+      </p>
+      {checkoutNotices ? [...new Set(checkoutNotices)].map((notice) => <p className={styles.checkoutNote} key={notice} role="status">{notice}</p>) : null}
+    </>
+  );
+}
+
 // shownPane is the active pane of window, or of the window session shows.
 function shownPane(session: Session, window: Window | undefined): string | undefined {
   const shown = window ?? session.windows.find((candidate) => candidate.active) ?? session.windows[0];
@@ -71,6 +85,7 @@ export function SessionPanel({ session, window: windowId, agents, checkoutNotice
   const [picked, setPicked] = useState<string>();
   const agent = own.find((candidate) => candidate.id === picked) ?? own[0];
   const { terminals } = useDaemon();
+  const compact = useMediaQuery("(width < 50rem), (height < 32rem)");
   const pane = shownPane(session, window);
   const changesPane = agent?.pane ?? pane;
   const changes = changesPane ? href("changes", sessionKey(session), changesPane) : undefined;
@@ -78,29 +93,22 @@ export function SessionPanel({ session, window: windowId, agents, checkoutNotice
   const live = terminals === true && session.host === LOCAL_HOST && pane !== undefined;
   const preview = useSessionPreview(session, window?.id, agent === undefined && !live);
   const name = window ? `${displayName(session.name)} · ${windowName(session.host, window, agents)}` : displayName(session.name);
-  const pr = session.metadata.pull_request;
-  const known = (
-    <>
-      <p className={styles.facts}>
-        {facts(session).join(" · ")}
-        {pr.found && pr.url ? <> · <a href={pr.url} target="_blank" rel="noreferrer">Open the pull request</a></> : null}
-      </p>
-      {checkoutNotices ? [...new Set(checkoutNotices)].map((notice) => <p className={styles.checkoutNote} key={notice} role="status">{notice}</p>) : null}
-    </>
-  );
+  const known = <SessionFacts session={session} checkoutNotices={checkoutNotices} />;
   return (
     <div className={styles.panel}>
       {agent ? null : (
-        <header className={styles.head}>
+        <header className={compact ? styles.compactHead : styles.head}>
           <StatusIcons icons={statusIcons(session.host, window ? [window] : session.windows, agents)} label="its agents' states" />
           <div className={styles.title}>
             <h2>{name}</h2>
             {known}
           </div>
-          <div className={styles.actions}>
-            {changes ? <a href={changes}>Changes</a> : null}
-            <SessionActions session={session} />
-          </div>
+          {compact ? <SessionActions session={session} compact={{ changes }} /> : (
+            <div className={styles.actions}>
+              {changes ? <a href={changes}>Changes</a> : null}
+              <SessionActions session={session} />
+            </div>
+          )}
         </header>
       )}
       {agent
@@ -113,6 +121,7 @@ export function SessionPanel({ session, window: windowId, agents, checkoutNotice
             name={name}
             details={known}
             actions={<SessionActions session={session} />}
+            sessionMenu={compact ? (view, marks) => <SessionActions session={session} compact={{ changes, view, marks }} /> : undefined}
             choices={choicesOf(session, own)}
             onPick={setPicked}
             fork={href("fork", qualified(hostOf(agent.host), agent.id))}

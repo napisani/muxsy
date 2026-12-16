@@ -109,6 +109,32 @@ func TestAnAgentIsSpawnedTakesMessagesAndAnswers(t *testing.T) {
 	})
 }
 
+func TestLongStdinMessageArrivesInOneTurn(t *testing.T) {
+	t.Parallel()
+	each(t, func(t *testing.T, s *sandbox.Sandbox, fake agents.Agent) {
+		id, first := spawn(t, s, fake, "ready")
+		if got := wait(t, s, first); got != "reached" {
+			t.Fatalf("initial turn: %q", got)
+		}
+		// The fake echoes the first line and the directive at the very end.
+		// Both must be in one reply, even beyond the size of an argv string.
+		message := "start\n" + strings.Repeat("Review this change → then report.\n", 5000) + "[shell printf end]"
+		cmd := s.Command("muxsy", "agent", "send", id, "-")
+		cmd.Stdin = strings.NewReader(message)
+		output, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		send, _, _ := strings.Cut(string(output), " ")
+		if got := wait(t, s, send); got != "reached" {
+			t.Fatalf("long message: %q", got)
+		}
+		if got := muxsy(t, s, "agent", "read", "--last-reply", id); got != "ok: start (shell: end)" {
+			t.Fatalf("expected both ends in one turn, got %.100q", got)
+		}
+	})
+}
+
 func TestAWaitOnAFinishedSendDoesNotSeeTheNextTurnsQuestion(t *testing.T) {
 	t.Parallel()
 	each(t, func(t *testing.T, s *sandbox.Sandbox, fake agents.Agent) {

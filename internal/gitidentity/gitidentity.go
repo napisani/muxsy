@@ -66,6 +66,11 @@ func interpret(facts Facts, id string) (Identity, bool, error) {
 	if !ok {
 		return Identity{}, false, nil
 	}
+	return FromState(raw)
+}
+
+// FromState interprets the selected checkout independently of a session's first pane.
+func FromState(raw vcs.State) (Identity, bool, error) {
 	repository := RepositoryPath(raw.RemoteURL)
 	project := RepositoryName(repository)
 	if project == "" || repository == "" || raw.Line == "" {

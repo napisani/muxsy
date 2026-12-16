@@ -1,10 +1,39 @@
 // An automation in words, as the picker's automations screen says it
 // (present.Trigger, present.Does, and the screen's state, next and last
 // columns).
-import type { Automation, AutomationRun } from "../../api/contracts.ts";
-import { ago } from "../../model/present.ts";
+import { LOCAL_HOST, type Automation, type AutomationRun } from "../../api/contracts.ts";
+import { ago, compareText } from "../../model/present.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function hostName(host: string, self?: string): string {
+  return host === LOCAL_HOST ? self ?? host : host;
+}
+
+export function hostGroups(jobs: Automation[], self?: string) {
+  const groups = Map.groupBy(jobs, (job) => hostName(job.host, self));
+  return [...groups].map(([host, rows]) => ({
+    host,
+    current: host === LOCAL_HOST || host === self,
+    rows: rows.toSorted((a, b) => compareText(a.name, b.name)),
+  })).sort((a, b) => Number(b.current) - Number(a.current) || compareText(a.host, b.host));
+}
+
+export function durationMs(run: AutomationRun, now: number): number {
+  const elapsed = (run.ended ? Date.parse(run.ended) : now) - Date.parse(run.started);
+  return Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0;
+}
+
+export function durationLabel(ms: number): string {
+  if (ms < 1000) {
+    return ms === 0 ? "0s" : `${ms}ms`;
+  }
+  if (ms < 60_000) {
+    return `${Math.round(ms / 10) / 100}s`;
+  }
+  const seconds = Math.round(ms / 1000);
+  return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+}
 
 // trigger is when an automation runs.
 export function trigger(automation: Automation): string {
@@ -110,7 +139,7 @@ export function lastText(run: AutomationRun | undefined, now: number): string {
 
 // runSummary is one run in a line: how it came out, when and why.
 export function runSummary(run: AutomationRun, now: number): string {
-  return [lastText(run, now), run.trigger, run.reason].filter(Boolean).join(" · ");
+  return [lastText(run, now), run.trigger, durationLabel(durationMs(run, now)), run.reason].filter(Boolean).join(" · ");
 }
 
 // creatorText is where an automation came from.
@@ -151,7 +180,7 @@ export function targetFields(automation: Automation): [string, string][] {
 
 // matches keeps the automations whose address, trigger or deed holds query,
 // as the picker's filter does.
-export function matches(automation: Automation, query: string): boolean {
+export function matches(automation: Automation, query: string, self?: string): boolean {
   const lower = query.trim().toLowerCase();
-  return !lower || [automation.address, trigger(automation), does(automation)].join(" ").toLowerCase().includes(lower);
+  return !lower || [hostName(automation.host, self), automation.address, trigger(automation), does(automation)].join(" ").toLowerCase().includes(lower);
 }

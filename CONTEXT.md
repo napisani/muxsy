@@ -318,6 +318,16 @@ twice. An indeterminate Send, or one a stopped daemon left submitting, holds
 later Sends to the same Agent until it has begun and ended a turn since.
 _Avoid_: delivery, message (for the record)
 
+**Comparison**:
+The two sides of a review in one checkout. A worktree comparison holds
+the checked-out version fixed and compares it to the live files. A pinned
+comparison holds both versions fixed. The comparison key identifies those
+sides across opens. A handle lets a client read one open comparison on
+the owning Host until it expires. A diff shows what changed between the sides.
+**Published PR** holds the fork point and pushed head fixed. **PR + local**
+uses the local revision's fork point with the published base and a live
+checkout that contains the pushed head.
+
 **Annotation**:
 A note in the web client's draft for an Agent, anchored to selected reply
 text or lines on one side of a diff. The note and its excerpt go with the

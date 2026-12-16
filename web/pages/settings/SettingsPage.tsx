@@ -1,10 +1,23 @@
 import { useState } from "react";
 import { ErrorCode, LIFECYCLE_TIMEOUT_MS, LOCAL_HOST, Method, RpcError, restoreReportSchema, type SessionList } from "../../api/contracts.ts";
-import { useDaemonStore } from "../../hooks/useDaemon.ts";
+import { useDaemon, useDaemonStore } from "../../hooks/useDaemon.ts";
 import { hostCapabilities } from "../../model/capabilities.ts";
-import styles from "./SessionsPage.module.css";
+import styles from "./SettingsPage.module.css";
 
-export function RestoreWorkspace({ list }: { list: SessionList }) {
+export function SettingsPage() {
+  const { list } = useDaemon();
+  return (
+    <div className={styles.page}>
+      <h1>Settings</h1>
+      <section className={styles.restore} aria-labelledby="restore-heading">
+        <h2 id="restore-heading">Restore workspace</h2>
+        {list ? <RestoreWorkspace list={list} /> : <p role="status">Reading hosts…</p>}
+      </section>
+    </div>
+  );
+}
+
+function RestoreWorkspace({ list }: { list: SessionList }) {
   const store = useDaemonStore();
   const hosts = [LOCAL_HOST, ...list.host_states.map((peer) => peer.name)].filter((name) => hostCapabilities(list, name)?.restore_snapshots !== false);
   const [selected, select] = useState(LOCAL_HOST);
@@ -12,7 +25,7 @@ export function RestoreWorkspace({ list }: { list: SessionList }) {
   const [message, setMessage] = useState("");
   const host = hosts.includes(selected) ? selected : hosts[0];
   if (!host) {
-    return null;
+    return <p>No host supports restoring sessions.</p>;
   }
 
   async function restore() {
@@ -36,13 +49,17 @@ export function RestoreWorkspace({ list }: { list: SessionList }) {
   }
 
   return (
-    <details className={styles.restore}>
-      <summary>Restore workspace</summary>
-      <label>Host <select value={host} disabled={busy} onChange={(event) => select(event.target.value)}>
-        {hosts.map((name) => <option key={name}>{name}</option>)}
-      </select></label>
-      <button type="button" disabled={busy} onClick={() => void restore()}>Restore missing sessions</button>
+    <>
+      <p>Restore missing sessions from the host’s saved layout. Sessions already running are left alone.</p>
+      <div className={styles.controls}>
+        <label>Host
+          <select value={host} disabled={busy} onChange={(event) => { select(event.target.value); setMessage(""); }}>
+            {hosts.map((name) => <option key={name}>{name}</option>)}
+          </select>
+        </label>
+        <button type="button" disabled={busy} onClick={() => void restore()}>Restore missing sessions</button>
+      </div>
       {message ? <p role="status">{message}</p> : null}
-    </details>
+    </>
   );
 }

@@ -25,13 +25,12 @@ const windowPrefix = OwnPrefix + "to_"
 type Windows struct {
 	backend mux.Backend
 	self    host.Name
-	// attach is the program a window onto peer runs, attaching as viewer id.
-	attach func(peer host.Name, id string) ([]string, error)
+	attach  func(peer host.Name, destination, id string) ([]string, error)
 
 	mu sync.Mutex
 }
 
-func NewWindows(backend mux.Backend, self host.Name, attach func(peer host.Name, id string) ([]string, error)) *Windows {
+func NewWindows(backend mux.Backend, self host.Name, attach func(peer host.Name, destination, id string) ([]string, error)) *Windows {
 	return &Windows{backend: backend, self: self, attach: attach}
 }
 
@@ -47,7 +46,7 @@ func clientKey(client mux.ClientID) string {
 
 // Open returns client's window onto peer and the viewer id its attach
 // registers there, making the window when there is none.
-func (w *Windows) Open(ctx context.Context, peer host.Name, client mux.ClientID) (mux.SessionID, string, error) {
+func (w *Windows) Open(ctx context.Context, peer host.Name, destination string, client mux.ClientID) (mux.SessionID, string, error) {
 	sessions, err := mux.SessionsOf(w.backend)
 	if err != nil {
 		return "", "", err
@@ -69,18 +68,22 @@ func (w *Windows) Open(ctx context.Context, peer host.Name, client mux.ClientID)
 		if session.Name != name {
 			continue
 		}
-		if !hasDeadPane(session) {
+		savedRoute, err := windows.HostWindowDestination(ctx, session.ID)
+		if err != nil {
+			return "", "", err
+		}
+		if !hasDeadPane(session) && savedRoute == destination {
 			return session.ID, id, nil
 		}
 		if err := sessions.KillSession(ctx, session.ID); err != nil {
 			return "", "", err
 		}
 	}
-	command, err := w.attach(peer, id)
+	command, err := w.attach(peer, destination, id)
 	if err != nil {
 		return "", "", err
 	}
-	window, err := windows.OpenHostWindow(ctx, name, command)
+	window, err := windows.OpenHostWindow(ctx, name, destination, command)
 	if err != nil {
 		return "", "", fmt.Errorf("open a window onto %s: %w", peer, err)
 	}
@@ -132,7 +135,8 @@ func (w *Windows) Prune(ctx context.Context, linked func(host.Name) bool) error 
 // that host, then switches the caller there. That host's daemon moves its
 // own client, so the window shows the Session before the caller does.
 func (s *Server) switchRemote(ctx context.Context, params api.SessionSwitchParams) error {
-	connection, err := s.peers.Peer(host.Name(params.Host))
+	peer := host.Name(params.Host)
+	connection, err := s.peers.Peer(peer)
 	if err != nil {
 		return err
 	}
@@ -151,8 +155,7 @@ func (s *Server) switchRemote(ctx context.Context, params api.SessionSwitchParam
 	if params.Window != "" {
 		required = api.Protocol{Major: 3, Minor: 4}
 	}
-	peer, err := s.peer(host.Name(params.Host), api.MethodClientSwitch, required)
-	if err != nil {
+	if err := takes(peer, connection, api.MethodClientSwitch, required); err != nil {
 		return err
 	}
 	switcher, err := mux.SwitcherOf(s.deps.Backend)
@@ -163,7 +166,7 @@ func (s *Server) switchRemote(ctx context.Context, params api.SessionSwitchParam
 	if err != nil {
 		return err
 	}
-	window, id, err := s.deps.Windows.Open(ctx, host.Name(params.Host), client)
+	window, id, err := s.deps.Windows.Open(ctx, peer, connection.Destination, client)
 	if err != nil {
 		return err
 	}
@@ -175,7 +178,7 @@ func (s *Server) switchRemote(ctx context.Context, params api.SessionSwitchParam
 	}
 	switchParams := api.ClientSwitchParams{ID: id, Session: address, Name: params.Name, Window: params.Window}
 	for {
-		err = peer.Call(ctx, api.MethodClientSwitch, switchParams, nil)
+		err = connection.Client.Call(ctx, api.MethodClientSwitch, switchParams, nil)
 		var rpcErr *api.Error
 		if !errors.As(err, &rpcErr) || rpcErr.Code != api.CodeNotAttached {
 			break

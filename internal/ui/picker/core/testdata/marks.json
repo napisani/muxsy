@@ -1,5 +1,15 @@
 {
- "comment": "Read by internal/ui/picker/core's inbox test and web/model/marks.test.ts: which mark each inbox key makes, told from the marks the agent carries. 2999 stands for a snooze that has not ended.",
+ "comment": "Read by internal/ui/picker/core's inbox test, web/model/marks.test.ts and web/pages/inbox/inbox.test.ts: which mark each inbox key makes, told from the marks the agent carries. 2999 stands for a snooze that has not ended.",
+ "bulk": [
+  {"status": "unread", "seen": true, "settle": true},
+  {"status": "needs_you", "reason": "failed", "seen": true, "settle": true},
+  {"status": "idle", "seen": false, "settle": true},
+  {"status": "needs_you", "reason": "asking", "seen": false, "settle": false},
+  {"status": "needs_you", "seen": false, "settle": false},
+  {"status": "working", "seen": false, "settle": false},
+  {"status": "snoozed", "reason": "failed", "seen": false, "settle": false},
+  {"status": "settled", "reason": "finished", "seen": false, "settle": false}
+ ],
  "cases": [
   {"name": "seen", "key": "seen", "attention": {"status": "unread", "returned_at": "2026-11-29T09:00:00Z"}, "want": "seen"},
   {"name": "seen again is seen", "key": "seen", "attention": {"status": "idle", "returned_at": "2026-11-29T09:00:00Z", "seen_at": "2026-11-29T09:00:00Z"}, "want": "seen"},

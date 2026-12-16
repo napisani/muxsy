@@ -29,14 +29,13 @@ type CategoryChoice struct {
 // commands or filter text, and the dialog open over it.
 type screens struct {
 	shown Screen
-	// commands is normal mode over the sessions, which the picker opens
-	// without; filtering is insert mode over the automations, which their
-	// screen opens without. The inbox has no filter.
-	commands  bool
-	filtering bool
-	help      bool
-	pending   *PendingRemoval
-	choice    *CategoryChoice
+	// Only the Sessions list opens in insert mode.
+	commands       bool
+	filtering      bool
+	filteringInbox bool
+	help           bool
+	pending        *PendingRemoval
+	choice         *CategoryChoice
 	// gone is a pending Session removal dropped because the Session went,
 	// until taken.
 	gone *api.Session
@@ -65,6 +64,9 @@ func (c *Core) Mode() Mode {
 	}
 	switch c.at.shown {
 	case ScreenInbox:
+		if c.at.filteringInbox {
+			return ModeInboxFilter
+		}
 		return ModeInbox
 	case ScreenAutomations:
 		if c.at.filtering {
@@ -102,6 +104,7 @@ func (c *Core) TypeFilter(typing bool) {
 	case ScreenAutomations:
 		c.at.filtering = typing
 	case ScreenInbox:
+		c.at.filteringInbox = typing
 	}
 }
 
@@ -112,6 +115,8 @@ func (c *Core) TypingFilter() bool {
 		return !c.at.commands
 	case ScreenAutomations:
 		return c.at.filtering
+	case ScreenInbox:
+		return c.at.filteringInbox
 	}
 	return false
 }

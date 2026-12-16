@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { z } from "zod";
 import type { Agent, Session } from "../../api/contracts.ts";
-import { Method, sessionChangesSchema, type SessionChanges } from "../../api/contracts.ts";
+import { Method, comparisonSchema, sessionChangesSchema, type Comparison, type SessionChanges } from "../../api/contracts.ts";
 import { href, routeOf } from "../../app/route.ts";
 import { LastReply } from "../../components/AgentPanel/LastReply.tsx";
 import { Reply } from "../../components/AgentPanel/Reply.tsx";
@@ -11,6 +11,7 @@ import { useAnnotationTools } from "../../components/Annotations/annotationTools
 import { useAnnotationDrafts, type Draft } from "../../components/Annotations/draftContext.ts";
 import { useLastReply } from "../../components/AgentPanel/useLastReply.ts";
 import { useDaemon, useDaemonStore } from "../../hooks/useDaemon.ts";
+import { useMediaQuery } from "../../hooks/useWide.ts";
 import { hostCapabilities } from "../../model/capabilities.ts";
 import { AgentState, asking, displayName, hostOf, qualified, sessionKey } from "../../model/present.ts";
 import { describeFile, emptyFilters, isViewed, matchingFiles, type FileChange, type Filters, type Viewed } from "./changeModel.ts";
@@ -19,10 +20,10 @@ import { Delta, FileSelector } from "./FileSelector.tsx";
 import { FilePicker } from "./FilePicker.tsx";
 import { Patch, type EdgeJump } from "./Patch.tsx";
 import { anchorDiff } from "./diffAnchor.ts";
-import { hunkStops, sameComparison, type FileView } from "./diffRead.ts";
+import { hunkStops, sameComparison } from "./diffRead.ts";
 import type { Checkout } from "./diffAnchor.ts";
 
-const fullWidth = "(min-width: 75rem)";
+const fullWidth = "(min-width: 75rem) and (min-height: 32rem)";
 const viewedEntries = z.array(z.tuple([z.string(), z.string()]));
 
 function readViewed(key: string): Viewed {
@@ -43,36 +44,44 @@ function saveViewed(key: string, viewed: Viewed) {
 
 type Load = { kind: "pending" } | { kind: "ready"; data: SessionChanges; refreshing?: boolean } | { kind: "failed"; problem: string };
 
-function subscribeWide(listener: () => void) {
-  const media = matchMedia(fullWidth);
-  media.addEventListener("change", listener);
-  return () => media.removeEventListener("change", listener);
-}
+type ChangesSource = { session: Session; pane: string };
+type ChangesQuery = ChangesSource & (
+  | { revision: number; comparison: Comparison; handle?: never }
+  | { handle: string; revision?: number; comparison?: never }
+) & { contains?: string; enabled?: boolean; path?: string; fullContext?: boolean };
 
-type ChangesSource = { session: Session; pane: string; revision: number };
-type ChangesQuery = ChangesSource & { contains?: string; enabled?: boolean; path?: string; fullContext?: boolean };
-
-function useChanges({ session, pane, contains = "", revision, enabled = true, path, fullContext = false }: ChangesQuery): Load {
+function useChanges({ session, pane, contains = "", handle, comparison, revision = 0, enabled = true, path, fullContext = false }: ChangesQuery): Load {
   const store = useDaemonStore();
   const { connection } = useDaemon();
   const online = connection.state === "live";
   const host = session.host;
   const id = session.short_id ?? session.id;
-  const key = JSON.stringify([host, id, pane, contains, path, fullContext]);
+  const key = JSON.stringify([host, id, pane, handle, comparison, contains, path, fullContext]);
   const [read, setRead] = useState<{ key: string; revision: number; load: Load }>();
+  // A reconnect must not silently replace an open review after a daemon restart.
+  const opened = !handle && read?.key === key && read.revision === revision && read.load.kind === "ready";
   useEffect(() => {
-    if (!online || !enabled) {
+    if (!online || !enabled || opened) {
       return;
     }
     let active = true;
     const timer = window.setTimeout(() => {
-      void store.call(Method.changes, { host, session: id, pane, contains: contains || undefined, path, full_context: fullContext || undefined }, sessionChangesSchema, 20_000).then(
-        (data) => { if (active) { setRead({ key, revision, load: { kind: "ready", data } }); } },
+      const selection = handle ? { handle } : { comparison };
+      void store.call(Method.changes, { host, session: id, pane, ...selection, contains: contains || undefined, path, full_context: fullContext || undefined }, sessionChangesSchema, 20_000).then(
+        (data) => {
+          if (active) {
+            const matches = handle ? data.review.handle === handle : data.review.comparison === comparison;
+            const load: Load = !matches
+              ? { kind: "failed", problem: "The comparison changed. Refresh to open a new review." }
+              : { kind: "ready", data };
+            setRead({ key, revision, load });
+          }
+        },
         (error: Error) => { if (active) { setRead({ key, revision, load: { kind: "failed", problem: error.message } }); } },
       );
     }, contains ? 250 : 0);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [online, enabled, host, id, pane, contains, path, fullContext, key, revision, store]);
+  }, [online, enabled, opened, host, id, pane, handle, comparison, contains, path, fullContext, key, revision, store]);
   if (read?.key !== key) {
     return { kind: "pending" };
   }
@@ -90,26 +99,23 @@ function ReplyAside({ agent, name }: { agent: string; name: string }) {
   </aside>;
 }
 
-type ReviewProps = { session: Session; pane: string; agent?: string; base: SessionChanges; revision: number; sourceHref: string };
+type ReviewProps = ChangesSource & { agent?: string; base: SessionChanges; sourceHref: string; heading: ReactNode; refresh: ReactNode };
 
 type ReaderProps = ChangesSource & {
-  file: FileChange; files: readonly FileChange[]; wrap: boolean; split: boolean; viewed: Viewed; positions: Map<string, number>;
+  handle: string;
+  file: FileChange; files: readonly FileChange[]; unviewed?: FileChange; wrap: boolean; split: boolean; viewed: Viewed; positions: Map<string, number>;
   onViewed: (file: FileChange) => void; onPick: (path: string) => void; checkout: Omit<Checkout, "path">;
   onHunkBoundary: (path: string, direction: 1 | -1) => void; edge?: EdgeJump; embedded?: boolean; collapsed?: boolean;
   onCollapse?: () => void; active?: boolean;
 };
 
-function fileViewForJump(mode: FileView, file: FileChange, jump: NonNullable<ReturnType<typeof useAnnotationTools>>["jump"], root: string): FileView {
-  if (jump?.kind !== "diff" || jump.root !== root || jump.path !== file.path || file.deferred) {
-    return mode;
+function needsContext(file: FileChange, jump: NonNullable<ReturnType<typeof useAnnotationTools>>["jump"], reviewKey: string): boolean {
+  if (jump?.kind !== "diff" || jump.reviewKey !== reviewKey || jump.path !== file.path || file.deferred) {
+    return false;
   }
-  if (mode === "HEAD" || mode === "worktree") {
-    return jump.side;
-  }
-  const inPreview = file.hunks.some(({ lines }, hunk) => anchorDiff({ href: jump.href, root: jump.root, path: file.path }, lines,
+  return !file.hunks.some(({ lines }, hunk) => anchorDiff(jump, lines,
     { hunk, side: jump.side, number: jump.start }, { hunk, side: jump.side, number: jump.end },
   )?.excerpt === jump.excerpt);
-  return inPreview ? mode : "context";
 }
 
 function contextNotice(requested: boolean, aligned: FileChange | undefined, complete: FileChange | undefined, context: Load): string | undefined {
@@ -123,83 +129,70 @@ function contextNotice(requested: boolean, aligned: FileChange | undefined, comp
   }
 }
 
-function useFileContent({ file, session, pane, revision, checkout, onPick, active = true, collapsed = false }: ReaderProps) {
-  const [mode, setMode] = useState<FileView>("diff");
+function useFileContent({ file, session, pane, handle, checkout, active = true, collapsed = false }: ReaderProps) {
+  const [request, setRequest] = useState(0);
   const tools = useAnnotationTools();
-  const source = { session, pane, revision, path: file.path };
+  const source = { session, pane, handle, path: file.path };
   const preview = useChanges({ ...source, enabled: file.deferred === true && active && !collapsed });
   const loaded = file.deferred && preview.kind === "ready" ? preview.data.files.find((entry) => entry.path === file.path) : undefined;
   const canonical = useMemo(() => loaded ? describeFile(loaded) : file, [file, loaded]);
-  const requestedMode = fileViewForJump(mode, canonical, tools?.jump, checkout.root);
-  const readFull = requestedMode !== "diff" && active && !collapsed && !canonical.deferred;
-  const context = useChanges({ ...source, enabled: readFull, fullContext: true });
+  const readFull = active && !collapsed && !canonical.deferred && (request > 0 || needsContext(canonical, tools?.jump, checkout.reviewKey));
+  const context = useChanges({ ...source, enabled: readFull, fullContext: true, revision: request });
   const completeFile = context.kind === "ready" && context.data.full_context && context.data.root === checkout.root
     ? context.data.files.find((entry) => entry.path === file.path)
     : undefined;
   const complete = useMemo(() => completeFile ? describeFile(completeFile) : undefined, [completeFile]);
   const aligned = useMemo(() => complete && sameComparison(canonical, complete) ? complete : undefined, [canonical, complete]);
-  const expandedPatch = readFull ? aligned : undefined;
   return {
-    canonical, patch: expandedPatch ?? canonical, fileView: expandedPatch ? requestedMode : "diff" as const,
-    requestedMode, setMode: (choice: FileView) => {
-      if (tools?.jump?.kind === "diff") {
-        onPick(file.path);
-      }
-      setMode(choice);
-    },
-    preview, problem: contextNotice(readFull, aligned, complete, context),
+    canonical, patch: aligned ?? canonical, preview,
+    loadContext: () => setRequest((count) => count + 1),
+    loading: readFull && (context.kind === "pending" || (context.kind === "ready" && Boolean(context.refreshing))),
+    problem: contextNotice(readFull, aligned, complete, context),
   };
 }
 
-const fileViews = z.enum(["HEAD", "worktree", "diff", "context"]);
-
-function FileHead({ canonical, requestedMode, setMode, problem, viewed, onViewed, onCollapse, collapsed }: ReturnType<typeof useFileContent> &
-  Pick<ReaderProps, "viewed" | "onViewed" | "onCollapse" | "collapsed">) {
+function ViewedButton({ canonical, viewed, onViewed }: Pick<ReaderProps, "viewed" | "onViewed"> & { canonical: FileChange }) {
   const checked = isViewed(canonical, viewed);
-  const before = canonical.status !== "added" && canonical.status !== "untracked";
-  const after = canonical.status !== "deleted";
+  return <button type="button" title="Remember this version as reviewed in this browser" disabled={canonical.deferred || Boolean(canonical.problem)} aria-pressed={checked} onClick={() => onViewed(canonical)}>{checked ? "Viewed" : "Mark viewed"}</button>;
+}
+
+function FileHead({ canonical, problem, onCollapse, collapsed, children }: ReturnType<typeof useFileContent> & { children: ReactNode } &
+  Pick<ReaderProps, "onCollapse" | "collapsed">) {
   return <header className={styles.fileHead}>
     {onCollapse ? <button type="button" aria-expanded={!collapsed} onClick={onCollapse}>{collapsed ? "Expand" : "Collapse"} {canonical.path.split("/").at(-1)}</button> : null}
     <h2 className={styles.path}>{canonical.previous_path ? <span className={styles.previousPath}>{canonical.previous_path} → </span> : null}{canonical.path}</h2>
-    {!canonical.deferred && !canonical.problem && !canonical.patch.includes("Binary files ") ? <label className={styles.fileView}><span>File view</span>
-      <select value={requestedMode} onChange={(event) => {
-        const choice = fileViews.safeParse(event.target.value);
-        if (choice.success) {
-          setMode(choice.data);
-        }
-      }}>
-        <option value="diff">Diff</option>
-        <option value="context">Diff with more context</option>
-        {after ? <option value="worktree">Full worktree file</option> : null}
-        {before ? <option value="HEAD">Full HEAD file</option> : null}
-      </select>
-    </label> : null}
     {canonical.deferred ? null : <Delta adds={canonical.adds} deletes={canonical.deletes} />}
-    <button type="button" disabled={canonical.deferred || Boolean(canonical.problem)} aria-pressed={checked} onClick={() => onViewed(canonical)}>{checked ? "Viewed" : "Mark viewed"}</button>
+    {children}
     {problem ? <p className={styles.note} role="status">{problem}</p> : null}
   </header>;
 }
 
 function nextUnviewed(files: readonly FileChange[], current: number, viewed: Viewed): FileChange | undefined {
-  return [...files.slice(current + 1), ...files.slice(0, Math.max(0, current))].find((entry) => !isViewed(entry, viewed));
+  for (let step = 1; step < files.length; step++) {
+    const file = files[(current + step) % files.length];
+    if (file && !isViewed(file, viewed)) {
+      return file;
+    }
+  }
+  return undefined;
 }
 
-function FileNavigation({ files, path, onPick, viewed }: Pick<ReaderProps, "files" | "onPick" | "viewed"> & { path: string }) {
-  const position = files.findIndex((file) => file.path === path);
+function FileNavigation({ files, canonical, onPick, viewed, onViewed, unviewed }: Pick<ReaderProps, "files" | "onPick" | "viewed" | "onViewed" | "unviewed"> & { canonical: FileChange }) {
+  const position = files.findIndex((file) => file.path === canonical.path);
   const previous = files[position - 1];
   const next = files[position + 1];
-  const unviewed = nextUnviewed(files, position, viewed);
   return <footer className={styles.navigation}>
-    <button type="button" disabled={!previous} onClick={() => { if (previous) { onPick(previous.path); } }}>Previous file</button>
+    <button type="button" aria-label="Previous file" disabled={!previous} onClick={() => { if (previous) { onPick(previous.path); } }}>Previous</button>
     <span role="status">{position + 1} of {files.length}</span>
-    <button type="button" disabled={!unviewed} onClick={() => { if (unviewed) { onPick(unviewed.path); } }}>Next unviewed</button>
-    <button type="button" disabled={!next} onClick={() => { if (next) { onPick(next.path); } }}>Next file</button>
+    <ViewedButton canonical={canonical} viewed={viewed} onViewed={onViewed} />
+    <button type="button" className={styles.nextUnviewed} disabled={!unviewed} onClick={() => { if (unviewed) { onPick(unviewed.path); } }}>Next unviewed</button>
+    <button type="button" aria-label="Next file" disabled={!next} onClick={() => { if (next) { onPick(next.path); } }}>Next</button>
   </footer>;
 }
 
-function FileBody({ props, data }: { props: ReaderProps; data: ReturnType<typeof useFileContent> }) {
+function FileBody({ props, data, showTools, annotating }: { props: ReaderProps; data: ReturnType<typeof useFileContent>; showTools: boolean; annotating: boolean }) {
   const { file, files, wrap, split, positions, onPick, checkout, edge, embedded = false, onHunkBoundary, active = true } = props;
-  const { canonical, patch, fileView, preview } = data;
+  const { canonical, patch, loadContext, loading, preview } = data;
   if (!active) {
     return <p className={styles.streamPlaceholder}>Diff loads when you scroll here.</p>;
   }
@@ -212,9 +205,9 @@ function FileBody({ props, data }: { props: ReaderProps; data: ReturnType<typeof
     }
     return <p className={styles.note} role="status">{status}</p>;
   }
-  return <Patch key={canonical.fingerprint} file={patch} canonical={canonical}
-    fileView={fileView} split={split} wrap={wrap} embedded={embedded} positions={positions} edge={edge}
-    checkout={{ ...checkout, path: file.path }} onMoveFile={(direction) => {
+  return <Patch showTools={showTools} annotating={annotating} key={canonical.fingerprint} file={patch} canonical={canonical}
+    loadContext={loadContext} loading={loading} split={split} wrap={wrap} embedded={embedded} positions={positions} edge={edge}
+    checkout={{ ...checkout, path: file.path, previousPath: canonical.previous_path }} onMoveFile={(direction) => {
       const next = files[files.findIndex((entry) => entry.path === file.path) + direction];
       if (next) {
         onPick(next.path);
@@ -223,12 +216,22 @@ function FileBody({ props, data }: { props: ReaderProps; data: ReturnType<typeof
 }
 
 function Reader(props: ReaderProps) {
-  const { file, files, viewed, onViewed, onPick, embedded, collapsed, onCollapse } = props;
+  const { files, viewed, onViewed, onPick, embedded, collapsed, onCollapse } = props;
   const data = useFileContent(props);
+  const [showTools, setShowTools] = useState(Boolean(props.edge));
+  const [selecting, setSelecting] = useState(false);
+  const touch = useMediaQuery("(pointer: coarse), (width < 50rem)");
+  const tools = useAnnotationTools();
+  const canRead = !collapsed && data.patch.hunks.length > 0;
   return <div className={embedded ? styles.streamReader : styles.reader}>
-    <FileHead {...data} viewed={viewed} onViewed={onViewed} onCollapse={onCollapse} collapsed={collapsed} />
-    {collapsed ? null : <FileBody props={props} data={data} />}
-    {embedded ? null : <FileNavigation files={files} onPick={onPick} viewed={viewed} path={file.path} />}
+    <FileHead {...data} onCollapse={onCollapse} collapsed={collapsed}>
+      {canRead ? <button type="button" aria-label="Find in file and navigate hunks" aria-expanded={showTools} onClick={() => setShowTools(!showTools)}>Find</button> : null}
+      {canRead && touch && tools ? <button type="button" disabled={!tools.enabled} aria-pressed={selecting}
+        onClick={() => setSelecting(!selecting)}>Annotate</button> : null}
+      {embedded ? <ViewedButton canonical={data.canonical} viewed={viewed} onViewed={onViewed} /> : null}
+    </FileHead>
+    {collapsed ? null : <FileBody props={props} data={data} showTools={showTools} annotating={!touch || selecting} />}
+    {embedded ? null : <FileNavigation files={files} unviewed={props.unviewed} onPick={onPick} viewed={viewed} onViewed={onViewed} canonical={data.canonical} />}
   </div>;
 }
 
@@ -262,9 +265,9 @@ function StreamFile({ selected, ...props }: ReaderProps & { selected: boolean })
   </article>;
 }
 
-function useReviewFiles({ session, pane, base, revision }: Pick<ReviewProps, "session" | "pane" | "base" | "revision">, filters: Filters, viewed: Viewed, notes: ReadonlyMap<string, number>, requested: string | undefined) {
+function useReviewFiles({ session, pane, base }: Pick<ReviewProps, "session" | "pane" | "base">, filters: Filters, viewed: Viewed, notes: ReadonlyMap<string, number>, requested: string | undefined) {
   const contains = filters.contains.trim();
-  const search = useChanges({ session, pane, contains, revision, enabled: contains !== "" });
+  const search = useChanges({ session, pane, contains, handle: base.review.handle, enabled: contains !== "" });
   const total = useMemo(() => base.files.map(describeFile).toSorted((left, right) => left.path.localeCompare(right.path)), [base.files]);
   const matching = search.kind === "ready" ? search.data.files : undefined;
   const found = useMemo(() => {
@@ -279,7 +282,7 @@ function useReviewFiles({ session, pane, base, revision }: Pick<ReviewProps, "se
   const emptyNote = noFileNote(contains, search, total.length);
   const searchProblem = search.kind === "failed" ? search.problem : undefined;
   const unsearched = search.kind === "ready" ? search.data.unsearched : 0;
-  return { contains, search, total, files, current, skipped, emptyNote, searchProblem, unsearched };
+  return { total, files, current, skipped, emptyNote, searchProblem, unsearched, versions: base.review };
 }
 
 function useReviewNavigation({ files, currentPath, continuous, jump, select, onPick }: {
@@ -339,7 +342,9 @@ function useReviewNavigation({ files, currentPath, continuous, jump, select, onP
 function useReviewState({ agent, base, tools, viewedKey }: {
   agent?: string; base: ReviewProps["base"]; tools: ReturnType<typeof useAnnotationTools>; viewedKey: string;
 }) {
-  const jump = tools?.jump?.kind === "diff" ? tools.jump : undefined;
+  const target = tools?.jump?.kind === "diff" ? tools.jump : undefined;
+  const jump = target?.reviewKey === base.review.key ? target : undefined;
+  const otherComparison = target !== jump;
   const [savedFilters, setFilters] = useState<Filters>(emptyFilters);
   const filters = jump ? emptyFilters : savedFilters;
   const [requested, setRequested] = useState<string>();
@@ -357,7 +362,7 @@ function useReviewState({ agent, base, tools, viewedKey }: {
   const { drafts } = useAnnotationDrafts();
   const notes = new Map<string, number>();
   for (const { anchor } of (agent ? drafts.get(agent)?.annotations ?? [] : [])) {
-    if (anchor.kind === "diff" && anchor.root === base.root) {
+    if (anchor.kind === "diff" && anchor.reviewKey === base.review.key) {
       notes.set(anchor.path, (notes.get(anchor.path) ?? 0) + 1);
     }
   }
@@ -373,23 +378,25 @@ function useReviewState({ agent, base, tools, viewedKey }: {
   }
 
   return { filters, setFilters, requested, setRequested, viewed, setViewed, filesOpen, setFilesOpen, wrap, setWrap, split, setSplit,
-    setShowSession, showSession, allFiles, setAllFiles, contrast, setContrast, picker, setPicker, filesButton, positions, notes, jump, handlePick };
+    setShowSession, showSession, allFiles, setAllFiles, contrast, setContrast, picker, setPicker, filesButton, positions, notes, jump, otherComparison, handlePick };
 }
 
-function Review({ session, pane, agent, base, revision, sourceHref }: ReviewProps) {
-  const wide = useSyncExternalStore(subscribeWide, () => matchMedia(fullWidth).matches);
+function Review({ session, pane, agent, base, sourceHref, heading, refresh }: ReviewProps) {
+  const wide = useMediaQuery(fullWidth);
+  const compact = useMediaQuery("(width < 50rem), (height < 32rem)");
   const tools = useAnnotationTools();
-  const viewedKey = `muxsy:changes:viewed:${session.host}:${base.root}`;
+  const viewedKey = `muxsy:changes:viewed:${session.host}:${base.review.key}`;
   const { filters, setFilters, requested, setRequested, viewed, setViewed, filesOpen, setFilesOpen, wrap, setWrap, split, setSplit,
-    setShowSession, showSession, allFiles, setAllFiles, contrast, setContrast, picker, setPicker, filesButton, positions, notes, jump, handlePick } =
+    setShowSession, showSession, allFiles, setAllFiles, contrast, setContrast, picker, setPicker, filesButton, positions, notes, jump, otherComparison, handlePick } =
     useReviewState({ agent, base, tools, viewedKey });
-  const review = useReviewFiles({ session, pane, base, revision }, filters, viewed, notes, jump?.path ?? requested);
+  const review = useReviewFiles({ session, pane, base }, filters, viewed, notes, jump?.path ?? requested);
   const { total, files, current, emptyNote, searchProblem, unsearched } = review;
-  const missing = jump && (jump.path !== current?.path || jump.root !== base.root);
+  const missing = otherComparison || (jump && jump.path !== current?.path);
   const alongside = wide && showSession ? agent : undefined;
   const continuous = wide && allFiles && !alongside;
   const currentIndex = files.findIndex((file) => file === current);
   const currentPath = current?.path;
+  const unviewed = nextUnviewed(files, currentIndex, viewed);
   const { closed, setClosed, edge, stream, pick, moveHunk, toggleFile } = useReviewNavigation({
     files, currentPath, continuous, jump, select: setRequested, onPick: handlePick,
   });
@@ -416,9 +423,10 @@ function Review({ session, pane, agent, base, revision, sourceHref }: ReviewProp
 
   function readerProps(file: FileChange): ReaderProps {
     return {
-      session, pane, revision, file, files, wrap, split: wide && split && !alongside, viewed, positions,
+      session, pane, handle: base.review.handle, file, files, unviewed, wrap, split: wide && split && !alongside, viewed, positions,
       onViewed: toggleViewed, onPick: pick, onHunkBoundary: moveHunk, edge: edge?.path === file.path ? edge : undefined,
-      checkout: { root: base.root, href: sourceHref },
+      checkout: { root: base.root, reviewKey: base.review.key, href: sourceHref,
+        range: { before: base.review.before, after: base.review.after, pull: base.review.pull } },
     };
   }
   return <div className={styles.review} data-files={filesOpen} data-alongside={Boolean(alongside)} data-contrast={contrast}
@@ -428,17 +436,16 @@ function Review({ session, pane, agent, base, revision, sourceHref }: ReviewProp
         setPicker(true);
       }
     }}>
-    <ReviewToolbar review={review} missing={Boolean(missing)} filesButton={filesButton} filesOpen={filesOpen}
-      onFiles={toggleFiles}
+    <ReviewToolbar next={compact && unviewed ? () => pick(unviewed.path) : undefined} heading={heading} refresh={refresh} review={review} missing={Boolean(missing)} filesButton={filesButton} filesOpen={filesOpen}
+      onFiles={toggleFiles} contrast={contrast} onContrast={() => setContrast(!contrast)}
       showAlongside={wide && Boolean(agent)} alongside={Boolean(alongside)} onAlongside={() => { setShowSession(!showSession); setFilesOpen(false); }}
       canSplit={wide && !alongside} split={split} onSplit={() => setSplit(!split)} wrap={wrap} onWrap={() => setWrap(!wrap)}>
-      <button type="button" aria-pressed={contrast} onClick={() => setContrast(!contrast)}>High contrast</button>
-      <ReviewMode wide={wide && !alongside} continuous={continuous} files={files} currentIndex={currentIndex} viewed={viewed}
+      <ReviewMode wide={wide && !alongside} continuous={continuous} files={files} unviewed={unviewed}
         onPicker={() => setPicker(true)} onContinuous={() => { setAllFiles(!allFiles); setFilesOpen(false); }} onCollapse={setClosed} onPick={pick} />
     </ReviewToolbar>
     <div className={styles.workspace}>
       {alongside ? <ReplyAside agent={alongside} name={displayName(session.name)} /> : null}
-      <FileSelector files={files} total={total} active={current?.path} filters={filters} viewed={viewed} notes={notes} onFilter={(next) => { tools?.clearJump(); setFilters(next); }} onPick={pick} searchProblem={searchProblem} unsearched={unsearched} />
+      <FileSelector compact={compact} files={files} total={total} active={current?.path} filters={filters} viewed={viewed} notes={notes} onFilter={(next) => { tools?.clearJump(); setFilters(next); }} onPick={pick} searchProblem={searchProblem} unsearched={unsearched} />
       <ReviewBody current={current} files={files} continuous={continuous} stream={stream} emptyNote={emptyNote} readerProps={readerProps} closed={closed} jump={jump} toggleFile={toggleFile} />
     </div>
     {picker ? <FilePicker files={files} pick={(path) => { pick(path); setPicker(false); }} close={() => setPicker(false)} /> : null}
@@ -450,7 +457,7 @@ function ReviewBody({ current, files, continuous, stream, emptyNote, readerProps
   emptyNote: string; readerProps: (file: FileChange) => ReaderProps; closed: ReadonlySet<string>; jump?: DiffAnchor; toggleFile: (path: string) => void;
 }) {
   if (!current) {
-    return <div className={styles.reader}><p className={styles.note}>{emptyNote}</p></div>;
+    return <div className={styles.reader}><p className={styles.note} role="status">{emptyNote}</p></div>;
   }
   if (!continuous) {
     return <Reader key={current.path} {...readerProps(current)} />;
@@ -461,13 +468,12 @@ function ReviewBody({ current, files, continuous, stream, emptyNote, readerProps
   </div>;
 }
 
-function ReviewMode({ wide, continuous, files, currentIndex, viewed, onPicker, onContinuous, onCollapse, onPick }: {
-  wide: boolean; continuous: boolean; files: readonly FileChange[]; currentIndex: number; viewed: Viewed;
+function ReviewMode({ wide, continuous, files, unviewed, onPicker, onContinuous, onCollapse, onPick }: {
+  wide: boolean; continuous: boolean; files: readonly FileChange[]; unviewed?: FileChange;
   onPicker: () => void; onContinuous: () => void; onCollapse: (paths: ReadonlySet<string>) => void; onPick: (path: string) => void;
 }) {
-  const unviewed = nextUnviewed(files, currentIndex, viewed);
   return <>
-    <button type="button" disabled={!files.length} onClick={onPicker} title="Find file (Ctrl/⌘+P)">Find file…</button>
+    <button type="button" className={styles.quickOpen} disabled={!files.length} onClick={onPicker} title="Find file (Ctrl/⌘+P)">Find file…</button>
     {wide ? <button type="button" aria-pressed={continuous} onClick={onContinuous}>Continuous review</button> : null}
     {continuous ? <>
       <button type="button" onClick={() => onCollapse(new Set(files.map((file) => file.path)))}>Collapse all</button>
@@ -478,31 +484,55 @@ function ReviewMode({ wide, continuous, files, currentIndex, viewed, onPicker, o
 }
 
 type ToolbarProps = {
+  next?: () => void;
+  heading: ReactNode; refresh: ReactNode; contrast: boolean; onContrast: () => void;
   review: ReturnType<typeof useReviewFiles>; missing: boolean;
   filesButton: RefObject<HTMLButtonElement | null>; filesOpen: boolean; onFiles: () => void;
   showAlongside: boolean; alongside: boolean; onAlongside: () => void;
   canSplit: boolean; split: boolean; onSplit: () => void; wrap: boolean; onWrap: () => void; children: React.ReactNode;
 };
 
-function ReviewToolbar({ review, missing, filesButton, filesOpen, onFiles, showAlongside, alongside, onAlongside, canSplit, split, onSplit, wrap, onWrap, children }: ToolbarProps) {
-  return <div className={styles.toolbar}>
-    <ReviewStatus {...review} />
-    {missing ? <span className={styles.problem} role="status">The original file is no longer in these changes. Its excerpt is in your draft.</span> : null}
+function ReviewToolbar({ next, heading, refresh, contrast, onContrast, review, missing, filesButton, filesOpen, onFiles, showAlongside, alongside, onAlongside, canSplit, split, onSplit, wrap, onWrap, children }: ToolbarProps) {
+  const id = useId();
+  return <header className={styles.toolbar}>
+    {heading}
     <button type="button" ref={filesButton} className={styles.filesButton} aria-controls="changes-files" aria-expanded={filesOpen} onClick={onFiles}>
       {filesOpen ? "Back to diff" : `Files (${review.files.length})`}
     </button>
     {showAlongside ? <button type="button" aria-pressed={alongside} onClick={onAlongside}>Session alongside</button> : null}
     {canSplit ? <button type="button" onClick={onSplit}>{split ? "Use unified" : "Use split"}</button> : null}
-    <button type="button" aria-pressed={wrap} onClick={onWrap}>Wrap</button>
     {children}
-  </div>;
+    <button type="button" popoverTarget={id} aria-label="More review options">More</button>
+    <div id={id} popover="auto" className={styles.options}>
+      <ReviewStatus {...review} />
+      <div className={styles.optionsRow}>
+        {refresh}
+        {next ? <button type="button" popoverTarget={id} popoverTargetAction="hide" onClick={next}>Next unviewed</button> : null}
+        <button type="button" aria-pressed={wrap} onClick={onWrap}>Wrap</button>
+        <button type="button" aria-pressed={contrast} onClick={onContrast}>High contrast</button>
+      </div>
+      <ReviewDetails review={review.versions} />
+    </div>
+    {missing ? <span className={styles.problem} role="status">This annotation belongs to another comparison or a missing file. Its excerpt is in your draft.</span> : null}
+  </header>;
 }
 
-function ReviewStatus({ total, skipped, contains, search, emptyNote }: { total: readonly FileChange[]; skipped: number; contains: string; search: Load; emptyNote: string }) {
+function ReviewDetails({ review }: { review: SessionChanges["review"] }) {
+  const { pull, before, after } = review;
+  if (!pull) {
+    return <p>Live files against HEAD at open ({before.slice(0, 8)}). Refresh to use the latest commit.</p>;
+  }
+  return <>
+    <p>{pull.repository}#{pull.number} · {pull.head_repository}:{pull.head_line} → {pull.base_line}</p>
+    <p>Merge base {before.slice(0, 8)} → {after ? `published head ${after.slice(0, 8)}` : "live worktree"}.</p>
+    <p>{after ? "Excludes local commits and edits." : `Includes published head ${pull.head.slice(0, 8)}, local commits and edits.`} Refresh to resolve the PR again.</p>
+  </>;
+}
+
+function ReviewStatus({ total, skipped }: { total: readonly FileChange[]; skipped: number }) {
   const partial = total.some((file) => file.deferred);
   return <>
     <span className={styles.totals}>{total.length} {total.length === 1 ? "file" : "files"} {partial ? null : <Delta adds={total.reduce((count, file) => count + file.adds, 0)} deletes={total.reduce((count, file) => count + file.deletes, 0)} />}</span>
-    {contains && search.kind !== "ready" ? <span className={search.kind === "failed" ? styles.problem : styles.note} role="status">{emptyNote}</span> : null}
     {skipped > 0 ? <span className={styles.note}>{skipped} diffs load on selection. Changed token and Hide viewed only check upfront previews.</span> : null}
   </>;
 }
@@ -514,7 +544,7 @@ function noFileNote(contains: string, search: Load, count: number): string {
   if (contains && search.kind === "failed") {
     return `Content search failed: ${search.problem}`;
   }
-  return count ? "No files match the filters." : "No changes against HEAD.";
+  return count ? "No files match the filters." : "No changes in this comparison.";
 }
 
 function RecoverDrafts({ entries }: { entries: readonly [string, Draft][] }) {
@@ -535,31 +565,56 @@ function RecoverDrafts({ entries }: { entries: readonly [string, Draft][] }) {
   });
 }
 
-function Changes({ session, pane, fromAgent, agent, canSend, recovery }: {
-  session: Session; pane: string; fromAgent?: string; agent?: Agent; canSend: boolean; recovery: readonly [string, Draft][];
+function comparisonHref(session: Session, pane: string, fromAgent: string | undefined, mode: Comparison) {
+  if (mode === "worktree") {
+    return href("changes", sessionKey(session), pane, fromAgent);
+  }
+  return `${href("changes", sessionKey(session), pane, fromAgent ?? "")}/${mode}`;
+}
+
+function ChangesHeading({ back, backToAgent, session, pane, fromAgent, mode, base }: ChangesSource & {
+  back: string; backToAgent: boolean; fromAgent?: string; mode: Comparison; base: Load;
+}) {
+  const pull = base.kind === "ready" ? base.data.review.pull : undefined;
+  const name = displayName(session.name);
+  return <>
+    <a className={styles.button} href={back} aria-label={backToAgent ? "Back to Inbox" : "Back to session"}>Back</a>
+    <div className={styles.title}>
+      <h1>Changes</h1>
+      <select aria-label="Comparison" value={mode} onChange={(event) => {
+        location.hash = comparisonHref(session, pane, fromAgent, comparisonSchema.parse(event.target.value));
+      }}>
+        <option value="worktree">Worktree</option>
+        <option value="published">Published PR</option>
+        <option value="pr-local">PR + local</option>
+      </select>
+      <span title={name}>{pull ? `#${pull.number} → ${pull.base_line} · ` : ""}{name}</span>
+    </div>
+  </>;
+}
+
+function Changes({ session, pane, fromAgent, agent, canSend, recovery, mode }: {
+  session: Session; pane: string; fromAgent?: string; agent?: Agent; canSend: boolean; recovery: readonly [string, Draft][]; mode: Comparison;
 }) {
   const [revision, setRevision] = useState(0);
-  const base = useChanges({ session, pane, revision });
+  const base = useChanges({ session, pane, revision, comparison: mode });
   const window = session.windows.find((item) => item.panes.some((candidate) => candidate.id === pane));
   const backToAgent = Boolean(fromAgent && agent);
   const back = backToAgent ? href("inbox", fromAgent) : href("sessions", sessionKey(session), window?.id);
-  const sourceHref = href("changes", sessionKey(session), pane, fromAgent);
+  const sourceHref = comparisonHref(session, pane, fromAgent, mode);
   const address = agent ? qualified(agent.host, agent.id) : undefined;
+  const heading = <ChangesHeading back={back} backToAgent={backToAgent} session={session} pane={pane} fromAgent={fromAgent} mode={mode} base={base} />;
+  const refresh = <button type="button" disabled={base.kind === "ready" && base.refreshing} onClick={() => setRevision(revision + 1)}>{base.kind === "ready" && base.refreshing ? "Refreshing…" : "Refresh"}</button>;
   const review = base.kind === "ready"
-    ? <Review key={base.data.root} session={session} pane={pane} agent={address} base={base.data} revision={revision} sourceHref={sourceHref} />
+    ? <Review heading={heading} refresh={refresh} key={base.data.review.key} session={session} pane={pane} agent={address} base={base.data} sourceHref={sourceHref} />
     : null;
   const body = <>
-    {review}
+    {review ?? <header className={styles.header}>{heading}{refresh}</header>}
     {base.kind === "failed" ? <p className={styles.problem} role="status">Could not read changes: {base.problem}</p> : null}
     {base.kind === "pending" ? <p className={styles.note} role="status">Reading changes…</p> : null}
   </>;
   return <div className={styles.page}>
-    <header className={styles.header}>
-      <div className={styles.title}><h1>Changes</h1><span>{displayName(session.name)} · Worktree vs HEAD</span></div>
-      <a className={styles.button} href={back}>Back to {backToAgent ? "Inbox" : "session"}</a>
-      <button type="button" disabled={base.kind === "ready" && base.refreshing} onClick={() => setRevision(revision + 1)}>{base.kind === "ready" && base.refreshing ? "Refreshing…" : "Refresh"}</button>
-      <RecoverDrafts entries={recovery} />
-    </header>
+    <RecoverDrafts entries={recovery} />
     {agent && address && canSend
       ? <AnnotationWorkspace key={address} address={address} composer={<ChangesComposer agent={agent} address={address} />}>{body}</AnnotationWorkspace>
       : body}
@@ -569,12 +624,12 @@ function Changes({ session, pane, fromAgent, agent, canSend, recovery }: {
 function ChangesComposer({ agent, address }: { agent: Agent; address: string }) {
   return <div className={styles.composer}>
     {asking(agent)
-      ? <p className={styles.waiting}>The agent is waiting. <a href={href("inbox", address)}>Open the agent</a> to answer before sending annotations.</p>
+      ? <p className={styles.waiting}><span>Answer before sending annotations.</span><a href={href("inbox", address)}>Answer agent</a></p>
       : <Reply address={address} kind={agent.kind} waiting={false} />}
   </div>;
 }
 
-export default function ChangesPage({ selected, pane, fromAgent }: { selected?: string; pane?: string; fromAgent?: string }) {
+export default function ChangesPage({ selected, pane, fromAgent, comparison }: { selected?: string; pane?: string; fromAgent?: string; comparison?: string }) {
   const { list } = useDaemon();
   const { drafts } = useAnnotationDrafts();
   const session = list?.all.find((item) => !item.hidden && sessionKey(item) === selected);
@@ -602,5 +657,9 @@ export default function ChangesPage({ selected, pane, fromAgent }: { selected?: 
       <RecoverDrafts entries={recovery} />
     </div>;
   }
-  return <Changes key={`${selected}:${pane}`} session={session} pane={pane} fromAgent={fromAgent} agent={agent} canSend={canSend} recovery={recovery} />;
+  const mode = comparisonSchema.safeParse(comparison ?? "worktree");
+  if (!mode.success) {
+    return <p role="status">Unknown comparison. <a href={href("changes", selected, pane, fromAgent)}>Open Worktree</a></p>;
+  }
+  return <Changes key={`${selected}:${pane}`} mode={mode.data} session={session} pane={pane} fromAgent={fromAgent} agent={agent} canSend={canSend} recovery={recovery} />;
 }

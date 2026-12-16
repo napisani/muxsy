@@ -29,9 +29,10 @@ func TestMobilePromptCompletionWorksInNewReplyAndFork(t *testing.T) {
 	page.ExpectRoute(sessionRoute(t, s, "skill-demo"))
 	lastReply(t, s, "skill-demo", "ok: /audit-code first")
 
+	tap(t, page.Role(playwright.AriaRoleButton, "Session actions"))
 	page.Click(playwright.AriaRoleButton, "Text")
 	reply := page.Playwright().GetByLabel("Message claude")
-	if err := reply.Fill("before /aud after"); err != nil {
+	if err := reply.Fill("before /CoD after"); err != nil {
 		t.Fatal(err)
 	}
 	// Move the caret back into the token without losing the following text.
@@ -50,7 +51,7 @@ func TestMobilePromptCompletionWorksInNewReplyAndFork(t *testing.T) {
 	page.Expect("session updated")
 	page.Press("Tab")
 	assertPrompt(t, reply, "before /audit-code after")
-	page.Fill("Message claude", "Check this with /aud")
+	page.Fill("Message claude", "Check this with /code")
 	page.ExpectVisible(option, "the skill at the end of the reply")
 	if err := option.Tap(); err != nil {
 		t.Fatal(err)
@@ -59,6 +60,7 @@ func TestMobilePromptCompletionWorksInNewReplyAndFork(t *testing.T) {
 	page.Press("Enter")
 	lastReply(t, s, "skill-demo", "ok: Check this with /audit-code")
 
+	tap(t, page.Role(playwright.AriaRoleButton, "Session actions"))
 	if err := page.Link("Fork…").Tap(); err != nil {
 		t.Fatal(err)
 	}

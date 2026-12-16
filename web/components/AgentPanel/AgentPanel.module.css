@@ -6,13 +6,24 @@
   container-type: inline-size;
 }
 
-.head {
+.head,
+.compactHead {
   display: grid;
   grid-template-columns: 1.5rem minmax(0, 1fr);
   align-items: start;
-  gap: 6px 11px;
-  padding: 10px 12px 8px var(--gutter);
+  gap: 4px 11px;
+  padding: 6px 12px 4px var(--gutter);
 }
+
+.compactHead {
+  grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+  gap: 0 6px;
+}
+
+.compactHead .title { display: contents; }
+.compactHead .title > * { grid-column: 2 / -1; overflow-wrap: anywhere; }
+.compactHead .title h2 { grid-column: 2; align-self: center; }
+.compactHead > [role="img"] { align-self: center; }
 
 .title {
   overflow-wrap: anywhere;
@@ -31,7 +42,6 @@
 }
 
 .inbox :is(.marks button, .fork) {
-  min-height: var(--touch);
   padding-inline: 7px;
   border-color: transparent;
 }
@@ -43,7 +53,7 @@
 .actions {
   grid-column: 1 / -1;
   display: grid;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -57,8 +67,8 @@
 .fork {
   display: inline-flex;
   align-items: center;
-  min-height: 32px;
-  padding: 0 10px;
+  min-height: var(--control-height);
+  padding: 0 8px;
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-md);
   color: var(--color-text-muted);
@@ -91,19 +101,47 @@
 .viewSwitch {
   display: inline-flex;
   gap: 3px;
-  padding: 3px;
+  padding: 1px;
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-md);
 }
 
 .viewSwitch button {
-  min-height: 34px;
-  padding: 0 12px;
+  min-width: var(--control-height);
+  min-height: var(--control-height);
+  padding: 0 8px;
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
   color: var(--color-text-muted);
   font-size: var(--text-md);
+}
+
+.viewSwitch button[aria-pressed="true"] {
+  background: var(--color-raised);
+  color: var(--color-text-strong);
+  font-weight: 600;
+}
+
+.menuView {
+  display: flex;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--color-rule-strong);
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.menuView > span {
+  color: var(--color-text-strong);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.menuView button[aria-pressed="true"] {
+  background: var(--color-ground);
+  color: var(--color-primary);
 }
 
 .compactSwitch {
@@ -113,15 +151,8 @@
 
 .compactSwitch button {
   min-width: var(--touch);
-  min-height: var(--touch);
   padding-inline: 8px;
   font-size: var(--text-xs);
-}
-
-.viewSwitch button[aria-pressed="true"] {
-  background: var(--color-raised);
-  color: var(--color-text-strong);
-  font-weight: 600;
 }
 
 .body {
@@ -200,7 +231,7 @@
   position: absolute;
   z-index: 2;
   min-width: 92px;
-  min-height: var(--touch);
+  min-height: var(--control-height);
   border: 1px solid var(--color-primary);
   border-radius: var(--radius-sm);
   background: var(--color-panel);
@@ -285,9 +316,9 @@
 
 .input {
   width: 100%;
-  min-height: var(--touch);
+  min-height: var(--field-height);
   max-height: 40dvh;
-  padding: 10px 12px;
+  padding: 4px 8px;
   resize: none;
   border: 1px solid var(--color-rule-strong);
   border-radius: var(--radius-md);
@@ -320,8 +351,8 @@
 .send {
   grid-column: 2;
   grid-row: 1;
-  min-height: var(--touch);
-  padding-inline: 10px;
+  min-height: var(--field-height);
+  padding-inline: 8px;
   border: 1px solid var(--color-primary);
   border-radius: var(--radius-md);
   background: var(--color-primary);
@@ -353,8 +384,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 34px;
-  padding: 0 10px;
+  min-height: var(--control-height);
+  padding: 0 8px;
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-md);
   background: none;
@@ -385,14 +416,12 @@
 
 @media (max-width: 767px) {
   /* The close button sits over the header, not the action rows. */
-  .title,
+  .head .title,
   .modes {
     margin-inline-end: var(--touch);
   }
+}
 
-  .fork,
-  .viewSwitch button,
-  .switcher button {
-    min-height: var(--touch);
-  }
+@media (any-pointer: coarse), (width < 48rem) {
+  .input { padding-block: 10px; }
 }

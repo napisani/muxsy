@@ -10,6 +10,7 @@ import { InboxPage } from "../pages/inbox/InboxPage.tsx";
 import { CreatePage } from "../pages/new/CreatePage.tsx";
 import { PairPage } from "../pages/pair/PairPage.tsx";
 import { SessionsPage } from "../pages/sessions/SessionsPage.tsx";
+import { SettingsPage } from "../pages/settings/SettingsPage.tsx";
 import { AppShell } from "./AppShell.tsx";
 import { useRoute, type Route } from "./route.ts";
 
@@ -22,11 +23,13 @@ function Page({ route, notices, onCheckout }: { route: Route; notices?: string[]
     case "sessions":
       return <SessionsPage selected={route.selected} window={route.window} checkoutNotices={notices} />;
     case "changes":
-      return <Suspense fallback={<p role="status">Loading Changes…</p>}><ChangesPage selected={route.selected} pane={route.window} fromAgent={route.fromAgent} /></Suspense>;
+      return <Suspense fallback={<p role="status">Loading Changes…</p>}><ChangesPage selected={route.selected} pane={route.window} fromAgent={route.fromAgent} comparison={route.comparison} /></Suspense>;
     case "automations":
       return <AutomationsPage selected={route.selected} />;
+    case "settings":
+      return <SettingsPage />;
     case "new":
-      return <CreatePage host={route.selected} onCheckout={onCheckout} />;
+      return <CreatePage host={route.selected} cancelHref={route.cancelHref} onCheckout={onCheckout} />;
     case "fork":
       return <ForkPage address={route.selected} />;
     default:

@@ -1,5 +1,5 @@
 {
- "comment": "Read by internal/ui/present's test and web/pages/inbox/inbox.test.ts: both clients order the inbox alike.",
+ "comment": "Read by internal/ui/present's test and web/pages/inbox/inbox.test.ts: both clients filter and order the inbox alike.",
  "list": {
   "all": [
    {
@@ -7,6 +7,7 @@
     "short_id": "s-web",
     "id": "$web",
     "name": "web",
+    "category": "retired",
     "last_attached": "",
     "metadata": {
      "pull_request": {
@@ -34,6 +35,7 @@
     "short_id": "s9",
     "id": "$db",
     "name": "db",
+    "category": "rEviews",
     "last_attached": "",
     "metadata": {
      "pull_request": {
@@ -57,7 +59,7 @@
     ]
    }
   ],
-  "categories": [],
+  "categories": ["Work", "Reviews"],
   "host_states": [],
   "agents": [
    {
@@ -150,13 +152,21 @@
    }
   ]
  },
- "want": [
-  "supermicro/a3",
-  "a2",
-  "a1",
-  "a7",
-  "a5",
-  "a4",
-  "a6"
+ "grouped": [
+  { "address": "a1", "category": "Work" },
+  { "address": "supermicro/a3", "category": "Reviews" },
+  { "address": "a2", "category": "No session" },
+  { "address": "a7", "category": "No session" },
+  { "address": "a5", "category": "No session" },
+  { "address": "a4", "category": "No session" },
+  { "address": "a6", "category": "No session" }
+ ],
+ "cases": [
+  { "query": "", "want": ["supermicro/a3", "a2", "a1", "a7", "a5", "a4", "a6"] },
+  { "query": " WB ", "want": ["a1"] },
+  { "query": "SM/a3", "want": ["supermicro/a3"] },
+  { "query": "A2", "want": ["a2"] },
+  { "query": "CAD", "want": ["supermicro/a3", "a2", "a1", "a7", "a5", "a4", "a6"] },
+  { "query": "bw", "want": [] }
  ]
 }

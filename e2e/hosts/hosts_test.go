@@ -151,7 +151,7 @@ func TestTheDoctorReportsWhatAnotherHostFindsOfItself(t *testing.T) {
 	for _, found := range theirs.Checks {
 		areas[found.Area] = true
 	}
-	if areas[api.AreaHost] || !areas[api.AreaDaemon] || !areas[api.AreaConfig] || !areas[api.AreaWorktree] {
+	if !areas[api.AreaHost] || !areas[api.AreaDaemon] || !areas[api.AreaConfig] || !areas[api.AreaWorktree] {
 		t.Fatalf("remote's checks: %+v", theirs.Checks)
 	}
 }
@@ -162,6 +162,16 @@ func TestSwitchingToAnotherHostsSessionShowsItInAWindowOntoTheHost(t *testing.T)
 	t.Parallel()
 	s, host := linked(t)
 	switchToRemote(t, s, host)
+}
+
+func TestTheRelayAndTerminalUseTheSameFallbackDestination(t *testing.T) {
+	t.Parallel()
+	s, remote := linkedAs(t, `{ ssh = { "127.0.0.2", "remote" } }`)
+	switchToRemote(t, s, remote)
+	report := s.Muxsy("doctor", "--json")
+	if !strings.Contains(report.Stdout, "connected via remote") || !strings.Contains(report.Stdout, "127.0.0.2") {
+		t.Fatalf("doctor did not report both destinations: %s", report.Stdout)
+	}
 }
 
 // The window reaches the host over mosh when its entry asks.

@@ -3,14 +3,14 @@ import type { AgentSkill } from "../../api/contracts.ts";
 import type { FieldIds } from "../Form/Field.tsx";
 import { submitOnEnter } from "../Form/submitOnEnter.ts";
 import styles from "./PromptInput.module.css";
-import { useSkills, type SkillTarget } from "./useSkills.ts";
+import { matchingSkills, useSkills, type SkillTarget } from "./useSkills.ts";
 
 function skillToken(text: string, caret: number | undefined) {
   if (caret === undefined) {
     return undefined;
   }
-  const prefix = /(?:^|\s)\/([a-zA-Z0-9_-]{0,64})$/.exec(text.slice(0, caret))?.[1];
-  if (prefix === undefined) {
+  const query = /(?:^|\s)\/([a-zA-Z0-9_-]{0,64})$/.exec(text.slice(0, caret))?.[1];
+  if (query === undefined) {
     return undefined;
   }
   const rest = /^[a-zA-Z0-9_-]*/.exec(text.slice(caret))?.[0] ?? "";
@@ -19,7 +19,7 @@ function skillToken(text: string, caret: number | undefined) {
   if (next && "/.:".includes(next)) {
     return undefined;
   }
-  return { prefix: prefix.toLowerCase(), start: caret - prefix.length - 1, end };
+  return { query, start: caret - query.length - 1, end };
 }
 
 /** Edits a prompt and inserts a skill's native command without submitting it. */
@@ -43,7 +43,7 @@ export function PromptInput({ id, describedBy, value, onChange, target, classNam
   const token = target && !hidden && !composing ? skillToken(value, caret) : undefined;
   const { listing, clearFailure } = useSkills(target, token !== undefined);
   const matches = token && listing?.state === "ready"
-    ? listing.skills.filter((skill) => skill.name.toLowerCase().startsWith(token.prefix)).slice(0, 5)
+    ? matchingSkills(listing.skills, token.query)
     : [];
   const active = Math.min(selected, matches.length - 1);
   const listId = `${id}-skills`;

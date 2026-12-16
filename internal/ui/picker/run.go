@@ -31,6 +31,7 @@ type Options struct {
 	View string
 	// Connect reaches the local daemon, starting one when none runs.
 	Connect func(context.Context) (*apiclient.Client, error)
+	Hello   func(context.Context) (api.Hello, error)
 	// Caller is the terminal the picker was opened over.
 	Caller api.Caller
 	GitHub core.PullRequestOpener
@@ -56,9 +57,19 @@ func Run(options Options) error {
 		return fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	list := feed.mirror.List()
-	c := core.New(core.Deps{Daemon: daemonAPI{client: client, caller: options.Caller}, GitHub: options.GitHub, Logger: options.Logger}, list, preferences)
+	deps := core.Deps{Daemon: daemonAPI{client: client, caller: options.Caller}, GitHub: options.GitHub, Logger: options.Logger}
+	if options.Hello != nil {
+		hello, err := options.Hello(ctx)
+		if err != nil {
+			options.Logger.Warn("picker.hello", "err", err)
+		} else {
+			deps.Self = hello.Host
+		}
+	}
+	c := core.New(deps, list, preferences)
 	model := New(c).withTheme(preferences[themePreference])
 	model.diffCommand = diffCommandOf(preferences)
+	model.comparisons = preferences[comparisonsPreference] == "true"
 	model.execDiff = options.ExecDiff
 	model.diffTarget = func(ctx context.Context, params api.SessionDiffParams) (api.SessionDiffContext, error) {
 		var result api.SessionDiffContext
@@ -67,6 +78,9 @@ func Run(options Options) error {
 			return result, err
 		}
 		defer func() { _ = conn.Close() }()
+		if params.Comparison != "" && conn.Daemon.Before(api.Protocol{Major: 3, Minor: 29}) {
+			return result, fmt.Errorf("upgrade the local daemon to protocol 3.29 for comparison handoff")
+		}
 		err = conn.Call(ctx, api.MethodSessionDiff, params, &result)
 		return result, err
 	}

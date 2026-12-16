@@ -1,0 +1,17 @@
+{
+  "self": "zeta",
+  "automations": [
+    { "host": "mbp", "name": "review", "address": "mbp/review" },
+    { "host": "local", "name": "check_b", "address": "local/check_b" },
+    { "host": "alpha", "name": "review", "address": "alpha/review" },
+    { "host": "zeta", "name": "review", "address": "zeta/review" },
+    { "host": "zeta", "name": "check-a", "address": "zeta/check-a" }
+  ],
+  "cases": [
+    { "query": "", "want": ["zeta/check-a", "local/check_b", "zeta/review", "alpha/review", "mbp/review"] },
+    { "query": "ZEta", "want": ["zeta/check-a", "local/check_b", "zeta/review"] },
+    { "query": "review", "want": ["zeta/review", "alpha/review", "mbp/review"] },
+    { "query": "ALPHA", "want": ["alpha/review"] },
+    { "query": "missing", "want": [] }
+  ]
+}

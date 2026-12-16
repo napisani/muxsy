@@ -2,7 +2,9 @@ package present
 
 import (
 	"cmp"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/napisani/muxsy/api"
@@ -22,6 +24,16 @@ type InboxRow struct {
 	Section api.AttentionStatus
 }
 
+// MatchesSearch filters by the agent's kind or address, or its session name.
+func (row InboxRow) MatchesSearch(query string) bool {
+	name := ""
+	if row.Session != nil {
+		name = row.Session.Name
+	}
+	address := Qualified(AgentHost(row.Agent), row.Agent.ID)
+	return SearchMatches(query, name, row.Agent.Kind, address)
+}
+
 // Inbox is the list's agents grouped by what they need from a person, the
 // groups in reading order. Within a group a pinned agent comes first and then
 // the one that returned most recently, so every client orders an inbox alike.
@@ -33,6 +45,45 @@ func Inbox(list api.SessionList) []InboxRow {
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return before(rows[i], rows[j]) })
 	return rows
+}
+
+// CategoryIndex resolves a session's category, falling back to the first
+// configured category when it is unset or unknown.
+func CategoryIndex(categories []string, name string) int {
+	return max(slices.IndexFunc(categories, func(category string) bool {
+		return strings.EqualFold(category, name)
+	}), 0)
+}
+
+func (row InboxRow) CategoryIndex(categories []string) int {
+	if row.Session == nil {
+		return max(len(categories), 1)
+	}
+	return CategoryIndex(categories, row.Session.Category)
+}
+
+func InboxCategoryName(categories []string, index int) string {
+	switch {
+	case index >= max(len(categories), 1):
+		return "No session"
+	case len(categories) == 0 || categories[index] == "":
+		return "Default"
+	default:
+		return categories[index]
+	}
+}
+
+// InboxByCategory keeps attention first and the original order within each
+// category. Its input is the sorted result of Inbox.
+func InboxByCategory(rows []InboxRow, categories []string) []InboxRow {
+	grouped := slices.Clone(rows)
+	slices.SortStableFunc(grouped, func(a, b InboxRow) int {
+		if a.Section != b.Section {
+			return cmp.Or(cmp.Compare(rank(a.Section), rank(b.Section)), cmp.Compare(a.Section, b.Section))
+		}
+		return cmp.Compare(a.CategoryIndex(categories), b.CategoryIndex(categories))
+	})
+	return grouped
 }
 
 // sectionOf is the group of agent. A peer older than the protocol that

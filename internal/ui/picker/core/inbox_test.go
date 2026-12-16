@@ -57,6 +57,42 @@ func TestAnInboxRowStandsForTheWindowThatHoldsItsAgent(t *testing.T) {
 	}
 }
 
+func TestBulkMarksOnlyCoverEligibleResultsAsShown(t *testing.T) {
+	var fixture struct {
+		Bulk []struct {
+			Status api.AttentionStatus
+			Reason api.AttentionReason
+			Seen   bool
+			Settle bool
+		}
+	}
+	data, err := os.ReadFile("testdata/marks.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	for _, sample := range fixture.Bulk {
+		for action, want := range map[core.Action]bool{core.InboxSeenAll: sample.Seen, core.InboxSettleAll: sample.Settle} {
+			fake := &coretest.Fake{}
+			c, row := inboxCore(fake, "beta", &api.Attention{Status: sample.Status, Reason: sample.Reason, ReturnedAt: returned})
+			task, err := c.MarkAgent(action, row)
+			if err != nil || (task != nil) != want {
+				t.Fatalf("%v %s: scheduled=%v err=%v", sample, action, task != nil, err)
+			}
+			if task == nil {
+				continue
+			}
+			c.Apply(task())
+			params := fake.Marks[0]
+			if params.Agent != core.InboxAddress(row) || !params.Through.Equal(returned) {
+				t.Fatalf("%s: %+v", action, params)
+			}
+		}
+	}
+}
+
 // The web page makes the same marks from the same fixture
 // (web/model/marks.test.ts), so the two clients cannot drift apart.
 func TestAMarkIsUndoneByTheSameKeyToldFromTheMarksAndSeenCoversOnlyWhatWasShown(t *testing.T) {

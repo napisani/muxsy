@@ -10,25 +10,43 @@ that show you another host's sessions.
 
 init.lua's `hosts` setting is one table shared by every machine, deployed by
 dotfiles-nix. It is keyed by host name, and each value is an ssh destination
-or a table with `ssh`, the `muxsy` command to run there, and `attach`:
+or a table with `ssh`, the `muxsy` command to run there, and `attach`.
+`ssh` may also be an ordered list of destinations for the same machine:
 
 ```lua
 hosts = {
   supermicro = { ssh = "nick@supermicro", attach = "mosh" },
-  mbp = "mbp.tail1234.ts.net",
+  mbp = { ssh = { "mbp.local", "mbp.tail1234.ts.net" } },
 }
 ```
 
 `host.Peers` checks it (lowercase names, no `local`, no duplicates, no ssh
 target starting with `-`) and drops the entry for this machine, by name or by
-its ssh target's host name. An entry that turns out to reach this daemon
+any of its SSH destinations' host names. An entry that turns out to reach this daemon
 under another name is dropped too, once its link finds out. `host.SelfName`
 is the machine's host name, lowercased and without its domain.
+
+## SSH setup before pairing
+
+`muxsy mesh status` and `muxsy mesh exchange-ssh` read the same local hosts
+setting without contacting a daemon. Status probes each destination with
+fresh, strict OpenSSH public-key authentication. Exchange can enroll a new
+host key for one explicitly named destination. OpenSSH collects the key in a
+disposable trust file without offering credentials. Muxsy requires a matching
+key from local known_hosts or an independently verified fingerprint, asks
+before appending, and checks the route with strict SSH before using it.
+Login-key authorization is separately approved in each direction. These
+steps do not reuse a daemon's SSH connection or token and do not pair muxsy
+daemons.
 
 ## Relay links
 
 `internal/relay` keeps one link per peer. A link runs, on its own and in
-parallel with the others:
+parallel with the others. With several destinations it tries each route
+through subscription before committing to it. The last successful destination
+goes first on a reconnect in the same daemon run. A live link isn't probed or
+moved to another route. A protocol incompatibility or disabled inbound
+federation is a host problem, not a route failure.
 
 1. **Ensure.** `ssh <target> muxsy daemon ensure --json`, over a shared ssh
    control connection, starts the peer's daemon if needed and returns its
@@ -36,15 +54,15 @@ parallel with the others:
    protocol marks the link incompatible; it retries every 5 minutes, until one
    side is upgraded.
 2. **Tunnel.** `ssh -N -L <private socket>:127.0.0.1:<port>` forwards a unix
-   socket in this daemon's private directory to the peer's port, and the link
-   waits until the peer answers hello through it. It uses a unix socket rather
+   socket reserved for this attempt to the peer's port, and the link checks
+   that hello through the tunnel names the daemon that answered Ensure. It uses a unix socket rather
    than a local TCP port, which another local user could take between choosing
    and binding it.
 3. **Dial, pairing when needed.** The link connects with its token. With no
    token, or one the peer refuses, `ssh <target> muxsy host pair <self>
    --json` mints a one-time code, which the link exchanges over the tunnel for
-   a token. The token is kept in this host's store, tied to the ssh target it
-   was paired through, so a name pointed at another machine pairs again.
+   a token. Pairings are stored separately per logical host and SSH
+   destination; switching routes never sends the other route's token.
 4. **Subscribe.** The link subscribes with `own`, so the peer sends
    only its own sessions and agents, never what it relays (one hop). It
    resumes by sequence number when it reconnects to the same daemon run.
@@ -135,7 +153,11 @@ sequenceDiagram
 - **Opening a window.** `daemon.Windows` (`windows.go`) opens a window when
   none is live. It runs `muxsy internal host-window <peer> -- <attach>`, where
   the attach is ssh, or mosh when the host entry asks and mosh is installed,
-  running `muxsy internal attach-client` there.
+  running `muxsy internal attach-client` there over the live relay's SSH
+  destination. The window keeps its destination in a tmux session option,
+  so it can be reused after a daemon restart. On the next switch, a window
+  on a different destination is replaced. A live terminal does not migrate
+  as soon as a relay changes route.
 - **Registering.** On the remote host, `attach-client` registers its tmux
   client's pid as viewer `<host>.<client>` and attaches to the session that
   viewer last showed, else `_muxsy_landing`.

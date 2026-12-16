@@ -63,6 +63,14 @@ func (s *Server) peerReport(ctx context.Context, peer host.Name) api.HostReport 
 	}
 	report := theirs.Hosts[0]
 	report.Host = string(peer)
+	if connection.Destination != "" {
+		route := api.Check{Area: api.AreaHost, Status: api.HealthOK, Summary: "connected via " + connection.Destination}
+		checks := []api.Check{route}
+		for _, failure := range connection.RouteFailures {
+			checks = append(checks, api.Check{Area: api.AreaHost, Status: api.HealthWarn, Summary: failure})
+		}
+		report.Checks = append(checks, report.Checks...)
+	}
 	return report
 }
 

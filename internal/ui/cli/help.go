@@ -77,6 +77,10 @@ func helpFlags(name string) *flag.FlagSet {
 		set.String("id", "", "required attach-client registration `ID` supplied by Muxsy")
 	case "worktree setup":
 		SetupFilesFlag(set)
+	case "mesh status":
+		MeshStatusFlag(set)
+	case "mesh exchange-ssh":
+		MeshExchangeFlags(set)
 	}
 	return set
 }
@@ -84,6 +88,31 @@ func helpFlags(name string) *flag.FlagSet {
 // SetupFilesFlag registers the option shared by setup's local runner and its help.
 func SetupFilesFlag(set *flag.FlagSet) *bool {
 	return set.Bool("files", false, "copy the repo's files into the worktree again before setup")
+}
+
+// MeshStatusFlag registers the option shared by the local runner and help.
+func MeshStatusFlag(set *flag.FlagSet) *bool {
+	return set.Bool("json", false, "print the SSH result for each destination as JSON")
+}
+
+type MeshExchangeOptions struct {
+	All         bool
+	PublicKey   string
+	PeerKey     string
+	Destination string
+	TrustFrom   string
+	Fingerprint string
+}
+
+func MeshExchangeFlags(set *flag.FlagSet) *MeshExchangeOptions {
+	opts := &MeshExchangeOptions{}
+	set.BoolVar(&opts.All, "all", false, "consider every configured peer; confirm each key and direction separately")
+	set.StringVar(&opts.PublicKey, "public-key", "", "path to this machine's public key `PATH` (default ~/.ssh/id_ed25519.pub)")
+	set.StringVar(&opts.PeerKey, "peer-key", "id_ed25519.pub", "peer's public-key `FILENAME` under ~/.ssh")
+	set.StringVar(&opts.Destination, "destination", "", "use this exact configured SSH `DESTINATION` for one peer")
+	set.StringVar(&opts.TrustFrom, "trust-from", "", "match the key for this `NAME` already in ~/.ssh/known_hosts (requires --destination)")
+	set.StringVar(&opts.Fingerprint, "host-key", "", "match this independently verified SHA-256 `FINGERPRINT` (requires --destination; excludes --trust-from)")
+	return opts
 }
 
 // RootHelp lists every command path, including integration helpers.

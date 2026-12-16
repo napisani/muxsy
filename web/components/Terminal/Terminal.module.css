@@ -28,8 +28,8 @@
 }
 
 .action {
-  min-height: 36px;
-  padding: 0 10px;
+  min-height: var(--control-height);
+  padding: 0 8px;
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
@@ -95,9 +95,5 @@
 @media (any-pointer: coarse) {
   .keys {
     display: flex;
-  }
-
-  .action {
-    min-height: var(--touch);
   }
 }

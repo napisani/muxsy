@@ -1,9 +1,10 @@
 // The sessions list's rules, as the picker's core keeps them: categories and
 // their default, the filter, and the three sort orders.
 import { LOCAL_HOST, type Session } from "../../api/contracts.ts";
-import { byRecency, compareText as compare } from "../../model/present.ts";
+import { byRecency, categoryIndex, compareText as compare } from "../../model/present.ts";
 
 import { SortOrder } from "../../model/preferences.ts";
+import { searchMatches } from "../../model/search.ts";
 
 const cycle: SortOrder[] = [SortOrder.recency, SortOrder.branch, SortOrder.prNumber];
 
@@ -30,21 +31,12 @@ export function categoriesOf(names: readonly string[]): string[] {
 // resolveCategory is the tab a session's category falls in: an unset or
 // unknown one is the first.
 export function resolveCategory(tabs: readonly string[], value: string | undefined): string {
-  const lower = (value ?? "").toLowerCase();
-  return tabs.find((tab) => tab.toLowerCase() === lower) ?? tabs[0] ?? "";
+  return tabs[categoryIndex(tabs, value)] ?? "";
 }
 
-// matches keeps a row whose name, remote host or pull request number holds
-// query, ignoring case.
 export function matches(session: Session, query: string): boolean {
-  const lower = query.trim().toLowerCase();
-  if (!lower) {
-    return true;
-  }
   const number = session.metadata.pull_request.number ?? 0;
-  return session.name.toLowerCase().includes(lower) ||
-    (session.host !== LOCAL_HOST && session.host.toLowerCase().includes(lower)) ||
-    (number > 0 && String(number).includes(lower));
+  return searchMatches(query, session.name, session.host !== LOCAL_HOST ? session.host : "", number > 0 ? String(number) : "");
 }
 
 function branchKey(session: Session): string {

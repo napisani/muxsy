@@ -89,6 +89,11 @@ type PreviewLoaded struct {
 // launch.
 type PreviewSaved struct{ Err error }
 
+type InboxGroupingSaved struct {
+	Grouped bool
+	Err     error
+}
+
 // ReplySent reports agent.reply: the send as far as it got while followed,
 // to the agent of Kind in Session. Err is a send that failed, Following a
 // send whose delivery could not be followed.
@@ -127,5 +132,6 @@ func (TagsSaved) event()           {}
 func (PROpened) event()            {}
 func (PreviewLoaded) event()       {}
 func (PreviewSaved) event()        {}
+func (InboxGroupingSaved) event()  {}
 func (ReplySent) event()           {}
 func (SnapshotChanged) event()     {}

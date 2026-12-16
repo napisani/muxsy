@@ -194,10 +194,24 @@ capabilities = profiles[muxsy_host] or {
 Each host that receives peer connections must set
 `capabilities.federation.accept = true`. Outbound federation uses
 `hosts` and does not require the local listener. In a host entry, `ssh`
-takes the login destination, `muxsy` overrides the remote binary path,
+takes one login destination or an ordered list of SSH destinations for the
+same machine. `muxsy` overrides the remote binary path,
 `attach` selects `"ssh"` (default) or `"mosh"` for a terminal handoff,
 and `listen` overrides the top-level address on that host. Peer and
 browser credentials are not interchangeable.
+
+```lua
+hosts = {
+  laptop = { ssh = { "dev@laptop.local", "dev@laptop.example.ts.net" } },
+}
+```
+
+Each destination can be an OpenSSH alias. Configure host keys and login
+credentials in OpenSSH as usual; a list does not change which networks
+this machine can reach. A link tries the configured order at first, remembers
+the last working destination in the running daemon, and doesn't move a healthy
+link. Terminal attach uses the selected destination. `muxsy doctor` shows it
+and reports failures from destinations tried before it.
 
 To enable the bundled browser UI on the local machine without opening it
 to the network:
@@ -243,7 +257,7 @@ in the UI still works during the current connection.
 | Client | Supported Lua fields |
 |---|---|
 | `web` | `sort`: `recency`, `branch`, or `pr-number`; `category`: tab name; `view` and `inbox_view`: `text` or `terminal`. |
-| `picker` | `sort`: `recency`, `branch`, or `pr-number`; `category`: tab name; `preview`: boolean; `preview_text`: `agent` or `terminal`; `theme`: `kanagawa-dragon` (default) or `catppuccin-mocha`; `diff_command`: an array with the executable and its arguments. |
+| `picker` | `sort`: `recency`, `branch`, or `pr-number`; `category`: tab name; `preview`: boolean; `preview_text`: `agent` or `terminal`; `theme`: `kanagawa-dragon` (default) or `catppuccin-mocha`; `diff_command`: an array with the executable and its arguments; `diff_comparisons`: true for viewers that honor both supplied endpoints. |
 
 Custom clients request their block with `ui.config`, passing
 `{"ui":"my-tui"}`. Go clients can call `client.UIConfig(ctx, "my-tui")`.
@@ -266,6 +280,20 @@ selected local pane's checkout as its working directory. The command gets
 identify the selected pane's live agent, it also provides
 `MUXSY_DIFF_AGENT_KIND` and `MUXSY_DIFF_CONVERSATION`; otherwise those
 values are empty. This setting is not a daemon, browser, or MCP launcher.
+
+Set `ui_config.picker.diff_comparisons = true` only if the command accepts
+the comparison contract. Capital `C` then opens a menu. Protocol 3.29
+resolves the selected range on the local daemon. `MUXSY_DIFF_COMPARISON`
+is `worktree`, `published`, or `pr-local`. `MUXSY_DIFF_BASE` is the resolved
+base object, not a branch name. For `published`, use that object and
+`MUXSY_DIFF_AFTER` as the two fixed endpoints, excluding all checkout-only
+files. For the other two modes, `MUXSY_DIFF_AFTER` is empty: compare the
+base to live files including non-ignored untracked files. Reject unsupported
+or incomplete inputs. The handoff is a one-time resolution; reopen after a
+branch switch, commit or push. Muxsy sets `GIT_NO_LAZY_FETCH=1` and
+`GIT_NO_REPLACE_OBJECTS=1` for comparison-aware viewers. Preserve these
+settings in Git subprocesses and report missing objects rather than
+fetching or substituting another version.
 
 Each block is a JSON object up to 64 KiB. Lua strings, finite numbers,
 booleans, named tables, and dense lists pass through. An empty table is

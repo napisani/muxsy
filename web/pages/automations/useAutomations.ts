@@ -18,7 +18,7 @@ export function useAutomations(): [Listed, () => void] {
     }
     let current = true;
     store.call(Method.automations, {}, automationListSchema).then(
-      (list) => current && setListed({ state: "ready", automations: list.automations.toSorted((a, b) => a.address.localeCompare(b.address)), warnings: list.warnings }),
+      (list) => current && setListed({ state: "ready", automations: list.automations, warnings: list.warnings }),
       (error: Error) => current && setListed({ state: "error", problem: error.message }),
     );
     return () => {

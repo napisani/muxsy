@@ -11,7 +11,7 @@ export function Sheet({ label, onClose, children }: { label: string; onClose: ()
   }, []);
   useEffect(() => {
     function escape(event: KeyboardEvent) {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !event.defaultPrevented && !panel.current?.querySelector(":popover-open")) {
         onClose();
       }
     }

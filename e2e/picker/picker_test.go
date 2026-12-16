@@ -85,7 +85,7 @@ func TestThePickerSwitchesTheClientToTheChosenSession(t *testing.T) {
 	for _, name := range []string{"alpha", "beta", "gamma"} {
 		term.Expect(name)
 	}
-	term.Type("gam")
+	term.Type("gma")
 	term.ExpectGone("beta")
 	term.Press("Enter")
 	closed(s, term)
@@ -102,6 +102,16 @@ func TestTUIOpensTheRequestedViewWithoutCreatingASession(t *testing.T) {
 			term.Press("Ctrl+b")
 			term.Type("f")
 			term.Expect(screen)
+			if view == "inbox" {
+				term.Expect("Nothing needs you")
+				term.Type("/zz")
+				term.Expect("No agents match")
+				term.Press("Escape")
+				term.Expect("NORMAL  / zz")
+				term.Type("P")
+				term.ExpectGone(screen)
+				term.Expect("beta")
+			}
 			if got := s.Tmux("list-sessions", "-F", "#{session_name}"); got != "alpha\nbeta\ngamma" {
 				t.Fatalf("opening %s changed sessions: %q", view, got)
 			}
@@ -274,6 +284,30 @@ func openForm(term *tui.Terminal) {
 	term.Type("c")
 	term.Expect("New session")
 	term.Expect("Prompt")
+}
+
+func TestCreateFromInbox(t *testing.T) {
+	t.Parallel()
+	s, term := world(t)
+	pick(term)
+	term.Press("Escape")
+	term.Type("I")
+	term.Expect("Nothing needs you")
+	term.Type("/ccc")
+	term.Expect("No agents match")
+	term.Press("Escape")
+	term.Type("c")
+	term.Expect("New session")
+	term.Press("Escape")
+	term.Expect("NORMAL  / ccc")
+	term.Type("c")
+	term.Expect("New session")
+	term.Press("Shift+Tab")
+	term.Type("delta")
+	term.Expect("delta")
+	term.Press("Enter")
+	closed(s, term)
+	waitShown(s, "delta")
 }
 
 func TestCreatingASessionInTheHomeDirectorySwitchesToIt(t *testing.T) {
@@ -719,6 +753,7 @@ func TestTheAutomationsScreenManagesAutomations(t *testing.T) {
 	term.Press("Escape")
 	term.Type("a")
 	term.Expect("AUTOMATIONS")
+	term.Expect("THIS HOST")
 	term.Expect("every 1h")
 	term.Expect("prompts alpha")
 	term.Type(" ")
@@ -729,12 +764,13 @@ func TestTheAutomationsScreenManagesAutomations(t *testing.T) {
 	term.Type(" ")
 	term.Expect("Resumed")
 	term.Type("r")
+	term.Expect("max ")
 	term.Type("t")
 	term.Expect("manual")
 	term.Type("t")
 	term.Expect("prompts alpha")
 	add("later")
-	term.Expect("/later")
+	term.Expect("later")
 	term.Type("x")
 	term.Expect("will not run again")
 	term.Type("x")
@@ -742,7 +778,12 @@ func TestTheAutomationsScreenManagesAutomations(t *testing.T) {
 	if list := s.Muxsy("automation", "list"); strings.Count(list.Stdout, "\n") != 1 {
 		t.Fatalf("after removing one of two:\n%s", list.Stdout)
 	}
+	term.Type("I")
+	term.Expect("muxsy · Inbox")
 	term.Type("a")
+	term.Expect("AUTOMATIONS")
+	term.Type("P")
+	term.ExpectGone("AUTOMATIONS")
 	term.Expect("alpha")
 }
 
@@ -845,6 +886,66 @@ func TestABlockedAgentIsAnsweredFromThePicker(t *testing.T) {
 	term.Expect(header)
 }
 
+func TestInboxBulkMarksOnlyMatchingResults(t *testing.T) {
+	t.Parallel()
+	s, term := world(t)
+	for name, prompt := range map[string]string{
+		"batch-ask": "approve [ask]", "batch-done": "ready", "batch-failed": "check [fail]", "outside": "later",
+	} {
+		if result := s.Muxsy("agent", "spawn", "--name", name, "claude", prompt); result.Code != 0 {
+			t.Fatalf("spawn %s: %s", name, result.Stderr)
+		}
+	}
+	pick(term)
+	term.Press("Escape")
+	term.Type("I")
+	term.Expect("UNREAD (2)")
+	term.Expect("NEEDS YOU (2)")
+	term.Type("/batch")
+	term.Press("Enter")
+	term.Expect("UNREAD (1)")
+	term.Type("E")
+	term.Expect("Marked seen: 2")
+	term.Expect("IDLE (2)")
+	term.Expect("NEEDS YOU (1)")
+	term.Type("D")
+	term.Expect("Settled: 2")
+	term.Expect("2 snoozed or settled folded away")
+	term.Expect("waiting for approval")
+	term.Type("/")
+	term.Press("Backspace", "Backspace", "Backspace", "Backspace", "Backspace", "Enter")
+	term.Expect("outside")
+	term.Expect("UNREAD (1)")
+}
+
+func TestTheInboxRemembersCategoryGrouping(t *testing.T) {
+	t.Parallel()
+	s, term := world(t)
+	s.Tmux("bind-key", "f", "display-popup", "-E", "muxsy tui inbox")
+	pick(term)
+	term.Expect("Nothing needs you")
+	term.Type("b")
+	s.Eventually(5*time.Second, func() (bool, string) {
+		settings, err := s.Client().UIGet(t.Context(), "picker")
+		return err == nil && settings["inbox_group_by_category"] == "on", "waiting for category grouping to be saved"
+	})
+	term.Type("q")
+	closed(s, term)
+
+	spawnWaiting(t, s, "needs-review", "pick a file [question]", api.AgentAwaitingInput)
+	if err := s.Client().SetSession(t.Context(), api.SessionSetParams{
+		Session: "needs-review", Setting: api.SettingCategory, Value: "PR",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	pick(term)
+	term.Expect("NEEDS YOU (1)")
+	term.Expect("   PR")
+	term.Expect("needs-review")
+	term.Type("b")
+	term.ExpectGone("   PR")
+}
+
 // Capital I shows the inbox: the agent that asks first, then the one that
 // finished. Enter leaves the inbox open, marking seen moves the finished
 // one to idle, and S switches to the selected agent's session.
@@ -890,8 +991,21 @@ func TestTheInboxListsWhatNeedsYouAndOpensIt(t *testing.T) {
 	term.Expect("UNREAD (1)")
 	term.Expect("waiting for approval")
 	term.Expect("finished")
+	term.Type("P")
+	term.ExpectGone("muxsy · Inbox")
+	term.Expect("NORMAL")
+	term.Type("I")
+	term.Expect("muxsy · Inbox")
 
 	term.Expect("S switch")
+	term.Type("/NDS")
+	term.ExpectGone("UNREAD (1)")
+	term.Expect("NEEDS YOU (1)")
+	term.Press("Enter")
+	term.Expect("NORMAL  / NDS")
+	term.Type("/")
+	term.Press("Backspace", "Backspace", "Backspace", "Escape")
+	term.Expect("UNREAD (1)")
 	term.Press("Enter")
 	// The selection starts on what needs you; j moves to the finished one.
 	term.Type("j")

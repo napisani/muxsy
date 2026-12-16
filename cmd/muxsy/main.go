@@ -119,6 +119,8 @@ func runWith(args []string, env environment) int {
 		return runCLI(env, "", args)
 	case "session", "host", "repo", "automation":
 		return runCLI(env, args[0], rest)
+	case "mesh":
+		return runMesh(env, rest)
 	case "worktree":
 		return runWorktree(env, rest)
 	case "agent":

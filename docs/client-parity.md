@@ -6,7 +6,7 @@ The test names below omit `Test`. **P** = [picker PTY tests](../e2e/picker/picke
 
 | Person's task | TUI path and evidence | Browser path and evidence |
 |---|---|---|
-| Find and open a session | Filter → Enter; P `ThePickerSwitchesTheClientToTheChosenSession` | Filter → session link; S `TheFilterNarrowsTheSessionsAndOneOpens` |
+| Find and open a session | Fuzzy filter → Enter; P `ThePickerSwitchesTheClientToTheChosenSession` | Filter → session link; S `TheFilterNarrowsTheSessionsAndOneOpens` |
 | Open a particular window | Expand session → Enter; P `AWindowRowSwitchesToThatWindow` | Expand session → window link; S `AWindowRowOpensThatWindow` |
 | Change category | `m` → category; P `ASessionMovesToAnotherCategoryAndItsTab` | Session → Category; S same test |
 | Remember sort and category | `s`, category tabs; P `TheSortOrderAndTabAreRememberedForTheNextLaunch` | Sort button, tabs; S same test |
@@ -14,7 +14,7 @@ The test names below omit `Test`. **P** = [picker PTY tests](../e2e/picker/picke
 | Refresh project/PR metadata | `M`; P `RefreshingAndOpeningTheSelectedPullRequest` | More → Refresh; S same test |
 | Open the PR | `o` opens the selected URL via gh; P `RefreshingAndOpeningTheSelectedPullRequest` | Open the pull request link; S same test checks the URL without contacting GitHub |
 | Remove a session | `x`, confirm; P `RemovingASessionKillsIt`, `ARemovalInitLuaRefusesShowsItsReason` | Remove…, confirm; S same two tests |
-| Restore missing sessions | `U` on a host, local if no row; P `PickerRestoresTheLostSession`, `RestoreFromThePickerReportsWhenNothingIsPinned` | Sessions → Restore workspace → host; S `BrowserRestoresTheLostSessionWithoutASessionRow`, `RestoreIsReachableWithoutASessionRow`. Both clients rebuild a session lost in a tmux restart; [restore E2Es](../e2e/restore/restore_test.go) check layout and program fidelity |
+| Restore missing sessions | `U` on a host, local if no row; P `PickerRestoresTheLostSession`, `RestoreFromThePickerReportsWhenNothingIsPinned` | Settings → Restore workspace → host; S `BrowserRestoresTheLostSessionWithoutASessionRow`, `RestoreIsReachableWithoutASessionRow`. Both clients rebuild a session lost in a tmux restart; [restore E2Es](../e2e/restore/restore_test.go) check layout and program fidelity |
 | Create an empty session | `c` or `tui create`, home + name; P `CreatingASessionInTheHomeDirectorySwitchesToIt`, `TUIOpensTheRequestedViewWithoutCreatingASession` | New → home + name; C `CreatingASessionInTheHomeDirectoryOpensIt` |
 | Open a repo | Create → repo; P `CreatingASessionInARepoRootNamesItAfterTheRepo` | New → Where; C same test |
 | Create a worktree | Create → New worktree; P `CreatingASessionInANewWorktreeMakesTheWorktree` | New → New worktree; C same test |
@@ -23,18 +23,25 @@ The test names below omit `Test`. **P** = [picker PTY tests](../e2e/picker/picke
 | Choose the host to create on | Create → host; [hosts E2E](../e2e/hosts/hosts_test.go) `ThePickerCreatesASessionOnAnotherHostAndSwitchesToIt` | New → Host; C `BrowserCreatesOnlyOnTheSelectedHost` verifies the remote session exists and no local session was created |
 | Start an agent with a prompt | Create → Prompt; P `APromptStartsTheDefaultAgentInTheNewSession` | New → Prompt; C same test. Both tests read Pi's actual launch arguments for the selected non-default model and effort |
 | Fork an agent | `F` → fork form; [picker skills E2E](../e2e/picker/skills_test.go) submits the fork, switches to the copy and checks its first reply without changing the original's last reply | Agent → Fork; C `ForkingAnAgentOpensTheCopy` |
-| Complete a skill name | `/` in New, Reply or Fork; [picker skills E2E](../e2e/picker/skills_test.go) | Prompt suggestions; [browser skills E2Es](../e2e/web/skills_test.go) |
+| Complete a skill name | `/` plus any part of the name in New, Reply or Fork; [picker skills E2E](../e2e/picker/skills_test.go) | Prompt suggestions; [browser skills E2Es](../e2e/web/skills_test.go) |
 | See running agent status | Session rows; P `ThePickerShowsItsSessionsAgentsAsTheyWork` | Session rows; A `ThePageShowsItsSessionsAgentsAsTheyWork` |
 | Inspect a pane or last reply | Preview, `t` for text; P `ThePreviewShowsTheTerminalOrTheAgentsReply` | Agent → Terminal / Text; A `TheTerminalAndTextViewsShowTheAgent` |
 | Send a reply | `r`, Enter; P `AReplyFromThePickerReachesTheAgent` and the [Inbox reply ending in a skill](../e2e/picker/skills_test.go) | Reply → Send; A `AReplyFromThePageReachesTheAgent` and the [mobile skill reply](../e2e/web/skills_test.go) |
 | Answer a question | Full-width, scrollable answer view from either list; P `AQuestionIsAnsweredFromThePicker`, `TheInboxAnswersAQuestionInAShortPopup` | Agent terminal; A `AQuestionIsAnsweredFromTheLiveTerminal` |
 | Answer an approval | Interactive answer; P `ABlockedAgentIsAnsweredFromThePicker` | Agent terminal; A `ABlockedAgentIsAnsweredFromTheLiveTerminal`. Human-only; never automate a decision |
 | Find the agent that needs attention | `I` → agent; capital `S` switches to its window; P `TheInboxListsWhatNeedsYouAndOpensIt` | Inbox → agent; A same test |
+| Create from Inbox | `c` opens the picker’s create form, `Esc` returns; P `CreateFromInbox` | **+** opens New session, Cancel returns; A `CreateFromInbox` |
+| Filter Inbox agents | `/` → fuzzy query; P `TheInboxListsWhatNeedsYouAndOpensIt`, `TUIOpensTheRequestedViewWithoutCreatingASession` | Filter agents; A `TheInboxListsWhatNeedsYouAndOpensIt` |
+| Group Inbox agents by category | Inbox `b`; P `TheInboxRemembersCategoryGrouping` | Inbox → Inbox view options → Group by category; A same test. Both keep attention first and remember their own choice |
+| Return from Inbox to Sessions | Inbox `P`; P `TUIOpensTheRequestedViewWithoutCreatingASession`, `TheInboxListsWhatNeedsYouAndOpensIt` | Sessions navigation link; A `TheInboxListsWhatNeedsYouAndOpensIt` |
+| Mark matching results seen or settled | Inbox `E` / `D`; P `InboxBulkMarksOnlyMatchingResults` | Inbox view options → Mark all seen / Settle all; A same test |
 | Mark a reply seen | Inbox `e`; P `TheInboxListsWhatNeedsYouAndOpensIt` | Inbox → Mark seen; A same test |
 | Pin or unpin | Inbox `p`; P `TheInboxListsWhatNeedsYouAndOpensIt` | Pin / Unpin; A `AnAgentIsPinnedSnoozedAndSettledFromThePage` |
 | Snooze or bring back | Inbox `z`, `H` for hidden rows; P same Inbox test | Snooze / End snooze; A same mark test |
 | Settle or reopen attention | Inbox `d`; P same Inbox test | Settle / Unsettle; A same mark test |
 | See an automation's source and launch settings | Automations → Source and definition; P `TheAutomationsShowSourcesAndLaunchSettings` | Automations → Source and Definition; A same test, on phone and desktop |
+| Leave Automations for Sessions or Inbox | `P` or `I`; P `TheAutomationsScreenManagesAutomations` | Sessions or Inbox link; A same test |
+| Compare recent automation durations and outcomes by host | Grouped list and duration bars above either view; `t` for individual runs; P `TheAutomationsScreenManagesAutomations` | Grouped list and interactive duration bars above either view; Runs for individual runs; A same test |
 | Inspect an automation definition | `a` → rule; P `TheAutomationsScreenManagesAutomations` | Automations → rule; A same test |
 | Pause or resume an automation | Space; P same automation test | Pause / Resume; A same test |
 | Run an automation now | `r`; P same automation test | Run now; A same test. Neither bypasses the owning daemon's admission checks |
@@ -47,4 +54,4 @@ The test names below omit `Test`. **P** = [picker PTY tests](../e2e/picker/picke
 - **Quick-jump tags:** a terminal navigation aid, not shared metadata. The browser uses searchable session links; it does not assign tags. Modal key help, leaving a popup, folding panes of the interface and scrolling have client-native controls, not shared daemon actions.
 - **Theme:** `ui_config.picker.theme` colors the TUI and its Markdown previews, not the pane's own terminal output or the browser. Both clients still offer the Terminal and Text views above.
 - **Live terminal:** a browser only streams its own host's panes; peer previews aren't remote terminal grants. Use a paired browser on the owning host for its live terminal.
-- **Changes and annotations:** the browser renders diffs and submits its own annotations. The terminal picker can hand the same live comparison to a configured local viewer with capital `C`; it does not render diffs itself or share browser drafts. [Browser Changes tests](../e2e/web/changes_test.go) and [picker PTY tests](../e2e/picker/changes_test.go) exercise the two paths.
+- **Changes and annotations:** the browser renders diffs and submits its own annotations. Both clients offer Worktree, Published PR and PR + local (`TestWebComparesPublishedAndLocalPRChanges`, `TestPickerComparesPublishedAndLocalPRChanges`). The terminal picker hands the selected comparison to a configured comparison-aware local viewer with capital `C`; it does not render diffs itself or share browser drafts. [Browser Changes tests](../e2e/web/changes_test.go) and [picker PTY tests](../e2e/picker/changes_test.go) exercise the two paths.

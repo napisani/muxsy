@@ -144,6 +144,19 @@ registry exists until a second system does.
 - **Adding one.** Write `internal/vcs/<name>`, with a `Kind`. Where muxsy picks
   the implementation, choose by what `Find` reports for the directory.
 
+Local review is a separate capability, `comparison.Source`, supplied by
+`git.LocalReviews` on the owning host. `comparison.OpenWorktree` binds a
+review to an immutable base and a live checkout. `OpenPinned` binds two
+opaque versions supplied by the owning host; it is not a client revision
+selector. Only the right side of a `vcs.Range` can be live. The comparison
+package owns stable identity, search and full-context policy. The backend
+resolves versions, enforces path and content limits, and computes patches.
+For pinned reads Git requires local commit or tree IDs, ignores replacement
+objects, and reads attributes from the target tree. Search inspects blob
+modes and sizes before reading bounded batches of after-side text, without
+using checkout files, changing branches or fetching missing objects.
+Neither `vcs.VCS` nor the agent interfaces require review support.
+
 ### Store
 
 `internal/store` declares one small repository interface per aggregate
@@ -212,9 +225,20 @@ tmux snapshot.
 
 `github.PullRequestFinder` finds a branch's or number's pull request, with its
 checks, review and stack position, for enrichment. `worktrees.Forge` looks up
-what checking out a pull request needs. `github/ghcli` implements both through
-the `gh` CLI. GitHub is the only forge, and other forges would implement the
-same two interfaces.
+what checking out a pull request needs. `comparison.Forge` resolves fresh
+repository, branch and version identities, independently of enrichment.
+`github/ghcli` implements these capabilities through `gh`. Review uses
+the selected pane's `vcs.State`, interpreted by `gitidentity.FromState`.
+A tracked PR ref names one number. Otherwise the base repository and
+owner-qualified head branch must yield one open PR with a matching head
+repository. The same answer supplies both pushed revisions.
+
+`comparison.OpenPullRequest` requires optional `comparison.Ancestry`.
+It asks for a unique common ancestor against the published or local tip.
+For a local target it first verifies that the published head is an ancestor
+and rechecks the local branch, upstream and tip on reads. Git uses local
+history without lazy fetching or replacement objects. The forge never
+chooses the comparison endpoints.
 
 ### Reaching other hosts
 

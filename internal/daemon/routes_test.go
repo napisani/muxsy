@@ -214,6 +214,15 @@ func call[P any](s *Server, method string, params P) (any, error) {
 	return routes[method].call(s, context.Background(), raw)
 }
 
+func TestSettleThroughIsNotForwardedAsAnUnconditionalSettle(t *testing.T) {
+	here, _, _, sent := linked(api.Protocol{Major: 3, Minor: 25})
+	params := api.MarkParams{Agent: "supermicro/a1", Action: api.MarkSettle, Through: time.Now()}
+	var rpcErr *api.Error
+	if _, err := call(here, api.MethodMark, params); !errors.As(err, &rpcErr) || rpcErr.Code != api.CodeUnsupported || len(*sent) != 0 {
+		t.Fatalf("settle through: sent=%v err=%v", *sent, err)
+	}
+}
+
 func TestEveryRoutedCallIsRefusedByAPeerTooOldForIt(t *testing.T) {
 	here, _, made, sent := linked(api.Protocol{Major: 3, Minor: 0})
 	for method, params := range map[string]any{

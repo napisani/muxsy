@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { z } from "zod";
-import { Method, automationRunResultSchema, automationRunsSchema, type Automation, type AutomationRun } from "../../../api/contracts.ts";
-import { close, routeOf } from "../../../app/route.ts";
+import { LOCAL_HOST, Method, automationRunResultSchema, automationRunsSchema, type Automation, type AutomationRun } from "../../../api/contracts.ts";
+import { close, href, routeOf } from "../../../app/route.ts";
 import { useDaemon, useDaemonStore } from "../../../hooks/useDaemon.ts";
-import { creatorText, does, nextText, runSummary, sourceLabel, stateLabel, targetFields, trigger } from "../automations.ts";
+import { creatorText, does, hostName, nextText, runSummary, sourceLabel, stateLabel, targetFields, trigger } from "../automations.ts";
 import styles from "./AutomationDetail.module.css";
+
+const DurationChart = lazy(() => import("./DurationChart.tsx"));
 
 type Outcome = { state: "idle" } | { state: "busy" } | { state: "done"; message: string } | { state: "failed"; message: string };
 type Runs = { state: "loading" } | { state: "ready"; runs: AutomationRun[] } | { state: "error"; problem: string };
@@ -15,10 +17,17 @@ function definitionOf(automation: Automation, now: number): [string, string][] {
   const next = nextText(automation, now);
   let state = automation.pause ? `paused (${automation.pause})` : "running on its trigger";
   if (automation.failures) {
-    state += ` · ${automation.failures} failures in a row`;
+    state += ` · ${automation.failures} ${automation.failures === 1 ? "failure" : "failures"} in a row`;
+  }
+  let edit = "";
+  if (automation.source === "config") {
+    edit = `Edit init.lua on ${automation.host === LOCAL_HOST ? "this host" : automation.host}.`;
+  } else if (automation.source === "runtime") {
+    edit = "Save the definition, then remove and recreate with muxsy automation add or the API.";
   }
   const fields: [string, string][] = [
     ["Source", sourceLabel(automation.source)],
+    ["Edit", edit],
     ["When", next === "—" ? trigger(automation) : `${trigger(automation)} (next ${next})`],
     ["Does", does(automation)],
     ...targetFields(automation),
@@ -31,23 +40,23 @@ function definitionOf(automation: Automation, now: number): [string, string][] {
   return fields.filter(([, value]) => value !== "");
 }
 
-function useRuns(address: string, wanted: boolean): Runs {
+function useRuns(address: string): Runs {
   const store = useDaemonStore();
-  const { automations: changes } = useDaemon();
+  const { automations: changes, connection } = useDaemon();
   const [runs, setRuns] = useState<Runs>({ state: "loading" });
   useEffect(() => {
-    if (!wanted) {
+    if (connection.state !== "live") {
       return;
     }
     let current = true;
     store.call(Method.automationRuns, { automation: address }, automationRunsSchema).then(
-      (read) => current && setRuns({ state: "ready", runs: read.runs.toReversed() }),
+      (read) => current && setRuns({ state: "ready", runs: read.runs }),
       (error: Error) => current && setRuns({ state: "error", problem: error.message }),
     );
     return () => {
       current = false;
     };
-  }, [address, store, wanted, changes]);
+  }, [address, store, changes, connection.state]);
   return runs;
 }
 
@@ -60,7 +69,7 @@ function RunList({ runs, now }: { runs: Runs; now: number }) {
   }
   return (
     <ol className={styles.runs}>
-      {runs.runs.map((run) => (
+      {runs.runs.toReversed().map((run) => (
         <li key={run.id}>
           <p>
             <time dateTime={run.started}>{new Date(run.started).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}</time>
@@ -78,14 +87,32 @@ function RunList({ runs, now }: { runs: Runs; now: number }) {
   );
 }
 
+function LastFailure({ automation }: { automation: Automation }) {
+  const run = automation.last_run;
+  if (run?.outcome !== "failed") {
+    return null;
+  }
+  const session = automation.target?.session;
+  const reason = run.reason || run.calls.find((call) => call.error)?.error;
+  return (
+    <div className={styles.failure} role="status">
+      <p className={styles.problem}>Last run failed{reason ? `: ${reason}` : "."}</p>
+      {session && !automation.target?.dir && /session|agent/i.test(reason ?? "")
+        ? <p>Open <a href={href("sessions")}>Sessions</a>. If “{session}” has no agent on {automation.host === LOCAL_HOST ? "this host" : automation.host}, start one there before retrying.</p>
+        : <p>Check Runs for the failed step before retrying.</p>}
+    </div>
+  );
+}
+
 // AutomationDetail is one automation: pause or resume it, run it now or
 // remove it, and read its definition or its latest runs.
 export function AutomationDetail({ automation, now, onChanged }: { automation: Automation; now: number; onChanged: () => void }) {
   const store = useDaemonStore();
+  const { self } = useDaemon();
   const [view, setView] = useState<"definition" | "runs">("definition");
   const [outcome, setOutcome] = useState<Outcome>({ state: "idle" });
   const [confirming, setConfirming] = useState(false);
-  const runs = useRuns(automation.address, view === "runs");
+  const runs = useRuns(automation.address);
   const paused = automation.pause !== undefined && automation.pause !== "";
   const fromConfig = automation.source === "config";
 
@@ -119,8 +146,10 @@ export function AutomationDetail({ automation, now, onChanged }: { automation: A
   return (
     <div className={styles.panel}>
       <header className={styles.head}>
-        <h2>{automation.address}</h2>
+        <h2>{automation.name}</h2>
+        <p className={styles.owner}>{hostName(automation.host, self)}</p>
         <p>{stateLabel(automation)} · {trigger(automation)}</p>
+        <LastFailure automation={automation} />
         <div className={styles.actions} role="group" aria-label="Automation actions">
           <button type="button" disabled={outcome.state === "busy"} onClick={() => void toggle()}>{paused ? "Resume" : "Pause"}</button>
           <button type="button" disabled={outcome.state === "busy"} onClick={() => void runNow()}>Run now</button>
@@ -141,6 +170,11 @@ export function AutomationDetail({ automation, now, onChanged }: { automation: A
         {outcome.state === "idle"
           ? null
           : <p className={outcome.state === "failed" ? styles.problem : styles.note} role="status">{outcome.state === "busy" ? "Working…" : outcome.message}</p>}
+        {runs.state === "ready" && runs.runs.length > 0 ? (
+          <Suspense fallback={<p className={styles.note}>Loading chart…</p>}>
+            <DurationChart runs={runs.runs} now={now} />
+          </Suspense>
+        ) : null}
         <div className={styles.views} role="group" aria-label="View">
           <button type="button" aria-pressed={view === "definition"} onClick={() => setView("definition")}>Definition</button>
           <button type="button" aria-pressed={view === "runs"} onClick={() => setView("runs")}>Runs</button>

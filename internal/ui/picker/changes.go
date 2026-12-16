@@ -3,6 +3,7 @@ package picker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 	"time"
@@ -69,6 +70,51 @@ type diffResolved struct {
 
 type diffClosed struct{ err error }
 
+var comparisons = [...]struct{ id, label string }{
+	{api.CompareWorktree, "Worktree       Local edits since the current revision"},
+	{api.ComparePublished, "Published PR   Pushed changes only"},
+	{api.CompareLocal, "PR + local     Pushed changes and local work"},
+}
+
+type comparisonChoice struct {
+	params api.SessionDiffParams
+	name   string
+	index  int
+}
+
+func (m Model) comparisonView(width int) tea.View {
+	styles := m.activeStyles()
+	lines := []string{styles.Header.Render(fitCell("Compare · "+m.diffChoice.name, width))}
+	for i, option := range comparisons {
+		line := fitCell("  "+option.label, width)
+		if i == m.diffChoice.index {
+			line = selectedLine(line, styles)
+		}
+		lines = append(lines, line)
+	}
+	return m.screen(lines, core.ModeComparison, width)
+}
+
+func (m Model) updateComparison(msg tea.KeyPressMsg) (Model, tea.Cmd) {
+	choice := *m.diffChoice
+	action, _ := m.keymap.Lookup(core.ModeComparison, msg.String())
+	switch action {
+	case core.ChooserCancel:
+		m.diffChoice = nil
+		return m, nil
+	case core.ChooserPrev:
+		choice.index = max(0, choice.index-1)
+	case core.ChooserNext:
+		choice.index = min(len(comparisons)-1, choice.index+1)
+	case core.SessionChanges:
+		m.diffChoice = nil
+		choice.params.Comparison = comparisons[choice.index].id
+		return m.resolveChanges(choice.params)
+	}
+	m.diffChoice = &choice
+	return m, nil
+}
+
 func (m Model) openChanges(agent string) (Model, tea.Cmd) {
 	entry, ok := m.selectedEntry()
 	if !ok || m.openingDiff {
@@ -91,15 +137,38 @@ func (m Model) openChanges(agent string) (Model, tea.Cmd) {
 	if id == "" {
 		id = entry.Session.ID
 	}
+	params := api.SessionDiffParams{Session: id, Pane: pane, Agent: agent}
+	if !m.comparisons {
+		return m.resolveChanges(params)
+	}
+	m.diffChoice = &comparisonChoice{params: params, name: entry.Session.Name}
+	m.say("", footerNormal)
+	return m, nil
+}
+
+func (m Model) resolveChanges(params api.SessionDiffParams) (Model, tea.Cmd) {
 	m.openingDiff = true
 	m.say("Opening changes…", footerProgress)
 	resolve, argv := m.diffTarget, m.diffCommand
 	return m, func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 16*time.Second)
 		defer cancel()
-		target, err := resolve(ctx, api.SessionDiffParams{Session: id, Pane: pane, Agent: agent})
+		target, err := resolve(ctx, params)
+		if err == nil && params.Comparison != "" && !matchesComparison(params.Comparison, target) {
+			err = errors.New("the daemon did not resolve both sides of the requested comparison")
+		}
 		return diffResolved{target: target, argv: argv, err: err}
 	}
+}
+
+func matchesComparison(selection string, target api.SessionDiffContext) bool {
+	if target.Comparison != selection || target.Before == "" {
+		return false
+	}
+	if selection == api.ComparePublished {
+		return !target.Live && target.After != ""
+	}
+	return target.Live && target.After == ""
 }
 
 func (m Model) launchDiff(msg diffResolved) (Model, tea.Cmd) {

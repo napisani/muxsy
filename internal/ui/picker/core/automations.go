@@ -18,10 +18,11 @@ type automationLists struct {
 	warnings []string
 	loaded   bool
 	// err is why the latest listing failed, nil once one answers.
-	err     error
-	loading bool
-	again   bool
-	runs    map[string]runsRead
+	err      error
+	loading  bool
+	again    bool
+	runs     map[string]runsRead
+	runsLoad uint64
 }
 
 // runsRead is an automation's runs as last read, or why they could not be.
@@ -48,6 +49,7 @@ type AutomationActed struct {
 
 // RunsLoaded reports automation.runs for the automation at Address.
 type RunsLoaded struct {
+	load    uint64
 	Address string
 	Runs    []api.AutomationRun
 	Err     error
@@ -93,9 +95,23 @@ func (c *Core) applyAutomations(loaded AutomationsLoaded) {
 	}
 	list := make([]api.Automation, 0, len(loaded.List.Automations))
 	for _, automation := range loaded.List.Automations {
+		if automation.Host == api.LocalHost && c.deps.Self != "" {
+			automation.Host = c.deps.Self
+		}
 		list = append(list, printable(automation))
 	}
-	slices.SortFunc(list, func(a, b api.Automation) int { return strings.Compare(a.Address, b.Address) })
+	slices.SortFunc(list, func(a, b api.Automation) int {
+		if local := c.IsCurrentHost(a.Host); local != c.IsCurrentHost(b.Host) {
+			if local {
+				return -1
+			}
+			return 1
+		}
+		if a.Host != b.Host {
+			return strings.Compare(a.Host, b.Host)
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
 	warnings := make([]string, 0, len(loaded.List.Warnings))
 	for _, warning := range loaded.List.Warnings {
 		warnings = append(warnings, present.Line(warning))
@@ -153,8 +169,13 @@ func printableRun(run api.AutomationRun) api.AutomationRun {
 // why the latest failed.
 func (c *Core) AutomationsLoadedOnce() (bool, error) { return c.automations.loaded, c.automations.err }
 
-// AutomationList is the automations whose address, trigger or what they do
-// contains query, by address. Callers must not change it.
+// IsCurrentHost identifies the daemon the picker is connected to.
+func (c *Core) IsCurrentHost(host string) bool {
+	return host == api.LocalHost || host == c.deps.Self
+}
+
+// AutomationList filters by address, trigger or what the automation does.
+// The current host comes first, then hosts and names alphabetically. Callers must not change it.
 func (c *Core) AutomationList(query string) []api.Automation {
 	if query == "" {
 		return c.automations.list
@@ -162,7 +183,7 @@ func (c *Core) AutomationList(query string) []api.Automation {
 	query = strings.ToLower(query)
 	var matched []api.Automation
 	for _, automation := range c.automations.list {
-		text := strings.ToLower(strings.Join([]string{automation.Address, present.Trigger(automation), present.Does(automation)}, " "))
+		text := strings.ToLower(strings.Join([]string{automation.Host, automation.Address, present.Trigger(automation), present.Does(automation)}, " "))
 		if strings.Contains(text, query) {
 			matched = append(matched, automation)
 		}
@@ -216,11 +237,13 @@ func (c *Core) RemoveAutomation(automation api.Automation) Task {
 
 // LoadRuns reads an automation's latest runs.
 func (c *Core) LoadRuns(address string) Task {
+	c.automations.runsLoad++
+	load := c.automations.runsLoad
 	return func() Event {
 		ctx, cancel := context.WithTimeout(context.Background(), automationTimeout)
 		defer cancel()
 		runs, err := c.deps.Daemon.AutomationRuns(ctx, address)
-		return RunsLoaded{Address: address, Runs: runs, Err: err}
+		return RunsLoaded{load: load, Address: address, Runs: runs, Err: err}
 	}
 }
 

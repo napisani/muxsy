@@ -25,14 +25,14 @@ export function FilePicker({ files, pick, close }: { files: readonly FileChange[
     return () => element?.close();
   }, []);
   return <dialog ref={dialog} className={styles.filePicker} aria-label="Changed file picker" onCancel={close}>
-    <label>Find changed file <input type="search" value={query} onChange={(event) => setQuery(event.target.value)}
+    <div className={styles.pickerHead}><label>Find changed file <input type="search" value={query} onChange={(event) => setQuery(event.target.value)}
       onKeyDown={(event) => {
         if (event.key === "Enter" && shown[0]) {
           event.preventDefault();
           pick(shown[0].path);
         }
       }} /></label>
-    <button type="button" onClick={close}>Close</button>
+    <button type="button" onClick={close}>Close</button></div>
     {!shown.length ? <p role="status">No matching files.</p> : null}
     <ul>
       {shown.map((file) => <li key={file.path}><button type="button" onClick={() => pick(file.path)}>{file.path}</button></li>)}

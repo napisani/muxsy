@@ -1,26 +1,44 @@
+import type { SessionChanges } from "../../api/contracts.ts";
+
 type Reference = { href: string; excerpt: string };
 
 export type TextAnchor = Reference & { kind: "text"; reply: string; start: number; end: number };
-export type DiffSide = "HEAD" | "worktree";
-export type DiffAnchor = Reference & { kind: "diff"; root: string; path: string; side: DiffSide; start: number; end: number };
+export type DiffSide = "before" | "after";
+export type DiffRange = Pick<SessionChanges["review"], "before" | "after" | "pull">;
+export type DiffAnchor = Reference & { kind: "diff"; reviewKey: string; root: string; path: string; previousPath?: string; range: DiffRange; side: DiffSide; start: number; end: number };
 export type Anchor = TextAnchor | DiffAnchor;
 export type Annotation = { id: number; anchor: Anchor; body: string };
 
+export function sideName(range: DiffRange, side: DiffSide): string {
+  if (side === "before") {
+    return range.pull ? "merge base" : "HEAD";
+  }
+  return range.after ? "published head" : "worktree";
+}
+
+function sourcePath(anchor: DiffAnchor): string {
+  return anchor.side === "before" ? anchor.previousPath ?? anchor.path : anchor.path;
+}
+
 function diffLocation(anchor: DiffAnchor): string {
   const lines = anchor.start === anchor.end ? anchor.start : `${anchor.start}–${anchor.end}`;
-  return `${lines} · ${anchor.side}`;
+  const pr = anchor.range.pull;
+  const scope = pr ? ` · PR #${pr.number}${anchor.range.after ? "" : " + local"}` : "";
+  return `${lines} · ${sideName(anchor.range, anchor.side)}${scope}`;
 }
 
 export function anchorLabel(anchor: Anchor): string {
-  return anchor.kind === "text" ? "Last reply" : `${anchor.path}:${diffLocation(anchor)}`;
+  return anchor.kind === "text" ? "Last reply" : `${sourcePath(anchor)}:${diffLocation(anchor)}`;
 }
 
 function messageLabel(anchor: Anchor): string {
   if (anchor.kind === "text") {
     return anchorLabel(anchor);
   }
-  const path = JSON.stringify(anchor.path).replace(/[\u0085\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
-  return `${path}:${diffLocation(anchor)}`;
+  const path = JSON.stringify(sourcePath(anchor)).replace(/[\u0085\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
+  const { before, after, pull } = anchor.range;
+  const published = pull ? ` · ${pull.repository}#${pull.number} · base ${pull.base} · head ${pull.head_repository}@${pull.head}` : "";
+  return `${path}:${diffLocation(anchor)}\nComparison: ${before} → ${after ?? "live worktree"}${published}`;
 }
 
 function quote(text: string): string {

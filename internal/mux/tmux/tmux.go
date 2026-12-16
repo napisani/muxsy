@@ -371,19 +371,32 @@ func (b *Backend) WriteIfShown(ctx context.Context, pane mux.PaneID, seen mux.Vi
 		writes = append(writes, "paste-buffer "+flags+" -b "+buffer+" -t "+string(pane))
 	}
 	writes = append(writes, "display-message -p "+guardWrote)
-	output, err := b.run(ctx, "if-shell", "-F", "-t", string(pane), shownFormat(seen), strings.Join(writes, " ; "), "display-message -p "+guardHeld)
-	if err != nil || strings.TrimSpace(string(output)) != guardWrote {
-		cleanup()
-		return false, err
+	// tmux limits the size of a command sent as argv. Stream the quoted
+	// screen check separately from the paste so both can exceed that limit.
+	script := command.Line("if-shell", "-F", "-t", string(pane), shownFormat(seen), strings.Join(writes, " ; "), "display-message -p "+guardHeld)
+	output, err := command.RunInput(ctx, b.runner, []byte(script+"\n"), "tmux", utf8Flag, "source-file", "-")
+	result := strings.TrimSpace(string(output))
+	if err == nil && result == guardWrote {
+		return true, nil
 	}
-	return true, nil
+	cleanup()
+	// Retrying without an explicit refusal could paste the same text twice.
+	if err == nil && result != guardHeld {
+		err = errors.New("tmux did not confirm whether it wrote to the pane")
+	}
+	return false, err
 }
 
 // shownFormat is a tmux format true while the pane's cursor is where seen's
 // is and every distinct line seen holds is still first found on its row.
 // tmux searches only the visible screen, with trailing spaces trimmed.
 func shownFormat(seen mux.View) string {
-	format := fmt.Sprintf("#{&&:#{==:#{cursor_x},%d},#{==:#{cursor_y},%d}}", seen.X, seen.Y)
+	// select-pane -d silently discards writes without moving the cursor.
+	checks := []string{
+		"#{==:#{pane_input_off},0}",
+		fmt.Sprintf("#{==:#{cursor_x},%d}", seen.X),
+		fmt.Sprintf("#{==:#{cursor_y},%d}", seen.Y),
+	}
 	found := make(map[string]bool)
 	for row, line := range strings.Split(seen.Screen, "\n") {
 		line = strings.TrimRight(line, " ")
@@ -392,9 +405,19 @@ func shownFormat(seen mux.View) string {
 		}
 		found[line] = true
 		pattern := formatLiteral("^" + regexp.QuoteMeta(line) + " *$")
-		format = fmt.Sprintf("#{&&:%s,#{==:#{C/r:%s},%d}}", format, pattern, row+1)
+		checks = append(checks, fmt.Sprintf("#{==:#{C/r:%s},%d}", pattern, row+1))
 	}
-	return format
+	return allChecks(checks)
+}
+
+// tmux caps nested format expansion. A chain one level per row silently
+// fails on tall panes; a balanced expression needs only logarithmic depth.
+func allChecks(checks []string) string {
+	if len(checks) == 1 {
+		return checks[0]
+	}
+	mid := len(checks) / 2
+	return "#{&&:" + allChecks(checks[:mid]) + "," + allChecks(checks[mid:]) + "}"
 }
 
 // formatLiteral escapes text for a tmux format, where "#", "," and "}" are
@@ -440,17 +463,20 @@ func (b *Backend) Process(ctx context.Context, pane mux.PaneID) (int, error) {
 }
 
 func (b *Backend) View(ctx context.Context, pane mux.PaneID) (mux.View, error) {
-	output, err := b.run(ctx, "capture-pane", "-p", "-e", "-t", string(pane), ";", "display-message", "-p", "-t", string(pane), "#{cursor_x} #{cursor_y}")
+	output, err := b.run(ctx, "capture-pane", "-p", "-e", "-t", string(pane), ";", "display-message", "-p", "-t", string(pane), "#{cursor_x} #{cursor_y} #{pane_input_off}")
 	if err != nil {
 		return mux.View{}, err
 	}
 	text := strings.TrimSuffix(string(output), "\n")
 	cut := strings.LastIndex(text, "\n")
 	var x, y int
-	if _, err := fmt.Sscan(text[cut+1:], &x, &y); err != nil {
-		return mux.View{}, fmt.Errorf("read the cursor of %s: %w", pane, err)
+	var inputDisabled bool
+	if _, err := fmt.Sscan(text[cut+1:], &x, &y, &inputDisabled); err != nil {
+		return mux.View{}, fmt.Errorf("read the cursor and input state of %s: %w", pane, err)
 	}
-	return mux.ParseView(text[:max(cut, 0)], x, y), nil
+	view := mux.ParseView(text[:max(cut, 0)], x, y)
+	view.InputDisabled = inputDisabled
+	return view, nil
 }
 
 func (b *Backend) Preview(ctx context.Context, session mux.SessionID, window mux.WindowID) (mux.PaneID, string, error) {
@@ -488,8 +514,11 @@ func (b *Backend) CreateSession(ctx context.Context, spec mux.SessionSpec) (mux.
 // every key goes to that host; bind keys in it to reach this host's tmux.
 const HostWindowKeyTable = "muxsy-remote"
 
-func (b *Backend) OpenHostWindow(ctx context.Context, name string, command []string) (mux.SessionID, error) {
+const hostWindowDestination = "@muxsy-ssh-destination"
+
+func (b *Backend) OpenHostWindow(ctx context.Context, name, destination string, command []string) (mux.SessionID, error) {
 	id, _, err := b.createSession(ctx, mux.SessionSpec{Name: name, Command: command}, map[string]string{
+		hostWindowDestination: destination,
 		// Every key, including the local prefix, belongs to the nested program.
 		"prefix":    "None",
 		"key-table": HostWindowKeyTable,
@@ -500,6 +529,11 @@ func (b *Backend) OpenHostWindow(ctx context.Context, name string, command []str
 		"remain-on-exit":    "failed",
 	})
 	return id, err
+}
+
+func (b *Backend) HostWindowDestination(ctx context.Context, id mux.SessionID) (string, error) {
+	out, err := b.run(ctx, "display-message", "-p", "-t", string(id), "#{"+hostWindowDestination+"}")
+	return strings.TrimSuffix(string(out), "\n"), err
 }
 
 // createSession starts a session in one tmux call unless it runs a command:

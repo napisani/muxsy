@@ -96,6 +96,9 @@ agent's record and the time, and stores none of it
   when it was set and when it ends. A *settle* hides the agent until `Since`
   moves past it. A *pin* is a flag that orders an item first. Marking changes no
   state.
+- **Bulk marks cover the results shown.** A bulk seen marks through each
+  row's `returned_at`. A settle with `through` refuses a different
+  `returned_at` under the tracker's lock, so it cannot hide a newer turn.
 - **Every turn counts.** A turn an automation or another agent started is
   unread like any other: separating them is left until it is needed.
 - **Seen by looking.** At the host's own socket, a person's `session.switch`

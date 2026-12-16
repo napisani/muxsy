@@ -10,9 +10,9 @@ import (
 // the help.
 const normalHelp = "⏎ switch  / filter  r reply/answer  c new  C changes  F fork the agent  tab windows  v preview  t reply/terminal  x remove  o PR  ^u/^d scroll preview  k/j ↑/↓ select  g/G first/last row  n/p l/h →/← ^n/^p ^l/^h next/previous category  w every session's windows  m move to a category  U restore sessions after a restart  R restart and resume agent  M refresh project and PR  s sort  a automations  I inbox  q close  ? keys"
 
-const inboxHelp = "S switch  r reply/answer  e seen  C changes  d settle  z snooze  p pin  H snoozed and settled  I/esc sessions  v preview  t reply/terminal  ^u/^d scroll preview  k/j ↑/↓ select  g/G first/last row  a automations  q close  ? keys"
+const inboxHelp = "S switch  c new  / filter  b category grouping  r reply/answer  e seen  C changes  d settle  E mark all seen  D settle all  z snooze  p pin  H snoozed and settled  P/I sessions  v preview  t reply/terminal  ^u/^d scroll preview  k/j ↑/↓ select  g/G first/last row  a automations  q close  ? keys"
 
-const automationsHelp = "␣ pause/resume  r run now  t definition/runs  x remove  / filter  a sessions  v details  ^u/^d scroll details  k/j ↑/↓ select  g/G first/last row  q close  ? keys"
+const automationsHelp = "␣ pause/resume  r run now  P picker  I inbox  t definition/runs  x remove  / filter  v details  ^u/^d scroll details  k/j ↑/↓ select  g/G first/last row  q close  ? keys"
 
 const insertHelp = "type to filter  ⏎ switch  ↑/↓ select  ^n/^p category  esc normal mode  ^c close"
 
@@ -94,8 +94,13 @@ func TestDefaultKeymapIsTodaysKeys(t *testing.T) {
 		{ModeNormal, "ctrl+c", PickerClose},
 		{ModeNormal, "a", ScreenSwitch},
 		{ModeInbox, "S", SessionSwitch},
+		{ModeInbox, "c", SessionCreate},
+		{ModeInbox, "E", InboxSeenAll},
+		{ModeInbox, "D", InboxSettleAll},
 		{ModeInbox, "C", SessionChanges},
+		{ModeAutomations, "P", ScreenSwitch},
 		{ModeAutomations, "a", ScreenSwitch},
+		{ModeAutomations, "I", InboxToggle},
 		{ModeAutomations, "space", AutomationPause},
 		{ModeAutomations, "r", AutomationRun},
 		{ModeAutomations, "x", AutomationRemove},
@@ -143,8 +148,10 @@ func TestDefaultKeymapIsTodaysKeys(t *testing.T) {
 			}
 		}
 	}
-	if action, ok := keymap.Lookup(ModeNormal, "esc"); ok {
-		t.Errorf("normal esc is bound to %q", action)
+	for _, mode := range []Mode{ModeNormal, ModeAutomations} {
+		if action, ok := keymap.Lookup(mode, "esc"); ok {
+			t.Errorf("%s esc is bound to %q", mode, action)
+		}
 	}
 	if action, ok := keymap.Lookup(ModeInbox, "enter"); ok {
 		t.Errorf("inbox Enter is bound to %q", action)

@@ -92,7 +92,7 @@ func panicOn(err error) { panic(err) }
 
 // Attach is the program a test's host window runs: nothing does, so a test
 // registers the window's client itself.
-func Attach(peer host.Name, id string) ([]string, error) {
+func Attach(peer host.Name, _, id string) ([]string, error) {
 	return []string{"attach", string(peer), id}, nil
 }
 

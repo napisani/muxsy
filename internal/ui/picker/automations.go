@@ -87,7 +87,7 @@ func (m *Model) moveAutomation(to int) tea.Cmd {
 // loadRuns reads the selected automation's runs while the box shows them.
 func (m Model) loadRuns() tea.Cmd {
 	automation, ok := m.selectedAutomation()
-	if !ok || m.core.Screen() != core.ScreenAutomations || !m.auto.runs {
+	if !ok || m.core.Screen() != core.ScreenAutomations || m.auto.hidden {
 		return nil
 	}
 	return run(m.core.LoadRuns(automation.Address))
@@ -154,6 +154,7 @@ func (m Model) updateAutomations(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m, m.loadRuns()
 	case core.PreviewToggle:
 		m.auto.hidden = !m.auto.hidden
+		return m, m.loadRuns()
 	case core.PreviewScrollUp:
 		m.auto.scroll = max(m.auto.scroll-m.detailPage(), 0)
 	case core.PreviewScrollDown:
@@ -222,7 +223,7 @@ func (m Model) automationLines(width int) []string {
 	styles := m.activeStyles()
 	shown := m.shownAutomations()
 	lines := []string{m.headerLine(width), m.automationFilterLine(len(shown), width)}
-	page, box := m.automationLayout(len(shown))
+	page, box := m.automationLayout(shown)
 	now := m.now()
 	widths := automationWidths(shown, now, width)
 	header := automationRow("STATE", "AUTOMATION", "SOURCE", "TRIGGER", "NEXT", "LAST", widths)
@@ -238,13 +239,21 @@ func (m Model) automationLines(width int) []string {
 	case len(shown) == 0:
 		lines = append(lines, "  No automations: add one in init.lua or with muxsy automation add")
 	}
-	offset := max(m.auto.cursor-page+1, 0)
-	end := min(offset+page, len(shown))
-	for index := offset; index < end; index++ {
+	offset := automationOffset(shown, m.auto.cursor, page)
+	used := 0
+	for index := offset; index < len(shown) && used < page; index++ {
 		automation := shown[index]
+		if page > 1 && (index == offset || shown[index-1].Host != automation.Host) {
+			if used+2 > page {
+				break
+			}
+			lines = append(lines, m.automationHeading(automation.Host, shown, width))
+			used++
+		}
+		used++
 		line := automationRow(
 			stateLabel(automation),
-			automation.Address,
+			automation.Name,
 			sourceLabel(automation.Source),
 			present.Trigger(automation),
 			nextText(automation, now),
@@ -260,7 +269,7 @@ func (m Model) automationLines(width int) []string {
 		lines = append(lines, line)
 	}
 	if box > 0 {
-		for range page - max(end-offset, 1) {
+		for range page - max(used, 1) {
 			lines = append(lines, "")
 		}
 		lines = append(lines, m.automationBox(width, box)...)
@@ -270,13 +279,54 @@ func (m Model) automationLines(width int) []string {
 
 // automationLayout splits the room between the list and the detail box, as
 // layout does for the sessions.
-func (m Model) automationLayout(rows int) (page, box int) {
-	return m.split(rows, !m.auto.hidden)
+func (m Model) automationLayout(shown []api.Automation) (page, box int) {
+	rows := len(shown)
+	for i, job := range shown {
+		if i == 0 || job.Host != shown[i-1].Host {
+			rows++
+		}
+	}
+	page, box = m.split(rows, !m.auto.hidden)
+	// Even a short terminal can fit a group heading and one job above the detail.
+	if !m.auto.hidden && box == 0 && page >= minPreviewHeight+2 {
+		return page - minPreviewHeight, minPreviewHeight
+	}
+	return page, box
+}
+
+// The first visible row needs its host heading even halfway through a group.
+func automationOffset(shown []api.Automation, cursor, page int) int {
+	start := min(cursor, max(len(shown)-1, 0))
+	used := 2
+	for start > 0 && used < page {
+		used++
+		if shown[start].Host != shown[start-1].Host {
+			used++
+		}
+		if used <= page {
+			start--
+		}
+	}
+	return start
+}
+
+func (m Model) automationHeading(host string, shown []api.Automation, width int) string {
+	count := 0
+	for _, job := range shown {
+		if job.Host == host {
+			count++
+		}
+	}
+	label := host
+	if m.core.IsCurrentHost(host) {
+		label = "THIS HOST · " + host
+	}
+	return m.activeStyles().Heading.Render(fitCell(fmt.Sprintf(" %s (%d)", label, count), width))
 }
 
 // detailPage is how far one Ctrl-D pages the detail box.
 func (m Model) detailPage() int {
-	_, box := m.automationLayout(len(m.shownAutomations()))
+	_, box := m.automationLayout(m.shownAutomations())
 	return max(box-3, 1)
 }
 
@@ -284,7 +334,7 @@ func (m Model) detailPage() int {
 // the bottom.
 func (m Model) detailEnd() int {
 	automation, ok := m.selectedAutomation()
-	_, box := m.automationLayout(len(m.shownAutomations()))
+	_, box := m.automationLayout(m.shownAutomations())
 	if !ok || box < 3 {
 		return 0
 	}
@@ -294,10 +344,16 @@ func (m Model) detailEnd() int {
 // detailLines are what the detail box shows of automation: its runs, or what
 // it is.
 func (m Model) detailLines(automation api.Automation, width int) []string {
-	if m.auto.runs {
-		return m.runLines(automation, width)
+	runs, loaded, err := m.core.Runs(automation.Address)
+	var lines []string
+	if loaded && err == nil && len(runs) > 0 {
+		_, box := m.automationLayout(m.shownAutomations())
+		lines = m.durationChart(runs, width, box)
 	}
-	return m.definitionLines(automation, width)
+	if m.auto.runs {
+		return append(lines, m.runLines(automation, width)...)
+	}
+	return append(lines, m.definitionLines(automation, width)...)
 }
 
 func (m Model) automationFilterLine(shown, width int) string {
@@ -308,34 +364,34 @@ func (m Model) automationFilterLine(shown, width int) string {
 	return m.queryLine("AUTOMATIONS", m.auto.query, m.core.TypingFilter(), right, width)
 }
 
-type automationColumns struct{ state, address, source, trigger, next, last int }
+type automationColumns struct{ state, name, source, trigger, next, last int }
 
-// automationWidths fits the columns to the rows; the address gives way
+// automationWidths fits the columns to the rows; the name gives way
 // first on a narrow popup.
 func automationWidths(shown []api.Automation, now time.Time, width int) automationColumns {
 	columns := automationColumns{
-		state: len("STATE"), address: len("AUTOMATION"), source: len("Runtime"),
+		state: len("STATE"), name: len("AUTOMATION"), source: len("Runtime"),
 		trigger: len("TRIGGER"), next: len("NEXT"), last: len("LAST"),
 	}
 	for _, automation := range shown {
 		columns.state = max(columns.state, utf8.RuneCountInString(stateLabel(automation)))
-		columns.address = max(columns.address, utf8.RuneCountInString(automation.Address))
+		columns.name = max(columns.name, utf8.RuneCountInString(automation.Name))
 		columns.trigger = max(columns.trigger, utf8.RuneCountInString(present.Trigger(automation)))
 		columns.next = max(columns.next, utf8.RuneCountInString(nextText(automation, now)))
 		columns.last = max(columns.last, utf8.RuneCountInString(lastText(automation.LastRun, now)))
 	}
 	rest := columns.state + columns.source + columns.trigger + columns.next + columns.last + 11
-	columns.address = max(min(columns.address, width-rest), 8)
+	columns.name = max(min(columns.name, width-rest), 8)
 	return columns
 }
 
 // automationRow lays a row out in columns, after the gap the selection bar
 // takes.
-func automationRow(state, address, source, trigger, next, last string, widths automationColumns) string {
+func automationRow(state, name, source, trigger, next, last string, widths automationColumns) string {
 	return fmt.Sprintf(
 		" %s  %s  %s  %s  %s  %s",
 		padCell(state, widths.state),
-		padCell(address, widths.address),
+		padCell(name, widths.name),
 		padCell(source, widths.source),
 		padCell(trigger, widths.trigger),
 		padCell(next, widths.next),
@@ -531,7 +587,7 @@ func runSummary(run api.AutomationRun, now time.Time) string {
 	if run.Reason != "" {
 		text += " · " + run.Reason
 	}
-	return text
+	return text + " · " + durationLabel(runDuration(run, now))
 }
 
 // runLines are an automation's latest runs, newest first, each with the

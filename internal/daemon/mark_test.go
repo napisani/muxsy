@@ -107,13 +107,16 @@ func TestAPersonMarksAnAgentAndTheListShowsWhatItNeeds(t *testing.T) {
 	}
 	waitStatus(t, client, "a1", api.AttentionIdle)
 
-	// Another turn comes back unread; a pin and a settle ride on the list.
 	report(t, paths, finishedTurn("%$1", "p2")...)
+	next := waitStatus(t, client, "a1", api.AttentionUnread)
+	if _, err := client.Mark(ctx, api.MarkParams{Agent: "a1", Action: api.MarkSettle, Through: finished.ReturnedAt}); err == nil {
+		t.Fatal("settled a turn that arrived after the person saw the list")
+	}
 	waitStatus(t, client, "a1", api.AttentionUnread)
 	if _, err := client.Mark(ctx, api.MarkParams{Agent: "a1", Action: api.MarkPin}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.Mark(ctx, api.MarkParams{Agent: "a1", Action: api.MarkSettle}); err != nil {
+	if _, err := client.Mark(ctx, api.MarkParams{Agent: "a1", Action: api.MarkSettle, Through: next.ReturnedAt}); err != nil {
 		t.Fatal(err)
 	}
 	settled := waitStatus(t, client, "a1", api.AttentionSettled)

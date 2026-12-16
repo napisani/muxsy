@@ -1,0 +1,26 @@
+.filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--field-height);
+  padding: 0 8px;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-md);
+  background: var(--color-well);
+  color: var(--color-text-faint);
+}
+
+.filter:focus-within {
+  border-color: var(--color-primary);
+}
+
+.filter input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font-size: 1rem;
+  outline: none;
+}

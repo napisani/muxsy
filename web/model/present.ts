@@ -5,6 +5,11 @@ import { LOCAL_HOST, type Agent, type Pane, type Session, type Window } from "..
 
 // A daemon leaves its own agents' host empty and lists its own sessions as
 // local; pane ids repeat from host to host, so a pane is named with its host.
+export function categoryIndex(categories: readonly string[], name: string | undefined): number {
+  const lower = name?.toLowerCase();
+  return Math.max(categories.findIndex((category) => category.toLowerCase() === lower), 0);
+}
+
 export function hostOf(host: string | undefined): string {
   return host ? host : LOCAL_HOST;
 }

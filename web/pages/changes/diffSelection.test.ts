@@ -5,7 +5,7 @@ import { anchorDiff } from "./diffAnchor.ts";
 
 const line = fc.oneof(fc.constantFrom("", "---", "+++", "@@", "\\ No newline at end of file"), fc.stringMatching(/^[^\r\n]{0,40}$/));
 const block = fc.array(line, { maxLength: 5 });
-const checkout = { path: "file", root: "/repo", href: "#/changes" };
+const checkout = { range: { before: "v1" }, reviewKey: "review", path: "file", root: "/repo", href: "#/changes" };
 
 it("quotes exactly the selected source lines after parsing a replacement hunk", () => {
   fc.assert(fc.property(block, block, block, block, fc.nat(50), fc.nat(50), (prefix, removed, added, suffix, a, b) => {
@@ -20,8 +20,8 @@ it("quotes exactly the selected source lines after parsing a replacement hunk", 
     if (!hunk) {
       throw new Error("missing hunk");
     }
-    for (const side of ["HEAD", "worktree"] as const) {
-      const source = side === "HEAD" ? oldLines : newLines;
+    for (const side of ["before", "after"] as const) {
+      const source = side === "before" ? oldLines : newLines;
       if (source.length === 0) {
         continue;
       }

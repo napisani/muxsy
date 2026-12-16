@@ -13,7 +13,11 @@ describe("route", () => {
     expect(routeOf(href("sessions", "local/s4", "@12"))).toEqual({ view: "sessions", selected: "local/s4", window: "@12" });
     expect(routeOf(href("automations", "mbp/review"))).toEqual({ view: "automations", selected: "mbp/review", window: undefined });
     expect(routeOf(href("fork", "supermicro/a3"))).toEqual({ view: "fork", selected: "supermicro/a3", window: undefined });
+    expect(routeOf(href("settings"))).toEqual({ view: "settings", selected: undefined, window: undefined });
     expect(routeOf("#/new")).toEqual({ view: "new", selected: undefined, window: undefined });
+    expect(routeOf(href("new", "studio", "inbox", "studio/a3"))).toEqual({
+      view: "new", selected: "studio", cancelHref: "#/inbox/studio%2Fa3",
+    });
     expect(routeOf("#/nowhere")).toEqual({ view: "inbox", selected: undefined, window: undefined });
     expect(routeOf(href("changes", "studio/s4", "%12", "studio/a3"))).toEqual({ view: "changes", selected: "studio/s4", window: "%12", fromAgent: "studio/a3" });
   });

@@ -2,10 +2,10 @@ import type { DiffAnchor, DiffSide } from "../../components/Annotations/annotati
 import type { Line } from "./changeModel.ts";
 
 export type LinePoint = { hunk: number; side: DiffSide; number: number };
-export type Checkout = Pick<DiffAnchor, "href" | "path" | "root">;
+export type Checkout = Pick<DiffAnchor, "href" | "path" | "root" | "reviewKey" | "range" | "previousPath">;
 
 export function lineNumber(line: Line, side: DiffSide): number | undefined {
-  return side === "HEAD" ? line.before : line.after;
+  return side === "before" ? line.before : line.after;
 }
 
 export function anchorDiff(checkout: Checkout, lines: readonly Line[], first: LinePoint, last: LinePoint): DiffAnchor | undefined {

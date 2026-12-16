@@ -1,10 +1,8 @@
-import type { DiffSide } from "../../components/Annotations/annotation.ts";
 import type { FileChange, Hunk, Line } from "./changeModel.ts";
 import { lineNumber, type LinePoint } from "./diffAnchor.ts";
 
-export type FileView = "diff" | "context" | DiffSide;
 export type Span = { start: number; end: number };
-export type Match = Span & { line: Line; row: number; at: number };
+export type Match = Span & { line: Line; at: number };
 
 function patchIdentity(file: FileChange): string {
   const headers = file.patch.match(/^(?:index |old mode |new mode |new file mode |deleted file mode |similarity index ).*$/gm);
@@ -16,9 +14,27 @@ export function sameComparison(preview: FileChange, complete: FileChange): boole
   return !complete.deferred && !complete.problem && patchIdentity(preview) === patchIdentity(complete);
 }
 
-export function fullSide(hunks: readonly Hunk[], side: DiffSide): Hunk[] {
-  const lines = hunks.flatMap((hunk) => hunk.lines).filter((line) => lineNumber(line, side) !== undefined);
-  return lines.length ? [{ heading: side, lines }] : [];
+// The preview ends after twelve context lines. Only a complete read can
+// distinguish that boundary from the end of the file.
+const previewContext = 12;
+
+export function contextGap(lines: readonly Line[], location: "leading" | "middle" | "trailing", complete: boolean, shown: ReadonlyMap<number, number>) {
+  const down = lines[0]?.after;
+  const up = lines.at(-1)?.after;
+  if (down === undefined || up === undefined) {
+    return undefined;
+  }
+  const earlier = location === "leading";
+  const later = location === "trailing";
+  const load = !complete && ((earlier && down > 1) || (later && lines.length >= previewContext));
+  // A full read can join two hunks. The unchanged lines next to the edits stay put.
+  const head = earlier ? 0 : 3 + (shown.get(down) ?? 0);
+  const tail = later ? 0 : 3 + (shown.get(up) ?? 0);
+  const hidden = lines.length - head - tail;
+  if (!load && hidden <= 2) {
+    return undefined;
+  }
+  return { head, tail, hidden, load, down, up };
 }
 
 export function hunkStops(hunks: readonly Hunk[]): LinePoint[] {
@@ -27,7 +43,7 @@ export function hunkStops(hunks: readonly Hunk[]): LinePoint[] {
     if (!first) {
       return [];
     }
-    const side = first.kind === "deleted" ? "HEAD" : "worktree";
+    const side = first.kind === "deleted" ? "before" : "after";
     const number = lineNumber(first, side);
     return number === undefined ? [] : [{ hunk, side, number }];
   });
@@ -41,12 +57,12 @@ export function findMatches(lines: readonly Line[], input: string): Match[] {
   const escaped = query.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
   const pattern = new RegExp(escaped, query === query.toLowerCase() ? "giu" : "gu");
   const matches: Match[] = [];
-  for (const [row, line] of lines.entries()) {
+  for (const line of lines) {
     if (line.kind === "note") {
       continue;
     }
     for (const match of line.text.matchAll(pattern)) {
-      matches.push({ line, row, start: match.index, end: match.index + match[0].length, at: matches.length });
+      matches.push({ line, start: match.index, end: match.index + match[0].length, at: matches.length });
       if (matches.length >= 2000) {
         return matches;
       }

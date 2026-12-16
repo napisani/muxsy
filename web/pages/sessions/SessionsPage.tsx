@@ -2,11 +2,11 @@ import { useDeferredValue, useState } from "react";
 import type { Session } from "../../api/contracts.ts";
 import { close, href } from "../../app/route.ts";
 import { Icon } from "../../components/Icon/Icon.tsx";
+import { ListFilter } from "../../components/ListFilter/ListFilter.tsx";
 import { Split } from "../../components/Split/Split.tsx";
 import { useDaemon, useDaemonStore } from "../../hooks/useDaemon.ts";
 import { useWide } from "../../hooks/useWide.ts";
 import { displayName, sessionKey } from "../../model/present.ts";
-import { RestoreWorkspace } from "./RestoreWorkspace.tsx";
 import { SessionPanel } from "./SessionPanel/SessionPanel.tsx";
 import { SessionRow } from "./SessionRow/SessionRow.tsx";
 import { categoriesOf, nextSort, parseSort, resolveCategory, sortLabel, visibleRows } from "./sessions.ts";
@@ -113,21 +113,7 @@ export function SessionsPage({ selected, window, checkoutNotices }: { selected?:
         )
         : null}
       <div className={styles.tools}>
-        <label className={styles.filter}>
-          <Icon name="search" />
-          <span className="visually-hidden">Filter sessions</span>
-          <input
-            type="search"
-            name="filter"
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            placeholder="Filter by name, PR or host"
-            value={query}
-            onChange={(event) => setQuery(event.currentTarget.value)}
-          />
-        </label>
-        <RestoreWorkspace list={list} />
+        <ListFilter label="Filter sessions" placeholder="Filter by name, PR or host" query={query} onChange={setQuery} />
         <ListBar
           count={rows.length}
           foldable={foldable.length > 0}

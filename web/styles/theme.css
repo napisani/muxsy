@@ -29,7 +29,7 @@
   --color-text: #c8c9c2;
   --color-text-strong: #e6e4da;
   --color-text-muted: #a3a197;
-  --color-text-faint: #7f7d74;
+  --color-text-faint: #8b897f;
   --color-screen-text: #c9c7bc;
 
   --color-lamp-ask: #e6c384;
@@ -82,6 +82,17 @@
   --radius-lg: 14px;
 
   --touch: 44px;
+  --control-height: 28px;
+  --field-height: 32px;
+  --list-row-height: 39px;
   --gutter: 16px;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (any-pointer: coarse), (width < 48rem) {
+  :root {
+    --control-height: var(--touch);
+    --field-height: var(--touch);
+    --list-row-height: var(--touch);
+  }
 }

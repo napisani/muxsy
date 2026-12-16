@@ -30,6 +30,7 @@ import (
 	"github.com/napisani/muxsy/internal/automations"
 	"github.com/napisani/muxsy/internal/automations/program"
 	"github.com/napisani/muxsy/internal/command"
+	"github.com/napisani/muxsy/internal/comparison"
 	"github.com/napisani/muxsy/internal/enrich"
 	"github.com/napisani/muxsy/internal/hook"
 	"github.com/napisani/muxsy/internal/host"
@@ -114,9 +115,8 @@ type Deps struct {
 	// Enrichers look nothing up.
 	CheckoutState func(id string) (vcs.State, bool, error)
 	Enrichers     []enrich.Enricher
-	// CheckoutChanges reads a local checkout for the browser's review.
-	CheckoutChanges func(context.Context, string, vcs.DiffQuery) (vcs.WorktreeDiff, error)
-	CheckoutRoot    func(context.Context, string) (string, error)
+	Reviews       comparison.Source
+	ReviewForge   comparison.Forge
 	// Deliverer types messages into agents; Audit records what agents did.
 	// Either may be nil.
 	Deliverer *delivery.Deliverer
@@ -176,6 +176,7 @@ type Server struct {
 	connections connections
 	terminals   terminalCount
 
+	reviews reviewCache
 	replies replyCache
 	moments moments
 	// layouts saves the host's layout; nil when Deps.Layouts is. restoring

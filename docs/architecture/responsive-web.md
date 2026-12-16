@@ -29,6 +29,10 @@ mouse, and keyboard support are independent of layout width.
   space in their pane. Use React to vary navigation or interaction only when
   CSS cannot express it. Keep any JavaScript breakpoint in sync with CSS and
   test both sides of the threshold.
+- **Keep dropdowns with their controls.** Use native selects. Browser support
+  for `base-select` puts options beside the field; other browsers keep their
+  platform picker. For action menus, use `popoverTarget` and an auto popover.
+  The shared styles anchor it to its opener, not to the viewport edge.
 - **The URL owns selection.** The same detail link works at every width. A
   resize adds no history entry and does not change the selected agent. Use a
   real detail destination for compact navigation, not a dialog over the list.
@@ -47,10 +51,10 @@ mouse, and keyboard support are independent of layout width.
 ## Inbox behavior
 
 - **Text is the default.** Keep one Inbox-wide Text/Terminal preference,
-  separate from Sessions. Put the compact switch above the list groups; when
-  the list is hidden, show it in the detail's top bar instead. Show it only
-  once. In Text, show the selected agent's last reply; keep questions and the
-  answer workflow available for waiting agents.
+  separate from Sessions. Put the switch in Inbox view options beside search.
+  When the list is hidden, show it beside Back to Inbox instead. In Text,
+  show the selected agent's last reply; keep questions and the answer
+  workflow available for waiting agents.
 - **The row opens the detail.** One tap opens the agent directly and hides
   the list on compact screens. Put the marks above the output. Keep the
   controls visually compact while retaining 44px touch targets.

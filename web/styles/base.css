@@ -56,6 +56,57 @@ a {
   text-underline-offset: 3px;
 }
 
+/* Keep native selection and keyboard behavior, but let the browser anchor
+   the list in the page rather than opening a separate system window. */
+@supports (appearance: base-select) and selector(::picker(select)) {
+  select,
+  select::picker(select) {
+    appearance: base-select;
+  }
+
+  select {
+    align-items: center;
+    overflow-wrap: anywhere;
+  }
+
+  select::picker(select) {
+    margin-block: 4px;
+    max-width: calc(100dvw - 16px);
+    border: 1px solid var(--color-rule-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-raised);
+    color: var(--color-text-strong);
+    font: inherit;
+    overscroll-behavior: contain;
+  }
+
+  select option {
+    min-height: var(--control-height);
+    padding: 4px 8px;
+    white-space: normal;
+  }
+
+  select option:checked { color: var(--color-primary); }
+  select option:is(:hover, :focus-visible) { background: var(--color-well); }
+  select option:focus-visible { outline-offset: -2px; }
+}
+
+/* The button that opens an auto popover is its implicit anchor. */
+@supports (position-area: bottom) and (justify-self: anchor-center) {
+  [popover="auto"] {
+    inset: auto;
+    position-area: bottom;
+    justify-self: anchor-center;
+    align-self: start;
+    margin: 4px 8px;
+    max-height: calc(100% - 12px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    position-try-fallbacks: flip-block;
+    position-try-order: most-height;
+  }
+}
+
 ::selection {
   background: rgb(230 195 132 / 0.33);
   color: var(--color-text-strong);

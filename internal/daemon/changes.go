@@ -3,41 +3,29 @@ package daemon
 import (
 	"context"
 	"errors"
-	"regexp"
-	"strings"
-	"unicode"
 
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/agents"
-	"github.com/napisani/muxsy/internal/vcs"
+	"github.com/napisani/muxsy/internal/comparison"
 )
 
 func (s *Server) sessionChanges(ctx context.Context, params api.SessionChangesParams) (api.SessionChanges, error) {
-	if s.deps.CheckoutChanges == nil {
+	if s.deps.Reviews == nil {
 		return api.SessionChanges{}, &api.Error{Code: api.CodeUnsupported, Message: "this daemon cannot read checkout changes"}
 	}
-	dir, err := s.changesPaneDir(params.Session, params.Pane)
+	scope, dir, err := s.changesPane(params.Session, params.Pane)
 	if err != nil {
 		return api.SessionChanges{}, err
 	}
-	var pattern *regexp.Regexp
-	if params.Contains != "" {
-		query := params.Contains
-		if len(query) > 512 {
-			return api.SessionChanges{}, invalidParams(errors.New("content search is limited to 512 bytes"))
-		}
-		if !strings.ContainsFunc(query, unicode.IsUpper) {
-			query = "(?i)" + query
-		}
-		pattern, err = regexp.Compile(query)
-		if err != nil {
-			return api.SessionChanges{}, invalidParams(errors.New("invalid content search regular expression"))
-		}
+	query, err := comparison.Query(params.Path, params.Contains, params.FullContext)
+	if err != nil {
+		return api.SessionChanges{}, invalidParams(err)
 	}
-	if params.FullContext && (params.Path == "" || pattern != nil) {
-		return api.SessionChanges{}, invalidParams(errors.New("full context requires one exact changed path without content search"))
+	entry, err := s.resolveReview(ctx, scope, dir, params)
+	if err != nil {
+		return api.SessionChanges{}, err
 	}
-	changes, err := s.deps.CheckoutChanges(ctx, dir, vcs.DiffQuery{Path: params.Path, Contains: pattern, FullContext: params.FullContext})
+	changes, err := entry.review.Read(ctx, query)
 	if err != nil {
 		return api.SessionChanges{}, err
 	}
@@ -45,22 +33,29 @@ func (s *Server) sessionChanges(ctx context.Context, params api.SessionChangesPa
 	for _, file := range changes.Files {
 		files = append(files, api.ChangedFile{Path: file.Path, PreviousPath: file.PreviousPath, Status: file.Status, Patch: file.Patch, Problem: file.Problem, Deferred: file.Deferred})
 	}
-	return api.SessionChanges{FullContext: params.FullContext, Root: changes.Root, Files: files, Unsearched: changes.Unsearched}, nil
+	result := api.SessionChanges{FullContext: params.FullContext, Root: entry.review.Root(), Files: files, Unsearched: changes.Unsearched}
+	if params.Comparison != "" {
+		s.reviews.add(entry)
+	}
+	if entry.info.Handle != "" {
+		result.Review = &entry.info
+	}
+	return result, nil
 }
 
-func (s *Server) changesPaneDir(sessionID, paneID string) (string, error) {
+func (s *Server) changesPane(sessionID, paneID string) (reviewScope, string, error) {
 	session, err := s.own(sessionID, "")
 	if err != nil {
-		return "", err
+		return reviewScope{}, "", err
 	}
 	for _, window := range session.Windows {
 		for _, pane := range window.Panes {
 			if pane.ID == paneID && !pane.Dead && pane.Dir != "" {
-				return pane.Dir, nil
+				return reviewScope{instance: session.Instance, session: session.ID, short: session.ShortID, pane: pane.ID}, pane.Dir, nil
 			}
 		}
 	}
-	return "", invalidParams(errors.New("the session has no live pane with a known directory at that id"))
+	return reviewScope{}, "", invalidParams(errors.New("the session has no live pane with a known directory at that id"))
 }
 
 func (s *Server) sessionDiffContext(ctx context.Context, params api.SessionDiffParams) (api.SessionDiffContext, error) {
@@ -68,18 +63,26 @@ func (s *Server) sessionDiffContext(ctx context.Context, params api.SessionDiffP
 	if len(ancestry) == 0 || !s.byPerson(ctx, nil) {
 		return api.SessionDiffContext{}, &api.Error{Code: api.CodeForbidden, Message: "only a local person can read the diff viewer context"}
 	}
-	if s.deps.CheckoutRoot == nil {
+	if s.deps.Reviews == nil {
 		return api.SessionDiffContext{}, &api.Error{Code: api.CodeUnsupported, Message: "this daemon cannot resolve the pane's checkout"}
 	}
-	dir, err := s.changesPaneDir(params.Session, params.Pane)
+	_, dir, err := s.changesPane(params.Session, params.Pane)
 	if err != nil {
 		return api.SessionDiffContext{}, err
 	}
-	root, err := s.deps.CheckoutRoot(ctx, dir)
+	review, err := s.openComparison(ctx, dir, params.Comparison)
 	if err != nil {
 		return api.SessionDiffContext{}, err
 	}
-	result := api.SessionDiffContext{Root: root}
+	result := api.SessionDiffContext{Root: review.Root()}
+	if params.Comparison != "" {
+		if err := review.Validate(ctx); err != nil {
+			return api.SessionDiffContext{}, err
+		}
+		versions := review.Versions()
+		result.Comparison = params.Comparison
+		result.Before, result.After, result.Live = versions.Base.Version, versions.After, versions.Live
+	}
 	if s.deps.Agents == nil {
 		return result, nil
 	}

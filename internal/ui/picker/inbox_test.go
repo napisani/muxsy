@@ -66,9 +66,80 @@ func TestCapitalIOpensTheInboxWithWhatNeedsYouFirstAndIAgainClosesIt(t *testing.
 	if content := plain(model.View().Content); strings.Contains(content, "Inbox") || !strings.Contains(content, "notes") {
 		t.Fatalf("I did not bring the sessions back:\n%s", content)
 	}
+}
+
+func TestCapitalPReturnsFromInboxToSessionsInsteadOfEscape(t *testing.T) {
+	model := openInbox(t, &fakeActions{})
+	model, _ = keys(t, model, key("P"))
+	if model.core.Screen() != core.ScreenSessions || model.core.Mode() != core.ModeNormal {
+		t.Fatalf("P left the picker on screen %v in %s mode", model.core.Screen(), model.core.Mode())
+	}
 	model, _ = keys(t, model, key("I"), special(tea.KeyEscape))
-	if model.core.Screen() == core.ScreenInbox {
-		t.Fatal("escape did not leave the inbox")
+	if model.core.Screen() != core.ScreenInbox {
+		t.Fatal("Escape left the inbox")
+	}
+}
+
+func TestInboxFuzzyFilterKeepsItsQueryAndUsesInboxCommandsAfterEnter(t *testing.T) {
+	fake := &fakeActions{}
+	model := openInbox(t, fake)
+	model, _ = keys(t, model, key("/"), key("W"), key("B"))
+	if rows := model.inboxRows(); len(rows) != 1 || rows[0].Agent.ID != "a%1" {
+		t.Fatalf("WB did not find only web: %+v", rows)
+	}
+	model, cmd := keys(t, model, special(tea.KeyEnter))
+	model = settle(t, model, cmd)
+	if model.core.Mode() != core.ModeInbox || len(fake.Switched) != 0 {
+		t.Fatalf("Enter left mode %s and switched %v", model.core.Mode(), fake.Switched)
+	}
+	model, _ = keys(t, model, key("P"))
+	if model.core.Screen() != core.ScreenSessions || model.query != "" {
+		t.Fatalf("Inbox filter leaked into Sessions: query %q", model.query)
+	}
+	model, _ = keys(t, model, key("I"), key("/"), key("x"))
+	if content := plain(model.View().Content); !strings.Contains(content, "No agents match") {
+		t.Fatalf("no empty search result:\n%s", content)
+	}
+	model, _ = keys(t, model, special(tea.KeyBackspace), special(tea.KeyEscape))
+	if rows := model.inboxRows(); model.core.Mode() != core.ModeInbox || len(rows) != 1 || rows[0].Agent.ID != "a%1" {
+		t.Fatalf("Backspace and Escape did not keep just web: mode %s, rows %+v", model.core.Mode(), rows)
+	}
+}
+
+func TestInboxCategoryGroupingKeepsTheSelectionAndMovesInDisplayOrder(t *testing.T) {
+	list := inboxList()
+	list.Categories = []string{"Work", "Reviews"}
+	list.All[0].Category = "Reviews"
+	list.Agents[0].Attention.Pinned = true
+	list.Agents[1].Attention.Status = api.AttentionNeedsYou
+	fake := &fakeActions{}
+	model := newModelFromSnapshot(list, fake)
+	model.width, model.height = 110, 30
+	model, _ = keys(t, model, key("I"))
+	if model.inbox.selected != "a%1" {
+		t.Fatalf("initial selection is %q, want the pinned agent", model.inbox.selected)
+	}
+	model, cmd := keys(t, model, key("b"))
+	model = settle(t, model, cmd)
+	if model.inbox.selected != "a%1" || model.inbox.cursor != 1 {
+		t.Fatalf("selection changed: %q at %d", model.inbox.selected, model.inbox.cursor)
+	}
+	content := plain(model.View().Content)
+	work, reviews := strings.Index(content, "Work"), strings.Index(content, "Reviews")
+	if work < 0 || reviews < work {
+		t.Fatalf("category headings not in configured order:\n%s", content)
+	}
+	model, _ = keys(t, model, key("k"))
+	if model.inbox.selected != "a%2" {
+		t.Fatalf("k did not move to the agent above: %q", model.inbox.selected)
+	}
+	model, _ = keys(t, model, key("/"), key("W"), key("B"), special(tea.KeyEnter))
+	content = plain(model.View().Content)
+	if strings.Contains(content, "Work") || !strings.Contains(content, "Reviews") {
+		t.Fatalf("the filter left an empty category or lost its match:\n%s", content)
+	}
+	if writes := fake.Writes(core.SettingInboxGrouping); len(writes) != 1 || writes[0] != "on" {
+		t.Fatalf("grouping was not remembered: %v", writes)
 	}
 }
 
@@ -130,6 +201,37 @@ func TestTheInboxMarksTheSelectedAgentAndSaysSo(t *testing.T) {
 		if len(fake.Marks) != 1 || fake.Marks[0].Action != want {
 			t.Errorf("%s: marks=%+v", key_, fake.Marks)
 		}
+	}
+}
+
+func TestBulkKeysUseTheInboxFilterAndDoNotToggleFoldedAgents(t *testing.T) {
+	fake := &fakeActions{}
+	model := openInbox(t, fake)
+	model, cmd := keys(t, model, key("H"), key("/"), key("w"), special(tea.KeyEscape), key("E"))
+	model = settle(t, model, cmd)
+	if len(fake.Marks) != 0 || model.footer != "No matching agents to mark" {
+		t.Fatalf("filtered to a question: marks=%+v footer=%s", fake.Marks, model.footer)
+	}
+	model, cmd = keys(t, model, key("/"), special(tea.KeyBackspace), special(tea.KeyEscape), key("D"))
+	model = settle(t, model, cmd)
+	if len(fake.Marks) != 1 || fake.Marks[0].Action != api.MarkSettle || fake.Marks[0].Agent != "a%2" || model.footer != "Settled: 1" {
+		t.Fatalf("marks=%+v footer=%s", fake.Marks, model.footer)
+	}
+}
+
+func TestBulkSeenFinishesTheQueueAfterFailures(t *testing.T) {
+	list := inboxList()
+	for index := range 6 {
+		agent := list.Agents[1]
+		agent.ID = fmt.Sprintf("extra%d", index)
+		list.Agents = append(list.Agents, agent)
+	}
+	fake := &fakeActions{MarkErr: api.ErrAgentCaller}
+	model := newModelFromSnapshot(list, fake)
+	model, cmd := keys(t, model, key("I"), key("E"))
+	model = settle(t, model, cmd)
+	if len(fake.Marks) != 7 || model.footer != "Marked seen: 0 · 7 failed" || model.footerTone != footerWarning {
+		t.Fatalf("marks=%+v footer=%s", fake.Marks, model.footer)
 	}
 }
 

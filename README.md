@@ -129,6 +129,11 @@ Each link needs its own configured peer and permission to connect. A daemon
 does not relay one peer's state to another. See the
 [host setup guide](docs/user-guide.md#every-hosts-sessions).
 
+Use `muxsy mesh status` to check SSH login across configured aliases.
+`muxsy mesh exchange-ssh HOST` installs approved login keys in both directions
+without needing a running daemon. For a new SSH name, it can also
+[verify and save the server's host key](docs/user-guide.md#set-up-ssh-login-between-peers).
+
 ![Picker listing local implementation and review sessions alongside three buildbox sessions.](docs/images/picker-federated.webp)
 
 *Local and buildbox sessions in one picker. The selected build-logs row previews a pane on the build host.*
@@ -140,8 +145,11 @@ view keeps the list and details side by side; the phone view gives the
 selected item the full screen.
 
 - See what's waiting in the inbox, read agent replies, and answer questions.
+  Use **Inbox view options** beside search to mark all matching results seen
+  or settle them across hosts.
 - Browse sessions and use a live terminal for a pane on the connected host.
-- Review and annotate Git changes. Inspect, pause, or run automations.
+- Review and annotate worktree changes, a published GitHub PR, or the PR
+  with local work. Inspect, pause, or run automations.
 
 Enable the bundled UI in `init.lua`, then restart the daemon:
 
@@ -180,6 +188,11 @@ muxsy tui inbox        # or: automations, create
 - Press Esc for command mode, then `I` for the inbox or `a` for automations.
 - Press `c` in command mode to create a session in a directory or worktree,
   with an optional agent and first prompt.
+- Press `C` in command mode or the inbox to review a local pane. A
+  [comparison-aware viewer](docs/configuration.md#configure-clients-with-ui_config)
+  can open Worktree, Published PR or PR + local.
+- In the inbox, press `E` to mark matching unread and failed results seen
+  or `D` to settle them along with matching idle agents.
 - Reply or answer an agent from the picker. Press `?` for key help.
 - The picker and its Markdown preview use Kanagawa Dragon by default. Choose
   another [picker theme](docs/configuration.md#configure-clients-with-ui_config) in Lua.

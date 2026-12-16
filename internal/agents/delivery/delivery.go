@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -144,7 +143,7 @@ func (d *Deliverer) Restore() error {
 			case Submitting:
 				send.State, send.Reason, send.Updated = Indeterminate, "the daemon stopped while typing it", now
 			case Held:
-				send.State, send.Updated = Queued, now
+				send.State, send.Reason, send.Updated = Queued, "", now
 			default:
 				continue
 			}
@@ -219,9 +218,19 @@ func (d *Deliverer) prune(ledger *Ledger, now time.Time) {
 	})
 }
 
-// Get is the send with id.
+// Get reports the current blocker without copying its transient reason into the ledger.
 func (d *Deliverer) Get(id string) (Send, bool) {
-	send, ok := d.book.Ledger().Sends[id]
+	ledger := d.book.Ledger()
+	send, ok := ledger.Sends[id]
+	if !ok || send.State != Queued {
+		return send, ok
+	}
+	if head, found := ledger.next(send.Pane); found && head.ID != id {
+		send.Reason = "behind " + head.ID
+		if head.Reason != "" {
+			send.Reason += ": " + head.Reason
+		}
+	}
 	return send, ok
 }
 
@@ -310,7 +319,7 @@ func (d *Deliverer) wake(pane mux.PaneID) {
 // must wait.
 func (d *Deliverer) work(pane mux.PaneID) {
 	for {
-		send, ok := d.next(pane)
+		send, ok := d.book.Ledger().next(pane)
 		if !ok {
 			return
 		}
@@ -323,18 +332,14 @@ func (d *Deliverer) work(pane mux.PaneID) {
 	}
 }
 
-func (d *Deliverer) next(pane mux.PaneID) (Send, bool) {
-	var pending []Send
-	for _, send := range d.book.Ledger().Sends {
-		if send.Pane == pane && send.State.Pending() {
-			pending = append(pending, send)
+func (l Ledger) next(pane mux.PaneID) (Send, bool) {
+	var first Send
+	for _, send := range l.Sends {
+		if send.Pane == pane && send.State.Pending() && (first.ID == "" || compareIDs(send.ID, first.ID) < 0) {
+			first = send
 		}
 	}
-	if len(pending) == 0 {
-		return Send{}, false
-	}
-	slices.SortFunc(pending, func(a, b Send) int { return compareIDs(a.ID, b.ID) })
-	return pending[0], true
+	return first, first.ID != ""
 }
 
 func compareIDs(a, b string) int {
@@ -385,7 +390,7 @@ func (d *Deliverer) priorUnclearReason(send Send) string {
 	if latest == "" {
 		return ""
 	}
-	return "send " + latest + " may have reached the agent; use a new agent to send again"
+	return "send " + latest + " may have reached the agent; delivery resumes after a turn starts and ends"
 }
 
 // turnSince reports whether agent began a turn and ended one after send was
@@ -411,6 +416,9 @@ func (d *Deliverer) hold(agent agents.Agent) (string, mux.View) {
 	view, err := d.backend.View(ctx, agent.Pane)
 	if err != nil {
 		return "cannot read the agent's screen: " + err.Error(), mux.View{}
+	}
+	if view.InputDisabled {
+		return "pane input is disabled", mux.View{}
 	}
 	composer := d.composer(agent.Kind, view)
 	watcher, watches := d.programs[agent.Kind].(agents.ScreenWatcher)

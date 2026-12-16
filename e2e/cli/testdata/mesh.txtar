@@ -1,0 +1,37 @@
+cp broken.lua $MUXSY_CONFIG
+exec muxsy mesh --help
+stdout '  status  '
+stdout '  exchange-ssh  '
+! stderr .
+exec muxsy mesh status -h
+stdout 'usage: muxsy mesh status'
+! stderr .
+exec muxsy mesh exchange-ssh --help
+stdout 'usage: muxsy mesh exchange-ssh'
+stdout '--all'
+! stderr .
+
+cp init.lua $MUXSY_CONFIG
+mkdir test-bin
+cp ssh test-bin/ssh
+chmod 755 test-bin/ssh
+env PATH=$WORK/test-bin:$PATH
+exec muxsy mesh status --json buildbox
+stdout '"destination": "build-lan"'
+stdout '"status": "unavailable"'
+stdout '"destination": "build-vpn"'
+stdout '"status": "public-key login works"'
+! exists $MUXSY_RUNTIME_DIR/daemon.sock
+! exec muxsy mesh exchange-ssh buildbox
+stderr 'needs an interactive terminal'
+! exists $HOME/.ssh/authorized_keys
+
+-- broken.lua --
+error("help must not evaluate this file")
+-- init.lua --
+hosts = { buildbox = { ssh = { "build-lan", "build-vpn" } } }
+-- ssh --
+#!/bin/sh
+while [ "$1" != -- ]; do shift; done
+[ "$2" = build-vpn ] || exit 255
+[ "$3" = true ]

@@ -18,6 +18,31 @@ func tap(t *testing.T, target playwright.Locator) {
 	}
 }
 
+func TestMobileHostPickerOpensAtItsField(t *testing.T) {
+	t.Parallel()
+	page := browser.Open(t, world(t, ""), browser.Size{Width: 400, Height: 781, Phone: true}, "#/settings")
+	host := page.Role(playwright.AriaRoleCombobox, "Host")
+	supported, err := host.Evaluate(`() => CSS.supports("appearance: base-select") && CSS.supports("selector(::picker(select))")`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if supported != true {
+		t.Skip("the operating system draws this browser's select picker")
+	}
+	tap(t, host)
+	anchored, err := host.Evaluate(`field => {
+		const trigger = field.getBoundingClientRect();
+		const first = field.options[0].getBoundingClientRect();
+		return first.height >= 44 && first.left < trigger.right && first.right > trigger.left &&
+			first.top >= trigger.bottom && first.top <= trigger.bottom + 8;
+	}`, nil)
+	if err != nil || anchored != true {
+		t.Fatalf("the Host options did not open against their field with touch targets: %v, %v", anchored, err)
+	}
+	page.Press("Escape")
+	page.ExpectRoute("#/settings")
+}
+
 func TestPhoneInboxOpensAFullScreenAgentWithExclusiveViews(t *testing.T) {
 	t.Parallel()
 	s := world(t, "")
@@ -27,10 +52,18 @@ func TestPhoneInboxOpensAFullScreenAgentWithExclusiveViews(t *testing.T) {
 	expect := playwright.NewPlaywrightAssertions(10_000)
 	text := page.Role(playwright.AriaRoleButton, "Text")
 	terminal := page.Role(playwright.AriaRoleButton, "Terminal")
+	if err := expect.Locator(terminal).ToBeHidden(); err != nil {
+		t.Fatal(err)
+	}
+	tap(t, page.Role(playwright.AriaRoleButton, "Inbox view options"))
 	if err := expect.Locator(text).ToHaveAttribute("aria-pressed", "true"); err != nil {
 		t.Fatal(err)
 	}
 	expectSideBySide(t, text, terminal)
+	tap(t, text)
+	if err := expect.Locator(terminal).ToBeHidden(); err != nil {
+		t.Fatal(err)
+	}
 	row := page.Link("agent")
 	tap(t, row)
 	page.ExpectRoute("#/inbox/" + id)
@@ -50,8 +83,10 @@ func TestPhoneInboxOpensAFullScreenAgentWithExclusiveViews(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tap(t, page.Role(playwright.AriaRoleButton, "📌 Pin"))
-	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "📌 Unpin"), "the pin action above the reply")
+	tap(t, page.Role(playwright.AriaRoleButton, "More agent actions"))
+	tap(t, page.Role(playwright.AriaRoleButton, "Pin"))
+	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Unpin"), "the pin action in More")
+	page.Press("Escape")
 	tap(t, terminal)
 	page.ExpectIn(live, "-- INSERT --", "the full-screen terminal")
 	expectMajority(t, live, phone.Height)
@@ -120,15 +155,16 @@ func TestInboxResizeKeepsTheDraftAndTerminal(t *testing.T) {
 	s := world(t, "")
 	id := spawnReplied(t, s)
 	route := "#/inbox/" + id
-	page := browser.Open(t, s, browser.Phone, route)
+	page := browser.Open(t, s, browser.Size{Width: 834, Height: 1112, Phone: true}, "#/inbox")
 	expect := playwright.NewPlaywrightAssertions(10_000)
 	draft := page.Role(playwright.AriaRoleTextbox, "Message claude")
 	row := page.Link("agent")
 	page.Fill("Message claude", "an unsent draft")
+	page.ExpectRoute(route)
 	for _, size := range []struct {
 		width, height int
 		split         bool
-	}{{640, 360, false}, {895, 900, false}, {896, 900, true}, {1199, 800, true}, {1200, 800, true}, {320, 640, false}} {
+	}{{640, 360, false}, {799, 900, false}, {800, 900, true}, {834, 1112, true}, {844, 390, false}, {1199, 800, true}, {1200, 800, true}, {320, 640, false}} {
 		if err := page.Playwright().SetViewportSize(size.width, size.height); err != nil {
 			t.Fatal(err)
 		}
@@ -163,6 +199,25 @@ func TestInboxResizeKeepsTheDraftAndTerminal(t *testing.T) {
 	}
 	tap(t, page.Role(playwright.AriaRoleButton, "Type"))
 	page.ExpectVisible(page.Role(playwright.AriaRoleGroup, "Keys"), "terminal keys on a tablet with touch")
+}
+
+func TestLandscapeAgentActionsStayByTheirButton(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	id := spawnReplied(t, s)
+	page := browser.Open(t, s, browser.Size{Width: 844, Height: 390, Phone: true}, "#/inbox/"+id)
+	more := page.Role(playwright.AriaRoleButton, "More agent actions")
+	tap(t, more)
+	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Pin"), "the agent actions")
+	anchored, err := more.Evaluate(`button => {
+		const trigger = button.getBoundingClientRect();
+		const menu = button.popoverTargetElement.getBoundingClientRect();
+		const gap = Math.max(menu.top - trigger.bottom, trigger.top - menu.bottom);
+		return menu.left < trigger.right && menu.right > trigger.left && gap >= 0 && gap <= 8;
+	}`, nil)
+	if err != nil || anchored != true {
+		t.Fatalf("the menu did not open against More: %v, %v", anchored, err)
+	}
 }
 
 func TestInboxTerminalOpensAtTheBottomAndCanResumeFollowing(t *testing.T) {
@@ -244,19 +299,35 @@ func TestNarrowPhoneKeepsDetailNamesAndActionsReadable(t *testing.T) {
 	page := browser.Open(t, s, phone, "#/inbox/"+id)
 
 	expectUnclippedHeading(t, page.Role(playwright.AriaRoleHeading, name))
+	tap(t, page.Role(playwright.AriaRoleButton, "More agent actions"))
 	expectSideBySide(t, page.Role(playwright.AriaRoleButton, "Settle"), page.Role(playwright.AriaRoleButton, "Snooze 1h"))
 
 	page.Goto(sessionRoute(t, s, name))
 	expectUnclippedHeading(t, page.Role(playwright.AriaRoleHeading, name))
-	expectSideBySide(t, page.Role(playwright.AriaRoleButton, "Remove…"), page.Playwright().GetByLabel("Category"))
-	if err := page.Text("More").Tap(); err != nil {
-		t.Fatal(err)
-	}
+	trigger := page.Role(playwright.AriaRoleButton, "Session actions")
+	page.ExpectVisible(page.Link("Changes"), "Changes outside the menu")
+	tap(t, trigger)
+	expectSideBySide(t, page.Role(playwright.AriaRoleButton, "Text"), page.Role(playwright.AriaRoleButton, "Terminal"))
+	expectSideBySide(t, page.Role(playwright.AriaRoleButton, "Settle"), page.Role(playwright.AriaRoleButton, "Snooze 1h"))
+	page.ExpectVisible(page.Playwright().GetByLabel("Category"), "session category")
 	refresh := page.Role(playwright.AriaRoleButton, "Refresh project and PR")
 	menuItem, err := refresh.BoundingBox()
 	if err != nil || menuItem == nil || menuItem.X < 0 || menuItem.X+menuItem.Width > float64(phone.Width) {
-		t.Fatalf("the More menu is not fully visible: item=%+v, error=%v", menuItem, err)
+		t.Fatalf("the session menu is not fully visible: item=%+v, error=%v", menuItem, err)
 	}
+	tap(t, page.Role(playwright.AriaRoleButton, "Remove…"))
+	page.Press("Escape")
+	expect := playwright.NewPlaywrightAssertions(5000)
+	if err := expect.Locator(refresh).ToBeHidden(); err != nil {
+		t.Fatal(err)
+	}
+	tap(t, trigger)
+	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Remove…"), "dismissed confirmation")
+	tap(t, page.Role(playwright.AriaRoleButton, "Text"))
+	if err := expect.Locator(refresh).ToBeHidden(); err != nil {
+		t.Fatal(err)
+	}
+	page.ExpectRoute(sessionRoute(t, s, name))
 }
 
 func expectMajority(t *testing.T, content playwright.Locator, viewportHeight int) {

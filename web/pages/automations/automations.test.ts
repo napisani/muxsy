@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import fixture from "../../../internal/ui/picker/core/testdata/automations.json";
 import type { Automation } from "../../api/contracts.ts";
-import { creatorText, does, lastText, matches, nextText, stateLabel, targetFields, trigger } from "./automations.ts";
+import { creatorText, does, durationLabel, durationMs, hostGroups, lastText, matches, nextText, stateLabel, targetFields, trigger } from "./automations.ts";
 
 const now = Date.parse("2026-12-02T12:00:00Z");
 
@@ -10,6 +11,27 @@ function automation(fields: Partial<Automation>): Automation {
     missed: "skip", cap: 6, timeout: "60s", ...fields,
   };
 }
+
+it("groups local aliases under this daemon before remote hosts", () => {
+  const groups = hostGroups(fixture.automations.map(automation), fixture.self);
+  expect(groups.map(({ host, current }) => [host, current])).toEqual([["zeta", true], ["alpha", false], ["mbp", false]]);
+});
+
+it.each(fixture.cases)("matches the picker's automation order for '$query'", ({ query, want }) => {
+  const jobs = fixture.automations.map(automation).filter((job) => matches(job, query, fixture.self));
+  const groups = hostGroups(jobs, fixture.self);
+  expect(groups.flatMap(({ rows }) => rows.map((job) => job.address))).toEqual(want);
+});
+
+it("measures elapsed time independently of the run outcome", () => {
+  const run = { id: "r1", trigger: "schedule", started: "2026-12-02T11:59:55Z", calls: [] };
+  expect(durationMs(run, now)).toBe(5000);
+  expect(durationMs({ ...run, outcome: "skipped", ended: run.started }, now)).toBe(0);
+  expect(durationLabel(durationMs({ ...run, outcome: "skipped", ended: "2026-12-02T11:59:59.78Z" }, now))).toBe("4.78s");
+  expect(durationLabel(0)).toBe("0s");
+  expect(durationLabel(45)).toBe("45ms");
+  expect(durationLabel(61_000)).toBe("1m 1s");
+});
 
 describe("an automation in words", () => {
   it("says when it runs and what it does, as the picker does", () => {

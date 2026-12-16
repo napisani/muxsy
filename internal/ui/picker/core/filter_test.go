@@ -14,7 +14,7 @@ func TestFilterRowsMatchesNameTagOrPRNumberCaseInsensitively(t *testing.T) {
 	}
 	tags := map[api.SessionRef]string{rows[0].Ref(): "ff", rows[1].Ref(): "fj"}
 	tag := func(ref api.SessionRef) string { return tags[ref] }
-	for query, wantID := range map[string]string{"PICK": "$1", "FJ": "$2", "23": "$1"} {
+	for query, wantID := range map[string]string{"PICK": "$1", "NPk": "$1", "FJ": "$2", "13": "$1"} {
 		got := FilterRows(rows, query, tag)
 		if len(got) != 1 || got[0].ID != wantID {
 			t.Fatalf("FilterRows(%q) = %#v, want %s", query, got, wantID)

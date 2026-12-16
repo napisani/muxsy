@@ -62,7 +62,7 @@ func runTUI(env environment, args []string) int {
 		return 2
 	}
 	err := picker.Run(picker.Options{View: view,
-		Connect: connectDaemon, Caller: api.CallerFrom(os.Getenv), GitHub: ghcli.New(env.local),
+		Connect: connectDaemon, Hello: daemonHello, Caller: api.CallerFrom(os.Getenv), GitHub: ghcli.New(env.local),
 		Logger: env.logger, Program: env.runProgram, ExecDiff: execDiff,
 	})
 	if errors.Is(err, picker.ErrUnavailable) {
@@ -80,14 +80,24 @@ func runTUI(env environment, args []string) int {
 }
 
 func execDiff(argv []string, target api.SessionDiffContext, done tea.ExecCallback) tea.Cmd {
+	base := target.Before
+	if target.Comparison == "" {
+		base = "HEAD"
+	}
 	// Override inherited identifiers even when the selected pane has no agent.
-	cmd := command.InteractiveCommand(argv, target.Root, []string{
+	env := []string{
 		"MUXSY_DIFF_ROOT=" + target.Root,
-		"MUXSY_DIFF_BASE=HEAD",
+		"MUXSY_DIFF_COMPARISON=" + target.Comparison,
+		"MUXSY_DIFF_BASE=" + base,
+		"MUXSY_DIFF_AFTER=" + target.After,
 		"MUXSY_DIFF_AGENT_KIND=" + target.AgentKind,
 		"MUXSY_DIFF_CONVERSATION=" + target.Conversation,
-	})
-	return tea.ExecProcess(cmd, done)
+	}
+	if target.Comparison != "" {
+		// The viewer can read blobs long after the daemon resolved the range.
+		env = append(env, "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1")
+	}
+	return tea.ExecProcess(command.InteractiveCommand(argv, target.Root, env), done)
 }
 
 // showFailure prints err and, on a terminal, waits for Enter: the picker runs

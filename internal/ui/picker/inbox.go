@@ -2,6 +2,7 @@ package picker
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,7 +18,9 @@ import (
 // inboxScreen is the inbox's state, kept apart from the sessions' so
 // switching back finds both as they were.
 type inboxScreen struct {
+	bulk  bulkMarks
 	shown bool
+	query string
 	// selected is the selected agent's address and cursor its place among the
 	// rows listed; offset is the first line drawn.
 	selected string
@@ -59,7 +62,7 @@ func (m Model) tickIfPreview() tea.Cmd {
 // inboxRows are the agents listed: all but the snoozed and settled ones,
 // unless they are asked for.
 func (m Model) inboxRows() []present.InboxRow {
-	all := m.core.Inbox()
+	all := m.matchingInboxRows()
 	if m.inbox.hidden {
 		return all
 	}
@@ -72,12 +75,22 @@ func (m Model) inboxRows() []present.InboxRow {
 	return rows
 }
 
-// inboxFolded counts the snoozed and settled agents the inbox folds.
+func (m Model) matchingInboxRows() []present.InboxRow {
+	rows := m.core.Inbox()
+	if m.inbox.query == "" {
+		return rows
+	}
+	return slices.DeleteFunc(slices.Clone(rows), func(row present.InboxRow) bool {
+		return !row.MatchesSearch(m.inbox.query)
+	})
+}
+
+// inboxFolded counts the matching snoozed and settled agents the inbox folds.
 func (m Model) inboxFolded() int {
 	if m.inbox.hidden {
 		return 0
 	}
-	return len(m.core.Inbox()) - len(m.inboxRows())
+	return len(m.matchingInboxRows()) - len(m.inboxRows())
 }
 
 func (m Model) selectedInboxRow() (present.InboxRow, bool) {
@@ -138,13 +151,27 @@ func (m Model) inboxLines(rows []present.InboxRow) []inboxLine {
 		counts[row.Section]++
 	}
 	if len(rows) == 0 {
-		lines = append(lines, inboxLine{text: "Nothing needs you", row: -1})
+		text := "Nothing needs you"
+		if strings.TrimSpace(m.inbox.query) != "" {
+			text = "No agents match the filter"
+		}
+		lines = append(lines, inboxLine{text: text, row: -1})
 	}
 	var section api.AttentionStatus
+	category := -1
+	categories := m.core.Categories()
 	for index, row := range rows {
 		if index == 0 || row.Section != section {
-			section = row.Section
+			section, category = row.Section, -1
 			lines = append(lines, inboxLine{text: fmt.Sprintf("%s (%d)", inboxTitles[section], counts[section]), row: -1})
+		}
+		if m.core.InboxGrouped() {
+			nextCategory := row.CategoryIndex(categories)
+			if nextCategory != category {
+				category = nextCategory
+				name := present.InboxCategoryName(categories, category)
+				lines = append(lines, inboxLine{text: "  " + name, row: -1})
+			}
 		}
 		lines = append(lines, inboxLine{row: index})
 	}
@@ -172,7 +199,7 @@ func (m *Model) clampInbox() {
 		}
 	}
 	want := at
-	if want > 0 && lines[want-1].row < 0 {
+	for want > 0 && lines[want-1].row < 0 && at-want+1 < page {
 		want--
 	}
 	if want < m.inbox.offset {
@@ -186,15 +213,31 @@ func (m *Model) clampInbox() {
 
 // updateInbox handles a key of the inbox.
 func (m Model) updateInbox(msg tea.KeyPressMsg) (Model, tea.Cmd) {
-	action, bound := m.keymap.Lookup(core.ModeInbox, msg.String())
+	mode := m.core.Mode()
+	action, bound := m.keymap.Lookup(mode, msg.String())
 	if key, merged := escaped(msg); merged && !bound {
+		m.core.TypeFilter(false)
 		return m.updateInbox(key)
 	}
-	if !bound || m.core.Blocked(action) {
+	if !bound {
+		if typed(&m.inbox.query, msg, mode == core.ModeInboxFilter) {
+			m.reconcileInbox()
+		}
+		return m, nil
+	}
+	if m.core.Blocked(action) {
 		return m, nil
 	}
 	row, selected := m.selectedInboxRow()
 	switch action {
+	case core.FilterFocus:
+		m.core.TypeFilter(true)
+	case core.FilterLeave:
+		m.core.TypeFilter(false)
+	case core.FilterBackspace:
+		if backspaced(&m.inbox.query) {
+			m.reconcileInbox()
+		}
 	case core.SelectionUp:
 		m.moveInbox(m.inbox.cursor - 1)
 	case core.SelectionDown:
@@ -203,6 +246,8 @@ func (m Model) updateInbox(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		m.moveInbox(0)
 	case core.SelectionLast:
 		m.moveInbox(len(m.inboxRows()) - 1)
+	case core.SessionCreate:
+		return m.openCreateForm()
 	case core.SessionChanges:
 		if !selected {
 			return m, nil
@@ -220,6 +265,8 @@ func (m Model) updateInbox(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m, run(task)
 	case core.AgentReply:
 		return m.openReply()
+	case core.InboxSeenAll, core.InboxSettleAll:
+		return m.markMatching(action)
 	case core.InboxSeen, core.InboxSettle, core.InboxSnooze, core.InboxPin:
 		if !selected {
 			return m, nil
@@ -230,6 +277,8 @@ func (m Model) updateInbox(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 			return m, nil
 		}
 		return m, run(task)
+	case core.InboxGroup:
+		return m, run(m.core.ToggleInboxGrouping())
 	case core.InboxHidden:
 		m.inbox.hidden = !m.inbox.hidden
 		m.reconcileInbox()
@@ -253,6 +302,75 @@ func (m Model) updateInbox(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	return m, nil
 }
 
+type bulkMarks struct {
+	queued                []tea.Cmd
+	pending, done, failed int
+}
+
+func (m Model) markMatching(action core.Action) (Model, tea.Cmd) {
+	if m.inbox.bulk.pending != 0 {
+		return m, nil
+	}
+	var batch bulkMarks
+	for _, row := range m.matchingInboxRows() {
+		task, err := m.core.MarkAgent(action, row)
+		if err != nil {
+			batch.failed++
+		} else if task != nil {
+			batch.queued = append(batch.queued, run(task))
+		}
+	}
+	batch.pending = len(batch.queued)
+	if batch.pending == 0 {
+		if batch.failed > 0 {
+			m.say("Matching agents are already being marked", footerWarning)
+		} else {
+			m.say("No matching agents to mark", footerNormal)
+		}
+		return m, nil
+	}
+	// Keep a large Inbox from filling the daemon connection with mark calls.
+	n := min(4, batch.pending)
+	start := tea.Batch(batch.queued[:n]...)
+	batch.queued = batch.queued[n:]
+	m.inbox.bulk = batch
+	m.say(fmt.Sprintf("Marking %d…", batch.pending), footerProgress)
+	return m, start
+}
+
+func (m *Model) markedOne(marked core.AgentMarked) tea.Cmd {
+	if !marked.Bulk {
+		m.say(markedMessage(marked))
+		return nil
+	}
+	batch := &m.inbox.bulk
+	batch.pending--
+	if marked.Err != nil {
+		batch.failed++
+	} else {
+		batch.done++
+	}
+	if len(batch.queued) > 0 {
+		next := batch.queued[0]
+		batch.queued = batch.queued[1:]
+		return next
+	}
+	if batch.pending == 0 {
+		verb := "Marked seen"
+		if marked.Action == api.MarkSettle {
+			verb = "Settled"
+		}
+		message := fmt.Sprintf("%s: %d", verb, batch.done)
+		if batch.failed > 0 {
+			m.say(fmt.Sprintf("%s · %d failed", message, batch.failed), footerWarning)
+		} else {
+			m.say(message, footerSuccess)
+		}
+		*batch = bulkMarks{}
+	}
+	return nil
+}
+
 // markedMessage says what a mark came to, in the footer.
 func markedMessage(marked core.AgentMarked) (string, footerTone) {
 	if marked.Err != nil {
@@ -273,9 +391,16 @@ func (m Model) inboxView(width int) tea.View {
 	body := m.inboxLines(rows)
 	page, box := m.layout(len(body))
 	listWidth, previewWidth := m.columns()
+	scrolled := m.inboxScrolled(body, page)
+	var second string
+	if m.core.TypingFilter() || m.inbox.query != "" {
+		second = m.searchLine(m.inbox.query, scrolled, width)
+	} else {
+		second = m.inboxSummary(width, scrolled)
+	}
 	lines := []string{
 		styles.Header.Render(fitCell("muxsy · Inbox", width)),
-		m.inboxSummary(width, m.inboxScrolled(body, page)),
+		second,
 		styles.Heading.Render(fitCell(" "+padCell("STATE", 7)+padCell("AGENT", inboxAgentWidth+2)+padCell("SESSION", inboxSessionColumn(listWidth)+2)+"WHAT", listWidth)),
 	}
 	end := min(m.inbox.offset+page, len(body))

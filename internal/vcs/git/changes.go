@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,8 +27,10 @@ const (
 	fileBytes     = 128 << 10
 )
 
-// WorktreeRoot finds the checkout that owns dir, not its main repository.
-func WorktreeRoot(ctx context.Context, dir string) (string, error) {
+// LocalReviews reads files and runs source control on the checkout's host.
+type LocalReviews struct{}
+
+func (LocalReviews) Root(ctx context.Context, dir string) (string, error) {
 	var runner command.Local
 	top, err := runner.RunBounded(ctx, fileBytes, "git", "-C", dir, "rev-parse", "--show-toplevel")
 	if err != nil {
@@ -36,38 +39,80 @@ func WorktreeRoot(ctx context.Context, dir string) (string, error) {
 	return strings.TrimSuffix(string(top), "\n"), nil
 }
 
-// WorktreeChanges reads this host's checkout against HEAD. Content search
-// returns matches by path; full context is confined to one changed path.
-func WorktreeChanges(ctx context.Context, dir string, query vcs.DiffQuery) (vcs.WorktreeDiff, error) {
-	if query.Path != "" && (!filepath.IsLocal(query.Path) || filepath.Clean(query.Path) != query.Path || query.Path == ".") {
-		return vcs.WorktreeDiff{}, errors.New("expected an exact checkout-relative changed path")
-	}
-	if query.FullContext && (query.Path == "" || query.Contains != nil) {
-		return vcs.WorktreeDiff{}, errors.New("full context requires one exact changed path")
-	}
-	path, err := WorktreeRoot(ctx, dir)
+func (local LocalReviews) Current(ctx context.Context, dir string) (vcs.Baseline, error) {
+	root, err := local.Root(ctx, dir)
 	if err != nil {
-		return vcs.WorktreeDiff{}, err
+		return vcs.Baseline{}, err
 	}
 	var runner command.Local
-	root, err := os.OpenRoot(path)
+	version, err := runner.Run(ctx, "git", "-C", root, "rev-parse", "--verify", "--quiet", "HEAD")
+	if code, ok := command.ExitCode(err); ok && code == 1 {
+		version, err = initialTree(ctx, runner, root)
+	}
 	if err != nil {
-		return vcs.WorktreeDiff{}, err
+		return vcs.Baseline{}, fmt.Errorf("resolve the checkout's HEAD: %w", err)
+	}
+	return vcs.Baseline{Root: root, Version: strings.TrimSpace(string(version))}, nil
+}
+
+func initialTree(ctx context.Context, runner command.Local, root string) ([]byte, error) {
+	// Only an unborn branch has an empty baseline. A broken HEAD is an error.
+	ref, err := runner.Run(ctx, "git", "-C", root, "symbolic-ref", "--quiet", "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	name := strings.TrimSpace(string(ref))
+	if !strings.HasPrefix(name, "refs/heads/") {
+		return nil, errors.New("HEAD does not name a local branch")
+	}
+	_, err = runner.Run(ctx, "git", "-C", root, "show-ref", "--verify", "--quiet", name)
+	if err == nil {
+		return nil, errors.New("HEAD changed while opening the checkout")
+	}
+	if code, ok := command.ExitCode(err); !ok || code != 1 {
+		return nil, err
+	}
+	// Git knows the empty tree for its object format without storing it.
+	return runner.Run(ctx, "git", "-C", root, "hash-object", "-t", "tree", os.DevNull)
+}
+
+func (LocalReviews) Diff(ctx context.Context, versions vcs.Range, query vcs.DiffQuery) (vcs.Diff, error) {
+	base := versions.Base
+	if query.Path != "" && (!filepath.IsLocal(query.Path) || filepath.Clean(query.Path) != query.Path || query.Path == ".") {
+		return vcs.Diff{}, errors.New("expected an exact checkout-relative changed path")
+	}
+	if query.FullContext && (query.Path == "" || query.Contains != nil) {
+		return vcs.Diff{}, errors.New("full context requires one exact changed path")
+	}
+	var runner command.Local
+	prefix, err := diffOptions(ctx, runner, base.Root)
+	if err != nil {
+		return vcs.Diff{}, err
+	}
+	if !versions.Live {
+		return pinnedDiff(ctx, runner, prefix, versions, query)
+	}
+	if versions.After != "" || !objectID.MatchString(base.Version) {
+		return vcs.Diff{}, errors.New("invalid worktree comparison")
+	}
+	root, err := os.OpenRoot(base.Root)
+	if err != nil {
+		return vcs.Diff{}, err
 	}
 	defer root.Close()
-	prefix, err := diffOptions(ctx, runner, path)
+	files, remaining, err := trackedPreview(ctx, runner, prefix, []string{base.Version}, query)
 	if err != nil {
-		return vcs.WorktreeDiff{}, err
+		return vcs.Diff{}, fmt.Errorf("cannot compare the checkout with its base. Check for missing objects on the session host: %w", err)
 	}
-	files, remaining, err := listChanges(ctx, runner, prefix, query)
+	files, err = withUntracked(ctx, runner, prefix, files, query.Path)
 	if err != nil {
-		return vcs.WorktreeDiff{}, err
+		return vcs.Diff{}, err
 	}
-	view := vcs.WorktreeDiff{Root: path, Files: make([]vcs.FileDiff, 0, len(files))}
+	view := vcs.Diff{Files: make([]vcs.FileDiff, 0, len(files))}
 	reads := 0
 	for _, file := range files {
 		if err := ctx.Err(); err != nil {
-			return vcs.WorktreeDiff{}, err
+			return vcs.Diff{}, err
 		}
 		if query.Path != "" && file.Path != query.Path {
 			continue
@@ -113,19 +158,15 @@ func WorktreeChanges(ctx context.Context, dir string, query vcs.DiffQuery) (vcs.
 	return view, nil
 }
 
-func listChanges(ctx context.Context, runner command.Local, prefix []string, query vcs.DiffQuery) ([]vcs.FileDiff, int, error) {
+func withUntracked(ctx context.Context, runner command.Local, prefix []string, files []vcs.FileDiff, path string) ([]vcs.FileDiff, error) {
 	paths := []string{"--"}
-	if query.Path != "" {
-		paths = append(paths, query.Path)
-	}
-	files, remaining, err := trackedPreview(ctx, runner, prefix, query)
-	if err != nil {
-		return nil, 0, fmt.Errorf("compare the checkout with HEAD: %w", err)
+	if path != "" {
+		paths = append(paths, path)
 	}
 	untrackedArgs := append(slices.Clone(prefix), "ls-files", "-z", "--others", "--exclude-standard")
 	untracked, err := runner.RunBounded(ctx, metadataBytes, "git", append(untrackedArgs, paths...)...)
 	if err != nil {
-		return nil, 0, fmt.Errorf("list untracked files: %w", err)
+		return nil, fmt.Errorf("list untracked files: %w", err)
 	}
 	seen := make(map[string]bool, len(files))
 	for _, file := range files {
@@ -136,12 +177,15 @@ func listChanges(ctx context.Context, runner command.Local, prefix []string, que
 			files = append(files, vcs.FileDiff{Path: name, Status: "untracked"})
 		}
 	}
-	return files, remaining, nil
+	return files, nil
 }
 
-func trackedPreview(ctx context.Context, runner command.Local, prefix []string, query vcs.DiffQuery) ([]vcs.FileDiff, int, error) {
+var objectID = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
+
+func trackedPreview(ctx context.Context, runner command.Local, prefix, versions []string, query vcs.DiffQuery) ([]vcs.FileDiff, int, error) {
 	diff := append(slices.Clone(prefix), "diff", "--no-color", "--find-renames", "-l200", "--no-ext-diff", "--no-textconv", "--no-relative", "--ignore-submodules=dirty", "--submodule=short", "-z")
-	names := append(slices.Clone(diff), "--name-status", "HEAD", "--")
+	names := append(slices.Clone(diff), "--name-status")
+	names = append(append(names, versions...), "--")
 	paths := []string{"--"}
 	var selected vcs.FileDiff
 	if query.Path != "" {
@@ -165,7 +209,8 @@ func trackedPreview(ctx context.Context, runner command.Local, prefix []string, 
 		// Every line that could fit within the byte limit fits this context.
 		contextLines = "--unified=" + strconv.Itoa(changeBytes)
 	}
-	patchArgs := append(slices.Clone(diff), "--raw", "--patch", "--no-abbrev", "--full-index", contextLines, "--line-prefix=", "--output-indicator-new=+", "--output-indicator-old=-", "--output-indicator-context= ", "HEAD")
+	patchArgs := append(slices.Clone(diff), "--raw", "--patch", "--no-abbrev", "--full-index", contextLines, "--line-prefix=", "--output-indicator-new=+", "--output-indicator-old=-", "--output-indicator-context= ")
+	patchArgs = append(patchArgs, versions...)
 	patches, err := runner.RunBounded(ctx, changeBytes, "git", append(patchArgs, paths...)...)
 	if errors.Is(err, command.ErrOutputLimit) {
 		if query.Path != "" {
@@ -255,14 +300,19 @@ func changedPath(status string, fields []string) (vcs.FileDiff, []string, error)
 }
 
 func diffOptions(ctx context.Context, runner command.Local, dir string) ([]string, error) {
-	prefix := []string{"--no-optional-locks", "--literal-pathspecs", "-C", dir, "-c", "core.fsmonitor=false"}
+	prefix := []string{"--no-optional-locks", "--no-replace-objects", "--literal-pathspecs", "-C", dir, "-c", "core.fsmonitor=false"}
 	// Git may run a configured clean filter while comparing worktree bytes.
-	keys, err := runner.RunBounded(ctx, fileBytes, "git", append(prefix, "config", "--null", "--name-only", "--get-regexp", `^filter\..*\.(clean|process|required)$`)...)
+	keys, err := runner.RunBounded(ctx, fileBytes, "git", append(prefix, "config", "--null", "--name-only", "--get-regexp", `^(filter\..*\.(clean|process|required)|remote\..*\.(promisor|partialclonefilter)|extensions\.partialclone)$`)...)
 	if code, ok := command.ExitCode(err); err != nil && !(ok && code == 1) {
 		return nil, err
 	}
 	for key := range strings.SplitSeq(string(keys), "\x00") {
 		if key == "" {
+			continue
+		}
+		if !strings.HasPrefix(key, "filter.") {
+			// Older Git can still read ordinary worktrees without this option.
+			prefix = append(prefix, "--no-lazy-fetch")
 			continue
 		}
 		value := ""
@@ -349,6 +399,10 @@ func readChangedText(root *os.Root, name string) ([]byte, string) {
 	if err != nil {
 		return nil, "Could not read this file."
 	}
+	return previewText(text)
+}
+
+func previewText(text []byte) ([]byte, string) {
 	if len(text) > fileBytes {
 		return nil, "File exceeds the text preview limit."
 	}

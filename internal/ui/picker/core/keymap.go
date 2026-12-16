@@ -14,9 +14,11 @@ const (
 	// over the automations.
 	ModeAutomations      Mode = "automations"
 	ModeAutomationFilter Mode = "automation-filter"
-	// ModeInbox is normal mode over the inbox.
+	// ModeInbox and ModeInboxFilter are normal and insert mode over the inbox.
 	ModeInbox           Mode = "inbox"
+	ModeInboxFilter     Mode = "inbox-filter"
 	ModeCategoryChooser Mode = "category-chooser"
+	ModeComparison      Mode = "comparison"
 	ModeCreateForm      Mode = "create-form"
 	ModeForkForm        Mode = "fork-form"
 	ModeReply           Mode = "reply"
@@ -77,17 +79,18 @@ func DefaultKeymap() Keymap {
 		ModeInbox: {
 			{"j", SelectionDown}, {"down", SelectionDown}, {"k", SelectionUp}, {"up", SelectionUp},
 			{"g", SelectionFirst}, {"G", SelectionLast},
-			{"S", SessionSwitch}, {"C", SessionChanges},
+			{"S", SessionSwitch}, {"c", SessionCreate}, {"C", SessionChanges},
 			{"r", AgentReply},
-			{"e", InboxSeen}, {"d", InboxSettle}, {"z", InboxSnooze}, {"p", InboxPin}, {"H", InboxHidden},
+			{"e", InboxSeen}, {"E", InboxSeenAll}, {"d", InboxSettle}, {"D", InboxSettleAll}, {"z", InboxSnooze}, {"p", InboxPin}, {"H", InboxHidden}, {"b", InboxGroup},
 			{"v", PreviewToggle}, {"t", PreviewText},
 			{"ctrl+u", PreviewScrollUp}, {"pgup", PreviewScrollUp}, {"shift+up", PreviewScrollUp},
 			{"ctrl+d", PreviewScrollDown}, {"pgdown", PreviewScrollDown}, {"shift+down", PreviewScrollDown},
 			{"a", ScreenSwitch},
-			{"I", InboxToggle}, {"esc", InboxToggle},
-			{"?", HelpToggle},
+			{"P", InboxToggle}, {"I", InboxToggle},
+			{"/", FilterFocus}, {"?", HelpToggle},
 			{"q", PickerClose}, {"ctrl+c", PickerClose},
 		},
+		ModeInboxFilter: filterBindings(),
 		ModeAutomations: {
 			{"j", SelectionDown}, {"down", SelectionDown}, {"k", SelectionUp}, {"up", SelectionUp},
 			{"g", SelectionFirst}, {"G", SelectionLast},
@@ -99,17 +102,12 @@ func DefaultKeymap() Keymap {
 			{"v", PreviewToggle},
 			{"ctrl+u", PreviewScrollUp}, {"pgup", PreviewScrollUp}, {"shift+up", PreviewScrollUp},
 			{"ctrl+d", PreviewScrollDown}, {"pgdown", PreviewScrollDown}, {"shift+down", PreviewScrollDown},
-			{"a", ScreenSwitch},
+			{"P", ScreenSwitch}, {"a", ScreenSwitch},
 			{"I", InboxToggle},
 			{"?", HelpToggle},
 			{"q", PickerClose}, {"ctrl+c", PickerClose},
 		},
-		ModeAutomationFilter: {
-			{"up", SelectionUp}, {"down", SelectionDown},
-			{"backspace", FilterBackspace},
-			{"esc", FilterLeave}, {"enter", FilterLeave},
-			{"ctrl+c", PickerClose},
-		},
+		ModeAutomationFilter: filterBindings(),
 		ModeConfirm: {
 			{"enter", ConfirmRemove}, {"x", ConfirmRemove},
 			{"esc", ConfirmKeep}, {"ctrl+c", ConfirmKeep}, {"n", ConfirmKeep},
@@ -131,6 +129,12 @@ func DefaultKeymap() Keymap {
 			{"ctrl+]", AnswerLeave},
 			{"ctrl+u", PreviewScrollUp}, {"ctrl+d", PreviewScrollDown},
 		},
+		ModeComparison: {
+			{"esc", ChooserCancel}, {"ctrl+c", ChooserCancel},
+			{"k", ChooserPrev}, {"up", ChooserPrev},
+			{"j", ChooserNext}, {"down", ChooserNext},
+			{"enter", SessionChanges},
+		},
 		ModeCategoryChooser: {
 			{"esc", ChooserCancel}, {"ctrl+c", ChooserCancel},
 			{"h", ChooserPrev}, {"left", ChooserPrev},
@@ -139,6 +143,15 @@ func DefaultKeymap() Keymap {
 		},
 		ModeCreateForm: formBindings(),
 		ModeForkForm:   formBindings(),
+	}
+}
+
+func filterBindings() []Binding {
+	return []Binding{
+		{"up", SelectionUp}, {"down", SelectionDown},
+		{"backspace", FilterBackspace},
+		{"esc", FilterLeave}, {"enter", FilterLeave},
+		{"ctrl+c", PickerClose},
 	}
 }
 
@@ -249,10 +262,15 @@ var hintLayouts = map[Mode][]hintEntry{
 	},
 	ModeInbox: {
 		{label: "switch", actions: []Action{SessionSwitch}, footer: true},
+		{label: "new", actions: []Action{SessionCreate}, footer: true},
+		{label: "filter", actions: []Action{FilterFocus}, footer: true},
+		{label: "category grouping", actions: []Action{InboxGroup}, footer: true},
 		{label: "reply/answer", actions: []Action{AgentReply}, footer: true},
 		{label: "seen", actions: []Action{InboxSeen}, footer: true},
 		{label: "changes", actions: []Action{SessionChanges}, footer: true},
 		{label: "settle", actions: []Action{InboxSettle}, footer: true},
+		{label: "mark all seen", actions: []Action{InboxSeenAll}, footer: true},
+		{label: "settle all", actions: []Action{InboxSettleAll}, footer: true},
 		{label: "snooze", actions: []Action{InboxSnooze}, footer: true},
 		{label: "pin", actions: []Action{InboxPin}, footer: true},
 		{label: "snoozed and settled", actions: []Action{InboxHidden}, footer: true},
@@ -269,10 +287,11 @@ var hintLayouts = map[Mode][]hintEntry{
 	ModeAutomations: {
 		{label: "pause/resume", actions: []Action{AutomationPause}, footer: true},
 		{label: "run now", actions: []Action{AutomationRun}, footer: true},
+		{label: "picker", actions: []Action{ScreenSwitch}, primary: true, footer: true},
+		{label: "inbox", actions: []Action{InboxToggle}, footer: true},
 		{label: "definition/runs", actions: []Action{AutomationDetail}, footer: true},
 		{label: "remove", actions: []Action{AutomationRemove}, footer: true},
 		{label: "filter", actions: []Action{FilterFocus}, footer: true},
-		{label: "sessions", actions: []Action{ScreenSwitch}, footer: true},
 		{label: "details", actions: []Action{PreviewToggle}},
 		{label: "scroll details", actions: []Action{PreviewScrollUp, PreviewScrollDown}, primary: true},
 		{label: "select", actions: []Action{SelectionUp, SelectionDown}},
@@ -280,12 +299,8 @@ var hintLayouts = map[Mode][]hintEntry{
 		{label: "close", actions: []Action{PickerClose}, primary: true},
 		{label: "keys", actions: []Action{HelpToggle}, primary: true},
 	},
-	ModeAutomationFilter: {
-		{label: "type to filter"},
-		{label: "select", actions: []Action{SelectionUp, SelectionDown}, footer: true},
-		{label: "done", actions: []Action{FilterLeave}, footer: true},
-		{label: "close", actions: []Action{PickerClose}, footer: true},
-	},
+	ModeAutomationFilter: filterHints(),
+	ModeInboxFilter:      filterHints(),
 	ModeReply: {
 		{label: "type or paste the reply; a paste keeps its lines"},
 		{label: "send", actions: []Action{ReplySend}, footer: true},
@@ -301,6 +316,11 @@ var hintLayouts = map[Mode][]hintEntry{
 	ModeConfirm: {
 		{label: "remove", actions: []Action{ConfirmRemove}, footer: true},
 		{label: "keep", actions: []Action{ConfirmKeep}, primary: true, footer: true},
+	},
+	ModeComparison: {
+		{label: "choose", actions: []Action{ChooserPrev, ChooserNext}, footer: true},
+		{label: "open", actions: []Action{SessionChanges}, footer: true},
+		{label: "cancel", actions: []Action{ChooserCancel}, primary: true, footer: true},
 	},
 	ModeCategoryChooser: {
 		{label: "choose", actions: []Action{ChooserPrev, ChooserNext}, footer: true},
@@ -327,6 +347,15 @@ var hintLayouts = map[Mode][]hintEntry{
 		{label: "scroll", actions: []Action{SelectionUp, SelectionDown}, footer: true},
 		{label: "close", actions: []Action{HelpToggle}, primary: true, footer: true},
 	},
+}
+
+func filterHints() []hintEntry {
+	return []hintEntry{
+		{label: "type to filter"},
+		{label: "select", actions: []Action{SelectionUp, SelectionDown}, footer: true},
+		{label: "done", actions: []Action{FilterLeave}, footer: true},
+		{label: "close", actions: []Action{PickerClose}, footer: true},
+	}
 }
 
 // Hints lists mode's hints in priority order. A hint whose actions have no

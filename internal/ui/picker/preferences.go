@@ -13,6 +13,7 @@ import (
 
 const themePreference = "theme"
 const diffCommandPreference = "diff_command"
+const comparisonsPreference = "diff_comparisons"
 
 func readPreferences(ctx context.Context, client *apiclient.Client, logger *slog.Logger) map[string]string {
 	if logger == nil {
@@ -28,6 +29,7 @@ func readPreferences(ctx context.Context, client *apiclient.Client, logger *slog
 	}
 	delete(remembered, themePreference)
 	delete(remembered, diffCommandPreference)
+	delete(remembered, comparisonsPreference)
 	data, err := client.UIConfig(ctx, UI)
 	var configured map[string]json.RawMessage
 	if err == nil {
@@ -61,6 +63,9 @@ func applyPreferences(settings map[string]string, configured map[string]json.Raw
 		} else {
 			logger.Warn("picker.config", "key", diffCommandPreference, "err", "use a program from PATH or an absolute path, with separate arguments")
 		}
+	}
+	if enabled := configuredPreference[bool](configured, comparisonsPreference, logger); enabled != nil && *enabled {
+		settings[comparisonsPreference] = "true"
 	}
 	if name := configuredPreference[string](configured, themePreference, logger); name != nil {
 		if _, ok := theme.Builtin(*name); ok {

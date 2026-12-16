@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -61,8 +62,8 @@ func (c *Core) prompt() (Prompt, promptScope, bool) {
 	return Prompt{}, promptScope{}, false
 }
 
-// LoadPromptSkills asks once per target in the open editor. Filtering a
-// different prefix uses the same list, even while the request is in flight.
+// LoadPromptSkills asks once per target in the open editor. Changing the
+// query uses the same list, even while the request is in flight.
 func (c *Core) LoadPromptSkills() Task {
 	prompt, scope, ok := c.prompt()
 	if !ok {
@@ -110,19 +111,32 @@ func (c *Core) SkillSuggestions() (matches []api.AgentSkill, selected int, note 
 	if state.loaded.err != nil {
 		return nil, 0, "Skills unavailable"
 	}
-	prefix := strings.ToLower(prompt.Text()[start+1:])
-	for _, skill := range state.loaded.skills {
-		if strings.HasPrefix(strings.ToLower(skill.Name), prefix) {
-			matches = append(matches, skill)
-			if len(matches) == visibleSkills {
-				break
-			}
-		}
-	}
+	matches = matchingSkills(state.loaded.skills, prompt.Text()[start+1:])
 	if len(matches) == 0 {
 		return nil, 0, "No matching skills"
 	}
 	return matches, min(state.selected, len(matches)-1), ""
+}
+
+func matchingSkills(skills []api.AgentSkill, query string) []api.AgentSkill {
+	if query == "" {
+		return skills[:min(len(skills), visibleSkills)]
+	}
+	query = strings.ToLower(query)
+	var exact, prefixes, other []api.AgentSkill
+	for _, skill := range skills {
+		name := strings.ToLower(skill.Name)
+		switch {
+		case name == query:
+			exact = append(exact, skill)
+		case strings.HasPrefix(name, query):
+			prefixes = append(prefixes, skill)
+		case strings.Contains(name, query):
+			other = append(other, skill)
+		}
+	}
+	ranked := slices.Concat(exact, prefixes, other)
+	return ranked[:min(len(ranked), visibleSkills)]
 }
 
 // HandleSkillKey reports whether the prompt's menu took a key instead of the

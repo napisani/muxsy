@@ -43,11 +43,16 @@ flowchart LR
   the input loop, and keeps what is only drawing: the filters' text, cursors,
   scrolling and the footer's messages.
 
+Automations groups rows by host, with the daemon's own host first. The
+picker resolves `local` to the daemon's name for grouping and search.
+The cursor tracks a qualified address, not a heading. The selected automation's
+history feeds both the ntcharts duration bars and the Runs list.
+
 `core/actions.go` declares every action. Keys map to action names per mode:
 `insert`, `normal`, `category-chooser`, `create-form`, `fork-form`, `reply`, `answer`, `confirm` and
 `help`, and `automations` and `automation-filter` on the automations screen
-(`a`), which has its own filter, selection and detail box, and `inbox` on the
-inbox (`I`). Over the list the
+(`a`), which has its own filter, selection and detail box, and `inbox` and
+`inbox-filter` on the inbox (`I`). Over the Sessions list the
 picker is in `insert`, typing into the filter, where
 it opens, or `normal`, where single keys are commands; `Esc` and `/` move
 between them, and the dialogs open from `normal` and return to it. Each screen
@@ -71,8 +76,10 @@ checkout's warnings appear in a confirmation view before switching.
 New, Fork, and Reply use the same `Prompt` editor and skill suggestions.
 Typing `/` at a word boundary asks `agent.skills` once for that prompt's
 recipient. New uses the selected host, agent kind, and repo or home; Fork
-and Reply use the original agent's pane. The core filters the result while
-keys keep working; it ignores results from a superseded lookup. `Tab`
+and Reply use the original agent's pane. The core ignores superseded lookups
+and matches any part of a name without regard to case. It keeps catalog
+order within each group (exact, prefix, other) and shows the first five
+results across all groups. `Tab`
 inserts the native command and a space. Enter still submits the draft.
 
 ## Data in and out
@@ -90,15 +97,19 @@ inserts the native command and a space. Enter still submits the draft.
   keeps its name. The web page shows them the same way, from one fixture
   (`internal/ui/present/testdata/windows.json`).
 - **Its own settings.** Sort order, the category it last showed, quick-jump
-  tags, and the preview toggles live in the daemon under the client name
+  tags, preview toggles, and Inbox category grouping live in the daemon under the client name
   `picker` (`ui.get`/`ui.set`), so they persist from one open to the next.
   On open or reconnect, the picker applies the supported values from
   `ui.config` over its remembered state without saving those values back.
   The configured theme is view-only: it selects both picker styles and the
   reply's Markdown and syntax colors. Changing it discards cached reply renders.
 - **Changes.** The local daemon resolves the selected live pane and optional
-  agent conversation. The picker lends its terminal to its configured
-  command in that checkout and resumes the same model on exit.
+  agent conversation. With `diff_comparisons` the picker holds the chosen
+  session and pane while the comparison menu is open. The daemon uses the
+  web resolver at handoff, not the cached PR decoration. The picker checks
+  the protocol and both endpoints before lending its terminal to the
+  configured command. Legacy commands get the worktree with a literal
+  `HEAD` as before. Closing the viewer resumes the same picker.
 - **Enrichment.** Project, branch and pull request are asked for per session
   (`session.enrich`) when the list arrives and on `metadata.refresh`.
 - **The preview** reads the selected entry's active pane (`session.preview`)
@@ -133,16 +144,27 @@ inserts the native command and a space. Enter still submits the draft.
   (`core.MarkAgent`): `seen` through the `returned_at` the row showed, and each
   other key undone by itself, told from the marks the agent carries (`settled_at`,
   `snoozed_until`, `pinned`) rather than the status shown, which a settle can
-  cover. A second mark for an agent is refused until the first answers, and the
+  cover. `E` and `D` snapshot the matching unread and failed results for seen
+  and settle, with idle agents included for settle. They never toggle. Each
+  mark carries the row's `returned_at`; up to four run at once and the footer
+  reports successes and failures.
+  A second mark for an agent is refused until the first answers, and the
   answer carries the agent's new attention, which the core shows at once, ahead
-  of the daemon's list change. `⏎` switches (`core.OpenAgent`); on another host
+  of the daemon's list change. `S` switches (`core.OpenAgent`); on another host
   it then marks every agent the window shows seen, as the daemon does on its own
   host, since a daemon cannot tell a person from a forwarded call
   ([ADR 0027](../adr/0027-only-a-person-marks-an-agent.md)). Those marks share
   three seconds; one that fails leaves the picker open with a warning
   (`SwitchFinished.Warning`), the client having switched. Snoozed and settled
-  agents are folded away until `H`. An agent from a host older than protocol
-  3.11 has no attention: it is listed by its state and cannot be marked.
+  agents are folded away until `H`. `c` opens the shared create form over
+  the Inbox, even without a selected agent. The Inbox keeps its own query and uses
+  the Sessions filter line and `present.SearchMatches`; narrowing the list
+  does not change its group order or unfold agents. Optional category
+  grouping subdivides each attention section in configured category order,
+  then lists agents with no visible session. Unset or unknown categories
+  go under the default category, as in Sessions. An agent from a host
+  older than protocol 3.11 has no attention: it is listed by its state and
+  cannot be marked.
   Under the list, the preview gets the rows the list leaves: the inbox takes up
   to two thirds (the sessions' list, half). From 120 columns
   (`besideWidth`) the preview sits beside the list instead, at its full

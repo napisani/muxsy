@@ -35,6 +35,21 @@ func created(t *testing.T, s *sandbox.Sandbox, page *browser.Page, name string) 
 	page.ExpectVisible(page.Role(playwright.AriaRoleHeading, name), name+"'s panel")
 }
 
+func TestCreateFromInbox(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	page := browser.Open(t, s, browser.Phone, "#/inbox")
+	page.Expect("Nothing needs you")
+	page.Click(playwright.AriaRoleLink, "New session")
+	page.ExpectVisible(page.Role(playwright.AriaRoleHeading, "New session"), "the form")
+	page.Click(playwright.AriaRoleLink, "Cancel")
+	page.ExpectRoute("#/inbox")
+	page.Click(playwright.AriaRoleLink, "New session")
+	page.Fill("Name", "delta")
+	page.Click(playwright.AriaRoleButton, "Create and open")
+	created(t, s, page, "delta")
+}
+
 func TestCreatingASessionInTheHomeDirectoryOpensIt(t *testing.T) {
 	t.Parallel()
 	s := world(t, "")

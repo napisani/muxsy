@@ -1,11 +1,12 @@
 import { useDeferredValue, useState } from "react";
 import { close, href } from "../../app/route.ts";
-import { Icon } from "../../components/Icon/Icon.tsx";
+import { ListFilter } from "../../components/ListFilter/ListFilter.tsx";
 import { Split } from "../../components/Split/Split.tsx";
+import { useDaemon } from "../../hooks/useDaemon.ts";
 import { useNow } from "../../hooks/useNow.ts";
 import { useWide } from "../../hooks/useWide.ts";
 import { AutomationDetail } from "./AutomationDetail/AutomationDetail.tsx";
-import { lastText, matches, nextText, sourceLabel, stateLabel, trigger } from "./automations.ts";
+import { hostGroups, lastText, matches, nextText, sourceLabel, stateLabel, trigger } from "./automations.ts";
 import styles from "./AutomationsPage.module.css";
 import { useAutomations } from "./useAutomations.ts";
 
@@ -14,15 +15,17 @@ import { useAutomations } from "./useAutomations.ts";
 export function AutomationsPage({ selected }: { selected?: string }) {
   const [listed, reload] = useAutomations();
   const now = useNow();
+  const { self } = useDaemon();
   const wide = useWide();
   const [query, setQuery] = useState("");
   const deferred = useDeferredValue(query);
   if (listed.state !== "ready") {
     return <p className={styles.empty} role="status">{listed.state === "error" ? `Could not list the automations: ${listed.problem}` : "Reading the automations…"}</p>;
   }
-  const rows = listed.automations.filter((automation) => matches(automation, deferred));
+  const rows = listed.automations.filter((automation) => matches(automation, deferred, self));
+  const groups = hostGroups(rows, self);
   const asked = selected ? listed.automations.find((automation) => automation.address === selected) : undefined;
-  const current = asked ?? (wide && !selected ? rows[0] : undefined);
+  const current = asked ?? (wide && !selected ? groups[0]?.rows[0] : undefined);
   let detail = null;
   if (current) {
     detail = <AutomationDetail key={current.address} automation={current} now={now} onChanged={reload} />;
@@ -33,11 +36,7 @@ export function AutomationsPage({ selected }: { selected?: string }) {
     <>
       <h1 className="visually-hidden">Automations</h1>
       <div className={styles.toolbar}>
-        <label className={styles.filter}>
-          <Icon name="search" size="sm" />
-          <span className="visually-hidden">Filter automations</span>
-          <input type="search" value={query} placeholder="Filter by name, trigger or what it does" onChange={(event) => setQuery(event.target.value)} />
-        </label>
+        <ListFilter label="Filter automations" placeholder="Filter by name, host or trigger" query={query} onChange={setQuery} />
         <div className={styles.bar}>
           <p role="status">{rows.length} {rows.length === 1 ? "automation" : "automations"}</p>
           {rows.length > 0 ? <span>Source</span> : null}
@@ -54,23 +53,32 @@ export function AutomationsPage({ selected }: { selected?: string }) {
       {rows.length === 0
         ? <p className={styles.empty}>{deferred ? `No automation matches “${deferred}”.` : "No automations yet."}</p>
         : (
-          <ul className={styles.rows}>
-            {rows.map((automation) => (
-              <li key={automation.address}>
-                <a
-                  className={automation.address === current?.address && (wide || asked) ? styles.selectedRow : styles.row}
-                  href={href("automations", automation.address)}
-                  aria-current={automation.address === current?.address ? "true" : undefined}
-                >
-                  <span className={styles.state}>{stateLabel(automation)}</span>
-                  <span className={styles.name}>{automation.address}</span>
-                  <span className={styles.source}><span className="visually-hidden">Source: </span>{sourceLabel(automation.source)}</span>
-                  <span className={styles.age}>{nextText(automation, now)}</span>
-                  <span className={styles.what}>{[trigger(automation), lastText(automation.last_run, now)].filter(Boolean).join(" · ")}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
+          groups.map(({ host, current: local, rows: jobs }) => (
+            <section key={host}>
+              <h2 className={styles.host}>
+                {local ? <span>This host</span> : null}
+                <strong>{host}</strong>
+                <span>{jobs.length}</span>
+              </h2>
+              <ul className={styles.rows}>
+                {jobs.map((automation) => (
+                  <li key={automation.address}>
+                    <a
+                      className={automation.address === current?.address && (wide || asked) ? styles.selectedRow : styles.row}
+                      href={href("automations", automation.address)}
+                      aria-current={automation.address === current?.address ? "true" : undefined}
+                    >
+                      <span className={styles.state}>{stateLabel(automation)}</span>
+                      <span className={styles.name} title={automation.address}><span className="visually-hidden">{host}/</span>{automation.name}</span>
+                      <span className={styles.source}><span className="visually-hidden">Source: </span>{sourceLabel(automation.source)}</span>
+                      <span className={styles.age}>{nextText(automation, now)}</span>
+                      <span className={styles.what}>{[trigger(automation), lastText(automation.last_run, now)].filter(Boolean).join(" · ")}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))
         )}
     </>
   );

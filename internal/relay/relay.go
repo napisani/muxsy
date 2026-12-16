@@ -68,7 +68,7 @@ type Relay struct {
 	links map[host.Name]*link
 	// selves are hosts entries that turned out to reach this daemon, under
 	// a name and address its own host name does not match.
-	selves map[host.Config]bool
+	selves map[host.Name]host.Config
 }
 
 // publishFrom publishes a link's events unless the link was replaced or
@@ -82,7 +82,7 @@ func (r *Relay) publishFrom(from *link, events []api.Event) {
 }
 
 func New(self host.Name, tokens Tokens, transport func(host.Config) Transport, publish func([]api.Event), logger *slog.Logger) *Relay {
-	return &Relay{self: self, tokens: tokens, transport: transport, publish: publish, logger: logger, links: make(map[host.Name]*link), selves: make(map[host.Config]bool)}
+	return &Relay{self: self, tokens: tokens, transport: transport, publish: publish, logger: logger, links: make(map[host.Name]*link), selves: make(map[host.Name]host.Config)}
 }
 
 // errSelf reports a hosts entry whose daemon is this one.
@@ -96,7 +96,7 @@ func (r *Relay) dropSelf(from *link) {
 		return
 	}
 	delete(r.links, from.config.Name)
-	r.selves[from.config] = true
+	r.selves[from.config.Name] = from.config
 	r.publish([]api.Event{from.goneEvent()})
 	r.logger.Info("relay.self", "entry", string(from.config.Name))
 }
@@ -112,12 +112,12 @@ func (r *Relay) Configure(ctx context.Context, hosts []host.Config) error {
 	defer r.mu.Unlock()
 	wanted := make(map[host.Name]host.Config)
 	for _, peer := range peers {
-		if !r.selves[peer] {
+		if self, known := r.selves[peer.Name]; !known || !self.Equal(peer) {
 			wanted[peer.Name] = peer
 		}
 	}
 	for name, existing := range r.links {
-		if config, ok := wanted[name]; !ok || config != existing.config {
+		if config, ok := wanted[name]; !ok || !config.Equal(existing.config) {
 			existing.stop()
 			delete(r.links, name)
 			r.publish([]api.Event{existing.goneEvent()})
@@ -128,7 +128,7 @@ func (r *Relay) Configure(ctx context.Context, hosts []host.Config) error {
 			continue
 		}
 		linkCtx, cancel := context.WithCancel(ctx)
-		started := &link{config: config, relay: r, transport: r.transport(config), stop: cancel, state: api.HostState{Name: string(name), Freshness: api.Stored}, tried: make(chan struct{})}
+		started := &link{config: config, relay: r, stop: cancel, state: api.HostState{Name: string(name), Freshness: api.Stored}, tried: make(chan struct{})}
 		r.links[name] = started
 		go started.run(linkCtx)
 	}
@@ -208,6 +208,10 @@ type Connection struct {
 	// Multiplexer is the one the peer watches.
 	Multiplexer  string
 	Capabilities *api.Capabilities
+	// Destination is the SSH route used for this subscription and new attaches.
+	Destination string
+	// RouteFailures names routes tried before this one in the same sweep.
+	RouteFailures []string
 }
 
 // Names are the peers, by name.
@@ -230,10 +234,12 @@ func (r *Relay) Known(name host.Name) bool {
 
 // link keeps one peer's sessions current.
 type link struct {
-	config    host.Config
-	relay     *Relay
-	transport Transport
-	stop      context.CancelFunc
+	config host.Config
+	relay  *Relay
+	stop   context.CancelFunc
+	// The link's run owns these, and remembers them only after subscribing.
+	lastDestination string
+	peerHost        string
 
 	mu     sync.Mutex
 	state  api.HostState
@@ -257,7 +263,7 @@ func (l *link) attempted() {
 func (l *link) run(ctx context.Context) {
 	backoff := firstBackoff
 	for ctx.Err() == nil {
-		err := l.connect(ctx)
+		err := l.connectDestinations(ctx)
 		if ctx.Err() != nil {
 			return
 		}
@@ -285,13 +291,46 @@ func (l *link) run(ctx context.Context) {
 	}
 }
 
-// connect brings the link up and keeps it live until it fails.
-func (l *link) connect(ctx context.Context) error {
+// connectDestinations tries a whole route before using it for anything else.
+func (l *link) connectDestinations(ctx context.Context) error {
+	targets := l.config.Destinations()
+	if index := slices.Index(targets, l.lastDestination); index > 0 {
+		copy(targets[1:index+1], targets[:index])
+		targets[0] = l.lastDestination
+	}
+	var errs []error
+	var failures []string
+	for _, target := range targets {
+		route := l.config
+		route.Target, route.Fallbacks = target, nil
+		err := l.connect(ctx, route, failures)
+		if ctx.Err() != nil || !l.liveAt.IsZero() || errors.Is(err, errSelf) {
+			return err
+		}
+		failed := fmt.Errorf("%s: %w", target, err)
+		errs = append(errs, failed)
+		var mismatch *api.MismatchError
+		if errors.Is(err, ErrIncompatible) || errors.As(err, &mismatch) || errors.Is(err, errFederationDisabled) {
+			break
+		}
+		failures = append(failures, failed.Error())
+	}
+	return errors.Join(errs...)
+}
+
+var errFederationDisabled = errors.New("inbound federation is disabled on this host")
+
+// connect brings one destination up and keeps the link live until it fails.
+func (l *link) connect(ctx context.Context, route host.Config, failures []string) error {
+	transport := l.relay.transport(route)
 	step, cancel := context.WithTimeout(ctx, stepTimeout)
-	reach, err := l.transport.Ensure(step)
+	reach, err := transport.Ensure(step)
 	cancel()
 	if err != nil {
 		return fmt.Errorf("start its daemon: %w", err)
+	}
+	if l.peerHost != "" && reach.Host != l.peerHost {
+		return fmt.Errorf("reaches %q, not the previously linked host %q", reach.Host, l.peerHost)
 	}
 	if host.Name(reach.Host) == l.relay.self {
 		return errSelf
@@ -307,22 +346,22 @@ func (l *link) connect(ctx context.Context) error {
 	l.state.Capabilities = reach.Capabilities
 	l.mu.Unlock()
 	if reach.Capabilities != nil && !reach.Capabilities.FederationAccept {
-		return errors.New("inbound federation is disabled on this host")
+		return errFederationDisabled
 	}
 	if reach.Port == 0 {
 		return errors.New("the peer has no network listener")
 	}
 	tunnelCtx, closeTunnel := context.WithCancel(ctx)
 	defer closeTunnel()
-	remote, tunnelDone, err := l.transport.Tunnel(tunnelCtx, reach.Port)
+	remote, tunnelDone, err := transport.Tunnel(tunnelCtx, reach.Port)
 	if err != nil {
 		return fmt.Errorf("tunnel: %w", err)
 	}
-	if err := waitForHello(ctx, remote, tunnelDone); err != nil {
+	if err := waitForHello(ctx, remote, tunnelDone, reach.Host); err != nil {
 		return err
 	}
 	step, cancel = context.WithTimeout(ctx, stepTimeout)
-	client, err := l.dial(step, remote)
+	client, err := l.dial(step, remote, route, transport)
 	cancel()
 	if err != nil {
 		return err
@@ -344,7 +383,11 @@ func (l *link) connect(ctx context.Context) error {
 	if multiplexer == "" {
 		multiplexer = "tmux"
 	}
-	l.synchronized(Connection{Client: client, Protocol: theirs, Caps: reach.Caps, Multiplexer: multiplexer, Capabilities: reach.Capabilities}, result)
+	l.peerHost, l.lastDestination = reach.Host, route.Target
+	l.synchronized(Connection{
+		Client: client, Protocol: theirs, Caps: reach.Caps, Multiplexer: multiplexer, Capabilities: reach.Capabilities,
+		Destination: route.Target, RouteFailures: failures,
+	}, result)
 	for {
 		events := make(chan api.Event, 1)
 		failed := make(chan error, 1)
@@ -368,13 +411,16 @@ func (l *link) connect(ctx context.Context) error {
 }
 
 // waitForHello waits for the tunnel to forward to a daemon that answers.
-func waitForHello(ctx context.Context, remote apiclient.Remote, tunnelDone <-chan error) error {
+func waitForHello(ctx context.Context, remote apiclient.Remote, tunnelDone <-chan error, hostName string) error {
 	deadline := time.Now().Add(tunnelReady)
 	for {
 		probe, cancel := context.WithTimeout(ctx, time.Second)
-		_, err := apiclient.FetchHelloAt(probe, remote)
+		hello, err := apiclient.FetchHelloAt(probe, remote)
 		cancel()
 		if err == nil {
+			if hello.Host != hostName {
+				return fmt.Errorf("tunnel answered for %q, not %q", hello.Host, hostName)
+			}
 			return nil
 		}
 		if time.Now().After(deadline) {
@@ -393,9 +439,9 @@ func waitForHello(ctx context.Context, remote apiclient.Remote, tunnelDone <-cha
 // dial connects as this host, pairing first when the peer has not given it
 // a token, or no longer accepts the one it gave. Pairing needs ssh access to
 // the peer, which already is full control of it.
-func (l *link) dial(ctx context.Context, remote apiclient.Remote) (*apiclient.Client, error) {
+func (l *link) dial(ctx context.Context, remote apiclient.Remote, route host.Config, transport Transport) (*apiclient.Client, error) {
 	tokens := l.relay.tokens
-	token, err := tokens.Token(ctx, l.config)
+	token, err := tokens.Token(ctx, route)
 	if err != nil {
 		return nil, fmt.Errorf("read the pairing: %w", err)
 	}
@@ -405,7 +451,7 @@ func (l *link) dial(ctx context.Context, remote apiclient.Remote) (*apiclient.Cl
 			return client, err
 		}
 	}
-	code, err := l.transport.Code(ctx, string(l.relay.self))
+	code, err := transport.Code(ctx, string(l.relay.self))
 	if err != nil {
 		return nil, fmt.Errorf("pair: %w", err)
 	}
@@ -413,7 +459,7 @@ func (l *link) dial(ctx context.Context, remote apiclient.Remote) (*apiclient.Cl
 	if err != nil {
 		return nil, fmt.Errorf("pair: %w", err)
 	}
-	if err := tokens.SetToken(ctx, l.config, paired.Token); err != nil {
+	if err := tokens.SetToken(ctx, route, paired.Token); err != nil {
 		return nil, fmt.Errorf("keep the pairing: %w", err)
 	}
 	l.relay.logger.Info("relay.paired", "peer", string(l.config.Name), "pairing", paired.ID)
@@ -443,7 +489,7 @@ func (l *link) synchronized(live Connection, result api.SubscribeResult) {
 	current := l.mirror.List()
 	l.mu.Unlock()
 	l.attempted()
-	l.relay.logger.Info("relay.live", "peer", string(l.config.Name))
+	l.relay.logger.Info("relay.live", "peer", string(l.config.Name), "destination", live.Destination, "failed_routes", live.RouteFailures)
 	events := sessionEvents(api.Diff(l.relabel(previous), l.relabel(current)))
 	l.relay.publishFrom(l, append(events, l.hostEvent()))
 }
@@ -482,7 +528,7 @@ func (l *link) lost(err error) time.Time {
 	l.state.Freshness, l.state.Err = api.Stale, err.Error()
 	l.mu.Unlock()
 	l.attempted()
-	l.relay.logger.Warn("relay.lost", "peer", string(l.config.Name), "err", err.Error())
+	l.relay.logger.Warn("relay.lost", "peer", string(l.config.Name), "last_destination", l.lastDestination, "err", err.Error())
 	l.relay.publishFrom(l, []api.Event{l.hostEvent()})
 	return liveAt
 }

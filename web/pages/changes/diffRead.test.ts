@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { describeFile } from "./changeModel.ts";
-import { findMatches, fullSide, hunkStops, sameComparison, wordEdits } from "./diffRead.ts";
+import { contextGap, findMatches, hunkStops, sameComparison, wordEdits } from "./diffRead.ts";
 
 const file = { path: "new.ts", previous_path: "old.ts", status: "modified" as const };
 const index = "index ffffffffff..aaaaaaaaaa 100644\n";
@@ -13,12 +13,23 @@ describe("reading a comparison", () => {
     expect(sameComparison(diff, describeFile({ ...context, patch: context.patch.replace("aaaaaaaaaa", "bbbbbbbbbb") }))).toBe(false);
     expect(sameComparison(diff, describeFile({ ...context, patch: context.patch.replace("+1,3", "+2,3") }))).toBe(false);
     expect(sameComparison(diff, { ...context, previous_path: "another.ts" })).toBe(false);
-    expect(hunkStops(diff.hunks)).toEqual([{ hunk: 0, side: "HEAD", number: 2 }]);
+    expect(hunkStops(diff.hunks)).toEqual([{ hunk: 0, side: "before", number: 2 }]);
   });
 
-  it("keeps original side numbers in the complete file", () => {
-    expect(fullSide(context.hunks, "HEAD")[0]?.lines.map((line) => line.text)).toEqual(["// beginning", "const value = 'old';", "// end"]);
-    expect(fullSide(context.hunks, "worktree")[0]?.lines.map((line) => line.after)).toEqual([1, 2, 3]);
+  it("keeps both expansion directions anchored when a complete patch joins hunks", () => {
+    const lines = Array.from({ length: 125 }, (_, i) => ({ kind: "same" as const, after: i + 4, before: i + 2, text: "" }));
+    const shown = new Map<number, number>();
+    const next = contextGap(lines.slice(0, 12), "trailing", false, shown);
+    const previous = contextGap(lines.slice(-12), "leading", false, shown);
+    if (!next?.load || !previous?.load) {
+      throw new Error("expected both edges to offer more context");
+    }
+    shown.set(next.down, 50);
+    expect(contextGap(lines, "middle", true, shown)).toMatchObject({ head: 53, tail: 3, hidden: 69, load: false });
+    shown.set(previous.up, 50);
+    expect(contextGap(lines, "middle", true, shown)).toMatchObject({ head: 53, tail: 53, hidden: 19 });
+    expect(contextGap(lines.slice(0, 11), "trailing", false, new Map())).toMatchObject({ load: false, hidden: 8 });
+    expect(contextGap(lines.slice(0, 3), "trailing", false, new Map())).toBeUndefined();
   });
 
   it("finds literal occurrences, including punctuation and case-sensitive input", () => {

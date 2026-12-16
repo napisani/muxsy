@@ -2,9 +2,15 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { expect, it } from "vitest";
 import { PromptInput } from "../components/PromptInput/PromptInput.tsx";
-import type { SkillTarget } from "../components/PromptInput/useSkills.ts";
+import fixture from "../../internal/ui/picker/core/testdata/skills.json";
+import { matchingSkills, type SkillTarget } from "../components/PromptInput/useSkills.ts";
 import { DaemonContext } from "../hooks/useDaemon.ts";
 import { MockDaemon } from "./MockDaemon.ts";
+
+it.each(fixture.cases)("ranks skills like the picker for '/$query'", ({ query, want }) => {
+  const skills = fixture.names.map((name) => ({ name, insert: `/${name}` }));
+  expect(matchingSkills(skills, query).map((skill) => skill.name)).toEqual(want);
+});
 
 function Draft({ target }: { target: SkillTarget }) {
   const [value, setValue] = useState("");
@@ -35,7 +41,7 @@ it.each<{ target: SkillTarget; insert: string }>([
 it("keeps the touch gesture available to activate a skill", async () => {
   render(<DaemonContext value={new MockDaemon()}><Draft target={{ kind: "claude", host: "local", dir: "~" }} /></DaemonContext>);
   const prompt = screen.getByRole("textbox");
-  fireEvent.change(prompt, { target: { value: "/review-t" } });
+  fireEvent.change(prompt, { target: { value: "/TeSt" } });
   const option = await screen.findByRole("option", { name: "review-tests" });
 
   expect(fireEvent.pointerDown(option, { pointerType: "touch" })).toBe(true);

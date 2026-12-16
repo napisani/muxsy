@@ -113,9 +113,8 @@ const MaxSnooze = 30 * 24 * time.Hour
 // know, or a snooze that does not end in the next MaxSnooze.
 var ErrBadMark = errors.New("not a mark the agent takes")
 
-// Mark applies action at now. until ends a snooze; through is the time a
-// seen covers, never later than now, and now when zero. Every action is
-// idempotent.
+// Mark applies action at now. until ends a snooze. A nonzero through bounds
+// seen to the result shown and requires that same result for settle.
 func (a *Agent) Mark(action MarkAction, now, until, through time.Time) error {
 	switch action {
 	case MarkSeen:
@@ -131,6 +130,10 @@ func (a *Agent) Mark(action MarkAction, now, until, through time.Time) error {
 	case MarkUnsnooze:
 		a.SnoozedAt, a.SnoozedUntil = time.Time{}, time.Time{}
 	case MarkSettle:
+		// A bulk settle must not hide a new turn that arrived after the list was shown.
+		if !through.IsZero() && !through.Equal(a.Since) {
+			return fmt.Errorf("%w: the agent changed since it was shown", ErrBadMark)
+		}
 		// Handling an item is seeing it.
 		a.SettledAt, a.SeenAt = now, later(a.SeenAt, now)
 	case MarkUnsettle:

@@ -76,13 +76,16 @@ export function AppShell({ view, inboxDetail, children }: { view: View; inboxDet
     </nav>
   );
   return (
-    <div className={inboxDetail ? `${styles.shell} ${styles.inboxDetail}` : styles.shell}>
-      <a className={styles.skip} href="#main">Skip to the list</a>
+    <div data-view={view} className={inboxDetail ? `${styles.shell} ${styles.inboxDetail}` : styles.shell}>
+      <a className={styles.skip} href="#main">Skip to main content</a>
       <header className={styles.header}>
         <div className={styles.top}>
           <span className={styles.word} translate="no">muxsy</span>
           <div className={styles.wideNav}>{nav}</div>
           <HostStatus hosts={summary.hosts} />
+          <a className={styles.settings} href={href("settings")} aria-current={view === "settings" ? "page" : undefined} aria-label="Settings" title="Settings">
+            <Icon name="settings" />
+          </a>
         </div>
         <p className={styles.summary} aria-live="polite">
           {summary.agents} {summary.agents === 1 ? "agent" : "agents"}

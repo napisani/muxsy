@@ -55,7 +55,7 @@ methods and fields; a client ignores fields it does not know. A daemon refuses
 a client of another major version with `426 Upgrade Required`, naming its
 host in `Muxsy-Host` and saying which side to upgrade. `apiclient.Connect`
 also refuses a daemon older than itself, which may lack what it needs. The
-current protocol is `3.25`. Upgrade participating daemons together and
+current protocol is `3.29`. Upgrade participating daemons together and
 re-pair network clients when moving to typed pairings. The relay does not
 connect to peers older than protocol 3.19.
 
@@ -146,8 +146,8 @@ host.
 | `session.set` | `SessionSetParams` | `{}`; sets `category`, `alert` or `remove-blocked`, an empty value clearing it |
 | `session.enrich` | `SessionEnrichParams` | `SessionEnrichResult`: each lookup's state and the session's metadata with every answer applied |
 | `session.preview` | `SessionPreviewParams` | `SessionPreview` (3.4): the active pane of the session's shown window, or of `window`, and its visible screen with colors as escape sequences, which a client must filter before drawing |
-| `session.changes` | `SessionChangesParams` (3.18): `session`, `pane`, optional `host`, `contains`, `path`, and `full_context` (3.24) | `SessionChanges`: Git checkout root and changed paths against `HEAD`, including non-ignored untracked files. A file supplies its status and a patch, `deferred` if its patch must be requested separately, or a reason no text is available. `path` selects one literal checkout-relative changed file, not an arbitrary filesystem path. `contains` matches current changed-file text with a Go regular expression, case-insensitive unless it includes an uppercase letter; search does not send matching file contents beyond the usual patch. `unsearched` counts files skipped by content search. `full_context` requires an exact changed `path` and no `contains`; the response echoes it and returns all context for that comparison, subject to preview limits. Renames Git detects include `previous_path`. The checkout itself is always resolved from the named pane. |
-| `session.diff_context` | `SessionDiffParams` (3.25): `session`, `pane`, optional `agent` run ID | `SessionDiffContext`: checkout root for a live pane, optionally its live agent kind and conversation ID. The explicit run, when given, must match that pane; it never substitutes another agent. Only a person on the owning daemon's local socket may call it. It does not launch a process or return a transcript. |
+| `session.changes` | `SessionChangesParams` (3.18): `session`, `pane`, optional `host`, `contains`, `path`, `full_context` (3.24), and either `comparison` or `handle` (3.27) | `SessionChanges`: Git checkout root and changed paths, by default against `HEAD` (the empty tree before the first commit), including non-ignored untracked files. A file supplies its status and a patch, `deferred` if its patch must be requested separately, or a reason no text is available. `path` selects one literal checkout-relative changed file, not an arbitrary filesystem path. `contains` matches after-side changed-file text with a Go regular expression, case-insensitive unless it includes an uppercase letter; search does not send matching file contents beyond the usual patch. `unsearched` counts files skipped by content search. `full_context` requires an exact changed `path` and no `contains`; the response echoes it and returns all context for that comparison, subject to preview limits. Renames Git detects include `previous_path`. The checkout itself is always resolved from the named pane. |
+| `session.diff_context` | `SessionDiffParams` (3.25): `session`, `pane`, optional `agent` run ID, optional `comparison` (3.29) | `SessionDiffContext`: checkout root for a live pane, optionally its live agent kind and conversation ID. Explicit worktree, published and pr-local selections return the same resolved `comparison`, `before` and either `after` or `live: true` as session.changes, without a handle. Older viewers omit the selection. The explicit run, when given, must match that pane; it never substitutes another agent. Only a person on the owning daemon's local socket may call it. It does not launch a process or return a transcript. |
 
 A session's `windows` carry, from 3.10, each window's `size` and `layout` (a
 tree of pane ids: a leaf has `pane`, a split has `first` and `second`, with
@@ -156,6 +156,44 @@ takes) and each pane's `active`, `dead`, `dir`, `program` and `rect`; a field
 the multiplexer cannot read is left out. Text in them from another host (a
 window's name, a pane's directory and program, a layout's pane ids) has its
 control characters removed, and a layout nested more than 64 deep is dropped.
+
+#### Keeping a comparison open (3.27)
+
+Send `comparison: "worktree"` to open or refresh a review. The result adds
+`review`: a temporary `handle`, stable `key`, `comparison`, opaque `before`
+version and `live: true`. Send just the handle in place of the selection,
+with the same host, session and pane, for subsequent reads. Paths, context
+and searches use the original base even after another commit. Live files
+can still change. The key scopes Viewed marks; it is not a read handle.
+
+The owning daemon rechecks the pane and checkout. Unknown selections,
+combining selection and handle, and expired or mismatched handles are
+invalid parameters. A restart or eviction requires an explicit refresh.
+A relay refuses to forward a selection or handle to an older peer. Clients
+must check the returned review: older daemons can ignore unknown fields.
+Omitting both fields retains the single-request worktree operation.
+
+#### Pull request comparisons (3.28)
+
+Use `comparison: "published"` or `"pr-local"` with the same session and
+pane. No repository, number, path to a checkout, or ref is accepted as a
+selector. The session host resolves the branch's tracked PR or unique open
+PR. Both results add `review.pull` with `repository`, `number`, `base_line`,
+`base`, `head_repository`, `head_line` and `head` from the forge.
+
+- `published`: `before` is the unique merge base of the two published
+  versions, `after` is the published head, and `live` is false. No local
+  edits or untracked files enter the diff or search.
+- `pr-local`: `before` is the merge base of the published base and local
+  revision at open. The local revision must contain the published head.
+  `live` is true, with no `after` version. A branch, upstream or local
+  revision change requires a refresh. The key includes the verified local
+  revision so a new commit cannot inherit annotations from the old tip.
+
+Follow-up calls send only the handle and ordinary scope/query fields.
+Opening or refreshing resolves fresh identities; reading a handle does not
+contact the forge. Missing objects, ambiguous matches and unsupported
+hosts return errors, never a different comparison.
 
 ### A client's own settings
 
@@ -175,11 +213,11 @@ at most 64 KiB each.
 | Method | Params | Result |
 | --- | --- | --- |
 | `agent.send` | `SendParams` | `Send`: queued for the agent, typed in only between turns |
-| `agent.send_status` | `SendStatusParams` | `Send`, as it stands now. An indeterminate Send, or one a stopped daemon left submitting, holds later Sends for the same agent until the agent has begun and ended a turn since; the hold reason names it. |
+| `agent.send_status` | `SendStatusParams` | `Send`, as it stands now. A queued Send behind another pending Send reports the first pending ID and any hold reason in `reason`. An indeterminate Send, or one a stopped daemon left submitting, holds later Sends for the same agent until the agent has begun and ended a turn since; the hold reason names it. |
 | `agent.wait` | `WaitParams` | `WaitResult`: `reached`, `needs_input`, `exited`, `timed_out`, or `pending` after about 25 seconds (or at once, if the daemon could not save the answer), when the caller calls again with its `wait_id`; once answered, every call gives the same answer |
 | `agent.read` | `ReadParams` | `ReadResult`: the agent's screen, or with `last_reply` its latest answer, empty before it has written its session file; `screen_hash` names the visible screen and cursor for `agent.input`, and `colors` reads the visible screen with its colors as escape sequences (3.8) |
 | `agent.input` | `InputParams` | `InputResult` (3.8): presses `keys` (`api.InputKeys` names, or single characters typed as they are) or types `text` (printable characters only: no newline or control character) in the pane of an agent that waits (`awaiting_approval`, `awaiting_input` or `blocked`, else `1019`), when its screen still has the hash `screen_hash` names (else `1020`, typing nothing). It answers once the screen has stood still for 100 ms, at most a second, with the screen, its colors as escape sequences, the hash the next input names, and whether the input changed it. Only a person may call it: an agent's call, one another host forwards for an agent, or one from a command this daemon runs for a hook or automation is `1021`. Every call is in the audit log, a person's too, with the keys it named and only how many characters it typed |
-| `agent.mark` | `MarkParams` | `MarkResult` (3.11): the agent as marked, with its `attention`. `action` is `seen` (up to `through`, an `attention.returned_at` the caller showed, never later than now and now when left out), `snooze` (until `until`, after now and within 30 days, else `-32602`), `unsnooze`, `settle`, `unsettle`, `pin` or `unpin`. Only a person may call it: an agent's call, one another host forwards for an agent, or one from a command this daemon runs for a hook or automation is `1021`. On the host's own socket, a person's `session.switch` marks the agents in the window it shows seen, and their `agent.send` to or `agent.input` for an agent marks it seen as of that moment; a call over the network marks nothing, so such a client marks with `agent.mark` |
+| `agent.mark` | `MarkParams` | `MarkResult` (3.11): the agent as marked, with its `attention`. `action` is `seen` (up to `through`, an `attention.returned_at` the caller showed, never later than now and now when left out), `snooze` (until `until`, after now and within 30 days, else `-32602`), `unsnooze`, `settle`, `unsettle`, `pin` or `unpin`. For `settle`, optional `through` (3.26) must equal the current `attention.returned_at`, else `-32602` without changing marks. Only a person may call it: an agent's call, one another host forwards for an agent, or one from a command this daemon runs for a hook or automation is `1021`. On the host's own socket, a person's `session.switch` marks the agents in the window it shows seen, and their `agent.send` to or `agent.input` for an agent marks it seen as of that moment; a call over the network marks nothing, so such a client marks with `agent.mark` |
 | `agent.spawn` | `SpawnParams` | `Spawned`: the agent's id, its session (and the new session's name) and pane, and the send holding its first prompt; `worktree` creates a worktree whose agent pane it gets, or names an existing one; `unique` takes the name, or it with the first free `-N` (3.3); `model` and `effort` tune the agent, as `init.lua`'s `agents` would; an effort is the agent's own word, refused with `-32602` when the model, as its listed models say, or else the agent does not take it (3.7) |
 | `agent.restart` | `RestartParams` (3.22): `run`, the exact local run ID | `Restarted`: the new `run` and any hook warnings. Only a person at the owning host's Unix socket may use it. Stops a confirmed idle agent that owns its tmux pane and reopens its saved conversation there; succeeds only after the replacement reports that conversation. The host must support tmux's full-screen buffer format. Does not forward to peers or accept a Session alias. |
 | `agent.fork` | `ForkParams` | `Spawned` (3.12): a new agent of `agent`'s kind on a copy of its conversation, on its host, leaving it as it is: in a new worktree called `name`, branched from the line `agent` has checked out, and that worktree's session; with `here`, a new session called `name` in `agent`'s own directory. An empty `name` is `agent`'s session's with `-fork`, or with the first free `-N`; a `name` the repo already has as a line is refused for a worktree, since checking that line out would not start from `agent`'s. `prompt` is the first message, held as `agent.spawn`'s. `-32602` when the agent has reported no conversation, its program cannot fork one, or for a worktree its checkout is on no line |

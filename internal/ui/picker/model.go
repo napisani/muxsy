@@ -45,6 +45,8 @@ type Model struct {
 	execDiff      func([]string, api.SessionDiffContext, tea.ExecCallback) tea.Cmd
 	diffTarget    func(context.Context, api.SessionDiffParams) (api.SessionDiffContext, error)
 	openingDiff   bool
+	comparisons   bool
+	diffChoice    *comparisonChoice
 	// previewLoop counts the preview's refresh loops started; the ticks of
 	// earlier ones, stopped by hiding it, are ignored.
 	previewLoop int
@@ -281,6 +283,9 @@ func (m Model) update(message tea.Msg) (Model, tea.Cmd) {
 		m.clampViewport()
 		return m, nil
 	case tea.KeyPressMsg:
+		if m.diffChoice != nil {
+			return m.updateComparison(msg)
+		}
 		if m.createNotice != nil {
 			return m.updateCreateNotice(msg)
 		}
@@ -305,12 +310,12 @@ func (m Model) update(message tea.Msg) (Model, tea.Cmd) {
 			return m.updateAnswer(msg)
 		case core.ModeAutomations, core.ModeAutomationFilter:
 			return m.updateAutomations(msg)
-		case core.ModeInbox:
+		case core.ModeInbox, core.ModeInboxFilter:
 			return m.updateInbox(msg)
 		}
 		return m.updateKey(msg)
 	case tea.PasteMsg:
-		if m.createNotice != nil {
+		if m.createNotice != nil || m.diffChoice != nil {
 			return m, nil
 		}
 		switch m.core.Mode() {
@@ -343,13 +348,15 @@ func (m Model) handleEvent(event core.Event) (Model, tea.Cmd) {
 	case core.AutomationsChanged, core.AutomationsLoaded, core.AutomationActed, core.RunsLoaded:
 		return m.automationEvent(msg)
 	case core.AgentMarked:
-		m.say(markedMessage(msg))
 		m.reconcileInbox()
-		return m, nil
+		cmd := m.markedOne(msg)
+		return m, cmd
 	case core.SnapshotChanged:
 		if msg.Preferences != nil {
 			m = m.withTheme(msg.Preferences[themePreference])
 			m.diffCommand = diffCommandOf(msg.Preferences)
+			m.comparisons = msg.Preferences[comparisonsPreference] == "true"
+			m.diffChoice = nil
 		}
 		m.reconcileSelection(m.selected)
 		if m.core.Screen() == core.ScreenInbox {
@@ -414,6 +421,19 @@ func (m Model) handleEvent(event core.Event) (Model, tea.Cmd) {
 	case core.SortSaved:
 		if msg.Err != nil && msg.Order == m.core.SortOrder() && m.core.Idle() {
 			m.say(failure("remember the sort", msg.Err), footerError)
+		}
+		return m, nil
+	case core.InboxGroupingSaved:
+		if m.core.Screen() == core.ScreenInbox {
+			m.reconcileInbox()
+		}
+		switch {
+		case msg.Err != nil:
+			m.say(failure("remember Inbox grouping", msg.Err), footerError)
+		case msg.Grouped:
+			m.say("Grouped by category", footerSuccess)
+		default:
+			m.say("Category grouping off", footerSuccess)
 		}
 		return m, nil
 	case core.PreviewSaved:

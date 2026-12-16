@@ -6,8 +6,8 @@
 }
 
 .marks button {
-  min-height: 32px;
-  padding: 0 10px;
+  min-height: var(--control-height);
+  padding: 0 8px;
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-md);
   background: none;
@@ -31,8 +31,23 @@
   font-size: var(--text-xs);
 }
 
-@media (max-width: 767px) {
+.menu {
+  width: fit-content;
+  max-width: calc(100% - 16px);
+  padding: 6px;
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-raised);
+}
+
+.menu:popover-open {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+@media (any-pointer: coarse), (width < 48rem) {
   .marks button {
-    min-height: var(--touch);
+    min-width: var(--touch);
   }
 }

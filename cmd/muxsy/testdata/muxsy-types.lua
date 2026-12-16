@@ -85,7 +85,7 @@
 ---@field apps? table<string, string>
 
 ---@class (exact) muxsy.host.hostEntry
----@field ssh string
+---@field ssh string|string[]
 ---@field muxsy? string
 ---@field attach? "ssh"|"mosh"
 ---@field listen? string

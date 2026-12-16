@@ -1,3 +1,68 @@
+.toolbar {
+  grid-area: 1 / 3;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+@media (width < 768px) {
+  .toolbar { margin-inline-end: var(--touch); }
+}
+
+.toolbar > a,
+.toolbar > button {
+  display: grid;
+  place-items: center;
+  min-height: var(--control-height);
+  min-width: var(--control-height);
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.toolbar > :is(a, button):hover,
+.toolbar:has(:popover-open) > button {
+  background: var(--color-raised);
+  color: var(--color-primary);
+}
+
+.popover {
+  width: min(19rem, 100% - 16px);
+  padding: 10px;
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-raised);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.popover h3 {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-text-strong);
+}
+
+.popover h3 { margin-bottom: 6px; }
+
+.agent {
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--color-rule-strong);
+}
+
+.agent:not(:has([role="group"])) { display: none; }
+
+.popover :is(.row, .agent) :is(button, a, select) { border-color: var(--color-rule-strong); }
+.popover .category { width: 100%; color: var(--color-text-muted); }
+.popover select { flex: 1; }
+.popover .remove { color: var(--color-danger); }
+
 .actions {
   display: flex;
   flex-direction: column;
@@ -15,8 +80,8 @@
 .row button,
 .more summary,
 .category select {
-  min-height: 32px;
-  padding: 0 10px;
+  min-height: var(--control-height);
+  padding: 0 8px;
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-md);
   background: none;
@@ -106,17 +171,6 @@
 
 .problem {
   color: var(--color-danger);
-}
-
-@media (max-width: 767px) {
-  .row button,
-  .more summary {
-    min-height: var(--touch);
-  }
-
-  .category select {
-    block-size: var(--touch);
-  }
 }
 
 @container (max-width: 30rem) {

@@ -9,6 +9,8 @@ import (
 	"github.com/napisani/muxsy/internal/ui/present"
 )
 
+const SettingInboxGrouping = "inbox_group_by_category"
+
 // snoozeFor is how long a snooze lasts: long enough to get on with something
 // else, short enough to forget about.
 const snoozeFor = time.Hour
@@ -34,6 +36,7 @@ var ErrMarking = errors.New("still marking that agent")
 type AgentMarked struct {
 	Address string
 	Action  api.MarkAction
+	Bulk    bool
 	Agent   api.Agent
 	Err     error
 }
@@ -49,6 +52,9 @@ func (c *Core) applyMarked(marked AgentMarked) {
 	}
 	for index, agent := range c.agents {
 		if present.Qualified(present.AgentHost(agent), agent.ID) == marked.Address {
+			if agent.Attention != nil && agent.Attention.ReturnedAt.After(marked.Agent.Attention.ReturnedAt) {
+				return
+			}
 			// A copy, so the list the daemon gave is left as it was.
 			c.agents = append([]api.Agent(nil), c.agents...)
 			c.agents[index].Attention = marked.Agent.Attention
@@ -59,12 +65,42 @@ func (c *Core) applyMarked(marked AgentMarked) {
 	}
 }
 
+func (c *Core) InboxGrouped() bool { return c.inboxGrouped }
+
+func (c *Core) setInboxGrouping(grouped bool) {
+	if c.inboxGrouped != grouped {
+		c.inboxGrouped = grouped
+		c.inboxRows = nil
+	}
+}
+
+// ToggleInboxGrouping saves the choice before moving rows so it takes effect
+// only when it can also be restored on the next launch.
+func (c *Core) ToggleInboxGrouping() Task {
+	if c.savingInboxGrouping {
+		return nil
+	}
+	c.savingInboxGrouping = true
+	grouped := !c.inboxGrouped
+	value := "off"
+	if grouped {
+		value = "on"
+	}
+	return func() Event {
+		return InboxGroupingSaved{Grouped: grouped, Err: c.remember(SettingInboxGrouping, value)}
+	}
+}
+
 // Inbox is the agents of every host grouped by what they need from a person,
 // as every client shows an inbox (present.Inbox). The rows are kept until the
 // list changes; callers leave them as they are.
 func (c *Core) Inbox() []present.InboxRow {
 	if c.inboxRows == nil {
-		c.inboxRows = present.Inbox(api.SessionList{All: c.rows, Agents: c.agents})
+		rows := present.Inbox(api.SessionList{All: c.rows, Agents: c.agents})
+		if c.inboxGrouped {
+			rows = present.InboxByCategory(rows, c.tabs.names)
+		}
+		c.inboxRows = rows
 	}
 	return c.inboxRows
 }
@@ -100,6 +136,10 @@ func InboxEntry(row present.InboxRow) (Entry, bool) {
 // last mark has not answered.
 func (c *Core) MarkAgent(action Action, row present.InboxRow) (Task, error) {
 	attention := row.Agent.Attention
+	bulk := action == InboxSeenAll || action == InboxSettleAll
+	if bulk && !bulkEligible(attention, action) {
+		return nil, nil
+	}
 	if attention == nil {
 		return nil, ErrNoAttention
 	}
@@ -107,10 +147,12 @@ func (c *Core) MarkAgent(action Action, row present.InboxRow) (Task, error) {
 	params := api.MarkParams{Agent: address}
 	now := time.Now()
 	switch action {
-	case InboxSeen:
+	case InboxSeen, InboxSeenAll:
 		// Through what the person was shown, so a result that landed after it
 		// stays unread.
 		params.Action, params.Through = api.MarkSeen, attention.ReturnedAt
+	case InboxSettleAll:
+		params.Action, params.Through = api.MarkSettle, attention.ReturnedAt
 	case InboxSettle:
 		params.Action = api.MarkSettle
 		if !attention.SettledAt.IsZero() && !attention.ReturnedAt.After(attention.SettledAt) {
@@ -139,8 +181,17 @@ func (c *Core) MarkAgent(action Action, row present.InboxRow) (Task, error) {
 	return func() Event {
 		result, err := c.mark(params, markTimeout)
 		c.deps.Logger.Info("action.mark", "agent", address, "action", string(params.Action), "err", errorText(err))
-		return AgentMarked{Address: address, Action: params.Action, Agent: result.Agent, Err: err}
+		return AgentMarked{Address: address, Action: params.Action, Bulk: bulk, Agent: result.Agent, Err: err}
 	}, nil
+}
+
+func bulkEligible(attention *api.Attention, action Action) bool {
+	if attention == nil || attention.ReturnedAt.IsZero() {
+		return false
+	}
+	return attention.Status == api.AttentionUnread ||
+		(attention.Status == api.AttentionNeedsYou && attention.Reason == api.ReasonFailed) ||
+		(action == InboxSettleAll && attention.Status == api.AttentionIdle)
 }
 
 func (c *Core) mark(params api.MarkParams, timeout time.Duration) (api.MarkResult, error) {

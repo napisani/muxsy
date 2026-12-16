@@ -1,9 +1,23 @@
 import { useState, type FormEvent } from "react";
-import { deliveryBusy } from "../../model/delivery.ts";
+import { deliveryBusy, type Delivery } from "../../model/delivery.ts";
 import { useAnnotationDraft } from "../Annotations/draftContext.ts";
 import { PromptInput } from "../PromptInput/PromptInput.tsx";
 import styles from "./AgentPanel.module.css";
 import { useAnswer } from "./useAnswer.ts";
+
+function replyStatus(reply: Delivery, explainAnnotations: boolean): string | undefined {
+  switch (reply.state) {
+    case "idle":
+      return explainAnnotations ? "Answers are sent without annotations. Annotations stay in your next-message draft." : undefined;
+    case "pending":
+    case "done":
+      return reply.note;
+    case "failed":
+      return reply.problem;
+    case "sending":
+      return "Sending…";
+  }
+}
 
 // Reply is the box a person types an answer or a message into. It starts one
 // line tall and grows with what is typed. Enter sends and Shift and Enter
@@ -30,10 +44,8 @@ export function Reply({ address, kind, waiting, hash }: { address: string; kind:
   }
 
   const id = `reply-${address}`;
-  let helper = "Type / for skills. Enter sends; Shift and Enter starts a new line.";
-  if (waiting) {
-    helper = draft.annotations.length ? "Answers are sent without annotations. Annotations stay in your next-message draft." : "Enter answers what it asks; Shift and Enter starts a new line.";
-  }
+  const status = replyStatus(reply, waiting && draft.annotations.length > 0);
+  const helperId = status ? `${id}-helper` : undefined;
   return (
     <form className={styles.reply} onSubmit={go}>
       <label className="visually-hidden" htmlFor={id}>{waiting ? `Answer ${kind}` : `Message ${kind}`}</label>
@@ -42,7 +54,7 @@ export function Reply({ address, kind, waiting, hash }: { address: string; kind:
         className={styles.input}
         rows={1}
         placeholder={waiting ? "Type your answer" : `Message ${kind}`}
-        describedBy={`${id}-helper`}
+        describedBy={helperId}
         value={text}
         onChange={waiting ? setAnswer : draft.editText}
         readOnly={sending}
@@ -50,15 +62,11 @@ export function Reply({ address, kind, waiting, hash }: { address: string; kind:
         enterKeyHint="send"
       />
       <div className={styles.replyBar}>
-        {reply.state === "idle"
-          ? <p id={`${id}-helper`} className={styles.helper}>{helper}</p>
-          : (
-            <p id={`${id}-helper`} className={reply.state === "failed" ? styles.problem : styles.note} role="status">
-              {reply.state === "done" || reply.state === "pending" ? reply.note : null}
-              {reply.state === "failed" ? reply.problem : null}
-              {reply.state === "sending" ? "Sending…" : null}
-            </p>
-          )}
+        {helperId ? (
+          <p id={helperId} className={reply.state === "failed" ? styles.problem : styles.helper} role="status">
+            {status}
+          </p>
+        ) : null}
         <button type="submit" className={styles.send} disabled={sending || !ready}>
           {waiting ? "Answer" : "Send"}
         </button>

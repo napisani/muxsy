@@ -15,8 +15,8 @@
   position: absolute;
   inset-inline-end: 10px;
   inset-block-end: 8px;
-  min-height: var(--touch);
-  padding: 0 10px;
+  min-height: var(--control-height);
+  padding: 0 8px;
   border: 1px solid var(--color-rule-strong);
   border-radius: var(--radius-md);
   background: var(--color-raised);

@@ -311,6 +311,30 @@ func TestASendNobodyConfirmsIsIndeterminateAndNotTypedAgain(t *testing.T) {
 	}
 }
 
+func TestQueuedSendShowsTheBlockerWithoutSavingIt(t *testing.T) {
+	f := newFixture(t)
+	f.book.ledger = Ledger{Next: 10, Sends: map[string]Send{
+		"m7":  {ID: "m7", Pane: "%2", State: Held, Reason: "another pane"},
+		"m8":  {ID: "m8", Pane: "%1", State: Indeterminate},
+		"m9":  {ID: "m9", Pane: "%1", State: Held, Reason: "send m8 may have reached the agent"},
+		"m10": {ID: "m10", Pane: "%1", State: Queued},
+	}}
+	d := f.deliverer()
+	defer d.Close()
+	if got, ok := d.Get("m10"); !ok || got.State != Queued || got.Reason != "behind m9: send m8 may have reached the agent" {
+		t.Fatalf("queued status: %+v", got)
+	}
+	if saved := f.book.Ledger().Sends["m10"]; saved.Reason != "" {
+		t.Fatalf("saved a transient queue reason: %+v", saved)
+	}
+	if err := d.save(f.book.ledger.Sends["m9"], Submitted, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := d.Get("m10"); got.Reason != "" {
+		t.Fatalf("still blocked: %+v", got)
+	}
+}
+
 func TestAnIndeterminateSendHoldsItsAgentAcrossRestartAndExpiry(t *testing.T) {
 	f := newFixture(t)
 	first := f.deliverer()

@@ -26,7 +26,7 @@ export type Choice = { agent: Agent; label: string };
 // AgentPanel is one agent, in a terminal view and a text view. details are
 // what the page holding it adds under its name, such as its session's facts;
 // actions are the controls the page adds beside the agent's own.
-export function AgentPanel({ agent, address, name, surface, next, details, actions, choices = [], onPick, fork, changes }: {
+export function AgentPanel({ agent, address, name, surface, next, details, actions, sessionMenu, choices = [], onPick, fork, changes }: {
   agent: Agent;
   address: string;
   name: string;
@@ -34,6 +34,7 @@ export function AgentPanel({ agent, address, name, surface, next, details, actio
   next?: Next;
   details?: ReactNode;
   actions?: ReactNode;
+  sessionMenu?: (view: ReturnType<typeof useAgentView>, marks: ReactNode) => ReactNode;
   choices?: readonly Choice[];
   onPick?: (id: string) => void;
   fork?: string;
@@ -52,29 +53,33 @@ export function AgentPanel({ agent, address, name, surface, next, details, actio
   const age = ago(agent.attention?.returned_at ?? agent.since, now);
   const label = `${agent.kind} in ${name}`;
   const forkLink = policy?.agent_launch === false ? undefined : fork;
+  const marks = <Marks agent={agent} address={address} inbox={surface === "inbox"} fork={forkLink ? <a className={styles.fork} href={forkLink}>Fork…</a> : null} />;
   return (
     <div className={surface === "inbox" ? `${styles.panel} ${styles.inbox}` : styles.panel}>
-      <header className={styles.head}>
+      <header className={sessionMenu ? styles.compactHead : styles.head}>
         <StateIcon agent={agent} />
         <div className={styles.title}>
           <h2>{name}</h2>
           <p>{[agent.kind, stateText(agent), age, host !== LOCAL_HOST ? host : undefined].filter(Boolean).join(" · ")}</p>
           {details}
         </div>
-        {surface === "sessions" ? <AgentViewSwitch {...view} className={styles.modes} /> : null}
-        <div className={styles.actions}>
-          {actions}
-          <div className={styles.marks}>
-            <Marks agent={agent} address={address} />
-            {changes ? <a className={styles.fork} href={changes}>Changes</a> : null}
-            {forkLink ? <a className={styles.fork} href={forkLink}>Fork…</a> : null}
-            {next ? (
-              <a className={styles.fork} href={next.href} aria-label={`Next waiting: ${next.name} · ${next.kind}`}>
-                Next waiting <Icon name="chevron" />
-              </a>
-            ) : null}
-          </div>
-        </div>
+        {sessionMenu ? sessionMenu(view, marks) : (
+          <>
+            {surface === "sessions" ? <AgentViewSwitch {...view} className={styles.modes} /> : null}
+            <div className={styles.actions}>
+              {actions}
+              <div className={styles.marks}>
+                {changes ? <a className={styles.fork} href={changes}>Changes</a> : null}
+                {next ? (
+                  <a className={styles.fork} href={next.href} aria-label={`Next waiting: ${next.name} · ${next.kind}`}>
+                    Next waiting <Icon name="chevron" />
+                  </a>
+                ) : null}
+                {marks}
+              </div>
+            </div>
+          </>
+        )}
       </header>
       {choices.length > 1
         ? (

@@ -41,7 +41,7 @@ func TestTheFilterNarrowsTheSessionsAndOneOpens(t *testing.T) {
 	s := world(t, "")
 	page := browser.Open(t, s, browser.Desktop, "#/sessions")
 	page.Expect("beta")
-	page.Fill("Filter sessions", "gam")
+	page.Fill("Filter sessions", "GMA")
 	page.ExpectGone("beta")
 	if err := page.Link("gamma").Click(); err != nil {
 		t.Fatal(err)
@@ -58,11 +58,12 @@ on("session.listing", function(ev) return ev.session.name ~= "fresh" end)`)
 	s.LoseSession("lost")
 	page := browser.Open(t, s, browser.Phone, "#/sessions")
 	page.Expect("0 sessions")
-	if err := page.Text("Restore workspace").Click(); err != nil {
-		t.Fatal(err)
-	}
+	page.ExpectGone("Restore workspace")
+	page.Click(playwright.AriaRoleLink, "Settings")
+	page.ExpectRoute("#/settings")
 	page.Click(playwright.AriaRoleButton, "Restore missing sessions")
 	page.Expect("local: restored 1, started 0, skipped 0 already live.")
+	page.Click(playwright.AriaRoleLink, "Sessions")
 	page.ExpectVisible(page.Link("lost"), "restored session")
 	if got := s.Tmux("list-sessions", "-F", "#{session_name}"); got != "fresh\nlost" {
 		t.Fatalf("sessions after restore: %q", got)
@@ -74,9 +75,7 @@ func TestRestoreIsReachableWithoutASessionRow(t *testing.T) {
 	s := world(t, `on("session.listing", function() return false end)`)
 	page := browser.Open(t, s, browser.Phone, "#/sessions")
 	page.Expect("0 sessions")
-	if err := page.Playwright().GetByText("Restore workspace", playwright.PageGetByTextOptions{Exact: playwright.Bool(true)}).Click(); err != nil {
-		t.Fatal(err)
-	}
+	page.Click(playwright.AriaRoleLink, "Settings")
 	page.Click(playwright.AriaRoleButton, "Restore missing sessions")
 	page.Expect("no saved layout is pinned")
 }
@@ -86,9 +85,7 @@ func TestRefreshingAndOpeningTheSelectedPullRequest(t *testing.T) {
 	s, root := repoWorld(t, "poll_interval = 1")
 	s.ReviewSession(root)
 	page := browser.Open(t, s, browser.Phone, sessionRoute(t, s, "review"))
-	if err := page.Text("More").Click(); err != nil {
-		t.Fatal(err)
-	}
+	tap(t, page.Role(playwright.AriaRoleButton, "Session actions"))
 	page.Click(playwright.AriaRoleButton, "Refresh project and PR")
 	page.Expect("Refreshed its project and pull request.")
 	link := page.Link("Open the pull request")

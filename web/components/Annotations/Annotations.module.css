@@ -63,8 +63,8 @@
 .range { justify-self: start; }
 
 .tray button, .editor button {
-  min-height: var(--touch);
-  padding: 4px 9px;
+  min-height: var(--control-height);
+  padding: 2px 8px;
   border: 1px solid var(--color-rule-strong);
   border-radius: var(--radius-sm);
   background: var(--color-well);
@@ -72,9 +72,6 @@
 }
 .editor .primary { border-color: var(--color-primary); background: var(--color-primary); color: var(--color-on-primary); font-weight: 600; }
 .editor button:disabled, .tray button:disabled { opacity: .55; cursor: default; }
-@media (pointer: fine) and (min-width: 48rem) {
-  .editor button, .tray button { min-height: 32px; }
-}
 @media (max-width: 47.99rem) {
   .dialog {
     inset: auto 0 var(--keyboard-inset, 0px);

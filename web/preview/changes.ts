@@ -3,7 +3,7 @@ import type { ChangedFile, SessionChanges } from "../api/contracts.ts";
 const checkout: ChangedFile[] = [
   {
     path: "src/checkout/CheckoutForm.tsx", status: "modified",
-    patch: `@@ -42,10 +42,12 @@ function CheckoutForm() {
+    patch: `@@ -42,21 +42,23 @@ function CheckoutForm() {
    const checkout = useCheckout();
    const address = checkout.address;
    const savedFocus = useRef<HTMLElement | null>(null);
@@ -17,6 +17,17 @@ const checkout: ChangedFile[] = [
 +    const next = target?.isConnected ? target : fallback;
 +    next?.focus({ preventScroll: true });
    };
+   function closeEditor() {
+     editor.close();
+     restoreFocus();
+   }
+   return (
+     <form>
+       <h1>{title}</h1>
+       <AddressEditor onClose={closeEditor} />
+       <button data-checkout-primary>Checkout</button>
+     </form>
+   );
 `,
   },
   {
@@ -70,19 +81,30 @@ function fixtureContext(file: ChangedFile): ChangedFile {
   };
 }
 
-export function previewChanges({ session, contains, path, full_context }: {
-  session: string; contains?: string; path?: string; full_context?: boolean;
+export function previewChanges({ session, comparison, handle, contains, path, full_context }: {
+  session: string; comparison?: string; handle?: string; contains?: string; path?: string; full_context?: boolean;
 }): SessionChanges {
-  const files = session === "s-checkout" ? checkout.filter((file) => !path || file.path === path) : [];
+  const mode = handle ?? comparison ?? "worktree";
+  if (mode !== "worktree" && mode !== "published" && mode !== "pr-local") {
+    throw new Error("Unknown comparison");
+  }
+  const pull = { number: 17, repository: "demo/storefront", head_repository: "demo/storefront",
+    base_line: "checkout-base", head_line: "checkout", base: "d1ef542a", head: "3c14ab49" };
+  const review: SessionChanges["review"] = {
+    handle: mode, key: mode, comparison: mode, before: "129a3c76", live: mode !== "published",
+    pull: mode === "worktree" ? undefined : pull, after: mode === "published" ? pull.head : undefined,
+  };
+  const files = session === "s-checkout" ? checkout.filter((file) =>
+    (!path || file.path === path) && (review.live || file.status !== "untracked")) : [];
   if (full_context) {
-    return { root: "/demo/storefront", files: files.map(fixtureContext), unsearched: 0, full_context };
+    return { review, root: "/demo/storefront", files: files.map(fixtureContext), unsearched: 0, full_context };
   }
   if (!contains) {
-    return { root: "/demo/storefront", files, unsearched: 0 };
+    return { review, root: "/demo/storefront", files, unsearched: 0 };
   }
   const pattern = new RegExp(contains, /[A-Z]/.test(contains) ? "" : "i");
   return {
-    root: "/demo/storefront",
+    review, root: "/demo/storefront",
     files: files.filter((file) => file.status !== "deleted" && pattern.test(file.patch.split("\n").filter((line) => line.startsWith("+") || line.startsWith(" ")).map((line) => line.slice(1)).join("\n"))),
     unsearched: 0,
   };

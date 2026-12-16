@@ -5,6 +5,29 @@ import { useDaemonStore } from "../../hooks/useDaemon.ts";
 export type SkillTarget = { agent: string } | { host: string; kind: string; dir: string };
 type SkillListing = { key: string; state: "ready"; skills: readonly AgentSkill[] } | { key: string; state: "unavailable" };
 
+const visibleSkills = 5;
+
+export function matchingSkills(skills: readonly AgentSkill[], query: string): readonly AgentSkill[] {
+  if (!query) {
+    return skills.slice(0, visibleSkills);
+  }
+  const lower = query.toLowerCase();
+  const exact: AgentSkill[] = [];
+  const prefixes: AgentSkill[] = [];
+  const other: AgentSkill[] = [];
+  for (const skill of skills) {
+    const name = skill.name.toLowerCase();
+    if (name === lower) {
+      exact.push(skill);
+    } else if (name.startsWith(lower)) {
+      prefixes.push(skill);
+    } else if (name.includes(lower)) {
+      other.push(skill);
+    }
+  }
+  return exact.concat(prefixes, other).slice(0, visibleSkills);
+}
+
 export function useSkills(target: SkillTarget | undefined, active: boolean) {
   const store = useDaemonStore();
   const agent = target && "agent" in target ? target.agent : undefined;

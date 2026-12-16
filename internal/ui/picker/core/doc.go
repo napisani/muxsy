@@ -36,7 +36,9 @@
 //	inbox.toggle                       show the inbox of Agents that need you, or the Sessions again
 //	inbox.seen, inbox.settle,          mark the selected Agent seen, settled, snoozed for an hour or pinned;
 //	inbox.snooze, inbox.pin            all but seen are undone by the same key
+//	inbox.seen_all, inbox.settle_all   mark matching results seen, or settle those and matching idle Agents
 //	inbox.hidden                       show the snoozed and settled Agents
+//	inbox.group                        group the Inbox by Category within each attention section
 //	automation.pause, automation.run   pause or resume an automation, or run it now
 //	automation.remove                  remove an automation added through the API
 //	automation.detail                  show an automation's definition or its runs

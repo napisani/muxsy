@@ -397,7 +397,8 @@ const (
 // MarkParams marks Agent for the person calling (3.11). Until, which must be
 // after now and within 30 days, is required by snooze. Through is the time a
 // seen covers, the Attention.ReturnedAt the caller showed; it is never later
-// than now, and is now when left out. From names the agent behind a call
+// than now, and is now when left out. For settle, a nonzero Through requires
+// the same ReturnedAt (3.26). From names the agent behind a call
 // another host's daemon forwards, which is refused, as an agent's own call
 // is, with CodeAgentCaller: only a person marks.
 type MarkParams struct {

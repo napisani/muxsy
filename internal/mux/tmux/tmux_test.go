@@ -333,19 +333,24 @@ func TestCreateSessionInOneCallWhenNothingRunsInIt(t *testing.T) {
 
 func TestAHostWindowIsSetUpByIDBeforeItsCommandStarts(t *testing.T) {
 	create := "tmux -u new-session -d -P -F '#{session_id}\t#{session_name}' -s _muxsy_m cat"
-	runner := &scriptRunner{replies: map[string]string{create: "$7\t_muxsy_m\n"}}
-	id, err := New(runner).OpenHostWindow(context.Background(), "_muxsy_m", []string{"ssh", "m"})
+	read := command.Line("tmux", "-u", "display-message", "-p", "-t", "$7", "#{@muxsy-ssh-destination}")
+	runner := &scriptRunner{replies: map[string]string{create: "$7\t_muxsy_m\n", read: "host.lan\n"}}
+	id, err := New(runner).OpenHostWindow(context.Background(), "_muxsy_m", "host.lan", []string{"ssh", "m"})
 	if err != nil || id != "$7" {
 		t.Fatalf("id=%q err=%v", id, err)
 	}
 	setup := command.Line("tmux", "-u",
+		"set-option", "-t", "$7", "@muxsy-ssh-destination", "host.lan", ";",
 		"set-option", "-t", "$7", "detach-on-destroy", "off", ";",
 		"set-option", "-t", "$7", "key-table", "muxsy-remote", ";",
 		"set-option", "-t", "$7", "prefix", "None", ";",
 		"set-option", "-t", "$7", "remain-on-exit", "failed", ";",
 		"set-option", "-t", "$7", "status", "off", ";",
 		"respawn-pane", "-k", "-t", "$7", "ssh", "m")
-	if !reflect.DeepEqual(runner.calls, []string{create, setup}) {
+	if destination, err := New(runner).HostWindowDestination(context.Background(), id); err != nil || destination != "host.lan" {
+		t.Fatalf("destination=%q err=%v", destination, err)
+	}
+	if !reflect.DeepEqual(runner.calls, []string{create, setup, read}) {
 		t.Fatalf("calls=%#v", runner.calls)
 	}
 }
@@ -715,10 +720,10 @@ func TestASnapshotReadsTabsWithoutALocale(t *testing.T) {
 }
 
 func TestViewReadsTheScreenAsDrawnAndItsCursor(t *testing.T) {
-	line := command.Line("tmux", "-u", "capture-pane", "-p", "-e", "-t", "%4", ";", "display-message", "-p", "-t", "%4", "#{cursor_x} #{cursor_y}")
-	runner := &scriptRunner{replies: map[string]string{line: "one\n❯ draft \x1b[2mhint\x1b[0m\n\n9 1\n"}}
+	line := command.Line("tmux", "-u", "capture-pane", "-p", "-e", "-t", "%4", ";", "display-message", "-p", "-t", "%4", "#{cursor_x} #{cursor_y} #{pane_input_off}")
+	runner := &scriptRunner{replies: map[string]string{line: "one\n❯ draft \x1b[2mhint\x1b[0m\n\n9 1 1\n"}}
 	view, err := New(runner).View(context.Background(), "%4")
-	if err != nil || view != (mux.View{Screen: "one\n❯ draft hint\n", Styled: "one\n❯ draft \x1b[2mhint\x1b[0m\n", Typed: "one\n❯ draft     \n", X: 9, Y: 1}) {
+	if err != nil || view != (mux.View{Screen: "one\n❯ draft hint\n", Styled: "one\n❯ draft \x1b[2mhint\x1b[0m\n", Typed: "one\n❯ draft     \n", X: 9, Y: 1, InputDisabled: true}) {
 		t.Fatalf("view=%+v err=%v", view, err)
 	}
 }
@@ -794,6 +799,77 @@ func viewOnce(t *testing.T, backend *Backend, pane mux.PaneID, match func(mux.Vi
 	return view
 }
 
+func TestMissingGuardReceiptIsNotARetryableScreenChange(t *testing.T) {
+	backend := New(&scriptRunner{})
+	wrote, err := backend.WriteIfShown(t.Context(), "%1", mux.View{}, []mux.Input{{Text: "only once"}})
+	if err == nil || wrote {
+		t.Fatalf("missing receipt: wrote=%v err=%v", wrote, err)
+	}
+}
+
+func TestGuardedPasteStreamsALargePromptOnALargeScreen(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux is not installed")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	socket := fmt.Sprintf("muxsy-large-guard-%d", os.Getpid())
+	scratchServer(t, socket)
+	backend := New(socketRunner{socket: socket})
+	dir := t.TempDir()
+	// Read the PTY in raw mode to measure one bracketed paste, without
+	// canonical line limits, newline conversion or echo changing the screen.
+	program := `stty raw -echo
+i=0
+while [ "$i" -lt 141 ]; do
+  printf '%03d %0200d\r\n' "$i" "$i"
+  i=$((i+1))
+done
+printf '%s\r\n' "it's a \$HOME ; # comment, } [text] \\"
+printf '\033[?2004hready>'
+exec cat > received`
+	id, err := backend.run(ctx, "new-session", "-dP", "-F", "#{pane_id}", "-x", "268", "-y", "150", "-c", dir, "sh", "-c", program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pane := mux.PaneID(strings.TrimSpace(string(id)))
+	seen := viewOnce(t, backend, pane, func(v mux.View) bool { return strings.Contains(v.Screen, "ready>") })
+	if len(seen.Screen) < 16<<10 {
+		t.Fatalf("screen only %d bytes", len(seen.Screen))
+	}
+	stale := seen
+	stale.Screen = strings.Replace(seen.Screen, "000 ", "old ", 1)
+	if wrote, err := backend.WriteIfShown(ctx, pane, stale, []mux.Input{{Text: "wrong screen"}}); err != nil || wrote {
+		t.Fatalf("stale screen: wrote=%v err=%v", wrote, err)
+	}
+	text := strings.Repeat("Review #42: café → \n\t$HOME 'quoted' ; #{pane_id}\n", 24000)
+	if wrote, err := backend.WriteIfShown(ctx, pane, seen, []mux.Input{{Text: text, Bracketed: true}}); err != nil || !wrote {
+		t.Fatalf("unchanged screen: wrote=%v err=%v", wrote, err)
+	}
+	if err := backend.Submit(ctx, pane); err != nil {
+		t.Fatal(err)
+	}
+	want := "\x1b[200~" + text + "\x1b[201~\r"
+	path := filepath.Join(dir, "received")
+	for {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Size() >= int64(len(want)) || ctx.Err() != nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != want {
+		t.Fatalf("received %d bytes, want one exact %d-byte paste and Enter: %v", len(got), len(want), err)
+	}
+	if buffers, err := backend.run(ctx, "list-buffers"); err != nil || len(buffers) != 0 {
+		t.Fatalf("leftover buffers: %d bytes, err=%v", len(buffers), err)
+	}
+}
+
 // A guarded write lands on the screen it was read from, and on no other:
 // text the pane echoed since, or a line moved, holds it back.
 func TestAGuardedWriteLandsOnlyOnTheScreenItRead(t *testing.T) {
@@ -811,6 +887,16 @@ func TestAGuardedWriteLandsOnlyOnTheScreenItRead(t *testing.T) {
 	read, _ := backend.Snapshot(ctx)
 	pane := read.Sessions[0].Windows[0].Panes[0].ID
 	seen := viewOnce(t, backend, pane, func(v mux.View) bool { return strings.Contains(v.Screen, "❯") })
+	// Input can be disabled after the last View without changing the screen.
+	if _, err := backend.run(ctx, "select-pane", "-d", "-t", string(pane)); err != nil {
+		t.Fatal(err)
+	}
+	if wrote, err := backend.WriteIfShown(ctx, pane, seen, []mux.Input{{Text: "disabled"}}); err != nil || wrote {
+		t.Fatalf("disabled pane: wrote=%v err=%v", wrote, err)
+	}
+	if _, err := backend.run(ctx, "select-pane", "-e", "-t", string(pane)); err != nil {
+		t.Fatal(err)
+	}
 	wrote, err := backend.WriteIfShown(ctx, pane, seen, []mux.Input{{Text: "one"}})
 	if err != nil || !wrote {
 		t.Fatalf("a write on the screen read: wrote=%v err=%v", wrote, err)

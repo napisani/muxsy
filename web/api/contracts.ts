@@ -12,7 +12,7 @@ function list<T extends z.ZodType>(item: T) {
 }
 
 // The protocol this page speaks; the daemon refuses another major version.
-export const PROTOCOL = "3.25";
+export const PROTOCOL = "3.29";
 
 export const LOCAL_HOST = "local";
 
@@ -286,7 +286,25 @@ const changedFileSchema = z.object({
   problem: z.string().optional(),
   deferred: z.boolean().optional(),
 });
-export const sessionChangesSchema = z.object({ root: z.string(), files: list(changedFileSchema), unsearched: z.number(), full_context: z.boolean().optional() });
+export const comparisonSchema = z.enum(["worktree", "published", "pr-local"]);
+export type Comparison = z.output<typeof comparisonSchema>;
+const version = z.string().min(1);
+const reviewSchema = z.object({
+  handle: z.string().min(1), key: z.string().min(1), comparison: comparisonSchema,
+  before: version, after: version.optional(), live: z.boolean(),
+  pull: z.object({
+    number: z.number().int().positive(), repository: z.string().min(1), head_repository: z.string().min(1),
+    base_line: z.string().min(1), head_line: z.string().min(1), base: version, head: version,
+  }).optional(),
+}).refine((review) => {
+  if (review.comparison === "published") {
+    return !review.live && review.pull && review.after === review.pull.head;
+  }
+  return review.live && !review.after && Boolean(review.pull) === (review.comparison === "pr-local");
+}, "The response did not identify the requested comparison.");
+export const sessionChangesSchema = z.object({
+  review: reviewSchema, root: z.string(), files: list(changedFileSchema), unsearched: z.number(), full_context: z.boolean().optional(),
+});
 export type SessionChanges = z.output<typeof sessionChangesSchema>;
 export type ChangedFile = z.output<typeof changedFileSchema>;
 

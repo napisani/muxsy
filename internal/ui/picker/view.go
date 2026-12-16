@@ -31,6 +31,9 @@ func (m Model) View() tea.View {
 	if width <= 0 {
 		width = 80
 	}
+	if m.diffChoice != nil {
+		return m.comparisonView(width)
+	}
 	if m.createNotice != nil {
 		return m.createNoticeView(width)
 	}
@@ -251,12 +254,16 @@ func (m Model) filterLine(shown, width int) string {
 	if lipgloss.Width(right) > width/2 {
 		right = ""
 	}
+	return m.searchLine(m.query, right, width)
+}
+
+func (m Model) searchLine(query, right string, width int) string {
 	typing := m.core.TypingFilter()
 	label := ""
 	if !typing {
 		label = "NORMAL"
 	}
-	return m.queryLine(label, m.query, typing, right, width)
+	return m.queryLine(label, query, typing, right, width)
 }
 
 // queryLine is a filter line: the mode's label, the query with a cursor

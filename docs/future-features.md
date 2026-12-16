@@ -43,6 +43,14 @@ or added to the roadmap. These audit marks do not supersede proposals recorded s
 
 ## Agent lifecycle
 
+### Compare the last N turns
+
+Show the net checkout change across one conversation's last N ended executions.
+Unlike T3 Code, Muxsy doesn't own the agent's execution queue. This needs a
+verified execution sequence and private before/after snapshots. If a turn is
+missing, explain the gap instead of showing a shorter range. See the
+[Last N turns tech spec](specs/last-n-turns.md). Recording is deferred.
+
 ### One agent across runs
 
 The [store already remembers resumable conversations](architecture/agents.md#durable-agent-entries).

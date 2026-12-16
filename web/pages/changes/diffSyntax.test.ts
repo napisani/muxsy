@@ -11,8 +11,8 @@ it("colors unchanged context using each side's own syntax without changing the s
     throw new Error("Expected one context line");
   }
   const syntax = await highlightPatch(file.path, file.hunks);
-  const before = syntax?.HEAD.get(context);
-  const after = syntax?.worktree.get(context);
+  const before = syntax?.before.get(context);
+  const after = syntax?.after.get(context);
   expect(before?.map((token) => token.content).join("")).toBe(context.text);
   expect(after?.map((token) => token.content).join("")).toBe(context.text);
   expect(new Set(before?.map((token) => token.color)).size).toBe(1);

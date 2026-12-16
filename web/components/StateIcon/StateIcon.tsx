@@ -1,12 +1,22 @@
 import type { Agent } from "../../api/contracts.ts";
 import { stateIcon, stateText } from "../../model/present.ts";
+import { Icon, type IconName } from "../Icon/Icon.tsx";
 import styles from "./StateIcon.module.css";
 
-// StateIcon is an agent's state as the picker shows it; its words are for
-// screen readers and the tooltip.
+// The picker glyphs are parity-tested against Go, but browser emoji vary by platform.
+const symbols = new Map<string, IconName>([
+  ["🤖", "ciPending"], ["✋", "approval"], ["💬", "message"], ["⏸", "pause"],
+  ["❔", "unknown"], ["✅", "ciPassing"], ["⏹", "stop"], ["❌", "ciFailing"],
+]);
+
+function symbol(glyph: string) {
+  const name = symbols.get(glyph);
+  return name ? <span key={glyph} data-symbol={name}><Icon name={name} /></span> : null;
+}
+
 export function StateIcon({ agent }: { agent: Agent }) {
   const words = stateText(agent);
-  return <span className={styles.icon} role="img" aria-label={words} title={words}>{stateIcon(agent)}</span>;
+  return <span className={styles.icon} role="img" aria-label={words} title={words}>{symbol(stateIcon(agent))}</span>;
 }
 
 // StatusIcons are the distinct icons of a session's agents, as the picker's
@@ -14,7 +24,7 @@ export function StateIcon({ agent }: { agent: Agent }) {
 export function StatusIcons({ icons, label }: { icons: readonly string[]; label: string }) {
   return (
     <span className={styles.icons} role="img" aria-label={icons.length > 0 ? label : "no agents"}>
-      {icons.join("")}
+      {icons.map(symbol)}
     </span>
   );
 }

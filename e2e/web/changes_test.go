@@ -9,10 +9,127 @@ import (
 
 	"github.com/mxschmitt/playwright-go"
 	"github.com/napisani/muxsy/api"
+	"github.com/napisani/muxsy/api/apiclient"
 	"github.com/napisani/muxsy/e2e/browser"
+	"github.com/napisani/muxsy/e2e/sandbox"
 )
 
-func TestWebReviewsExpandedContextAndTheFullFile(t *testing.T) {
+func gitHead(t *testing.T, s *sandbox.Sandbox, root string) string {
+	t.Helper()
+	out, err := s.Command("git", "-C", root, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func TestWebComparesPublishedAndLocalPRChanges(t *testing.T) {
+	t.Parallel()
+	s, root := repoWorld(t, "")
+	git := func(args ...string) {
+		t.Helper()
+		if output, err := s.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, output)
+		}
+	}
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, "feature.txt"), []byte(text+"\n"+strings.Repeat("same\n", 25)+"published context\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit := func(text string) string {
+		write(text)
+		git("add", ".")
+		git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", text)
+		return gitHead(t, s, root)
+	}
+	git("switch", "-qc", "stack-base")
+	parent := commit("parent version")
+	git("switch", "-qc", "feature")
+	published := commit("pushed version")
+	local := commit("unpublished version")
+	write("dirty version")
+	fake := func(head string) {
+		t.Helper()
+		gh := `#!/bin/sh
+if [ "$1" != api ]; then echo '[]'; exit; fi
+printf '%s\n' '[{"number":17,"state":"open","base":{"ref":"stack-base","sha":"` + parent + `","repo":{"full_name":"example/app"}},"head":{"ref":"feature","sha":"` + head + `","repo":{"full_name":"example/app"}}}]'
+`
+		if err := os.WriteFile(filepath.Join(s.Bin, "gh"), []byte(gh), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fake(published)
+	git("remote", "add", "origin", "https://github.com/example/app.git")
+	spawned, err := s.Client().Spawn(t.Context(), api.SpawnParams{Kind: "claude", Name: "pull", Dir: root, Prompt: "review the change"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lastReply(t, s, "pull", "ok: review the change")
+	page := browser.Open(t, s, browser.Desktop, "#/inbox/"+spawned.Agent)
+	page.Click(playwright.AriaRoleLink, "Changes")
+	patch := page.Role(playwright.AriaRoleRegion, "File diff")
+	page.ExpectIn(patch, "unpublished version", "the local HEAD")
+	page.Choose("Comparison", "Published PR")
+	page.ExpectIn(patch, "parent version", "the stacked base")
+	page.ExpectIn(patch, "pushed version", "the published head")
+	page.ExpectGone("dirty version")
+	page.ExpectGone("unpublished version")
+	page.Expect("#17 → stack-base")
+	page.Click(playwright.AriaRoleButton, "Annotate published head line 1")
+	page.Fill("Annotation", "Review the pushed line.")
+	page.Click(playwright.AriaRoleButton, "Add annotation")
+	page.Fill("Message claude", "Before the next push")
+	page.Choose("Comparison", "PR + local")
+	page.ExpectIn(patch, "dirty version", "the live checkout alongside a published note")
+	page.Click(playwright.AriaRoleLink, "Go to source: feature.txt:1 · published head · PR #17")
+	page.ExpectIn(patch, "pushed version", "the annotated comparison")
+	fake(local)
+	page.Click(playwright.AriaRoleButton, "Show later lines")
+	page.ExpectIn(patch, "published context", "additional unchanged lines after a push")
+	page.ExpectIn(patch, "parent version", "the diff still includes the base")
+	page.ExpectIn(patch, "pushed version", "the opening head after a newer push")
+	page.Click(playwright.AriaRoleButton, "More review options")
+	page.Click(playwright.AriaRoleButton, "Refresh")
+	page.ExpectIn(patch, "unpublished version", "the newly published head")
+	page.Click(playwright.AriaRoleLink, "Go to source: feature.txt:1 · published head · PR #17")
+	page.Expect("This annotation belongs to another comparison or a missing file.")
+	fake(published)
+	page.Choose("Comparison", "PR + local")
+	page.ExpectIn(patch, "dirty version", "the live file")
+	page.ExpectIn(patch, "parent version", "the stacked base, not local HEAD")
+	page.Click(playwright.AriaRoleButton, "Annotate worktree line 1")
+	page.Fill("Annotation", "Only on this local revision.")
+	page.Click(playwright.AriaRoleButton, "Add annotation")
+	page.Click(playwright.AriaRoleButton, "Mark viewed")
+	if gitHead(t, s, root) != local {
+		t.Fatal("review switched the checkout")
+	}
+	git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-qm", "same patch, new local tip")
+	local = gitHead(t, s, root)
+	page.Click(playwright.AriaRoleButton, "More review options")
+	page.Click(playwright.AriaRoleButton, "Refresh")
+	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Mark viewed"), "a new review for the new tip")
+	const localNote = "feature.txt:1 · worktree · PR #17 + local"
+	page.Click(playwright.AriaRoleLink, "Go to source: "+localNote)
+	page.Expect("This annotation belongs to another comparison or a missing file.")
+	page.Click(playwright.AriaRoleButton, "Remove annotation on "+localNote)
+	fake(strings.Repeat("1", len(parent)))
+	page.Choose("Comparison", "Published PR")
+	page.Expect("Fetch the missing revisions")
+	page.Choose("Comparison", "Worktree")
+	page.ExpectIn(patch, "dirty version", "return to the same checkout")
+	page.Click(playwright.AriaRoleButton, "Send")
+	lastReply(t, s, "pull", "ok: Before the next push")
+	want := "Before the next push\n\nAnnotations\n\n1. \"feature.txt\":1 · published head · PR #17\nComparison: " + parent + " → " + published + " · example/app#17 · base " + parent + " · head example/app@" + published + "\n\n> pushed version\n\nAnnotation: Review the pushed line."
+	assertLastPrompt(t, s.Home, 2, want)
+	if gitHead(t, s, root) != local {
+		t.Fatal("review switched the checkout")
+	}
+}
+
+func TestWebExpandsUnchangedLinesInline(t *testing.T) {
 	t.Parallel()
 	s, root := repoWorld(t, "")
 	write := func(name, contents string) {
@@ -45,46 +162,54 @@ func TestWebReviewsExpandedContextAndTheFullFile(t *testing.T) {
 	page.ExpectIn(patch, "value after", "the changed line")
 	page.ExpectGone("Needle at the beginning")
 	page.Click(playwright.AriaRoleButton, "Mark viewed")
-	choose := func(mode string) {
-		t.Helper()
-		if _, err := page.Playwright().GetByLabel("File view").SelectOption(playwright.SelectOptionValues{Values: &[]string{mode}}); err != nil {
-			t.Fatal(err)
-		}
+	if err := playwright.NewPlaywrightAssertions(5000).Locator(page.Playwright().GetByLabel("File view")).ToHaveCount(0); err != nil {
+		t.Fatal(err)
 	}
+	// Committing the rename must not move the open comparison's base.
+	git("add", "a-new.txt")
+	git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "commit during review")
 	write("a-new.txt", strings.Replace(updated, "Needle at the end", "New edit at the end", 1))
-	choose("context")
+	page.Click(playwright.AriaRoleButton, "Show earlier lines")
 	page.Expect("The file no longer matches this comparison. Refresh before opening more context.")
-	choose("diff")
 	write("a-new.txt", updated)
-	choose("context")
-	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Show previous 50"), "the leading context expander")
-	page.Click(playwright.AriaRoleButton, "Show previous 50")
+	page.Click(playwright.AriaRoleButton, "Show earlier lines")
+	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Show 38 unchanged lines"), "the remaining leading gap")
+	need := playwright.NewPlaywrightAssertions(5000)
+	if err := need.Locator(patch.Locator(`[data-side="after"][data-line="92"]`)).ToBeInViewport(); err != nil {
+		t.Fatalf("expanding earlier lines scrolled the change out of view: %v", err)
+	}
+	page.Click(playwright.AriaRoleButton, "Show 38 unchanged lines")
+	page.ExpectIn(patch, "Needle at the beginning", "expanded leading context")
+	if err := need.Locator(patch.Locator(`[data-side="after"][data-line="39"]`)).ToBeInViewport(); err != nil {
+		t.Fatalf("expanding the rest lost the reading position: %v", err)
+	}
+	page.ExpectGone("Needle at the end")
+	page.ExpectIn(patch, "value before", "the original line")
+	page.ExpectIn(patch, "value after", "the current line")
+	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Viewed"), "the same Viewed mark after expansion")
+	page.Click(playwright.AriaRoleButton, "Find in file and navigate hunks")
 	page.Fill("Find in file", "needle")
 	page.Expect("1 of 2 matches")
 	page.Click(playwright.AriaRoleButton, "Next match")
 	page.Expect("2 of 2 matches")
 	page.Click(playwright.AriaRoleButton, "Previous match")
 	page.Expect("1 of 2 matches")
-	choose("HEAD")
-	page.ExpectIn(patch, "Needle at the beginning", "the beginning of HEAD")
-	page.ExpectIn(patch, "value before", "the original line")
-	page.ExpectGone("value after")
-	choose("worktree")
-	page.ExpectIn(patch, "value after", "the current line")
-	page.ExpectIn(patch, "Needle at the end", "the end of the worktree file")
-	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Viewed"), "the same Viewed mark in full file mode")
+	page.ExpectIn(patch, "Needle at the end", "search reveals matching folded lines")
 	page.Click(playwright.AriaRoleButton, "Next unviewed")
 	page.ExpectIn(patch, "different file", "the next unviewed file")
 	page.Click(playwright.AriaRoleButton, "Find file…")
 	page.Fill("Find changed file", "anew")
 	page.Press("Enter")
 	page.ExpectIn(patch, "value after", "the file selected by a fuzzy path match")
+	page.Click(playwright.AriaRoleButton, "Find in file and navigate hunks")
 	page.Click(playwright.AriaRoleButton, "Next hunk")
 	page.Click(playwright.AriaRoleButton, "Next hunk")
 	page.ExpectIn(patch, "different file", "hunk navigation crosses the file boundary")
 	page.Click(playwright.AriaRoleButton, "Previous hunk")
 	page.ExpectIn(patch, "value after", "hunk navigation returns to the prior file")
+	page.Click(playwright.AriaRoleButton, "More review options")
 	page.Click(playwright.AriaRoleButton, "High contrast")
+	page.Press("Escape")
 	page.Click(playwright.AriaRoleButton, "Continuous review")
 	page.ExpectVisible(page.Role(playwright.AriaRoleArticle, "a-new.txt"), "the first section of the continuous review")
 	page.ExpectVisible(page.Role(playwright.AriaRoleArticle, "z-last.md"), "the second section of the continuous review")
@@ -92,6 +217,45 @@ func TestWebReviewsExpandedContextAndTheFullFile(t *testing.T) {
 	page.ExpectGone("value after")
 	page.Click(playwright.AriaRoleButton, "Expand all")
 	page.ExpectIn(page.Role(playwright.AriaRoleArticle, "a-new.txt"), "value after", "the expanded section")
+	page.Click(playwright.AriaRoleButton, "More review options")
+	page.Click(playwright.AriaRoleButton, "Refresh")
+	page.ExpectGone("value after")
+	if err := playwright.NewPlaywrightAssertions(5000).Locator(page.Playwright().GetByTitle("a-new.txt")).ToHaveCount(0); err != nil {
+		t.Fatalf("committed file is still listed after refresh: %v", err)
+	}
+	if err := page.Playwright().GetByTitle("z-last.md").Click(); err != nil {
+		t.Fatal(err)
+	}
+	page.ExpectIn(patch, "different file", "the remaining untracked file after refresh")
+}
+
+func TestWebReviewRequiresRefreshAfterDaemonRestart(t *testing.T) {
+	t.Parallel()
+	s, root := repoWorld(t, "")
+	s.Tmux("new-session", "-d", "-s", "review", "-c", root)
+	page := browser.Open(t, s, browser.Desktop, sessionRoute(t, s, "review"))
+	page.Click(playwright.AriaRoleLink, "Changes")
+	patch := page.Role(playwright.AriaRoleRegion, "File diff")
+	page.ExpectIn(patch, "return {}", "the opened review")
+	hello, err := apiclient.FetchHello(t.Context(), s.Paths().Socket())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.StopDaemon()
+	page.Expect("Reconnecting to the daemon")
+	s.WriteConfig(strings.Replace(browser.Listen, "127.0.0.1:0", hello.Listen, 1) + `repos = { roots = { "~/code" } }`)
+	s.Client()
+	page.ExpectGone("Reconnecting to the daemon")
+	page.ExpectIn(patch, "return {}", "the existing patch after reconnect")
+	if err := page.Text("Filters").Click(); err != nil {
+		t.Fatal(err)
+	}
+	page.Fill("Contains (regex, smart case)", "return")
+	page.Expect("Refresh to open a new comparison")
+	page.Click(playwright.AriaRoleButton, "More review options")
+	page.Click(playwright.AriaRoleButton, "Refresh")
+	page.ExpectIn(patch, "return {}", "the refreshed comparison")
+	page.ExpectGone("Refresh to open a new comparison")
 }
 
 func TestContinuousReviewScrollsFromOnePatchIntoTheNext(t *testing.T) {
@@ -182,6 +346,20 @@ func TestWebChangesReviewThePanesWorktree(t *testing.T) {
 	page.ExpectIn(patch, "const value = 'old';", "the HEAD row")
 	page.ExpectIn(patch, "const value = 'new';", "the staged row")
 	page.ExpectIn(patch, "const followup = 'unstaged';", "the unstaged row")
+	for _, size := range []struct{ width, height, minDiff int }{
+		{320, 568, 280}, {844, 390, 150}, {390, 844, 591},
+	} {
+		if err := page.Playwright().SetViewportSize(size.width, size.height); err != nil {
+			t.Fatal(err)
+		}
+		box, err := patch.BoundingBox()
+		if err != nil || box == nil || box.Height < float64(size.minDiff) || box.Y+box.Height > float64(size.height) {
+			t.Fatalf("%d×%d: expected at least %dpx of visible diff, got %+v: %v", size.width, size.height, size.minDiff, box, err)
+		}
+	}
+	if err := playwright.NewPlaywrightAssertions(5000).Locator(page.Playwright().GetByLabel("Find in file", playwright.PageGetByLabelOptions{Exact: playwright.Bool(true)})).ToHaveCount(0); err != nil {
+		t.Fatal(err)
+	}
 	fonts, err := patch.Evaluate(`async diff => {
 		const family = '"Muxsy DejaVu Sans Mono"';
 		const regular = await document.fonts.load('400 14px ' + family);
