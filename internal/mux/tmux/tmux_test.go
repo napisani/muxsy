@@ -68,7 +68,7 @@ func row(session, name, window string, index int, active bool, pane string, dead
 		}
 		return "0"
 	}
-	fields = append(fields, window, fmt.Sprint(index), flag(active), pane, flag(dead), "0", "0", "0", "0", "0", "0", "0", "", "", windowName)
+	fields = append(fields, window, fmt.Sprint(index), flag(active), pane, flag(dead), "0", "0", "0", "0", "0", "0", "0", "", "", windowName, "0")
 	return strings.Join(fields, fieldSeparator) + recordSeparator + "\n"
 }
 
@@ -100,7 +100,7 @@ func TestSnapshotReadsSessionsWindowsAndPanesInOneCall(t *testing.T) {
 func TestSnapshotKeepsTabsAndNewlinesInADirectoryWithItsOtherFields(t *testing.T) {
 	line := strings.Join([]string{
 		"$1", "work", "1795000000", "1795000100", "@1", "0", "1", "%1", "0",
-		"1", "0", "0", "80", "24", "80", "24", "zsh", "/tmp/a\tb\nc", "code",
+		"1", "0", "0", "80", "24", "80", "24", "zsh", "/tmp/a\tb\nc", "code", "0",
 	}, fieldSeparator) + recordSeparator + "\n"
 	topology, err := New(&scriptRunner{replies: map[string]string{snapshotLine: line}}).Snapshot(context.Background())
 	if err != nil || len(topology.Sessions) != 1 {
@@ -115,7 +115,7 @@ func TestSnapshotKeepsTabsAndNewlinesInADirectoryWithItsOtherFields(t *testing.T
 func TestSnapshotReadsEachPanesDirectoryProgramAndGeometry(t *testing.T) {
 	line := strings.Join([]string{
 		"$1", "work", "1795000000", "1795000100", "@1", "0", "1", "%1", "0",
-		"1", "41", "0", "39", "24", "80", "24", "nvim", "/home/me/src", "code",
+		"1", "41", "0", "39", "24", "80", "24", "nvim", "/home/me/src", "code", "0",
 	}, fieldSeparator) + recordSeparator + "\n"
 	topology, err := New(&scriptRunner{replies: map[string]string{snapshotLine: line}}).Snapshot(context.Background())
 	if err != nil {
@@ -127,6 +127,25 @@ func TestSnapshotReadsEachPanesDirectoryProgramAndGeometry(t *testing.T) {
 	}
 	if len(topology.Sessions) != 1 || !reflect.DeepEqual(topology.Sessions[0].Windows, []mux.Window{window}) {
 		t.Fatalf("topology=%#v\nwant window=%#v", topology, window)
+	}
+}
+
+func TestSnapshotReadsTheAppAdvertisedByLigOnMacOS(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("tmux on macOS is the affected backend")
+	}
+	line := strings.Join([]string{
+		"$1", "work", "1795000000", "1795000100", "@1", "0", "1", "%1", "0",
+		"1", "0", "0", "80", "24", "80", "24", "lig", "/src", "code", "123",
+	}, fieldSeparator) + recordSeparator + "\n"
+	ps := command.Line("/bin/ps", "-ww", "-p", "123", "-o", "pid=,comm=")
+	runner := &scriptRunner{replies: map[string]string{snapshotLine: line, ps: "  123 /Applications/Editor App/nvim\n"}}
+	topology, err := New(runner).Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := topology.Sessions[0].Windows[0].Panes[0].Program; got != "nvim" {
+		t.Fatalf("saved program = %q, want nvim", got)
 	}
 }
 

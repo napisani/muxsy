@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { HelpButton, HelpDialog } from "./HelpButton.tsx";
 import { Icon } from "../components/Icon/Icon.tsx";
 import { useDaemon } from "../hooks/useDaemon.ts";
@@ -58,6 +58,34 @@ function HostStatus({ hosts }: { hosts: readonly Host[] }) {
 export function AppShell({ view, inboxDetail, children }: { view: View; inboxDetail: boolean; children: ReactNode }) {
   const daemon = useDaemon();
   const summary = summarize(daemon.list, daemon.self);
+  const shell = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const element = shell.current;
+    const viewport = window.visualViewport;
+
+    if (!element || !viewport) {
+      return;
+    }
+
+    const fitViewport = () => {
+      // A software keyboard can shrink the visible viewport without changing dvh.
+      const fit = viewport.scale === 1 && viewport.height < window.innerHeight;
+      element.style.setProperty("--app-height", fit ? `${viewport.height}px` : "");
+      element.style.setProperty("--app-top", fit ? `${viewport.offsetTop}px` : "");
+    };
+
+    fitViewport();
+    viewport.addEventListener("resize", fitViewport);
+    viewport.addEventListener("scroll", fitViewport);
+    window.addEventListener("resize", fitViewport);
+
+    return () => {
+      viewport.removeEventListener("resize", fitViewport);
+      viewport.removeEventListener("scroll", fitViewport);
+      window.removeEventListener("resize", fitViewport);
+    };
+  }, []);
 
   const visibleTabs = tabs.filter((tab) => {
     switch (tab.view) {
@@ -82,7 +110,7 @@ export function AppShell({ view, inboxDetail, children }: { view: View; inboxDet
   );
 
   return (
-    <div data-view={view} className={inboxDetail ? `${styles.shell} ${styles.inboxDetail}` : styles.shell}>
+    <div ref={shell} data-view={view} className={inboxDetail ? `${styles.shell} ${styles.inboxDetail}` : styles.shell}>
       <a className={styles.skip} href="#main" onClick={(event) => {
         event.preventDefault();
         document.getElementById("main")?.focus();

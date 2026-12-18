@@ -13,17 +13,14 @@ multiplexer restarts, pins the last run's layout for `muxsy restore`.
 
 | Guard in the code | Guard test | Variant that removes it |
 | --- | --- | --- |
-| `keepLayout` timestamps a capture when it begins; `Saver.Keep` ignores one older than the newest it has seen | `TestALateCaptureCannotReplaceThePinFromThePreviousBoot` | `LateCapture`: the old run's capture lands after the new run's layout is saved and pins it |
-| `Saver.Keep` saves no empty layout, and only one that stood still for the settle time on one boot | `TestAnEmptyServerOrNoServerSavesNothing`, `TestAChangeThatDoesNotStandStillIsNotSaved`, `TestALayoutSeenOnAnotherBootStartsItsWaitAgain`, `TestARestartedServerPinsTheLastLayoutAndCannotOverwriteIt` | none modeled |
+| `saveLayout` serializes captures and timestamps each when it begins; the saver ignores one older than the newest it has seen | `TestALateCaptureCannotReplaceThePinFromThePreviousBoot` | `LateCapture`: the old run's capture lands after the new run's layout is saved and pins it |
+| Background `Saver.Keep` saves no empty layout, and only one that stood still for the settle time on one boot | `TestAnEmptyServerOrNoServerSavesNothing`, `TestAChangeThatDoesNotStandStillIsNotSaved`, `TestALayoutSeenOnAnotherBootStartsItsWaitAgain`, `TestARestartedServerPinsTheLastLayoutAndCannotOverwriteIt` | none modeled |
+| `Saver.Checkpoint` saves the remaining layout after a successful, explicit removal | `TestRestoreKeepsTheLastOpenSessionsAfterRemoval`, `TestRestoreDoesNotBringBackAnExplicitlyClosedLastSession` (e2e) | none modeled |
 
 ## Scope
 
-- Two boots, one late capture.
-- Analyzed, not modeled: a restart between `keepLayout` reading the boot
-  id and reading the topology labels the new server's sessions with the old
-  boot. That capture cannot be saved: a save needs a second capture of the
-  same boot and sessions a settle time later, and the next one reads the new
-  boot.
+- Two boots, one late capture. The model tracks which boot owns the saved slot, not the contents of the layout.
+- A capture crossing a restart is rejected by the daemon's boot ID read before and after reading the topology.
 - Not modeled: `restore.Run` racing a person who creates a session of a
   saved name (tmux refuses the duplicate, so the saved one is reported
   failed), and two restores (`Server.restoring` serializes them).
@@ -34,6 +31,7 @@ Sync commit: `0b4b44f0`.
 
 | File (under `pub/muxsy/`) | Functions |
 | --- | --- |
-| `internal/restore/saver.go` | `Saver.Keep` |
-| `internal/daemon/restore.go` | `keepLayout`, `restoreRun` |
+| `internal/restore/saver.go` | `Saver.Keep`, `Saver.Checkpoint` |
+| `internal/daemon/restore.go` | `saveLayout`, `restoreRun` |
+| `internal/daemon/daemon.go` | `removeSession` |
 | `internal/store/sqlite/layouts.go` | `Save`, `Pin`, `Current`, `Previous` |

@@ -42,9 +42,10 @@ If the turn needs input or approval, let a person answer before continuing.
 
 ### Layout snapshots and restore
 
-On a backend where Muxsy manages snapshots, it records sessions, window
-splits, and working directories. After a reboot, preview what can come
-back before restoring it:
+On a backend where Muxsy manages snapshots, it records sessions, categories,
+window splits, and working directories. Removing a session through Muxsy
+updates the saved layout immediately so the session stays closed after a
+reboot. Preview what can come back before restoring it:
 
 ```bash
 muxsy restore --dry-run

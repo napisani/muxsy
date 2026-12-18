@@ -153,9 +153,10 @@ muxsy's: those are kept by the daemon and joined to it in the Session Snapshot.
 _Avoid_: rows, pane list
 
 **Saved Layout**:
-A Host's Sessions as the daemon last saw them stand still: each Session's
-name, Category and removal block, its Windows, and each Window's Panes as a
-tree of splits with a directory, a program name and the Agent in each Pane. It
+A Host's Sessions as the daemon last saw them stand still or confirmed a
+Removal: each Session's name, Category and removal block, its Windows, and
+each Window's Panes as a tree of splits with a directory, a program name and
+the Agent in each Pane. It
 holds no multiplexer id. The running multiplexer's is the `current` layout; the one
 pinned when it restarted is `previous`.
 _Avoid_: snapshot (the Session Snapshot is the list of Sessions), backup

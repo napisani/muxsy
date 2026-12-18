@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -137,7 +139,7 @@ var snapshotFields = []string{
 	"#{window_id}", "#{window_index}", "#{window_active}", "#{pane_id}", "#{pane_dead}",
 	"#{pane_active}", "#{pane_left}", "#{pane_top}", "#{pane_width}", "#{pane_height}",
 	"#{window_width}", "#{window_height}", escaped("pane_current_command"), escaped("pane_current_path"),
-	escaped("window_name"),
+	escaped("window_name"), "#{pane_pid}",
 }
 
 // SnapshotFormat is snapshotFields as one tmux format; tmux ends each pane's
@@ -153,7 +155,7 @@ func (b *Backend) Snapshot(ctx context.Context) (mux.Topology, error) {
 		}
 		return mux.Topology{}, err
 	}
-	return parseTopology(string(output), b.Instance())
+	return b.parseTopology(ctx, string(output))
 }
 
 func noServer(err error) bool {
@@ -166,9 +168,10 @@ func noServer(err error) bool {
 
 // parseTopology groups tmux's panes, one record each, into sessions and
 // windows in the order tmux lists them.
-func parseTopology(output string, instance mux.InstanceID) (mux.Topology, error) {
-	topology := mux.Topology{Instance: instance}
+func (b *Backend) parseTopology(ctx context.Context, output string) (mux.Topology, error) {
+	topology := mux.Topology{Instance: b.Instance()}
 	sessionAt := make(map[mux.SessionID]int)
+	ligPIDs := make(map[mux.PaneID]string)
 	type windowKey struct {
 		session mux.SessionID
 		window  mux.WindowID
@@ -182,7 +185,6 @@ func parseTopology(output string, instance mux.InstanceID) (mux.Topology, error)
 		if len(fields) != len(snapshotFields) {
 			return mux.Topology{}, fmt.Errorf("malformed tmux snapshot row %q", line)
 		}
-		// Fields 5 and 10 to 15 are numbers.
 		numbers := make(map[int]int)
 		for _, index := range []int{5, 10, 11, 12, 13, 14, 15} {
 			number, err := strconv.Atoi(fields[index])
@@ -209,17 +211,51 @@ func parseTopology(output string, instance mux.InstanceID) (mux.Topology, error)
 			})
 		}
 		window := &session.Windows[position]
-		window.Panes = append(window.Panes, mux.Pane{
+		pane := mux.Pane{
 			ID: mux.PaneID(fields[7]), Dead: fields[8] == "1", Active: fields[9] == "1",
 			Program: unescape(fields[16]), Dir: unescape(fields[17]),
 			Rect: &mux.Rect{Left: numbers[10], Top: numbers[11], Width: numbers[12], Height: numbers[13]},
-		})
+		}
+		if runtime.GOOS == "darwin" && pane.Program == "lig" && !pane.Dead {
+			if pid, err := strconv.Atoi(fields[19]); err == nil && pid > 0 {
+				ligPIDs[pane.ID] = strconv.Itoa(pid)
+			}
+		}
+		window.Panes = append(window.Panes, pane)
 	}
+	programs := b.ligPrograms(ctx, ligPIDs)
 	for index := range topology.Sessions {
 		windows := topology.Sessions[index].Windows
+		for _, window := range windows {
+			for i, pane := range window.Panes {
+				if name := programs[ligPIDs[pane.ID]]; name != "" {
+					window.Panes[i].Program = name
+				}
+			}
+		}
 		slices.SortStableFunc(windows, func(a, b mux.Window) int { return a.Index - b.Index })
 	}
 	return topology, nil
+}
+
+func (b *Backend) ligPrograms(ctx context.Context, panePIDs map[mux.PaneID]string) map[string]string {
+	if len(panePIDs) == 0 {
+		return nil
+	}
+	// On macOS tmux reads Lig's executable name, not its advertised app.
+	pids := slices.Sorted(maps.Values(panePIDs))
+	output, err := b.runner.Run(ctx, "/bin/ps", "-ww", "-p", strings.Join(pids, ","), "-o", "pid=,comm=")
+	if err != nil {
+		return nil
+	}
+	programs := make(map[string]string)
+	for line := range strings.SplitSeq(string(output), "\n") {
+		pid, command, ok := strings.Cut(strings.TrimSpace(line), " ")
+		if ok && strings.TrimSpace(command) != "" {
+			programs[pid] = filepath.Base(strings.TrimSpace(command))
+		}
+	}
+	return programs
 }
 
 // attachedAt is tmux's session_last_attached, seconds since the epoch, empty

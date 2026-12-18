@@ -309,6 +309,63 @@ func TestContinuousReviewScrollsFromOnePatchIntoTheNext(t *testing.T) {
 	}
 }
 
+func TestWebChangesFilesToggleIsIndependentOfSession(t *testing.T) {
+	t.Parallel()
+	s, root := repoWorld(t, "")
+	if err := os.WriteFile(filepath.Join(root, "guide.md"), []byte("Review this guide.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	spawned, err := s.Client().Spawn(t.Context(), api.SpawnParams{
+		Kind: "claude", Name: "review", Dir: root, Prompt: "review the guide",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lastReply(t, s, "review", "ok: review the guide")
+	page := browser.Open(t, s, browser.Desktop, "#/inbox/"+spawned.Agent)
+	page.Click(playwright.AriaRoleLink, "Changes")
+	files := page.Role(playwright.AriaRoleComplementary, "Changed files")
+	divider := page.Role(playwright.AriaRoleSeparator, "Changed files width")
+	patch := page.Role(playwright.AriaRoleRegion, "File diff")
+	need := playwright.NewPlaywrightAssertions(5000)
+	page.ExpectVisible(files, "files by default")
+	page.Click(playwright.AriaRoleButton, "Session alongside")
+	page.ExpectVisible(page.Role(playwright.AriaRoleComplementary, "Session alongside changes"), "the session")
+	page.ExpectVisible(files, "files beside the session")
+	page.Click(playwright.AriaRoleButton, "Files (2)")
+	if err := need.Locator(files).ToBeHidden(); err != nil {
+		t.Fatal(err)
+	}
+	if err := need.Locator(divider).ToBeHidden(); err != nil {
+		t.Fatal(err)
+	}
+	page.Click(playwright.AriaRoleButton, "Files (2)")
+	page.Click(playwright.AriaRoleButton, "guide.md, Untracked, Docs, 1 added, 0 removed")
+	page.ExpectIn(patch, "Review this guide.", "the selected diff")
+	page.ExpectVisible(files, "files after selecting a row")
+	page.ExpectVisible(divider, "the resizable split after selecting a row")
+	page.Click(playwright.AriaRoleButton, "Files (2)")
+	page.Click(playwright.AriaRoleButton, "Session alongside")
+	if err := page.Playwright().SetViewportSize(799, 800); err != nil {
+		t.Fatal(err)
+	}
+	page.Click(playwright.AriaRoleButton, "Files (2)")
+	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Back to diff"), "the compact file list")
+	if err := page.Playwright().SetViewportSize(1280, 800); err != nil {
+		t.Fatal(err)
+	}
+	page.ExpectVisible(patch, "the diff after returning to desktop")
+	if err := need.Locator(files).ToBeHidden(); err != nil {
+		t.Fatal(err)
+	}
+	page.Click(playwright.AriaRoleButton, "Continuous review")
+	if err := need.Locator(files).ToBeHidden(); err != nil {
+		t.Fatal(err)
+	}
+	page.Click(playwright.AriaRoleButton, "Files (2)")
+	page.ExpectVisible(files, "files in continuous review without the session")
+}
+
 func TestWebChangesReviewThePanesWorktree(t *testing.T) {
 	t.Parallel()
 	s, root := repoWorld(t, "")
@@ -367,14 +424,28 @@ func TestWebChangesReviewThePanesWorktree(t *testing.T) {
 			t.Fatalf("tablet: want %.0fpx, got %+v: %v", test.height, box, err)
 		}
 	}
+	if result, err := page.Role(playwright.AriaRoleButton, "Mark viewed").Evaluate(`button => {
+		const footer = button.closest('footer');
+		const diff = document.querySelector('[aria-label="File diff"]').getBoundingClientRect();
+		const row = Array.from(footer.children, control => control.getBoundingClientRect()).filter(box => box.width);
+		const center = (row[0].left + row.at(-1).right) / 2;
+		const gap = Math.max(...row.slice(1).map((box, i) => box.left - row[i].right));
+		const offset = center - (diff.left + diff.right) / 2;
+		return gap <= 12 && Math.abs(offset) <= 2 && row[0].top >= diff.bottom ? null : { gap, offset };
+	}`, nil); err != nil || result != nil {
+		t.Fatalf("expected one compact group centered below the diff: %v (%v)", result, err)
+	}
 	for _, size := range []struct{ width, height, minDiff int }{
 		{320, 568, 280}, {844, 390, 150}, {390, 844, 591},
 	} {
 		if err := page.Playwright().SetViewportSize(size.width, size.height); err != nil {
 			t.Fatal(err)
 		}
-		box, err := patch.BoundingBox()
-		if err != nil || box == nil || box.Height < float64(size.minDiff) || box.Y+box.Height > float64(size.height) {
+		if _, err := page.Playwright().WaitForFunction(`minHeight => {
+			const diff = document.querySelector('[aria-label="File diff"]')?.getBoundingClientRect();
+			return diff && diff.width > 0 && diff.height >= minHeight && diff.bottom <= innerHeight;
+		}`, size.minDiff, playwright.PageWaitForFunctionOptions{Timeout: playwright.Float(5000)}); err != nil {
+			box, _ := patch.BoundingBox()
 			t.Fatalf("%d×%d: expected at least %dpx of visible diff, got %+v: %v", size.width, size.height, size.minDiff, box, err)
 		}
 	}

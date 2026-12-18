@@ -257,6 +257,69 @@ func TestARestartedEmptyServerDoesNotReplaceTheLayoutToRestore(t *testing.T) {
 	}
 }
 
+func TestRestoreKeepsTheLastOpenSessionsAfterRemoval(t *testing.T) {
+	t.Parallel()
+	s := sandbox.New(t)
+	s.WriteConfig(polling + `
+categories = { "default", "work" }
+restore = { programs = { pi = true, sleep = "sleep 601" } }
+`)
+	s.Tmux("new-session", "-d", "-s", "keep", "-n", "tool", "sleep", "600")
+	s.NewSession("closed")
+	s.Client()
+	saves(t, s, "both sessions", func(layout snap) bool {
+		keep, found := session(layout, "keep")
+		_, closed := session(layout, "closed")
+		return found && closed && keep.Windows[0].Layout.panes()[0].Program == "sleep"
+	})
+
+	var agent api.Spawned
+	if err := json.Unmarshal([]byte(muxsy(t, s, "agent", "spawn", "--json", "--in", "keep", "pi", "hello")), &agent); err != nil {
+		t.Fatal(err)
+	}
+	if got := muxsy(t, s, "agent", "wait", "--timeout", "30s", agent.Send); got != "reached" {
+		t.Fatalf("the first turn: %q", got)
+	}
+	muxsy(t, s, "session", "set", "keep", "category", "work")
+	muxsy(t, s, "session", "kill", "closed")
+	s.RestartTmux()
+	report := muxsy(t, s, "restore")
+	for _, want := range []string{"restored: keep", "started pi in keep as ", "started sleep in keep"} {
+		if !strings.Contains(report, want) {
+			t.Fatalf("restore after closing a session is missing %q:\n%s", want, report)
+		}
+	}
+	list, err := s.Client().ListSessions(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	categories := make(map[string]string)
+	for _, session := range list.Visible() {
+		categories[session.Name] = session.Category
+	}
+	if _, fresh := categories["fresh"]; !fresh || len(categories) != 2 || categories["keep"] != "work" {
+		t.Fatalf("restored sessions and categories: %v", categories)
+	}
+}
+
+func TestRestoreDoesNotBringBackAnExplicitlyClosedLastSession(t *testing.T) {
+	t.Parallel()
+	s := sandbox.New(t)
+	s.WriteConfig(polling)
+	s.NewSession("closed")
+	s.Client()
+	saves(t, s, "the only session", func(layout snap) bool { _, ok := session(layout, "closed"); return ok })
+
+	muxsy(t, s, "session", "kill", "closed")
+	s.NewSession("fresh")
+	if report := muxsy(t, s, "restore"); strings.Contains(report, "closed") {
+		t.Fatalf("restore after closing the last session:\n%s", report)
+	}
+	if names := s.Tmux("list-sessions", "-F", "#{session_name}"); names != "fresh" {
+		t.Fatalf("open sessions: %q", names)
+	}
+}
+
 // runFiles are the arguments each fake of program ran with, by the file that
 // recorded them. The files are named by process id, so their order says
 // nothing about which run came last.

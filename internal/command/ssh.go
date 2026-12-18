@@ -15,27 +15,27 @@ var ErrUnreachable = errors.New("host unreachable")
 // sshTransportFailure is the status ssh reserves for its own errors.
 const sshTransportFailure = 255
 
-// SSH runs commands on Target through one shared connection per host. It
-// never prompts: a host that needs a password or a new host key fails.
+// SSH runs commands on Target without prompting. A nonempty ControlDir
+// allows commands to share a connection.
 type SSH struct {
 	Target     string
 	ControlDir string
 	local      Runner
 }
 
-// NewSSH returns an SSH runner whose connection sockets live in controlDir.
+// NewSSH returns an SSH runner. An empty controlDir forces fresh connections.
 func NewSSH(target, controlDir string) SSH {
 	return SSH{Target: target, ControlDir: controlDir, local: Local{}}
 }
 
 func (s SSH) connectionArgs() []string {
-	return []string{
-		"-o", "ConnectTimeout=3",
-		"-o", "ControlMaster=auto",
-		// %C hashes the connection so the path stays under the Unix socket limit.
-		"-o", "ControlPath=" + filepath.Join(s.ControlDir, "ssh-%C"),
-		"-o", "ControlPersist=10m",
+	args := []string{"-o", "ConnectTimeout=3"}
+	if s.ControlDir == "" {
+		return append(args, "-o", "ControlMaster=no", "-o", "ControlPath=none",
+			"-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3")
 	}
+	// %C keeps the connection socket path under the Unix socket limit.
+	return append(args, "-o", "ControlMaster=auto", "-o", "ControlPath="+filepath.Join(s.ControlDir, "ssh-%C"), "-o", "ControlPersist=10m")
 }
 
 // BatchArgs are the ssh options for non-interactive commands.
@@ -43,8 +43,8 @@ func (s SSH) BatchArgs() []string {
 	return append([]string{"-o", "BatchMode=yes"}, s.connectionArgs()...)
 }
 
-// Run executes name with args on the remote host's login shell. A failed
-// connection returns an error matching ErrUnreachable.
+// Run executes name with args on the remote host's login shell. Network
+// failures match ErrUnreachable; SSH authentication failures are distinct.
 func (s SSH) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
 	return s.run(ctx, nil, name, args...)
 }
@@ -67,6 +67,9 @@ func (s SSH) run(ctx context.Context, input []byte, name string, args ...string)
 	} else {
 		output, err = RunInput(ctx, local, input, "ssh", argv...)
 	}
+	if reason := SSHAuthenticationFailure(err); reason != nil {
+		return output, fmt.Errorf("%w for %s; check with muxsy mesh status", reason, s.Target)
+	}
 	var exit *ExitError
 	if errors.As(err, &exit) && exit.Code == sshTransportFailure && fromSSH(lastLine(exit.Stderr)) {
 		return output, fmt.Errorf("cannot reach %s: %s: %w", s.Target, lastLine(exit.Stderr), ErrUnreachable)
@@ -74,10 +77,33 @@ func (s SSH) run(ctx context.Context, input []byte, name string, args ...string)
 	return output, err
 }
 
+var (
+	ErrSSHHostKeyUnverified = errors.New("SSH host key not verified")
+	ErrSSHHostKeyChanged    = errors.New("SSH host key changed or revoked")
+	ErrSSHLoginDenied       = errors.New("SSH public-key login denied")
+)
+
+// SSHAuthenticationFailure distinguishes a responding server's trust or login
+// failure from a route that could not connect. OpenSSH uses 255 for both.
+func SSHAuthenticationFailure(err error) error {
+	var exit *ExitError
+	if !errors.As(err, &exit) || exit.Code != sshTransportFailure {
+		return nil
+	}
+	if strings.Contains(exit.Stderr, "REMOTE HOST IDENTIFICATION HAS CHANGED") || strings.Contains(exit.Stderr, "REVOKED HOST KEY") {
+		return ErrSSHHostKeyChanged
+	}
+	if strings.Contains(lastLine(exit.Stderr), "Host key verification failed") {
+		return ErrSSHHostKeyUnverified
+	}
+	if strings.Contains(lastLine(exit.Stderr), "Permission denied (") {
+		return ErrSSHLoginDenied
+	}
+	return nil
+}
+
 // sshFailures are messages ssh prints without its "ssh:" prefix.
 var sshFailures = []string{
-	"Host key verification failed",
-	"Permission denied (",
 	"Connection closed by",
 	"Connection reset by",
 	"Connection refused",

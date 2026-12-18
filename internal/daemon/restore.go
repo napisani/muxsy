@@ -18,26 +18,62 @@ const layoutSettle = 3 * time.Second
 
 // keepLayout saves the layout the multiplexer has now, unless this daemon
 // saves none or the multiplexer has no boot id to tell its runs apart.
-func (s *Server) keepLayout() {
+func (s *Server) keepLayout() { s.saveLayout("", false) }
+
+func (s *Server) layoutBoot(ctx context.Context) string {
+	if s.layouts == nil {
+		return ""
+	}
+	boot, err := s.readLayoutBoot(ctx)
+	if err != nil {
+		s.deps.Logger.Warn("daemon.layout", "err", err.Error())
+	}
+	return boot
+}
+
+func (s *Server) readLayoutBoot(ctx context.Context) (string, error) {
+	booted, err := mux.BootIDOf(s.deps.Backend)
+	if err != nil {
+		return "", err
+	}
+	return booted.BootID(ctx)
+}
+
+func (s *Server) saveLayout(removalBoot string, closedLast bool) {
 	if s.layouts == nil {
 		return
 	}
-	booted, err := mux.BootIDOf(s.deps.Backend)
-	if err != nil {
-		return
-	}
+	// A polled capture must not supersede a removal's checkpoint in flight.
+	s.layoutCapture.Lock()
+	defer s.layoutCapture.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 	defer cancel()
 	takenAt := time.Now()
-	boot, err := booted.BootID(ctx)
+	boot, err := s.readLayoutBoot(ctx)
 	if err != nil {
 		s.deps.Logger.Warn("daemon.layout", "err", err.Error())
+		return
+	}
+	restarted := removalBoot != "" && boot != "" && boot != removalBoot
+	if restarted || (boot == "" && !closedLast) {
 		return
 	}
 	read, err := s.deps.Backend.Snapshot(ctx)
 	if err != nil {
 		s.deps.Logger.Warn("daemon.layout", "err", err.Error())
 		return
+	}
+	after, err := s.readLayoutBoot(ctx)
+	if err != nil {
+		s.deps.Logger.Warn("daemon.layout", "err", err.Error())
+		return
+	}
+	if after != boot || (boot == "" && len(read.Sessions) != 0) {
+		return
+	}
+	if boot == "" {
+		// tmux can exit as soon as its last session is deliberately closed.
+		boot = removalBoot
 	}
 	read.Sessions = slices.DeleteFunc(read.Sessions, func(session mux.Session) bool {
 		return strings.HasPrefix(session.Name, OwnPrefix)
@@ -61,7 +97,13 @@ func (s *Server) keepLayout() {
 		}
 		return &restore.SavedAgent{Kind: agent.Kind, Conversation: agent.Session, Transcript: agent.Transcript}
 	}
-	if err := s.layouts.Keep(ctx, restore.Capture(read, boot, takenAt, settings, agentIn)); err != nil {
+	saved := restore.Capture(read, boot, takenAt, settings, agentIn)
+	if removalBoot != "" && (len(saved.Sessions) != 0 || closedLast) {
+		err = s.layouts.Checkpoint(ctx, saved)
+	} else {
+		err = s.layouts.Keep(ctx, saved)
+	}
+	if err != nil {
 		s.deps.Logger.Warn("daemon.layout", "err", err.Error())
 	}
 }

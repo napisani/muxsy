@@ -3,8 +3,9 @@
   display: flex;
   flex: 1;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
-  overflow: hidden;
+  overflow: clip;
   background: var(--color-well);
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-md);

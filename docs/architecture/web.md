@@ -193,6 +193,9 @@ detail mounted. The Inbox restores list scroll and focus when returning from
 compact detail. Sessions and Automations still use `Split`: side by side
 from 768px and a `Sheet` on narrower screens. The app's tabs move from the
 bottom into the header at 768px and hide during full-screen Inbox detail.
+The app shell fits the visible viewport when a software keyboard shrinks it
+without resizing the layout viewport. Inbox and Changes give scrolling to
+their content panes, not to `main` or the document.
 
 ### Failed panes
 
@@ -240,14 +243,17 @@ handle cannot replace its files. Live reads include staged, unstaged and
 non-ignored untracked changes. Published reads use only the pinned versions.
 
 A compact window alternates between a searchable file list (with an optional
-tree) and one unified diff. A wider pane keeps the tree beside the diff;
-desktop can show split code or
-set the agent's last reply alongside a unified diff. Each file gets one row
-with a change mark, a file-kind icon, and a checkmark if viewed. The row
-names those states for screen readers and keeps a full-size tap target on
-touch screens. Select a file or use Previous/Next to move through the
-filtered list. Viewed marks are stored in this browser by host, stable
-comparison key and patch fingerprint. Content search runs
+tree) and one unified diff. Wider layouts start each review with the tree
+beside the diff. Only **Files** toggles that sidebar. Compact navigation
+doesn't change the sidebar choice when resizing. On desktop the reader
+can show split code or the agent's last reply alongside a unified diff.
+
+Each file gets one row with a change mark, a file-kind icon, and a checkmark
+if viewed. The row names those states for screen readers and keeps a full-size
+tap target on touch screens. Select a file or use the centered controls below
+the diff to move through the filtered list and mark files viewed. The controls stay
+in place while the patch scrolls. Viewed marks are stored in this browser by
+host, stable comparison key and patch fingerprint. Content search runs
 on the owning daemon. Large reviews keep their file lists and load deferred
 patches when selected. The diff folds unchanged lines inline. Expanding
 past a preview boundary requests full context for that file on the same

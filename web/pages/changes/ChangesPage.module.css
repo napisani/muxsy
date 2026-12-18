@@ -103,7 +103,7 @@
 }
 
 .files { min-width: 0; overflow: auto; overscroll-behavior: contain; background: var(--color-panel); }
-.review[data-files="false"] .files, .review[data-files="true"] .reader { display: none; }
+.review[data-files="false"] .files { display: none; }
 .selectorHead { justify-content: space-between; padding-block: 6px; }
 .search { display: grid; gap: 3px; padding: 5px var(--gutter); color: var(--color-text-muted); font-size: var(--text-xs); }
 .search input {
@@ -356,26 +356,21 @@
 .session { display: flex; flex-direction: column; min-height: 0; min-width: 0; gap: 8px; padding: 8px; background: var(--color-panel); }
 
 @media (min-width: 50rem) and (min-height: 32rem) {
-  .review:not([data-alongside="true"]) .files { display: block; }
-  .review:not([data-alongside="true"]) .reader { display: flex; }
-  .review:not([data-alongside="true"]) .filesButton { display: none; }
   .session { border-inline-end: 1px solid var(--color-rule); }
 }
 
 @media (min-width: 75rem) and (min-height: 32rem) {
   .review[data-alongside="true"] .workspace { grid-template-columns: minmax(14rem, 22%) minmax(0, 1fr); }
-  .review[data-alongside="true"] .reader { display: flex; }
 }
 
 .composer { padding: 0 var(--gutter); background: var(--color-panel); border-block-start: 1px solid var(--color-rule); }
 .composer:not(:has(.waiting)) { padding-top: 4px; }
 .waiting { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--color-text-muted); font-size: var(--text-xs); }
 .waiting a { display: inline-flex; align-items: center; min-height: var(--control-height); color: var(--color-primary); white-space: nowrap; }
-.navigation { justify-content: space-between; color: var(--color-text-muted); font-size: var(--text-xs); }
+.navigation { justify-content: center; color: var(--color-text-muted); font-size: var(--text-xs); }
 .header, .toolbar { max-height: 30dvh; overflow-y: auto; }
 .recovery { max-height: 40dvh; overflow: auto; }
-.reader { overflow-y: auto; container-type: inline-size; }
-.reader .patchScroll { min-height: 5rem; }
+.reader { overflow: clip; container-type: inline-size; }
 .fileHead, .navigation, .diffTools { flex-shrink: 0; }
 .recovery {
   flex-basis: 100%;
@@ -401,6 +396,7 @@
 
 @media (width < 50rem), (height < 32rem) {
   .page { --gutter: 8px; }
+  .review[data-files="true"] .reader { display: none; }
   .toolbar, .header, .navigation, .fileHead { padding-block: 2px; gap: 2px 4px; }
   .toolbar .quickOpen, .fileHead .delta, .navigation .nextUnviewed { display: none; }
   .fileHead button { flex: 1; justify-content: center; white-space: nowrap; }

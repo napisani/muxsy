@@ -15,13 +15,14 @@ Layout changes far more often than the store's ids, trust and pairings, and a
 damaged snapshot must not stop the store from opening. A later SQLite store
 (see `future-features.md`) implements the interface as a table.
 
-A restarted server is empty, and saving it would erase what you want back. So
-a snapshot with no session is never saved (the daemon's own `_muxsy_` sessions
-do not count, a session a hook hides from lists does), and when the multiplexer's
-boot id changes the daemon pins the last snapshot as `snapshot.previous.json`.
-A shutdown ends sessions and agents one by one, and the daemon may see that
-before the server is gone, so a changed layout is saved only once it has stood
-still for a few seconds.
+A restarted server is empty, and saving it would erase what you want back.
+Background captures of empty layouts are not saved (the daemon's own
+`_muxsy_` sessions do not count, but a session a hook hides from lists does).
+When the multiplexer's boot id changes the daemon pins the last snapshot.
+A shutdown may end sessions and agents one by one, so background captures
+must stand still for a few seconds before they are saved. A successful
+explicit removal is different: the remaining layout is saved immediately,
+even when the last session was deliberately closed.
 Saves go on beside it and never touch it. `muxsy restore` reads the pinned
 file, and `muxsy restore --discard` removes it. A person who skips restore and
 then builds a new layout loses the pin at the next boot change; the report

@@ -42,10 +42,11 @@ mouse, and keyboard support are independent of layout width.
   for that agent. Resize the existing terminal to its allocated space rather
   than mounting another terminal. Preserve the draft and scrollback when the
   window resizes or rotates.
-- **Give each pane a scroll owner.** The list, markdown output, and terminal
-  scroll independently. On return from compact detail, restore the list's
-  position and focus the row that opened it, or a visible fallback if the row
-  is gone. Move focus into compact detail when opening it; in a split, let
+- **Give each pane a scroll owner.** The list, markdown output, terminal,
+  and diff scroll independently. Do not add a scrolling document or a
+  second wrapper that scrolls the same content. On return from compact
+  detail, restore the list's position and focus the row that opened it, or a
+  visible fallback if the row is gone. Move focus into compact detail when opening it; in a split, let
   keyboard focus stay in the list when selecting a row.
 
 ## Inbox behavior

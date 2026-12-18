@@ -48,11 +48,12 @@ goes first on a reconnect in the same daemon run. A live link isn't probed or
 moved to another route. A protocol incompatibility or disabled inbound
 federation is a host problem, not a route failure.
 
-1. **Ensure.** `ssh <target> muxsy daemon ensure --json`, over a shared ssh
-   control connection, starts the peer's daemon if needed and returns its
-   host name, protocol, capabilities and loopback port. A different major
-   protocol marks the link incompatible; it retries every 5 minutes, until one
-   side is upgraded.
+1. **Ensure.** `ssh <target> muxsy daemon ensure --json` starts the peer's
+   daemon if needed and returns its host name, protocol, capabilities and
+   loopback port. It uses fresh SSH rather than a shared master so every
+   retry checks the route on the current network. A different major
+   protocol marks the link incompatible; it retries every 5 minutes, until
+   one side is upgraded.
 2. **Tunnel.** `ssh -N -L <private socket>:127.0.0.1:<port>` forwards a unix
    socket reserved for this attempt to the peer's port, and the link checks
    that hello through the tunnel names the daemon that answered Ensure. It uses a unix socket rather
@@ -60,16 +61,19 @@ federation is a host problem, not a route failure.
    and binding it.
 3. **Dial, pairing when needed.** The link connects with its token. With no
    token, or one the peer refuses, `ssh <target> muxsy host pair <self>
-   --json` mints a one-time code, which the link exchanges over the tunnel for
-   a token. Pairings are stored separately per logical host and SSH
-   destination; switching routes never sends the other route's token.
+   --json` mints a one-time code over fresh SSH, which the link exchanges over
+   the tunnel for a token. Pairings are stored separately per logical host
+   and SSH destination; switching routes never sends the other route's token.
 4. **Subscribe.** The link subscribes with `own`, so the peer sends
    only its own sessions and agents, never what it relays (one hop). It
    resumes by sequence number when it reconnects to the same daemon run.
 5. **Live.** Rows are merged under the peer's host name, and calls aimed at
    the peer go down this connection. On loss the rows show as stale and the
    link retries with jittered backoff from 1 s to 1 min. A link that had stayed
-   up for 30 s starts again from 1 s.
+   up for 30 s starts again from 1 s. Neither a failed startup attempt nor a
+   network change requires restarting the daemon. SSH trust or login failures
+   stay distinct from network failures; a responding SSH server is not yet a
+   live Muxsy peer.
 
 A host's state (`api.HostState`) tells clients whether its rows are live,
 connecting or stale, and why. `Relay.Merge` adds every peer's sessions, state

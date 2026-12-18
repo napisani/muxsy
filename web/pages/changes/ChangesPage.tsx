@@ -201,7 +201,7 @@ function FileNavigation({ files, canonical, onPick, viewed, onViewed, unviewed }
   const previous = files[position - 1];
   const next = files[position + 1];
 
-  return <footer className={styles.navigation}>
+  return <footer className={styles.navigation} role="group" aria-label="File navigation">
     <button type="button" aria-label="Previous file" disabled={!previous} onClick={() => { if (previous) { onPick(previous.path); } }}>Previous</button>
     <span role="status">{position + 1} of {files.length}</span>
     <ViewedButton canonical={canonical} viewed={viewed} onViewed={onViewed} />
@@ -385,8 +385,8 @@ function useReviewNavigation({ files, currentPath, continuous, jump, select, onP
   return { closed, setClosed, edge, stream, pick, moveHunk, toggleFile };
 }
 
-function useReviewState({ agent, base, tools, viewedKey }: {
-  agent?: string; base: ReviewProps["base"]; tools: ReturnType<typeof useAnnotationTools>; viewedKey: string;
+function useReviewState({ agent, base, compact, tools, viewedKey }: {
+  agent?: string; compact: boolean; base: ReviewProps["base"]; tools: ReturnType<typeof useAnnotationTools>; viewedKey: string;
 }) {
   const target = tools?.jump?.kind === "diff" ? tools.jump : undefined;
   const jump = target?.reviewKey === base.review.key ? target : undefined;
@@ -397,8 +397,10 @@ function useReviewState({ agent, base, tools, viewedKey }: {
   const [viewed, setViewed] = useState<Viewed>(() => new Map());
 
   useLayoutEffect(() => mountEffect(readViewed(viewedKey).pipe(Effect.map(setViewed))), [viewedKey]);
-  const [listing, setFilesOpen] = useState(false);
-  const filesOpen = !jump && listing;
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [compactListOpen, setCompactListOpen] = useState(false);
+  const filesOpen = compact ? !jump && compactListOpen : sidebarOpen;
+  const setFilesOpen = compact ? setCompactListOpen : setSidebarOpen;
   const [wrap, setWrap] = useState(true);
   const [split, setSplit] = useState(true);
   const [showSession, setShowSession] = useState(false);
@@ -423,8 +425,9 @@ function useReviewState({ agent, base, tools, viewedKey }: {
 
     tools?.clearJump();
 
-    if (filesOpen) {
-      setFilesOpen(false);
+    setCompactListOpen(false);
+
+    if (compact && filesOpen) {
       filesButton.current?.focus();
     }
   }
@@ -442,7 +445,7 @@ function Review({ session, pane, agent, base, sourceHref, heading, refresh }: Re
 
   const { filters, setFilters, requested, setRequested, viewed, setViewed, filesOpen, setFilesOpen, wrap, setWrap, split, setSplit,
     setShowSession, showSession, allFiles, setAllFiles, contrast, setContrast, picker, setPicker, filesButton, positions, notes, jump, otherComparison, handlePick } =
-    useReviewState({ agent, base, tools, viewedKey });
+    useReviewState({ agent, base, compact, tools, viewedKey });
 
   const review = useReviewFiles({ session, pane, base }, filters, viewed, notes, jump?.path ?? requested);
   const { total, files, current, emptyNote, searchProblem, unsearched } = review;
@@ -466,7 +469,7 @@ function Review({ session, pane, agent, base, sourceHref, heading, refresh }: Re
   });
 
   function toggleFiles() {
-    if (jump) {
+    if (compact && jump) {
       setFilters(emptyFilters);
       setRequested(currentPath);
       tools?.clearJump();
@@ -498,16 +501,16 @@ function Review({ session, pane, agent, base, sourceHref, heading, refresh }: Re
   }
 
   return <div className={styles.review} data-files={filesOpen} data-alongside={Boolean(alongside)} data-contrast={contrast}>
-    <ReviewToolbar next={compact && unviewed ? () => pick(unviewed.path) : undefined} heading={heading} refresh={refresh} review={review} missing={Boolean(missing)} filesButton={filesButton} filesOpen={filesOpen}
+    <ReviewToolbar compact={compact} next={compact && unviewed ? () => pick(unviewed.path) : undefined} heading={heading} refresh={refresh} review={review} missing={Boolean(missing)} filesButton={filesButton} filesOpen={filesOpen}
       onFiles={toggleFiles} contrast={contrast} onContrast={() => setContrast(!contrast)}
-      showAlongside={wide && Boolean(agent)} alongside={Boolean(alongside)} onAlongside={() => { setShowSession(!showSession); setFilesOpen(false); }}
+      showAlongside={wide && Boolean(agent)} alongside={Boolean(alongside)} onAlongside={() => setShowSession(!showSession)}
       canSplit={full} split={split} onSplit={() => setSplit(!split)} wrap={wrap} onWrap={() => setWrap(!wrap)}>
       <ReviewMode wide={full} continuous={continuous} files={files} unviewed={unviewed}
-        onPicker={() => setPicker(true)} onContinuous={() => { setAllFiles(!allFiles); setFilesOpen(false); }} onCollapse={setClosed} onPick={pick} />
+        onPicker={() => setPicker(true)} onContinuous={() => setAllFiles(!allFiles)} onCollapse={setClosed} onPick={pick} />
     </ReviewToolbar>
     <div className={styles.workspace}>
       {alongside ? <ReplyAside agent={alongside} name={displayName(session.name)} /> : null}
-      <FileSplit active={!compact && (!alongside || filesOpen)} wide={full} files={
+      <FileSplit active={!compact && filesOpen} wide={full} files={
         <FileSelector compact={compact} files={files} total={total} active={current?.path} filters={filters} viewed={viewed} notes={notes} onFilter={(next) => { tools?.clearJump(); setFilters(next); }} onPick={pick} searchProblem={searchProblem} unsearched={unsearched} />
       }>
         <ReviewBody current={current} files={files} continuous={continuous} stream={stream} emptyNote={emptyNote} readerProps={readerProps} closed={closed} jump={jump} toggleFile={toggleFile} />
@@ -551,6 +554,7 @@ function ReviewMode({ wide, continuous, files, unviewed, onPicker, onContinuous,
 }
 
 type ToolbarProps = {
+  compact: boolean;
   next?: () => void;
   heading: ReactNode; refresh: ReactNode; contrast: boolean; onContrast: () => void;
   review: ReturnType<typeof useReviewFiles>; missing: boolean;
@@ -559,13 +563,14 @@ type ToolbarProps = {
   canSplit: boolean; split: boolean; onSplit: () => void; wrap: boolean; onWrap: () => void; children: React.ReactNode;
 };
 
-function ReviewToolbar({ next, heading, refresh, contrast, onContrast, review, missing, filesButton, filesOpen, onFiles, showAlongside, alongside, onAlongside, canSplit, split, onSplit, wrap, onWrap, children }: ToolbarProps) {
+function ReviewToolbar({ compact, next, heading, refresh, contrast, onContrast, review, missing, filesButton, filesOpen, onFiles, showAlongside, alongside, onAlongside, canSplit, split, onSplit, wrap, onWrap, children }: ToolbarProps) {
   const id = useId();
 
   return <header className={styles.toolbar}>
     {heading}
-    <button type="button" ref={filesButton} className={styles.filesButton} aria-controls="changes-files" aria-expanded={filesOpen} onClick={onFiles}>
-      {filesOpen ? "Back to diff" : `Files (${review.files.length})`}
+    <button type="button" ref={filesButton} aria-controls="changes-files" onClick={onFiles}
+      aria-expanded={compact ? filesOpen : undefined} aria-pressed={compact ? undefined : filesOpen}>
+      {compact && filesOpen ? "Back to diff" : `Files (${review.files.length})`}
     </button>
     {showAlongside ? <button type="button" aria-pressed={alongside} onClick={onAlongside}>Session alongside</button> : null}
     {canSplit ? <button type="button" onClick={onSplit}>{split ? "Use unified" : "Use split"}</button> : null}

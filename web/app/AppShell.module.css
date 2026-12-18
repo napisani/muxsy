@@ -1,9 +1,11 @@
-/* The header and the views' tabs stay put; what is under them scrolls, so a
-   list's own toolbar can stick to the top of it. */
 .shell {
+  position: fixed;
+  inset-inline: 0;
+  inset-block-start: var(--app-top, 0px);
+  height: min(100dvh, var(--app-height, 100dvh));
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  overflow: clip;
 }
 
 .skip {
@@ -220,8 +222,11 @@
   overscroll-behavior: contain;
 }
 
+.shell:is([data-view="inbox"], [data-view="changes"]) .main {
+  overflow: clip;
+}
+
 @media (min-width: 768px) {
-  /* The list and what is open each scroll on their own. */
   .main {
     overflow-y: hidden;
   }

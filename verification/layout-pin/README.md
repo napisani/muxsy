@@ -27,13 +27,14 @@ v1.7.4) and EveryState 0.4.6 agreed on both configurations.
 
 ## Scope and replay
 
-The model covers two boot IDs, one capture that can finish out of order,
-nonempty saved layouts, and a successful store. A single step represents the
-second layout settling and being saved. It assumes that a capture belongs to
-the boot it names; it does not check a reboot between reading the boot ID and
-reading the topology, or restore creating sessions.
+The model covers two boot IDs, one capture that can finish out of order, and a
+successful store. It tracks which boot owns a saved slot, not the contents of
+the layout. A single step represents saving the second boot's layout, whether
+it settled or was checkpointed after a removal. It assumes that a capture
+belongs to the boot it names: the daemon checks the boot ID before and after
+reading topology. Restore creating sessions is outside the model.
 
 [`TestALateCaptureCannotReplaceThePinFromThePreviousBoot`](../../internal/restore/saver_test.go)
 feeds the corresponding captures to the real saver in completion order.
-The daemon now timestamps captures when they begin. The saver ignores an
-older capture once it has received a newer one.
+The daemon serializes layout captures and timestamps them when they begin.
+The saver also ignores an older capture once it has received a newer one.

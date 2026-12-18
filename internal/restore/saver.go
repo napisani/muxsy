@@ -30,13 +30,18 @@ func NewSaver(snapshots Snapshots, settle time.Duration) *Saver {
 	return &Saver{snapshots: snapshots, settle: settle}
 }
 
-// Keep records now, the layout read from the running multiplexer at its
-// TakenAt, or does nothing when there is no multiplexer (an empty BootID). A
-// layout of no sessions is never saved, so a restarted server cannot replace
-// what a restore would bring back; a layout equal to the last saved is not
-// saved again; a new one is saved once seen to stand still for the settle
-// time.
+// Keep saves a nonempty layout once it has stood still for the settle time.
 func (s *Saver) Keep(ctx context.Context, now Saved) error {
+	return s.keep(ctx, now, false)
+}
+
+// Checkpoint saves the layout after an explicit removal, including when it
+// left no sessions. The caller verifies that it belongs to the removal's boot.
+func (s *Saver) Checkpoint(ctx context.Context, now Saved) error {
+	return s.keep(ctx, now, true)
+}
+
+func (s *Saver) keep(ctx context.Context, now Saved, confirmed bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if now.BootID == "" || now.TakenAt.Before(s.seenAt) {
@@ -59,15 +64,18 @@ func (s *Saver) Keep(ctx context.Context, now Saved) error {
 		}
 		s.last, s.pending = nil, nil
 	}
-	switch {
-	case len(now.Sessions) == 0, s.last != nil && sameSessions(s.last.Sessions, now.Sessions):
+	if (!confirmed && len(now.Sessions) == 0) || (s.last != nil && sameSessions(s.last.Sessions, now.Sessions)) {
 		s.pending = nil
 		return nil
-	case s.pending == nil || s.pending.BootID != now.BootID || !sameSessions(s.pending.Sessions, now.Sessions):
-		s.pending = &now
-		return nil
-	case now.TakenAt.Sub(s.pending.TakenAt) < s.settle:
-		return nil
+	}
+	if !confirmed {
+		if s.pending == nil || s.pending.BootID != now.BootID || !sameSessions(s.pending.Sessions, now.Sessions) {
+			s.pending = &now
+			return nil
+		}
+		if now.TakenAt.Sub(s.pending.TakenAt) < s.settle {
+			return nil
+		}
 	}
 	if err := s.snapshots.Save(ctx, now); err != nil {
 		return err

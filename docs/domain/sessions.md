@@ -65,7 +65,7 @@ it back:
 ```mermaid
 stateDiagram-v2
   [*] --> Saved: the layout changes and stands still 3 s
-  Saved --> Saved: it changes again
+  Saved --> Saved: it settles again or a removal checkpoints it
   Saved --> Pinned: the multiplexer restarts (new boot id)
   Pinned --> Live: restore.run makes the session
   Pinned --> Pinned: restore.run skips a name that is live, or a session fails
@@ -92,8 +92,8 @@ do not run for it; an agent it starts runs the `spawn.creating` and
   refused with its own error rather than guessed.
 - A restore never touches a live session: a saved session whose name is live
   is skipped, so a second restore skips what the first made.
-- No layout of no sessions is saved, and the layout pinned at a restart is
-  never overwritten by a save, so a restarted, empty server cannot erase what
-  a restore would bring back.
+- A successful explicit removal checkpoints the remaining layout, even when
+  it left no sessions. Background captures never save an empty layout, and
+  ordinary saves cannot overwrite the pin from the previous boot.
 - Only what `restore.programs` lists starts again after a restore, agents
   included; every other pane is a shell in its saved directory.

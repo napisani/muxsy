@@ -12,9 +12,8 @@ import (
 	"github.com/napisani/muxsy/internal/host"
 )
 
-// SSH reaches a peer over ssh: commands through the shared connection, the
-// tunnel through one of its own, so a stuck command cannot take the tunnel
-// down with it.
+// SSH checks peer reachability over fresh connections, independent of any
+// SSH master left by an attached terminal on a previous network.
 type SSH struct {
 	config host.Config
 	ssh    command.SSH
@@ -22,8 +21,8 @@ type SSH struct {
 	tunnelDir string
 }
 
-func NewSSH(config host.Config, controlDir, tunnelDir string) *SSH {
-	return &SSH{config: config, ssh: command.NewSSH(config.Target, controlDir), tunnelDir: tunnelDir}
+func NewSSH(config host.Config, tunnelDir string) *SSH {
+	return &SSH{config: config, ssh: command.NewSSH(config.Target, ""), tunnelDir: tunnelDir}
 }
 
 func (t *SSH) muxsy() string {

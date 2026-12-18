@@ -231,16 +231,12 @@ func newServer(ctx context.Context, runner command.Runner, configPath string, db
 	// The relay publishes into the server it is part of, made just below.
 	var server *daemon.Server
 	var links *relay.Relay
-	var relayErr error
 	if capabilities.FederationDial {
-		links, relayErr = newRelay(self, db.Peers(), runtimeDir, logger, func(events []api.Event) { server.PublishRelayed(events) })
+		links = newRelay(self, db.Peers(), runtimeDir, logger, func(events []api.Event) { server.PublishRelayed(events) })
 	}
 	// configureErr is the last hosts setting the relay refused, or empty.
 	var configureErr atomic.Pointer[string]
 	relayProblem := func() string {
-		if relayErr != nil && len(configuredHosts()) > 0 {
-			return relayErr.Error()
-		}
 		if problem := configureErr.Load(); problem != nil {
 			return *problem
 		}
@@ -361,16 +357,9 @@ func agentRuntime(ctx context.Context, db *sqlite.DB, backend mux.Backend, progr
 	return tracked, deliverer, nil
 }
 
-// newRelay links to the other hosts over ssh, or says why it cannot: there
-// is no private directory for ssh's connection sockets.
-func newRelay(self host.Name, peers store.Peers, tunnelDir string, logger *slog.Logger, publish func([]api.Event)) (*relay.Relay, error) {
-	controlDir, err := privateControlDir()
-	if err != nil {
-		logger.Warn("relay.disabled", "err", err.Error())
-		return nil, err
-	}
-	transport := func(config host.Config) relay.Transport { return relay.NewSSH(config, controlDir, tunnelDir) }
-	return relay.New(self, storeTokens{peers}, transport, publish, logger), nil
+func newRelay(self host.Name, peers store.Peers, tunnelDir string, logger *slog.Logger, publish func([]api.Event)) *relay.Relay {
+	transport := func(config host.Config) relay.Transport { return relay.NewSSH(config, tunnelDir) }
+	return relay.New(self, storeTokens{peers}, transport, publish, logger)
 }
 
 // storeTokens keeps peers' tokens in the daemon's database.

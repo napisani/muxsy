@@ -111,11 +111,9 @@ func TestSSHRunMarksTransportFailuresUnreachable(t *testing.T) {
 		t.Fatalf("err=%v", err)
 	}
 	for stderr, unreachable := range map[string]bool{
-		"Host key verification failed.":                 true,
-		"nick@10.0.0.2: Permission denied (publickey).": true,
-		"Connection closed by 10.0.0.2 port 22":         true,
-		"remote hook: exiting 255":                      false,
-		"":                                              false,
+		"Connection closed by 10.0.0.2 port 22": true,
+		"remote hook: exiting 255":              false,
+		"":                                      false,
 	} {
 		local.err = &ExitError{Command: "ssh", Code: 255, Stderr: stderr, Err: errors.New("exit status 255")}
 		_, err = SSH{Target: "m", local: local}.Run(context.Background(), "tmux", "list-windows")
@@ -127,6 +125,26 @@ func TestSSHRunMarksTransportFailuresUnreachable(t *testing.T) {
 	_, err = SSH{Target: "m", local: local}.Run(context.Background(), "tmux", "list-windows")
 	if errors.Is(err, ErrUnreachable) {
 		t.Fatalf("remote command failure marked unreachable: %v", err)
+	}
+}
+
+func TestSSHRunDistinguishesAuthenticationFailuresFromNetworkFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name, stderr string
+		want         error
+	}{
+		{"unknown key", "No ED25519 host key is known for m.\nHost key verification failed.", ErrSSHHostKeyUnverified},
+		{"changed key", "WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!\nHost key verification failed.", ErrSSHHostKeyChanged},
+		{"revoked key", "WARNING: REVOKED HOST KEY DETECTED!\nHost key verification failed.", ErrSSHHostKeyChanged},
+		{"login denied", "nick@m: Permission denied (publickey).", ErrSSHLoginDenied},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			local := &recordingRunner{err: &ExitError{Command: "ssh", Code: 255, Stderr: tc.stderr}}
+			_, err := SSH{Target: "m", local: local}.Run(t.Context(), "true")
+			if !errors.Is(err, tc.want) || errors.Is(err, ErrUnreachable) {
+				t.Fatalf("error = %v, want a distinct %q diagnostic", err, tc.want)
+			}
+		})
 	}
 }
 

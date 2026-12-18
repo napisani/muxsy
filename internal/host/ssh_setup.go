@@ -34,16 +34,12 @@ func sshStatus(err error) SSHStatus {
 	if err == nil {
 		return SSHReady
 	}
-	var exit *command.ExitError
-	if !errors.As(err, &exit) || exit.Code != 255 {
-		return SSHUnavailable
-	}
-	switch {
-	case strings.Contains(exit.Stderr, "REMOTE HOST IDENTIFICATION HAS CHANGED"), strings.Contains(exit.Stderr, "REVOKED HOST KEY"):
+	switch command.SSHAuthenticationFailure(err) {
+	case command.ErrSSHHostKeyChanged:
 		return SSHChanged
-	case strings.Contains(exit.Stderr, "Host key verification failed"):
+	case command.ErrSSHHostKeyUnverified:
 		return SSHUntrusted
-	case strings.Contains(exit.Stderr, "Permission denied ("):
+	case command.ErrSSHLoginDenied:
 		return SSHNeedsLogin
 	default:
 		return SSHUnavailable

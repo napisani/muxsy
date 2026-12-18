@@ -133,6 +133,56 @@ func TestTheRelayUsesAFallbackAndKeepsItFirstOnReconnect(t *testing.T) {
 	t.Fatal("the fallback did not reconnect")
 }
 
+func TestTheRelayFindsAPeerWhenRoutesChangeAfterStartup(t *testing.T) {
+	peer := startNode(t, "roaming-peer", muxtest.New(muxtest.Session("$1", "db")))
+	lan := &flakyRoute{direct: direct{paths: peer.paths}, drop: make(chan error, 1)}
+	tailnet := &flakyRoute{direct: direct{paths: peer.paths}, drop: make(chan error, 1)}
+	lan.closed.Store(true)
+	tailnet.closed.Store(true)
+	routes := map[string]*flakyRoute{"lan": lan, "tailnet": tailnet}
+	changed := make(chan struct{}, 1)
+	links := relay.New("caller", &memory{}, func(route host.Config) relay.Transport {
+		return routes[route.Target]
+	}, func([]api.Event) {
+		select {
+		case changed <- struct{}{}:
+		default:
+		}
+	}, slog.New(slog.DiscardHandler))
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := links.Configure(ctx, []host.Config{{Name: "peer", Target: "lan", Fallbacks: []string{"tailnet"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := links.Await(ctx, "peer"); !errors.Is(err, relay.ErrUnreachable) {
+		t.Fatalf("expected both routes to fail initially: %v", err)
+	}
+
+	waitForRoute := func(target string) {
+		t.Helper()
+		for {
+			if live, err := links.Peer("peer"); err == nil && live.Destination == target {
+				list := links.Merge(api.SessionList{})
+				if len(list.HostStates) != 1 || list.HostStates[0].Freshness != api.Live || !hasRow(list, "peer:db") {
+					t.Fatalf("route %s did not publish the live peer: %+v", target, list)
+				}
+				return
+			}
+			select {
+			case <-changed:
+			case <-ctx.Done():
+				t.Fatalf("did not reconnect via %s: %+v", target, links.Merge(api.SessionList{}).HostStates)
+			}
+		}
+	}
+	tailnet.closed.Store(false)
+	waitForRoute("tailnet")
+	tailnet.closed.Store(true)
+	tailnet.drop <- errors.New("tailnet disconnected")
+	lan.closed.Store(false)
+	waitForRoute("lan")
+}
+
 type misdirectedTunnel struct {
 	direct
 	otherPort int

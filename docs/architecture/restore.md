@@ -39,10 +39,10 @@ cell.
 
 ```mermaid
 flowchart LR
-  refresh["Server.refresh<br/>(change hook or poll)"] --> keep["Server.keepLayout"]
-  keep --> capture["restore.Capture<br/>topology + settings + agents"]
-  capture --> saver["restore.Saver.Keep"]
-  saver -->|"stood still 3 s,<br/>and changed"| current[("layouts: current")]
+  refresh["Server.refresh<br/>(change hook or poll)"] --> capture["restore.Capture<br/>topology + settings + agents"]
+  remove["Successful session.remove"] --> capture
+  capture --> saver["restore.Saver"]
+  saver -->|"checkpoint, or changed<br/>and stood still 3 s"| current[("layouts: current")]
   saver -->|"boot id changed"| pin[("layouts: previous")]
 ```
 
@@ -51,24 +51,28 @@ multiplexer changes, and a directory change, which no hook reports, is caught
 by the poll. It reads the panes, drops the daemon's own `_muxsy_` sessions (a
 session a `session.listing` hook hides is saved: it exists),
 adds each session's settings from the store and the agent the tracker has in
-each pane (not one that has exited), and gives the result to the `Saver`. It
-does nothing without a boot id (`mux.BootID`), since a layout of a run it
-cannot name could not be pinned.
+each pane (not one that has exited), and gives the result to the `Saver`.
+Topology reads are bracketed by the boot ID (`mux.BootID`) so a capture
+spanning a restart is discarded. On macOS, tmux can report `lig` for panes
+wrapped by Lig. The tmux adapter uses the application name that Lig
+advertises through `ps`, so the allowlist matches the application instead.
 
 The `Saver` keeps the rules that make a saved layout safe to restore from:
 
-- **Old captures are ignored.** Refresh and restore can finish out of
-  order, so the saver checks when each capture began before changing the pin.
-- **No empty layout is saved**, so a restarted server with no session cannot
-  replace what a restore would bring back.
-- **A layout is saved once it has stood still for `layoutSettle` (3 s).** A
+- **A successful explicit removal checkpoints the remaining layout** before
+  the daemon replies, without waiting for it to settle. If removing the last
+  session stopped tmux, the empty layout belongs to the boot that was running
+  before the removal.
+- **Background captures never save an empty layout**, so a restarted server
+  with no session cannot replace what a restore would bring back.
+- **Other layout changes are saved once they stand still for `layoutSettle` (3 s).** A
   shutdown ends sessions and agents one by one, and the daemon may see those
   changes before the server is gone; they are not saved over the layout a
   restore should bring back. A layout equal to the last saved is not saved
   again.
 - **A new boot id pins the layout.** When the multiplexer's boot id differs
   from the saved layout's, the saved layout moves to the `previous` slot
-  and nothing is current until the new run has a session. Saves go on beside
+  and nothing is current until the new run saves its layout. Saves go on beside
   the pin and never touch it. A second boot change replaces the pin with the
   layout the daemon saved of the run between, so a person who skips restore
   and builds a new layout loses the first pin at the next boot change.

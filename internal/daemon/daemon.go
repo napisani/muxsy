@@ -183,6 +183,7 @@ type Server struct {
 	// layouts saves the host's layout; nil when Deps.Layouts is. restoring
 	// holds one restore at a time.
 	layouts            *restore.Saver
+	layoutCapture      sync.Mutex
 	restoring          sync.Mutex
 	refreshingMetadata sync.Mutex
 	automations        *automationRunner
@@ -864,7 +865,12 @@ func (s *Server) removeSession(ctx context.Context, params api.SessionRemovePara
 			failure := fmt.Sprintf("%s is now named %q; refresh first", target.Ref(), session.Name)
 			return api.Removed{Ref: wireRef(target.Ref()), Current: wireList(current), Refreshed: true, Failure: failure}, nil
 		}
-		removed := wireRemoved(s.deps.Lifecycle.Remove(target, current.Visible, client))
+		boot := s.layoutBoot(ctx)
+		result := s.deps.Lifecycle.Remove(target, current.Visible, client)
+		if boot != "" && result.Failure == "" {
+			s.saveLayout(boot, len(current.All) == 1 && len(result.Current.All) == 0)
+		}
+		removed := wireRemoved(result)
 		if params.Caller.Session == target.ID && client != lifecycle.NoClient {
 			removed.Client = string(client)
 		}

@@ -230,6 +230,99 @@ func TestInboxResizeKeepsTheDraftAndTerminal(t *testing.T) {
 	page.ExpectVisible(page.Role(playwright.AriaRoleGroup, "Keys"), "terminal keys on a tablet with touch")
 }
 
+func TestTabletSwitchingToTerminalAndBackKeepsScrollInTheOutput(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	prompt := strings.Repeat("Long tablet reply. ", 220) + "Last line."
+	id := spawn(t, s, "agent", prompt)
+	lastReply(t, s, "agent", "ok: "+prompt)
+	s.Tmux("resize-window", "-x", "200", "-y", "120", "-t", "agent")
+	page := browser.Open(t, s, browser.Size{Width: 834, Height: 700, Phone: true}, "#/inbox/"+id)
+	reply := page.Role(playwright.AriaRoleRegion, "Reply text")
+	live := page.Role(playwright.AriaRoleRegion, "claude in agent's terminal")
+	draft := page.Role(playwright.AriaRoleTextbox, "Message claude")
+	options := page.Role(playwright.AriaRoleButton, "Inbox view options")
+	page.ExpectIn(reply, "Last line.", "the long reply")
+	page.Fill("Message claude", "keep this draft")
+
+	for _, size := range []struct {
+		width, height int
+		split         bool
+	}{{834, 700, true}, {1024, 520, true}, {720, 470, false}} {
+		if err := page.Playwright().SetViewportSize(size.width, size.height); err != nil {
+			t.Fatal(err)
+		}
+		if size.split {
+			tap(t, options)
+		}
+		tap(t, page.Role(playwright.AriaRoleButton, "Terminal"))
+		page.Expect("Live · select Type to use the pane")
+		page.ExpectIn(live, "Long tablet reply.", "the tall terminal")
+		expectLocalScroll(t, live)
+		tap(t, page.Role(playwright.AriaRoleButton, "Type"))
+		keys := page.Role(playwright.AriaRoleGroup, "Keys")
+		page.ExpectVisible(keys, "touch keys while typing")
+		// Mobile keyboards can resize just the visual viewport, not the CSS viewport.
+		if _, err := page.Playwright().Evaluate(`() => {
+			const viewport = window.visualViewport;
+			Object.defineProperties(viewport, {
+				height: { configurable: true, value: innerHeight - 180 },
+				offsetTop: { configurable: true, value: 24 },
+			});
+			viewport.dispatchEvent(new Event("resize"));
+		}`); err != nil {
+			t.Fatal(err)
+		}
+		if fits, err := keys.Evaluate(`el => el.getBoundingClientRect().bottom <= visualViewport.offsetTop + visualViewport.height + 1`, nil); err != nil || fits != true {
+			t.Fatalf("%d×%d: terminal keys fall outside the viewport above the keyboard: %v (%v)", size.width, size.height, fits, err)
+		}
+		if size.split {
+			tap(t, options)
+		}
+		tap(t, page.Role(playwright.AriaRoleButton, "Text"))
+		if _, err := page.Playwright().Evaluate(`() => {
+			const viewport = window.visualViewport;
+			delete viewport.height;
+			delete viewport.offsetTop;
+			viewport.dispatchEvent(new Event("resize"));
+		}`); err != nil {
+			t.Fatal(err)
+		}
+		page.ExpectIn(reply, "Last line.", "the text view after typing in the terminal")
+		expectLocalScroll(t, reply)
+		assert := playwright.NewPlaywrightAssertions(5000).Locator(draft)
+		if err := assert.ToHaveValue("keep this draft"); err != nil {
+			t.Fatal(err)
+		}
+		if err := assert.ToBeInViewport(playwright.LocatorAssertionsToBeInViewportOptions{Ratio: playwright.Float(1)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func expectLocalScroll(t *testing.T, output playwright.Locator) {
+	t.Helper()
+	result, err := output.Evaluate(`el => {
+		const before = el.scrollTop;
+		el.scrollTop = before > 0 ? 0 : el.scrollHeight;
+		const moved = el.scrollTop !== before;
+		const ancestors = [];
+		for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+			const overflow = getComputedStyle(parent).overflowY;
+			if (parent.scrollTop || (parent.scrollHeight > parent.clientHeight + 1 && overflow !== "clip")) {
+				ancestors.push([parent.tagName, parent.scrollTop, parent.scrollHeight, parent.clientHeight]);
+			}
+		}
+		const box = el.getBoundingClientRect();
+		el.scrollTop = before;
+		const fits = box.top >= 0 && box.bottom <= innerHeight + 1 && box.left >= 0 && box.right <= innerWidth + 1;
+		return moved && !ancestors.length && fits ? null : { moved, ancestors, fits };
+	}`, nil)
+	if err != nil || result != nil {
+		t.Fatalf("scroll must stay inside the output: %v (%v)", result, err)
+	}
+}
+
 func TestLandscapeAgentActionsStayByTheirButton(t *testing.T) {
 	t.Parallel()
 	s := world(t, "")

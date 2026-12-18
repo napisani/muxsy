@@ -437,8 +437,10 @@ muxsy mesh exchange-ssh --all
 
 `mesh status` checks public-key login from this machine against each
 destination in `hosts`. It does not need the daemon and never adds keys.
-If it reports an unverified host key, you can save a verified key and
-exchange login keys in one command:
+A `.local` route and a Tailscale DNS name can reach the same machine but
+still need separate SSH host-key verification. If only the SSH name is
+new, approve saving the verified host key and decline login-key exchange.
+Muxsy retries the routes without a daemon restart. To verify a new name:
 
 ```sh
 muxsy mesh exchange-ssh --destination nick@buildbox.local --trust-from 192.0.2.10 buildbox
@@ -1051,8 +1053,11 @@ restart, or if the local revision changes during **PR + local**. Published
 reads stay on the original revisions until you refresh or reopen.
 
 Filter the file tree by name, path glob, after-side contents, changed token, file kind, change type, Viewed status, or draft
-annotations. On phones, **Files** opens a searchable list; **Tree** groups it by
-directory. When the list and diff are side by side, drag the divider left or
+annotations. On tablets and desktops, **Files** shows or hides the tree for
+this review. Picking a file or toggling **Session alongside** keeps your choice.
+On phones, **Files** opens a searchable list; **Tree** groups it by directory.
+Pick a file to return to the diff.
+When the list and diff are side by side, drag the divider left or
 right to resize them. With the divider focused, use the arrow keys, Home or
 End. Double-click or press Enter to reset the width.
 On desktop, **Find file** (Ctrl/⌘+P) jumps by path. **Find** opens
