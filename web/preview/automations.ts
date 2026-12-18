@@ -2,9 +2,10 @@ import { LOCAL_HOST, type Automation, type AutomationRun } from "../api/contract
 
 type PreviewAutomation = Omit<Automation, "last_run"> & { runs: AutomationRun[] };
 
-export function previewAutomations(now = Date.now()): PreviewAutomation[] {
+export function previewAutomations(now: number): PreviewAutomation[] {
   const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
   const policy = { host: LOCAL_HOST, missed: "skip", cap: 4, timeout: "2m" };
+
   return [
     {
       ...policy,
@@ -20,6 +21,7 @@ export function previewAutomations(now = Date.now()): PreviewAutomation[] {
           const started = -42 - (18 - index) * 30;
           let outcome = "done";
           let reason;
+
           if (seconds === 0) {
             outcome = "skipped";
             reason = "Build already in progress";
@@ -27,6 +29,7 @@ export function previewAutomations(now = Date.now()): PreviewAutomation[] {
             outcome = "failed";
             reason = "Build check failed";
           }
+
           return {
             id: `build-${index}`, trigger: "schedule", started: at(started), ended: at(started + seconds / 60),
             outcome, reason, calls: [],

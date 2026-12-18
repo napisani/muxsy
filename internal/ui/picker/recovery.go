@@ -1,0 +1,113 @@
+package picker
+
+import (
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/napisani/muxsy/api"
+	"github.com/napisani/muxsy/internal/ui/picker/core"
+)
+
+type recoveryOption struct {
+	label  string
+	params api.RecoverParams
+}
+
+type recoveryMenu struct {
+	name    string
+	choices []recoveryOption
+	index   int
+}
+
+func failureLabel(pane api.Pane) string {
+	if pane.Failure.Startup {
+		return pane.Failure.Kind + " exited before reporting ready"
+	}
+	return pane.Failure.Kind + " exited"
+}
+
+func (m *Model) openRecovery(entry core.Entry) {
+	session := entry.Session
+	menu := recoveryMenu{name: session.Name}
+	last := len(session.Windows) == 1 && len(session.Windows[0].Panes) == 1
+	for _, pane := range core.FailedPanes(entry) {
+		f := pane.Failure
+		add := func(label, action string, resend bool) {
+			params := api.RecoverParams{
+				Host: session.Host, Session: session.ShortID, Pane: pane.ID, Run: f.Run,
+				Action: action, Resend: resend, Last: action == "dismiss" && last,
+			}
+			menu.choices = append(menu.choices, recoveryOption{pane.ID + " · " + f.Kind + " · " + label, params})
+		}
+		if f.Retry {
+			add("Retry launch without sending", "retry", false)
+			if f.Resend {
+				add("Retry and send unsent prompt", "retry", true)
+			}
+		}
+		add("Open shell", "shell", false)
+		if last {
+			add("Dismiss and remove session", "dismiss", false)
+		} else {
+			add("Dismiss this pane", "dismiss", false)
+		}
+	}
+	if len(menu.choices) > 0 {
+		m.recovery = &menu
+		m.say("", footerNormal)
+	}
+}
+
+func (m Model) recoveryView(width int) tea.View {
+	menu := m.recovery
+	styles := m.activeStyles()
+	lines := []string{styles.Header.Render(fitCell("Recover · "+menu.name, width))}
+	height := max(1, m.height-3)
+	start := max(0, menu.index-height+1)
+	for i := start; i < min(len(menu.choices), start+height); i++ {
+		line := fitCell("  "+menu.choices[i].label, width)
+		if i == menu.index {
+			line = selectedLine(line, styles)
+		}
+		lines = append(lines, line)
+	}
+	return m.screen(lines, core.ModeRecovery, width)
+}
+
+func (m Model) updateRecovery(msg tea.KeyPressMsg) (Model, tea.Cmd) {
+	menu := *m.recovery
+	action, _ := m.keymap.Lookup(core.ModeRecovery, msg.String())
+	switch action {
+	case core.ChooserCancel:
+		m.recovery = nil
+		return m, nil
+	case core.ChooserPrev:
+		menu.index = max(0, menu.index-1)
+	case core.ChooserNext:
+		menu.index = min(len(menu.choices)-1, menu.index+1)
+	case core.SessionRecover:
+		m.recovery = nil
+		m.say("Recovering pane…", footerProgress)
+		return m, run(m.core.Recover(menu.choices[menu.index].params))
+	}
+	m.recovery = &menu
+	return m, nil
+}
+
+func (m *Model) recoveryResult(msg core.RecoveryFinished) {
+	switch {
+	case msg.Err != nil:
+		m.say(failure("recover the pane", msg.Err), footerError)
+	case len(msg.Result.Warnings) > 0:
+		m.say(strings.Join(msg.Result.Warnings, "; "), footerWarning)
+	case msg.Action == "dismiss":
+		m.say("Failed pane dismissed", footerSuccess)
+	case msg.Action == "shell":
+		m.say("Shell opened", footerSuccess)
+	case msg.Result.Send != "":
+		m.say("Agent launched · prompt queued", footerSuccess)
+	default:
+		m.say("Agent launched without sending", footerSuccess)
+	}
+}

@@ -8,16 +8,18 @@ import (
 )
 
 const (
-	MethodSessionList    = "session.list"
-	MethodSessionSwitch  = "session.switch"
-	MethodSessionCreate  = "session.create"
-	MethodSessionRemove  = "session.remove"
-	MethodSessionSet     = "session.set"
-	MethodSessionEnrich  = "session.enrich"
-	MethodSessionPreview = "session.preview"
-	MethodSessionChanges = "session.changes"
-	MethodSessionDiff    = "session.diff_context"
-	MethodSubscribe      = "events.subscribe"
+	MethodSessionList     = "session.list"
+	MethodSessionSwitch   = "session.switch"
+	MethodSessionCreate   = "session.create"
+	MethodSessionRemove   = "session.remove"
+	MethodSessionSet      = "session.set"
+	MethodSessionEnrich   = "session.enrich"
+	MethodRefreshMetadata = "session.refresh_metadata"
+	MethodSessionRecover  = "session.recover"
+	MethodSessionPreview  = "session.preview"
+	MethodSessionChanges  = "session.changes"
+	MethodSessionDiff     = "session.diff_context"
+	MethodSubscribe       = "events.subscribe"
 	// MethodUIGet and MethodUISet keep each client's own settings, which the
 	// daemon stores without reading them.
 	// MethodUIConfig reads a client's opaque Lua configuration.
@@ -66,7 +68,7 @@ const (
 
 // Methods are every method the daemon serves, as hello's caps list them.
 var Methods = []string{
-	MethodSessionList, MethodSessionSwitch, MethodSessionCreate, MethodSessionRemove, MethodSessionSet, MethodSessionEnrich, MethodSessionPreview, MethodSessionChanges, MethodSessionDiff, MethodSubscribe,
+	MethodSessionList, MethodSessionSwitch, MethodSessionCreate, MethodSessionRemove, MethodSessionSet, MethodSessionEnrich, MethodRefreshMetadata, MethodSessionRecover, MethodSessionPreview, MethodSessionChanges, MethodSessionDiff, MethodSubscribe,
 	MethodUIConfig, MethodUIGet, MethodUISet,
 	MethodPairCreate, MethodPairList, MethodPairRevoke,
 	MethodSessionGit, MethodSessionCache, MethodClientRegister, MethodClientSwitch,
@@ -197,6 +199,20 @@ type SessionEnrichParams struct {
 type SessionEnrichResult struct {
 	Lookups  []Lookup `json:"lookups"`
 	Metadata Metadata `json:"metadata"`
+}
+
+// MetadataRefresh reports the sessions checked by one manual pass.
+type MetadataRefresh struct {
+	AlreadyRunning bool               `json:"already_running"`
+	Sessions       []RefreshedSession `json:"sessions"`
+	Failed         int                `json:"failed"`
+}
+
+type RefreshedSession struct {
+	Ref     SessionRef          `json:"ref"`
+	ShortID string              `json:"short_id"`
+	Result  SessionEnrichResult `json:"result"`
+	Error   string              `json:"error,omitempty"`
 }
 
 // LookupState is where one lookup stands for a Session.

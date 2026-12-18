@@ -470,12 +470,12 @@ func TestPasteNeedsARunnerThatPassesInput(t *testing.T) {
 }
 
 func TestSpawnStartsACommandInANewWindowOfTheSession(t *testing.T) {
-	spawn := "tmux -u new-window -d -P -F '#{pane_id}' -t '$2:' -c /repo -e MUXSY_AGENT=a4 -e 'Z=a b' pi --model 'x y'"
-	runner := &scriptRunner{replies: map[string]string{spawn: "%9\n"}}
+	spawn := "tmux -u new-window -d -P -F '#{pane_id} #{pane_pid}' -t '$2:' -c /repo cat"
+	runner := &scriptRunner{replies: map[string]string{spawn: "%9 123\n", "tmux -u source-file -": guardWrote}}
 	pane, err := New(runner).Spawn(context.Background(), mux.SpawnSpec{
 		Session: "$2", Dir: "/repo", Command: []string{"pi", "--model", "x y"}, Env: map[string]string{"Z": "a b", "MUXSY_AGENT": "a4"},
 	})
-	if err != nil || pane != "%9" {
+	if err != nil || pane != "%9" || len(runner.calls) != 2 || len(runner.inputs) != 1 || !strings.Contains(runner.inputs[0], "respawn-pane -k -t %9 -e MUXSY_AGENT=a4") || !strings.Contains(runner.inputs[0], "Z=a b") || !strings.Contains(runner.inputs[0], "x y") {
 		t.Fatalf("pane=%q err=%v calls=%#v", pane, err, runner.calls)
 	}
 }

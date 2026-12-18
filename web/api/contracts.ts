@@ -1,350 +1,413 @@
 // The daemon's API as the page reads it (docs/api.md). Every message is parsed
 // here, at the transport boundary. Enumerations stay strings, so a newer
 // daemon's value shows as itself rather than failing the whole list.
-import { z } from "zod";
-
-// The page's policy forbids eval, so zod parses without compiling.
-z.config({ jitless: true });
+import { Effect, Schema, SchemaGetter } from "effect";
 
 // Go writes an empty slice as null.
-function list<T extends z.ZodType>(item: T) {
-  return z.array(item).nullish().transform((items) => items ?? []);
+function list<S extends Schema.Constraint>(item: S) {
+  return defaultWhenNull(Schema.Array(item), []);
+}
+
+function defaultWhenNull<S extends Schema.Constraint>(schema: S, fallback: S["Encoded"]) {
+  const normalized = Schema.NullOr(Schema.toEncoded(schema)).pipe(Schema.decodeTo(schema, {
+    decode: SchemaGetter.transform((value) => value ?? fallback),
+    encode: SchemaGetter.passthrough(),
+  }));
+
+  return normalized.pipe(Schema.withDecodingDefault<typeof normalized>(Effect.succeed(fallback)));
 }
 
 // The protocol this page speaks; the daemon refuses another major version.
-export const PROTOCOL = "3.29";
+export const PROTOCOL = "3.31";
 
 export const LOCAL_HOST = "local";
 
-export const paneSchema = z.object({
-  id: z.string(),
-  active: z.boolean().optional(),
-  dead: z.boolean().optional(),
-  dir: z.string().optional(),
-  program: z.string().optional(),
+const launchFailure = Schema.Struct({
+  run: Schema.String,
+  kind: Schema.String,
+  startup: Schema.optional(Schema.Boolean),
+  retry: Schema.optional(Schema.Boolean),
+  resend: Schema.optional(Schema.Boolean),
 });
 
-export const windowSchema = z.object({
-  id: z.string(),
-  index: z.number(),
-  name: z.string(),
-  active: z.boolean(),
+export const recoveredSchema = Schema.Struct({
+  run: Schema.optional(Schema.String),
+  send: Schema.optional(Schema.String),
+  warnings: list(Schema.String),
+});
+
+export const paneSchema = Schema.Struct({
+  id: Schema.String,
+  active: Schema.optional(Schema.Boolean),
+  dead: Schema.optional(Schema.Boolean),
+  failure: Schema.optional(launchFailure),
+  dir: Schema.optional(Schema.String),
+  program: Schema.optional(Schema.String),
+});
+
+export const windowSchema = Schema.Struct({
+  id: Schema.String,
+  index: Schema.Finite,
+  name: Schema.String,
+  active: Schema.Boolean,
   panes: list(paneSchema),
 });
 
-export const pullRequestSchema = z.object({
-  found: z.boolean(),
-  number: z.number().optional(),
-  title: z.string().optional(),
-  url: z.string().optional(),
-  state: z.string().optional(),
-  draft: z.boolean().optional(),
-  checks: z.string().optional(),
-  review: z.string().optional(),
-  stack_position: z.number().optional(),
-  stack_total: z.number().optional(),
-  stack_root: z.number().optional(),
+export const pullRequestSchema = Schema.Struct({
+  found: Schema.Boolean,
+  number: Schema.optional(Schema.Finite),
+  title: Schema.optional(Schema.String),
+  url: Schema.optional(Schema.String),
+  state: Schema.optional(Schema.String),
+  draft: Schema.optional(Schema.Boolean),
+  checks: Schema.optional(Schema.String),
+  review: Schema.optional(Schema.String),
+  stack_position: Schema.optional(Schema.Finite),
+  stack_total: Schema.optional(Schema.Finite),
+  stack_root: Schema.optional(Schema.Finite),
 });
 
-export const sessionSchema = z.object({
-  host: z.string(),
-  instance: z.string().optional(),
-  short_id: z.string().optional(),
-  id: z.string(),
-  name: z.string(),
-  last_attached: z.string(),
-  category: z.string().optional(),
-  alert: z.string().optional(),
-  metadata: z.object({
-    project: z.string().optional(),
-    branch: z.string().optional(),
+export const sessionSchema = Schema.Struct({
+  host: Schema.String,
+  instance: Schema.optional(Schema.String),
+  short_id: Schema.optional(Schema.String),
+  id: Schema.String,
+  name: Schema.String,
+  last_attached: Schema.String,
+  category: Schema.optional(Schema.String),
+  alert: Schema.optional(Schema.String),
+  metadata: Schema.Struct({
+    project: Schema.optional(Schema.String),
+    branch: Schema.optional(Schema.String),
     pull_request: pullRequestSchema,
   }),
-  freshness: z.number(),
-  hidden: z.boolean().optional(),
-  scanned_at: z.string(),
+  freshness: Schema.Finite,
+  hidden: Schema.optional(Schema.Boolean),
+  scanned_at: Schema.String,
   windows: list(windowSchema),
 });
 
-export const attentionSchema = z.object({
-  status: z.string(),
-  reason: z.string().optional(),
-  returned_at: z.string(),
-  seen_at: z.string().optional(),
-  settled_at: z.string().optional(),
-  snoozed_until: z.string().optional(),
-  pinned: z.boolean().optional(),
+export const attentionSchema = Schema.Struct({
+  status: Schema.String,
+  reason: Schema.optional(Schema.String),
+  returned_at: Schema.String,
+  seen_at: Schema.optional(Schema.String),
+  settled_at: Schema.optional(Schema.String),
+  snoozed_until: Schema.optional(Schema.String),
+  pinned: Schema.optional(Schema.Boolean),
 });
 
-export const agentSchema = z.object({
-  id: z.string(),
-  host: z.string().optional(),
-  kind: z.string(),
-  session: z.string(),
-  pane: z.string(),
-  pid: z.number().optional(),
-  state: z.string(),
-  outcome: z.string().optional(),
-  source: z.string(),
-  since: z.string(),
-  restored: z.boolean().optional(),
-  attention: attentionSchema.optional(),
+export const agentSchema = Schema.Struct({
+  id: Schema.String,
+  host: Schema.optional(Schema.String),
+  kind: Schema.String,
+  session: Schema.String,
+  pane: Schema.String,
+  pid: Schema.optional(Schema.Finite),
+  state: Schema.String,
+  outcome: Schema.optional(Schema.String),
+  source: Schema.String,
+  since: Schema.String,
+  restored: Schema.optional(Schema.Boolean),
+  attention: Schema.optional(attentionSchema),
 });
 
-export const capabilitiesSchema = z.object({
-  automations: z.boolean(),
-  restore_snapshots: z.boolean(),
-  web: z.boolean(),
-  federation_dial: z.boolean(),
-  federation_accept: z.boolean(),
-  agent_track: z.boolean(),
-  agent_send: z.boolean(),
-  agent_answer: z.boolean(),
-  agent_launch: z.boolean(),
-  multiplexer_tools: z.enum(["off", "read-only", "control"]),
-  install_mcp: z.boolean(),
-  worktrees: z.boolean(),
-  review_metadata: z.boolean(),
+export const capabilitiesSchema = Schema.Struct({
+  automations: Schema.Boolean,
+  restore_snapshots: Schema.Boolean,
+  web: Schema.Boolean,
+  federation_dial: Schema.Boolean,
+  federation_accept: Schema.Boolean,
+  agent_track: Schema.Boolean,
+  agent_send: Schema.Boolean,
+  agent_answer: Schema.Boolean,
+  agent_launch: Schema.Boolean,
+  multiplexer_tools: Schema.Literals(["off", "read-only", "control"]),
+  install_mcp: Schema.Boolean,
+  worktrees: Schema.Boolean,
+  review_metadata: Schema.Boolean,
 });
 
-const hostStateSchema = z.object({
-  capabilities: capabilitiesSchema.optional(),
-  name: z.string(),
-  freshness: z.number(),
-  scanned_at: z.string(),
-  error: z.string().optional(),
+const hostStateSchema = Schema.Struct({
+  capabilities: Schema.optional(capabilitiesSchema),
+  name: Schema.String,
+  freshness: Schema.Finite,
+  scanned_at: Schema.String,
+  error: Schema.optional(Schema.String),
 });
 
-export const sessionListSchema = z.object({
+export const sessionListSchema = Schema.Struct({
   all: list(sessionSchema),
-  categories: list(z.string()),
+  categories: list(Schema.String),
   host_states: list(hostStateSchema),
-  capabilities: capabilitiesSchema.optional(),
-  warnings: list(z.string()),
+  capabilities: Schema.optional(capabilitiesSchema),
+  warnings: list(Schema.String),
   agents: list(agentSchema),
 });
 
-export const eventSchema = z.object({
-  seq: z.number(),
-  type: z.string(),
-  session: sessionSchema.optional(),
-  list: sessionListSchema.optional(),
-  host: z.string().optional(),
+export const eventSchema = Schema.Struct({
+  seq: Schema.Finite,
+  type: Schema.String,
+  session: Schema.optional(sessionSchema),
+  list: Schema.optional(sessionListSchema),
+  host: Schema.optional(Schema.String),
 });
 
-export const subscribeResultSchema = z.object({
-  seq: z.number(),
-  generation: z.string(),
-  list: sessionListSchema.optional(),
+export const subscribeResultSchema = Schema.Struct({
+  seq: Schema.Finite,
+  generation: Schema.String,
+  list: Schema.optional(sessionListSchema),
   events: list(eventSchema),
 });
 
-export const helloSchema = z.object({
-  protocol: z.object({ major: z.number(), minor: z.number() }),
-  host: z.string(),
-  version: z.string().optional(),
-  multiplexer: z.string().optional(),
-  terminals: z.boolean().optional(),
-  capabilities: capabilitiesSchema.optional(),
+export const helloSchema = Schema.Struct({
+  protocol: Schema.Struct({ major: Schema.Finite, minor: Schema.Finite }),
+  host: Schema.String,
+  version: Schema.optional(Schema.String),
+  multiplexer: Schema.optional(Schema.String),
+  terminals: Schema.optional(Schema.Boolean),
+  capabilities: Schema.optional(capabilitiesSchema),
 });
 
-export const readResultSchema = z.object({
-  agent: z.string(),
-  screen: z.string().optional(),
-  screen_hash: z.string().optional(),
-  reply: z.string().optional(),
+export const readResultSchema = Schema.Struct({
+  agent: Schema.String,
+  screen: Schema.optional(Schema.String),
+  screen_hash: Schema.optional(Schema.String),
+  reply: Schema.optional(Schema.String),
 });
 
-export const sendSchema = z.object({
-  id: z.string(),
-  agent: z.string(),
-  state: z.string(),
-  reason: z.string().optional(),
+export const sendSchema = Schema.Struct({
+  id: Schema.String,
+  agent: Schema.String,
+  state: Schema.String,
+  reason: Schema.optional(Schema.String),
 });
 
-export const inputResultSchema = z.object({
-  agent: z.string(),
-  screen: z.string(),
-  screen_hash: z.string(),
-  changed: z.boolean(),
-  state: z.string(),
+export const inputResultSchema = Schema.Struct({
+  agent: Schema.String,
+  screen: Schema.String,
+  screen_hash: Schema.String,
+  changed: Schema.Boolean,
+  state: Schema.String,
 });
 
-export const markResultSchema = z.object({ agent: agentSchema });
+export const markResultSchema = Schema.Struct({ agent: agentSchema });
 
-export const removedSchema = z.object({
-  failure: z.string().optional(),
-  warnings: list(z.string()),
+export const removedSchema = Schema.Struct({
+  failure: Schema.optional(Schema.String),
+  warnings: list(Schema.String),
 });
 
-export const restoreReportSchema = z.object({
-  restored: list(z.string()),
-  skipped: list(z.string()),
-  started: list(z.unknown()),
-  fallbacks: list(z.object({ session: z.string(), window: z.string(), reason: z.string() })),
-  failed: list(z.object({ session: z.string(), error: z.string() })),
-  warnings: list(z.string()),
+export const restoreReportSchema = Schema.Struct({
+  restored: list(Schema.String),
+  skipped: list(Schema.String),
+  started: list(Schema.Unknown),
+  fallbacks: list(Schema.Struct({ session: Schema.String, window: Schema.String, reason: Schema.String })),
+  failed: list(Schema.Struct({ session: Schema.String, error: Schema.String })),
+  warnings: list(Schema.String),
 });
 
-export const reposSchema = z.object({
-  repos: list(z.object({ name: z.string(), root: z.string(), default_line: z.string().optional() })),
+export const reposSchema = Schema.Struct({
+  repos: list(Schema.Struct({ name: Schema.String, root: Schema.String, default_line: Schema.optional(Schema.String) })),
 });
 
-const tuning = { model: z.string().optional(), effort: z.string().optional() };
+const tuning = { model: Schema.optional(Schema.String), effort: Schema.optional(Schema.String) };
 
-export const agentKindsSchema = z.object({
-  default: z.string(),
-  installed: list(z.string()),
-  options: list(z.object({ kind: z.string(), efforts: list(z.string()), ...tuning })),
+export const agentKindsSchema = Schema.Struct({
+  default: Schema.String,
+  installed: list(Schema.String),
+  options: list(Schema.Struct({ kind: Schema.String, efforts: list(Schema.String), ...tuning })),
 });
 
-export const agentModelsSchema = z.object({
-  models: list(z.object({ id: z.string(), efforts: list(z.string()) })),
+export const agentModelsSchema = Schema.Struct({
+  models: list(Schema.Struct({ id: Schema.String, efforts: list(Schema.String) })),
 });
 
-// madeSchema reads the session a creation call made and any checkout details.
-export const madeSchema = z.object({
-  id: z.string().optional(),
-  session: z.string().optional(),
-  warnings: list(z.string()),
-  reused: z.boolean().optional(),
-  path: z.string().optional(),
-  worktree: z.union([z.object({ path: z.string() }), z.string().transform((path) => ({ path }))]).optional(),
-}).transform((made) => ({
-  session: made.session ?? made.id ?? "",
-  warnings: made.warnings,
-  reused: made.reused,
-  path: made.path ?? made.worktree?.path,
+const checkoutSchema = Schema.Struct({ path: Schema.String });
+
+const worktreeSchema = Schema.String.pipe(Schema.decodeTo(checkoutSchema, {
+  decode: SchemaGetter.transform((path) => ({ path })),
+  encode: SchemaGetter.transform(({ path }) => path),
 }));
 
-const automationRunSchema = z.object({
-  id: z.string(),
-  trigger: z.string(),
-  started: z.string(),
-  ended: z.string().optional(),
-  outcome: z.string().optional(),
-  reason: z.string().optional(),
-  calls: list(z.object({
-    fn: z.string(),
-    target: z.string().optional(),
-    send: z.string().optional(),
-    exit: z.number().optional(),
-    error: z.string().optional(),
+const createdSchema = Schema.Struct({
+  id: Schema.optional(Schema.String),
+  session: Schema.optional(Schema.String),
+  warnings: list(Schema.String),
+  reused: Schema.optional(Schema.Boolean),
+  path: Schema.optional(Schema.String),
+  worktree: Schema.optional(Schema.Union([checkoutSchema, worktreeSchema])),
+});
+
+/** Normalizes creation replies from both session and worktree methods. */
+export const madeSchema = createdSchema.pipe(Schema.decodeTo(Schema.Struct({
+  session: Schema.String,
+  warnings: Schema.Array(Schema.String),
+  reused: Schema.UndefinedOr(Schema.Boolean),
+  path: Schema.UndefinedOr(Schema.String),
+}), {
+  decode: SchemaGetter.transform((made) => ({
+    session: made.session ?? made.id ?? "",
+    warnings: made.warnings,
+    reused: made.reused,
+    path: made.path ?? made.worktree?.path,
+  })),
+  encode: SchemaGetter.passthrough(),
+}));
+
+const automationRunSchema = Schema.Struct({
+  id: Schema.String,
+  trigger: Schema.String,
+  started: Schema.String,
+  ended: Schema.optional(Schema.String),
+  outcome: Schema.optional(Schema.String),
+  reason: Schema.optional(Schema.String),
+  calls: list(Schema.Struct({
+    fn: Schema.String,
+    target: Schema.optional(Schema.String),
+    send: Schema.optional(Schema.String),
+    exit: Schema.optional(Schema.Finite),
+    error: Schema.optional(Schema.String),
   })),
 });
 
-export const automationSchema = z.object({
-  address: z.string(),
-  host: z.string(),
-  name: z.string(),
-  source: z.string(),
-  creator: z.object({
-    kind: z.string(),
-    agent: z.string().optional(),
-    agent_kind: z.string().optional(),
-    session: z.string().optional(),
-    pairing: z.string().optional(),
+export const automationSchema = Schema.Struct({
+  address: Schema.String,
+  host: Schema.String,
+  name: Schema.String,
+  source: Schema.String,
+  creator: Schema.Struct({
+    kind: Schema.String,
+    agent: Schema.optional(Schema.String),
+    agent_kind: Schema.optional(Schema.String),
+    session: Schema.optional(Schema.String),
+    pairing: Schema.optional(Schema.String),
   }),
-  schedule: z.object({
-    every: z.string().optional(),
-    daily: z.string().optional(),
-    weekdays: list(z.string()),
-    at: z.string().optional(),
-  }).optional(),
-  event: z.object({ on: z.string(), session: z.string().optional(), kind: z.string().optional(), outcome: z.string().optional() }).optional(),
-  run: z.string().optional(),
-  prompt: z.string().optional(),
-  target: z.object({
-    session: z.string().optional(),
-    new: z.string().optional(),
-    dir: z.string().optional(),
-    kind: z.string().optional(),
-    worktree: z.string().optional(),
-    profile: z.string().optional(),
+  schedule: Schema.optional(Schema.Struct({
+    every: Schema.optional(Schema.String),
+    daily: Schema.optional(Schema.String),
+    weekdays: list(Schema.String),
+    at: Schema.optional(Schema.String),
+  })),
+  event: Schema.optional(Schema.Struct({ on: Schema.String, session: Schema.optional(Schema.String), kind: Schema.optional(Schema.String), outcome: Schema.optional(Schema.String) })),
+  run: Schema.optional(Schema.String),
+  prompt: Schema.optional(Schema.String),
+  target: Schema.optional(Schema.Struct({
+    session: Schema.optional(Schema.String),
+    new: Schema.optional(Schema.String),
+    dir: Schema.optional(Schema.String),
+    kind: Schema.optional(Schema.String),
+    worktree: Schema.optional(Schema.String),
+    profile: Schema.optional(Schema.String),
     ...tuning,
-  }).optional(),
-  missed: z.string(),
-  cap: z.number(),
-  timeout: z.string(),
-  next_due: z.string().optional(),
-  pause: z.string().optional(),
-  failures: z.number().optional(),
-  last_run: automationRunSchema.optional(),
+  })),
+  missed: Schema.String,
+  cap: Schema.Finite,
+  timeout: Schema.String,
+  next_due: Schema.optional(Schema.String),
+  pause: Schema.optional(Schema.String),
+  failures: Schema.optional(Schema.Finite),
+  last_run: Schema.optional(automationRunSchema),
 });
 
-export const automationListSchema = z.object({ automations: list(automationSchema), warnings: list(z.string()) });
-export const automationRunsSchema = z.object({ runs: list(automationRunSchema) });
+export const automationListSchema = Schema.Struct({ automations: list(automationSchema), warnings: list(Schema.String) });
+export const automationRunsSchema = Schema.Struct({ runs: list(automationRunSchema) });
 export const automationRunResultSchema = automationRunSchema;
 
-export const sessionPreviewSchema = z.object({ pane: z.string(), screen: z.string() });
+export const sessionPreviewSchema = Schema.Struct({ pane: Schema.String, screen: Schema.String });
 
-const changedFileSchema = z.object({
-  path: z.string(),
-  previous_path: z.string().optional(),
-  status: z.enum(["added", "deleted", "modified", "untracked"]),
-  patch: z.string(),
-  problem: z.string().optional(),
-  deferred: z.boolean().optional(),
+const changedFileSchema = Schema.Struct({
+  path: Schema.String,
+  previous_path: Schema.optional(Schema.String),
+  status: Schema.Literals(["added", "deleted", "modified", "untracked"]),
+  patch: Schema.String,
+  problem: Schema.optional(Schema.String),
+  deferred: Schema.optional(Schema.Boolean),
 });
-export const comparisonSchema = z.enum(["worktree", "published", "pr-local"]);
-export type Comparison = z.output<typeof comparisonSchema>;
-const version = z.string().min(1);
-const reviewSchema = z.object({
-  handle: z.string().min(1), key: z.string().min(1), comparison: comparisonSchema,
-  before: version, after: version.optional(), live: z.boolean(),
-  pull: z.object({
-    number: z.number().int().positive(), repository: z.string().min(1), head_repository: z.string().min(1),
-    base_line: z.string().min(1), head_line: z.string().min(1), base: version, head: version,
-  }).optional(),
-}).refine((review) => {
+
+export const comparisonSchema = Schema.Literals(["worktree", "published", "pr-local"]);
+
+export type Comparison = typeof comparisonSchema.Type;
+
+const version = Schema.NonEmptyString;
+
+const reviewSchema = Schema.Struct({
+  handle: Schema.NonEmptyString, key: Schema.NonEmptyString, comparison: comparisonSchema,
+  before: version, after: Schema.optional(version), live: Schema.Boolean,
+  pull: Schema.optional(Schema.Struct({
+    number: Schema.Int.check(Schema.isGreaterThan(0)), repository: Schema.NonEmptyString, head_repository: Schema.NonEmptyString,
+    base_line: Schema.NonEmptyString, head_line: Schema.NonEmptyString, base: version, head: version,
+  })),
+}).check(Schema.makeFilter((review) => {
   if (review.comparison === "published") {
-    return !review.live && review.pull && review.after === review.pull.head;
+    return !review.live && review.pull !== undefined && review.after === review.pull.head;
   }
+
   return review.live && !review.after && Boolean(review.pull) === (review.comparison === "pr-local");
-}, "The response did not identify the requested comparison.");
-export const sessionChangesSchema = z.object({
-  review: reviewSchema, root: z.string(), files: list(changedFileSchema), unsearched: z.number(), full_context: z.boolean().optional(),
+}, { message: "The response did not identify the requested comparison." }));
+
+export const sessionChangesSchema = Schema.Struct({
+  review: reviewSchema, root: Schema.String, files: list(changedFileSchema), unsearched: Schema.Finite, full_context: Schema.optional(Schema.Boolean),
 });
-export type SessionChanges = z.output<typeof sessionChangesSchema>;
-export type ChangedFile = z.output<typeof changedFileSchema>;
 
-export const uiSettingsSchema = z.record(z.string(), z.string()).nullish().transform((settings) => settings ?? {});
+export type SessionChanges = typeof sessionChangesSchema.Type;
 
-export const pairTokenSchema = z.object({ id: z.string(), token: z.string() });
-export const ticketSchema = z.object({ ticket: z.string() });
+export type ChangedFile = typeof changedFileSchema.Type;
+
+export const uiSettingsSchema = defaultWhenNull(Schema.Record(Schema.String, Schema.String), {});
+
+export const pairTokenSchema = Schema.Struct({ id: Schema.String, token: Schema.RedactedFromValue(Schema.String) });
+export const ticketSchema = Schema.Struct({ ticket: Schema.String });
 
 // A terminal stream's text messages (docs/api.md, "Terminals"); its bytes
 // travel as binary messages.
-export const terminalMessageSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("size"), cols: z.number(), rows: z.number() }),
-  z.object({ type: z.literal("end"), reason: z.string().optional() }),
+export const terminalMessageSchema = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("size"), cols: Schema.Finite, rows: Schema.Finite }),
+  Schema.Struct({ type: Schema.Literal("end"), reason: Schema.optional(Schema.String) }),
 ]);
 
-export type Pane = z.output<typeof paneSchema>;
-export type Window = z.output<typeof windowSchema>;
-export type PullRequest = z.output<typeof pullRequestSchema>;
-export type Session = z.output<typeof sessionSchema>;
-export type Attention = z.output<typeof attentionSchema>;
-export type Agent = z.output<typeof agentSchema>;
-export type HostState = z.output<typeof hostStateSchema>;
-export type SessionList = z.output<typeof sessionListSchema>;
-export type DaemonEvent = z.output<typeof eventSchema>;
-export type SubscribeResult = z.output<typeof subscribeResultSchema>;
-export type Hello = z.output<typeof helloSchema>;
-export type ReadResult = z.output<typeof readResultSchema>;
-export type Send = z.output<typeof sendSchema>;
-export type Repo = z.output<typeof reposSchema>["repos"][number];
-export type AgentKinds = z.output<typeof agentKindsSchema>;
-export type AgentModel = z.output<typeof agentModelsSchema>["models"][number];
+export type Pane = typeof paneSchema.Type;
 
-export const agentSkillsSchema = z.object({
-  skills: list(z.object({ name: z.string(), description: z.string().optional(), insert: z.string() })),
-  listed_at: z.string(),
+export type Window = typeof windowSchema.Type;
+
+export type PullRequest = typeof pullRequestSchema.Type;
+
+export type Session = typeof sessionSchema.Type;
+
+export type Attention = typeof attentionSchema.Type;
+
+export type Agent = typeof agentSchema.Type;
+
+export type HostState = typeof hostStateSchema.Type;
+
+export type SessionList = typeof sessionListSchema.Type;
+
+export type DaemonEvent = typeof eventSchema.Type;
+
+export type SubscribeResult = typeof subscribeResultSchema.Type;
+
+export type Hello = typeof helloSchema.Type;
+
+export type ReadResult = typeof readResultSchema.Type;
+
+export type Send = typeof sendSchema.Type;
+
+export type Repo = (typeof reposSchema.Type)["repos"][number];
+
+export type AgentKinds = typeof agentKindsSchema.Type;
+
+export type AgentModel = (typeof agentModelsSchema.Type)["models"][number];
+
+export const agentSkillsSchema = Schema.Struct({
+  skills: list(Schema.Struct({ name: Schema.String, description: Schema.optional(Schema.String), insert: Schema.String })),
+  listed_at: Schema.String,
 });
 
-export type AgentSkill = z.output<typeof agentSkillsSchema>["skills"][number];
-export type Automation = z.output<typeof automationSchema>;
-export type AutomationRun = z.output<typeof automationRunSchema>;
+export type AgentSkill = (typeof agentSkillsSchema.Type)["skills"][number];
+
+export type Automation = typeof automationSchema.Type;
+
+export type AutomationRun = typeof automationRunSchema.Type;
 
 // The API's method and event names this page uses.
 export const Method = {
@@ -357,12 +420,13 @@ export const Method = {
   send: "agent.send",
   sendStatus: "agent.send_status",
   input: "agent.input",
+  recover: "session.recover",
   preview: "session.preview",
   changes: "session.changes",
   mark: "agent.mark",
   remove: "session.remove",
   set: "session.set",
-  enrich: "session.enrich",
+  refreshMetadata: "session.refresh_metadata",
   restore: "restore.run",
   repos: "repo.list",
   kinds: "agent.kinds",
@@ -404,12 +468,8 @@ export const Event = {
 // Freshness of a Session row or a Host's link.
 export const Freshness = { live: 0, stored: 1, stale: 2 } as const;
 
-// JSON-RPC errors the page tells apart.
-export class RpcError extends Error {
-  readonly code: number;
-  constructor(code: number, message: string) {
-    super(message);
-    this.name = "RpcError";
-    this.code = code;
-  }
-}
+/** Daemon errors retain their numeric wire codes for callers that recover. */
+export class RpcError extends Schema.TaggedError<RpcError>()("RpcError", {
+  code: Schema.Finite,
+  message: Schema.String,
+}) {}

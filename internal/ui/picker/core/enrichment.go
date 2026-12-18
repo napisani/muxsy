@@ -11,16 +11,45 @@ import (
 // enrichTimeout matches the daemon's own bound on a lookup.
 const enrichTimeout = time.Minute
 
-// Enrich starts metadata.refresh when force is set, else the lazy lookup of
-// one Session by every lookup the daemon runs.
+type MetadataRefreshed struct {
+	Result api.MetadataRefresh
+	Err    error
+}
+
+func (MetadataRefreshed) event() {}
+
+func (c *Core) RefreshMetadata() Task {
+	if c.refreshingMetadata || len(c.rows) == 0 {
+		return nil
+	}
+	c.refreshingMetadata = true
+	// Lazy replies from before a forced pass must not overwrite it.
+	c.lookupGeneration++
+	return func() Event {
+		ctx, cancel := context.WithTimeout(context.Background(), api.LifecycleTimeout)
+		defer cancel()
+		result, err := c.deps.Daemon.RefreshMetadata(ctx)
+		return MetadataRefreshed{Result: result, Err: err}
+	}
+}
+
+// Enrich looks up one session unless a pass already covers it.
 func (c *Core) Enrich(session api.Session, force bool) Task {
-	return func() Event { return c.enrich(session, force) }
+	if c.refreshingMetadata {
+		return nil
+	}
+	generation := c.lookupGeneration
+	return func() Event {
+		finished := c.enrich(session, force)
+		finished.generation = generation
+		return finished
+	}
 }
 
 func (c *Core) enrich(session api.Session, force bool) EnrichFinished {
 	ctx, cancel := context.WithTimeout(context.Background(), enrichTimeout)
 	defer cancel()
-	finished := EnrichFinished{Ref: session.Ref(), shortID: session.ShortID, Forced: force}
+	finished := EnrichFinished{Ref: session.Ref(), shortID: session.ShortID}
 	finished.Result, finished.CallErr = c.deps.Daemon.Enrich(ctx, session, force)
 	for _, lookup := range finished.Result.Lookups {
 		c.deps.Logger.Info("enrich", "ref", finished.Ref.String(), "lookup", lookup.Name, "state", string(lookup.State), "forced", force, "err", lookup.Error)
@@ -31,14 +60,13 @@ func (c *Core) enrich(session api.Session, force bool) EnrichFinished {
 	return finished
 }
 
-// EnrichFinished reports one Session's lookups; Forced marks metadata.refresh
-// over the lazy lookup. CallErr is a daemon that could not be asked.
+// EnrichFinished reports one session’s lookups. CallErr is a daemon that could not be asked.
 type EnrichFinished struct {
-	Ref     api.SessionRef
-	shortID string
-	Forced  bool
-	Result  api.SessionEnrichResult
-	CallErr error
+	Ref        api.SessionRef
+	shortID    string
+	generation uint64
+	Result     api.SessionEnrichResult
+	CallErr    error
 }
 
 // Err joins the call's failure and every lookup's.
@@ -65,8 +93,8 @@ type lookup struct {
 	states  map[string]api.LookupState
 	// found are the lookups that have found something this launch.
 	found map[string]bool
-	// metadata is the Session's Metadata after the last lookup that found
-	// something, or nil.
+	// The local answer bridges the lag between the RPC and its snapshot.
+	snapshot api.Metadata
 	metadata *api.Metadata
 }
 
@@ -100,7 +128,7 @@ func (c *Core) recordLookups(finished EnrichFinished) bool {
 func (c *Core) recordRowLookups(row *api.Session, finished EnrichFinished) {
 	stored := c.lookups[finished.Ref]
 	if stored == nil {
-		stored = &lookup{shortID: finished.shortID, states: make(map[string]api.LookupState), found: make(map[string]bool)}
+		stored = &lookup{shortID: finished.shortID, snapshot: row.Metadata, states: make(map[string]api.LookupState), found: make(map[string]bool)}
 		c.lookups[finished.Ref] = stored
 	}
 	applied := false
@@ -118,14 +146,14 @@ func (c *Core) recordRowLookups(row *api.Session, finished EnrichFinished) {
 	}
 	if applied {
 		metadata := finished.Result.Metadata
+		row.Metadata = metadata
 		stored.metadata = &metadata
 	}
-	c.applyLookups(row)
 	c.inboxRows = nil
 }
 
-// applyLookups writes what this launch's lookups found for the row's Session
-// into it.
+// An unchanged snapshot can lag our lookup. A changed one may already
+// include another client's refresh, including a cleared PR.
 func (c *Core) applyLookups(row *api.Session) {
 	found := c.lookups[row.Ref()]
 	if found == nil {
@@ -135,7 +163,10 @@ func (c *Core) applyLookups(row *api.Session) {
 		delete(c.lookups, row.Ref())
 		return
 	}
-	if found.metadata != nil {
+	if row.Metadata != found.snapshot {
+		found.snapshot = row.Metadata
+		found.metadata = nil
+	} else if found.metadata != nil {
 		row.Metadata = *found.metadata
 	}
 }

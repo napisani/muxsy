@@ -1,4 +1,4 @@
-import type { ChangedFile, SessionChanges } from "../api/contracts.ts";
+import type { ChangedFile, Comparison, SessionChanges } from "../api/contracts.ts";
 
 const checkout: ChangedFile[] = [
   {
@@ -68,12 +68,15 @@ const checkout: ChangedFile[] = [
 
 function fixtureContext(file: ChangedFile): ChangedFile {
   const hunk = /^@@ -(\d+),(\d+) \+\d+,(\d+) @@[^\n]*\n/.exec(file.patch);
+
   if (file.status !== "modified" || !hunk) {
     return file;
   }
+
   const comment = file.path.endsWith(".md") ? "<!-- Checkout notes -->" : "// Checkout example";
   const before = Number(hunk[1]) - 1;
   const after = 40;
+
   return {
     ...file,
     patch: `@@ -1,${before + Number(hunk[2]) + after} +1,${before + Number(hunk[3]) + after} @@\n`
@@ -81,28 +84,30 @@ function fixtureContext(file: ChangedFile): ChangedFile {
   };
 }
 
-export function previewChanges({ session, comparison, handle, contains, path, full_context }: {
-  session: string; comparison?: string; handle?: string; contains?: string; path?: string; full_context?: boolean;
-}): SessionChanges {
+export function previewChanges({ session, comparison, handle, path, full_context }: {
+  session: string; comparison?: Comparison; handle?: Comparison; path?: string; full_context?: boolean;
+}, pattern: RegExp | undefined): SessionChanges {
   const mode = handle ?? comparison ?? "worktree";
-  if (mode !== "worktree" && mode !== "published" && mode !== "pr-local") {
-    throw new Error("Unknown comparison");
-  }
+
   const pull = { number: 17, repository: "demo/storefront", head_repository: "demo/storefront",
     base_line: "checkout-base", head_line: "checkout", base: "d1ef542a", head: "3c14ab49" };
+
   const review: SessionChanges["review"] = {
     handle: mode, key: mode, comparison: mode, before: "129a3c76", live: mode !== "published",
     pull: mode === "worktree" ? undefined : pull, after: mode === "published" ? pull.head : undefined,
   };
+
   const files = session === "s-checkout" ? checkout.filter((file) =>
     (!path || file.path === path) && (review.live || file.status !== "untracked")) : [];
+
   if (full_context) {
     return { review, root: "/demo/storefront", files: files.map(fixtureContext), unsearched: 0, full_context };
   }
-  if (!contains) {
+
+  if (!pattern) {
     return { review, root: "/demo/storefront", files, unsearched: 0 };
   }
-  const pattern = new RegExp(contains, /[A-Z]/.test(contains) ? "" : "i");
+
   return {
     review, root: "/demo/storefront",
     files: files.filter((file) => file.status !== "deleted" && pattern.test(file.patch.split("\n").filter((line) => line.startsWith("+") || line.startsWith(" ")).map((line) => line.slice(1)).join("\n"))),

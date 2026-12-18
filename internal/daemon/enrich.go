@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/napisani/muxsy/internal/vcs"
 
@@ -14,6 +15,55 @@ import (
 	"github.com/napisani/muxsy/internal/mux"
 	"github.com/napisani/muxsy/internal/snapshot"
 )
+
+// Refreshes share this daemon's GitHub credentials even for remote sessions.
+// Keep one lookup in flight and space out starts even on fast cache misses.
+const metadataInterval = 250 * time.Millisecond
+
+func (s *Server) refreshMetadata(ctx context.Context, _ struct{}) (api.MetadataRefresh, error) {
+	var pass api.MetadataRefresh
+	if !s.refreshingMetadata.TryLock() {
+		return api.MetadataRefresh{AlreadyRunning: true}, nil
+	}
+	defer s.refreshingMetadata.Unlock()
+	list, err := s.listSessions()
+	if err != nil {
+		return pass, err
+	}
+	for i, row := range list.Visible() {
+		if i > 0 {
+			select {
+			case <-ctx.Done():
+				return pass, ctx.Err()
+			case <-time.After(metadataInterval):
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return pass, err
+		}
+		lookup, cancel := context.WithTimeout(ctx, time.Minute)
+		result, err := s.enrichSession(lookup, api.SessionEnrichParams{Host: row.Host, ShortID: row.ShortID, Name: row.Name, Force: true})
+		cancel()
+		entry := api.RefreshedSession{Ref: row.Ref(), ShortID: row.ShortID, Result: result}
+		if err != nil {
+			entry.Error = err.Error()
+		}
+		if err != nil || lookupFailed(result.Lookups) {
+			pass.Failed++
+		}
+		pass.Sessions = append(pass.Sessions, entry)
+	}
+	return pass, nil
+}
+
+func lookupFailed(lookups []api.Lookup) bool {
+	for _, l := range lookups {
+		if l.Error != "" || l.State == api.LookupFailed {
+			return true
+		}
+	}
+	return false
+}
 
 // enrichSession runs every lookup for one Session. GitHub is asked from
 // here, so a host without the gh CLI still shows its pull requests; Git is

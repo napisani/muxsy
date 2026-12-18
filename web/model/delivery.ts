@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { Method, sendSchema, type Send } from "../api/contracts.ts";
 import type { WebDaemon } from "../hooks/useDaemon.ts";
 
@@ -26,10 +27,10 @@ function sentNote({ id, state, reason }: Send): Delivery {
   }
 }
 
-export async function sendMessage(store: WebDaemon, address: string, text: string): Promise<Delivery> {
-  return sentNote(await store.call(Method.send, { agent: address, text }, sendSchema));
+export function sendMessage(store: WebDaemon, address: string, text: string) {
+  return store.call(Method.send, { agent: address, text }, sendSchema).pipe(Effect.map(sentNote));
 }
 
-export async function checkSend(store: WebDaemon, id: string): Promise<Delivery> {
-  return sentNote(await store.call(Method.sendStatus, { send: id }, sendSchema));
+export function checkSend(store: WebDaemon, id: string) {
+  return store.call(Method.sendStatus, { send: id }, sendSchema).pipe(Effect.map(sentNote));
 }

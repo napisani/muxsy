@@ -17,7 +17,7 @@ const Kind agents.Kind = "pi"
 // Program is Pi.
 type Program struct{}
 
-//go:embed muxsy-agent-state.ts
+//go:embed bundled/muxsy-agent-state.js
 var extension []byte
 
 func (Program) Command() []string { return []string{"pi"} }

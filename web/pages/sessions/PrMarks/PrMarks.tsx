@@ -4,9 +4,11 @@ import styles from "./PrMarks.module.css";
 
 function stateOf(pr: PullRequest): "open" | "draft" | "merged" | "closed" {
   const state = (pr.state ?? "").toLowerCase();
+
   if (state === "merged" || state === "closed") {
     return state;
   }
+
   return pr.draft ? "draft" : "open";
 }
 
@@ -21,6 +23,7 @@ function checkMark(checks: string | undefined): CheckMark | undefined {
     case "pending":
       return { icon: "ciPending", label: "checks pending", tone: "pending" };
   }
+
   return undefined;
 }
 
@@ -29,6 +32,7 @@ function checkMark(checks: string | undefined): CheckMark | undefined {
 export function PrMarks({ pr }: { pr: PullRequest }) {
   const state = stateOf(pr);
   const check = checkMark(pr.checks);
+
   return (
     <span className={styles.marks}>
       <span className={`${styles.number} ${styles[state]}`} title={pr.title}>

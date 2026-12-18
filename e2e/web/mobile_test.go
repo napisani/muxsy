@@ -43,6 +43,35 @@ func TestMobileHostPickerOpensAtItsField(t *testing.T) {
 	page.ExpectRoute("#/settings")
 }
 
+func TestPhoneSessionContainsFocusAndReturnsItOnEscape(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	page := browser.Open(t, s, browser.Phone, "#/sessions")
+	opener := page.Link("beta")
+	if err := opener.Focus(); err != nil {
+		t.Fatal(err)
+	}
+	page.Press("Enter")
+	page.ExpectRoute(sessionRoute(t, s, "beta"))
+	expect := playwright.NewPlaywrightAssertions(5000)
+	closeButton := page.Role(playwright.AriaRoleButton, "Close")
+	if err := expect.Locator(closeButton).ToBeFocused(); err != nil {
+		t.Fatal(err)
+	}
+	page.Press("Shift+Tab")
+	if err := expect.Locator(page.Locator("dialog[open] :focus")).ToBeVisible(); err != nil {
+		t.Fatal(err)
+	}
+	page.Press("Tab")
+	if err := expect.Locator(closeButton).ToBeFocused(); err != nil {
+		t.Fatal(err)
+	}
+	page.Press("Escape")
+	if err := expect.Locator(opener).ToBeFocused(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPhoneInboxOpensAFullScreenAgentWithExclusiveViews(t *testing.T) {
 	t.Parallel()
 	s := world(t, "")
@@ -310,7 +339,7 @@ func TestNarrowPhoneKeepsDetailNamesAndActionsReadable(t *testing.T) {
 	expectSideBySide(t, page.Role(playwright.AriaRoleButton, "Text"), page.Role(playwright.AriaRoleButton, "Terminal"))
 	expectSideBySide(t, page.Role(playwright.AriaRoleButton, "Settle"), page.Role(playwright.AriaRoleButton, "Snooze 1h"))
 	page.ExpectVisible(page.Playwright().GetByLabel("Category"), "session category")
-	refresh := page.Role(playwright.AriaRoleButton, "Refresh project and PR")
+	refresh := page.Role(playwright.AriaRoleButton, "Refresh all session metadata")
 	menuItem, err := refresh.BoundingBox()
 	if err != nil || menuItem == nil || menuItem.X < 0 || menuItem.X+menuItem.Width > float64(phone.Width) {
 		t.Fatalf("the session menu is not fully visible: item=%+v, error=%v", menuItem, err)

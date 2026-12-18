@@ -7,25 +7,30 @@
     "dev": "vite",
     "build": "vite build && node -e \"require('node:fs').writeFileSync('../internal/webui/dist/.gitkeep', '')\"",
     "build:client": "vite build --config vite.client.config.ts",
-    "typecheck": "tsc --noEmit",
+    "build:adapter": "vite build --config vite.adapter.config.ts",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p ../internal/agents/pi",
+    "diagnostics": "effect-language-service diagnostics --strict --project \"$PWD/tsconfig.json\" && effect-language-service diagnostics --strict --project \"$PWD/../internal/agents/pi/tsconfig.json\"",
     "test": "vitest run",
     "lint": "oxlint .",
-    "check": "npm run typecheck && npm run lint && npm test && npm run build"
+    "check": "npm run typecheck && npm run diagnostics && npm run lint && npm test && npm run build"
   },
   "dependencies": {
+    "@effect/atom-react": "4.2.1",
     "@xterm/xterm": "6.0.0",
+    "effect": "4.2.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
     "recharts": "3.11.3",
     "remark-gfm": "4.0.1",
-    "shiki": "4.5.0",
-    "zod": "4.6.7"
+    "shiki": "4.5.0"
   },
   "devDependencies": {
+    "@effect/language-service": "0.87.5",
     "@oxlint/plugins": "1.78.0",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
+    "@types/node": "24.19.5",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",

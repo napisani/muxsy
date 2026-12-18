@@ -1,12 +1,16 @@
+import { Effect, Result } from "effect";
 import { useDeferredValue, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Method, markResultSchema } from "../../api/contracts.ts";
+import { Method, markResultSchema, type SessionList } from "../../api/contracts.ts";
 import { href } from "../../app/route.ts";
 import { AgentPanel, type Next } from "../../components/AgentPanel/AgentPanel.tsx";
 import { AgentViewSwitch } from "../../components/AgentPanel/AgentViewSwitch.tsx";
 import { useAgentView } from "../../components/AgentPanel/useAgentView.ts";
 import { Icon } from "../../components/Icon/Icon.tsx";
 import { ListFilter } from "../../components/ListFilter/ListFilter.tsx";
+import { mountEffect, useRunEffect } from "../../hooks/effectTasks.ts";
 import { useDaemon, useDaemonStore } from "../../hooks/useDaemon.ts";
+import { useSeenOnOpen } from "../../hooks/useSeenOnOpen.ts";
+import { usePageKeys } from "../../hooks/usePageKeys.ts";
 import { useNow } from "../../hooks/useNow.ts";
 import { Attention } from "../../model/lamp.ts";
 import { hostOf, place, sessionKey } from "../../model/present.ts";
@@ -26,6 +30,7 @@ function InboxViewOptions({ grouped, view, rows, filtered, filtering }: {
 }) {
   const id = useId();
   const store = useDaemonStore();
+  const run = useRunEffect();
   const [problem, setProblem] = useState(false);
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState("");
@@ -33,39 +38,33 @@ function InboxViewOptions({ grouped, view, rows, filtered, filtering }: {
     if (!report || busy) {
       return;
     }
-    const timer = window.setTimeout(() => setReport(""), 5000);
-    return () => window.clearTimeout(timer);
+
+    return mountEffect(Effect.sleep(5000).pipe(Effect.andThen(Effect.sync(() => setReport("")))));
   }, [busy, report]);
 
-  async function apply(action: "seen" | "settle", marks: ReturnType<typeof bulkMarks>) {
+  function apply(action: "seen" | "settle", marks: ReturnType<typeof bulkMarks>) {
     // Disabling the button can cancel its native popover action.
     document.getElementById(id)?.hidePopover();
     setBusy(true);
     setReport(`Marking ${marks.length}…`);
-    const queue = marks.values();
-    let failed = 0;
-    async function markNext(): Promise<void> {
-      const next = queue.next();
-      if (next.done) {
-        return;
-      }
-      try {
-        await store.call(Method.mark, next.value, markResultSchema);
-      } catch {
-        failed++;
-      }
-      return markNext();
-    }
-    await Promise.all(Array.from({ length: 4 }, markNext));
-    const verb = action === "seen" ? "Marked seen" : "Settled";
-    setReport(`${verb}: ${marks.length - failed}${failed ? ` · ${failed} failed` : ""}`);
-    setBusy(false);
+    run(Effect.forEach(marks, (mark) => store.call(Method.mark, mark, markResultSchema).pipe(Effect.result), { concurrency: 4 }).pipe(
+      Effect.map((outcomes) => {
+        const failed = outcomes.filter(Result.isFailure).length;
+        const verb = action === "seen" ? "Marked seen" : "Settled";
+
+        setReport(`${verb}: ${marks.length - failed}${failed ? ` · ${failed} failed` : ""}`);
+        setBusy(false);
+      }),
+    ));
   }
 
   const toggle = () => {
     setProblem(false);
-    void store.setSetting(SETTING_INBOX_GROUPING, grouped ? "off" : "on").catch(() => setProblem(true));
+    run(store.setSetting(SETTING_INBOX_GROUPING, grouped ? "off" : "on").pipe(
+      Effect.catch(() => Effect.sync(() => setProblem(true))),
+    ));
   };
+
   return (
     <>
       <button type="button" className={styles.optionsButton} popoverTarget={id} aria-label="Inbox view options" title="Inbox view options" data-active={grouped || view.mode === "terminal"}>
@@ -75,9 +74,11 @@ function InboxViewOptions({ grouped, view, rows, filtered, filtering }: {
         <AgentViewSwitch {...view} popoverTarget={id} />
         <label><input type="checkbox" checked={grouped} onChange={toggle} />Group by category</label>
         <div className={styles.bulk} role="group" aria-label={filtered ? "Search matches" : "All agents"}>
-          {filtered ? <span>Search matches</span> : null}
+          <span>Bulk actions · {filtered ? "Search matches" : "All agents"}</span>
+          <p>Seen clears unread and failed results. Settle also hides idle agents until their state changes.</p>
           {(["seen", "settle"] as const).map((action) => {
             const marks = bulkMarks(rows, action);
+
             return (
               <button key={action} type="button"
                 disabled={busy || filtering || !marks.length} onClick={() => void apply(action, marks)}>
@@ -106,6 +107,7 @@ function InboxSections({ rows, categories, filtered, now, active, onOpen }: {
       {filtered ? "No agents match the filter." : <>Nothing needs you. <a href={href("sessions")}>See every session</a></>}
     </p>;
   }
+
   const renderRows = (members: readonly Row[]) => (
     <ul className={styles.rows}>
       {members.map((row) => (
@@ -113,6 +115,7 @@ function InboxSections({ rows, categories, filtered, now, active, onOpen }: {
       ))}
     </ul>
   );
+
   return [...Map.groupBy(rows, (row) => row.section)].map(([section, members]) => (
     <section key={section} aria-labelledby={`section-${section}`}>
       <h2 id={`section-${section}`} className={styles.section}>
@@ -136,10 +139,26 @@ function nextWaiting(rows: readonly Row[], current: Row): Next | undefined {
   const waiting = rows.filter((row) => row.section === Attention.needsYou);
   const at = waiting.findIndex((row) => row.address === current.address);
   const next = waiting[(at + 1) % waiting.length];
+
   if (!next || next.address === current.address) {
     return undefined;
   }
+
   return { href: href("inbox", next.address), name: inboxRowName(next), kind: next.agent.kind };
+}
+
+function inboxDetail(current: Row | undefined, selected: string | undefined, split: boolean, all: readonly Row[], list: SessionList) {
+  let detail = null;
+
+  if (current) {
+    const session = place(list.all)(current.agent);
+    const changes = session ? href("changes", sessionKey(session), current.agent.pane, current.address) : undefined;
+    detail = <AgentPanel key={current.address} surface="inbox" agent={current.agent} address={current.address} name={inboxRowName(current)} next={nextWaiting(all, current)} fork={href("fork", current.address)} changes={changes} />;
+  } else if (selected || split) {
+    detail = <p className={styles.empty}>{selected ? "That agent is gone." : "No agent selected."}</p>;
+  }
+
+  return detail;
 }
 
 export function InboxPage({ selected }: { selected?: string }) {
@@ -162,9 +181,11 @@ export function InboxPage({ selected }: { selected?: string }) {
   useLayoutEffect(() => {
     if (focused && panel.current) {
       openedRow.current ??= selected;
+
       if (!panel.current.contains(document.activeElement)) {
         panel.current.focus({ preventScroll: true });
       }
+
       wasInDetail.current = true;
     } else if (!selected && wasInDetail.current && listing.current) {
       wasInDetail.current = false;
@@ -175,24 +196,44 @@ export function InboxPage({ selected }: { selected?: string }) {
       openedRow.current = undefined;
     }
   }, [focused, selected, loaded]);
-  if (!list) {
-    return <p className={styles.empty} role="status">Connecting to the daemon…</p>;
-  }
-  const all = inbox(list, grouped);
-  const categories = grouped ? list.categories : undefined;
+
+  const all = list ? inbox(list, grouped) : [];
+  const asked = all.find((row) => row.address === selected);
+  useSeenOnOpen(asked?.address, asked?.agent);
+
+  const categories = grouped ? list?.categories : undefined;
   const matches = filterInbox(all, deferredQuery);
   const hidden = matches.filter((row) => folded(row.section)).length;
   const rows = showFolded ? matches : matches.filter((row) => !folded(row.section));
-  const asked = all.find((row) => row.address === selected);
   const current = asked ?? (split && !selected ? rows[0] : undefined);
-  let detail = null;
-  if (current) {
-    const session = place(list.all)(current.agent);
-    const changes = session ? href("changes", sessionKey(session), current.agent.pane, current.address) : undefined;
-    detail = <AgentPanel key={current.address} surface="inbox" agent={current.agent} address={current.address} name={inboxRowName(current)} next={nextWaiting(all, current)} fork={href("fork", current.address)} changes={changes} />;
-  } else if (selected || split) {
-    detail = <p className={styles.empty}>{selected ? "That agent is gone." : "No agent selected."}</p>;
+
+  usePageKeys((event) => {
+    if (!event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
+
+    if (event.key.toLowerCase() === "r") {
+      event.preventDefault();
+      panel.current?.querySelector("textarea")?.focus();
+    }
+
+    if (event.key.toLowerCase() === "n") {
+      const first = rows.find((row) => row.section === Attention.needsYou);
+      const next = current ? nextWaiting(all, current)?.href : first && href("inbox", first.address);
+
+      if (next) {
+        event.preventDefault();
+        location.hash = next;
+      }
+    }
+  });
+
+  if (!list) {
+    return <p className={styles.empty} role="status">Connecting to the daemon…</p>;
   }
+
+  const detail = inboxDetail(current, selected, split, all, list);
+
   return (
     <div className={styles.layout}>
       <header className={styles.toolbar}>

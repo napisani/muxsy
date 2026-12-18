@@ -90,11 +90,40 @@ type Event struct {
 	Prompt string `json:"prompt,omitempty"`
 }
 
+// LaunchPlan holds the inputs for an explicit retry. Commands come from the
+// current configuration; prompt bytes stay exclusively in the delivery ledger.
+type LaunchPlan struct {
+	Dir       string          `json:"dir"`
+	Tuning    Tuning          `json:"tuning,omitzero"`
+	Resume    *Conversation   `json:"resume,omitempty"`
+	Fork      *Conversation   `json:"fork,omitempty"`
+	FirstSend string          `json:"first_send,omitempty"`
+	Worktree  *LaunchWorktree `json:"worktree,omitempty"`
+}
+
+// LaunchWorktree identifies the environment source instead of saving values
+// that could include credentials.
+type LaunchWorktree struct {
+	Path    string        `json:"path"`
+	Profile string        `json:"profile,omitempty"`
+	Layout  *LaunchLayout `json:"layout,omitempty"`
+}
+
+// LaunchLayout selects the original pane when the layout supplied variables.
+type LaunchLayout struct {
+	Reason    string `json:"reason"`
+	Requested Kind   `json:"requested,omitempty"`
+	Prompt    bool   `json:"prompt,omitempty"`
+	Window    int    `json:"window"`
+	Pane      int    `json:"pane"`
+}
+
 // Agent is what the daemon knows about one agent process.
 type Agent struct {
 	// Launch is the reserved MUXSY_AGENT ID, even if the native conversation changes.
-	Launch string `json:"launch,omitempty"`
-	ID     string `json:"id"`
+	Launch string      `json:"launch,omitempty"`
+	Plan   *LaunchPlan `json:"plan,omitempty"`
+	ID     string      `json:"id"`
 	// Host is the host the agent runs on, set on agents relayed from
 	// another host's daemon.
 	Host    host.Name  `json:"host,omitempty"`

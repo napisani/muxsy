@@ -93,6 +93,16 @@ to copy the files first. For a fork PR, the worktree record keeps which PR
 needs review. It opens only a shell or an explicitly requested agent until
 the user opts into setup, including when it is reopened after a restart.
 
+### Retrying a failed agent
+
+A launch records the worktree path and selected profile, not environment
+values. If its pane supplied variables, the launch also records the layout
+request (including whether a prompt was requested, never its text) and pane
+position. Retry requires the same session on a ready worktree. It resolves
+the profile and, when needed, calls the trusted layout selector again and
+checks the program and directory at that position. It does not create panes,
+provision files or run setup.
+
 ## Merging
 
 `Manager.Merge` merges a worktree's line into its recorded base, or another

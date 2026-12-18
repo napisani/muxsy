@@ -132,6 +132,32 @@ func TestCleanupWarningDoesNotTurnAReplacementIntoAFailure(t *testing.T) {
 	viewOnce(t, backend, pane, func(view mux.View) bool { return strings.Contains(view.Screen, "replacement ready") })
 }
 
+func TestManagedRestartKeepsTheFailedReplacement(t *testing.T) {
+	backend, pane, pid, seen := restartTestPane(t, []string{"sh", "-c", `printf 'ready'; read line`})
+	ctx := t.Context()
+	restart := mux.PaneRestart{Pane: pane, PID: pid, Seen: seen, Quit: []string{"Enter"}, Next: mux.SpawnSpec{
+		Dir: t.TempDir(), Env: map[string]string{mux.AgentEnv: "a12"}, Command: []string{"sh", "-c", "echo resume-failed; exit 17"},
+	}}
+	_, err := backend.RestartPane(ctx, restart, func() {})
+	if errors.Is(err, errFullGuardUnavailable) {
+		t.Skip("tmux has no full-screen guard")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := backend.waitForPaneExit(ctx, pane, mustProcess(t, backend, pane)); err != nil {
+		t.Fatal(err)
+	}
+	topology, err := backend.Snapshot(ctx)
+	if err != nil || len(topology.Sessions) != 1 {
+		t.Fatalf("lost replacement: %+v %v", topology, err)
+	}
+	target := mux.FailedPane{Session: topology.Sessions[0].ID, Pane: pane, Run: "a12", Last: true}
+	if err := backend.RecoverPane(ctx, target, mux.SpawnSpec{Dir: t.TempDir(), Command: []string{"cat"}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestARespawnFailureLeavesTheExitedPaneIntact(t *testing.T) {
 	backend, pane, pid, seen := restartTestPane(t, []string{"sh", "-c", `printf 'ready'; read line`})
 	backend.runner = refuseDirectTmuxCommand{Runner: backend.runner, verb: "respawn-pane", option: "-t"}

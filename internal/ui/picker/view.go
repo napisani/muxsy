@@ -31,6 +31,9 @@ func (m Model) View() tea.View {
 	if width <= 0 {
 		width = 80
 	}
+	if m.recovery != nil {
+		return m.recoveryView(width)
+	}
 	if m.diffChoice != nil {
 		return m.comparisonView(width)
 	}
@@ -357,7 +360,7 @@ func (m Model) displayStatus(row api.Session) string {
 		return icons.Removing
 	}
 	status := m.core.Status(row)
-	if row.Alert == "" {
+	if row.Alert == "" && len(core.FailedPanes(core.Entry{Session: row})) == 0 {
 		return status
 	}
 	if status == "" {

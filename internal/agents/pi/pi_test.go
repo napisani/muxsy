@@ -1,6 +1,7 @@
 package pi_test
 
 import (
+	_ "embed"
 	"errors"
 	"regexp"
 	"slices"
@@ -70,9 +71,12 @@ func TestPisLastReplyComesFromItsSessionFile(t *testing.T) {
 // them.
 var events = []string{"agent_settled", "agent_start", "session_shutdown", "session_start", "tool_execution_start", "ui_prompt_end", "ui_prompt_start"}
 
+//go:embed muxsy-agent-state.ts
+var extensionSource []byte
+
 func TestTheExtensionSendsTheEventsReportReads(t *testing.T) {
 	var sent []string
-	for _, match := range regexp.MustCompile(`send\("([a-z_]+)"`).FindAllSubmatch(program.Adapter(), -1) {
+	for _, match := range regexp.MustCompile(`send\("([a-z_]+)"`).FindAllSubmatch(extensionSource, -1) {
 		sent = append(sent, string(match[1]))
 	}
 	slices.Sort(sent)

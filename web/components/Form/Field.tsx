@@ -8,6 +8,7 @@ export type FieldIds = { id: string; describedBy?: string };
 export function Field({ label, note, children }: { label: string; note?: ReactNode; children: (ids: FieldIds) => ReactNode }) {
   const id = useId();
   const noteId = `${id}-note`;
+
   return (
     <div className={form.field}>
       <label htmlFor={id}>{label}</label>

@@ -77,6 +77,13 @@ type Host struct {
 // Option changes how a host is started.
 type Option func(*[]testcontainers.ContainerCustomizer)
 
+// Hostname names the host's machine, which init.lua sees as muxsy_host.
+func Hostname(name string) Option {
+	return func(customizers *[]testcontainers.ContainerCustomizer) {
+		*customizers = append(*customizers, testcontainers.WithConfigModifier(func(config *container.Config) { config.Hostname = name }))
+	}
+}
+
 // moshPort is the UDP port mosh-server takes first on a host; mosh's client
 // reaches it at the port the server names, so it is published as itself.
 const moshPort = "60001"

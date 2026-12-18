@@ -18,13 +18,17 @@ export function withCtrl(data: string): string {
   if (data.length !== 1 || data.charCodeAt(0) > 0x7f) {
     return data;
   }
+
   const code = data.toUpperCase().charCodeAt(0);
+
   if (code >= 0x40 && code <= 0x5f) {
     return String.fromCharCode(code - 0x40);
   }
+
   if (data === "?") {
     return "\u007f";
   }
+
   return data;
 }
 
@@ -38,8 +42,10 @@ export function fontSizeFor(width: number, cols: number, advance: number): numbe
   if (width <= 0 || cols <= 0 || advance <= 0) {
     return MAX_FONT;
   }
+
   // A cell is rounded to whole device pixels, so leave a little room.
   const fits = Math.floor((width * 0.98 / (cols * advance)) * 2) / 2;
+
   return Math.min(MAX_FONT, Math.max(MIN_FONT, fits));
 }
 
@@ -52,5 +58,6 @@ export const LINE_HEIGHT = 1.1;
 export function fitFor(width: number, height: number, advance: number, font: number): Grid {
   const cell = Math.ceil(advance * font * 100) / 100;
   const line = Math.ceil(font * LINE_HEIGHT);
+
   return { cols: Math.max(20, Math.floor(width / cell) - 1), rows: Math.max(5, Math.floor(height / line) - 1) };
 }

@@ -41,9 +41,14 @@ sequenceDiagram
 - `api/client.ts` is the React-free browser module used by the bundled page
   and the static session board. `BrowserClient` owns pairing, ticket exchange,
   subscription replay and bounded reconnects. The transport parses incoming
-  messages with `contracts.ts` and applies events with `mirror.ts` as
-  `apiclient.Mirror` does. `DaemonStore` is the bundled page's adapter: it reads
-  preferences, updates the React snapshot and reloads the page after an upgrade.
+  messages with Effect Schema in `contracts.ts` and applies events with
+  `mirror.ts` as `apiclient.Mirror` does. The connection scope owns its HTTP
+  exchanges, socket, pending replies, event stream and health probe. A full
+  event buffer closes the socket so replay starts at the last applied event.
+  `DaemonStore` reads preferences and publishes the page's snapshot through
+  an Effect atom. It reloads the page after an upgrade. React scopes polling
+  and other view requests to the selected resource, interrupting obsolete
+  work instead of accepting late results.
 - A reconnect to a daemon of another version reloads the page: the page is
   built into the daemon, so an upgraded daemon serves a newer one.
 - A refused ticket forgets the token and shows the pairing page. A socket that
@@ -85,8 +90,10 @@ Where the hello says `terminals`, the Terminal view of one of this host's
 agents, and a session's screen where no agent runs, are the pane live
 ([ADR 0030](../adr/0030-a-browser-streams-its-own-hosts-panes-live.md)): an
 xterm.js terminal (`components/Terminal/`) in a chunk of its own that loads
-when one opens, fed by `api/terminal.ts`, which opens `/v1/terminal` with a
-ticket and opens it again when it drops. Another host's panes stay polled.
+when one opens. `api/terminal.ts` owns a separate socket and ticket sequence
+for that mounted view. It reopens the socket when it drops, gives up after
+six failed opens, and interrupts pending work when the view closes. Another
+host's panes stay polled.
 The pane is drawn at its own size with the font scaled to fit, from 13px down
 to 7px, then scrolling sideways, and pinned to its end until the person scrolls
 up. Keys go to the pane only once the person clicks or taps the terminal, or
@@ -123,20 +130,23 @@ session form's fields, default names and requests). Change a rule on both sides 
 
 Rows lead with the agent's state. `stateIcon` and `statusIcons` follow the
 picker's fixture (`internal/ui/present/testdata/icons.json`); the browser
-draws the corresponding SVG with a text label. An open agent offers the
-inbox's marks (`model/marks.ts`, from `core.MarkAgent`): seen while unread,
-settle, snooze for an hour and pin, each undoing itself. In compact Inbox views
+draws the corresponding SVG with a text label. Opening a session or Inbox item or choosing an agent acknowledges only
+the displayed unread or failed result. `useSeenOnOpen` sends `agent.mark`
+through its exact `returned_at` on navigation, not on previews or subsequent
+list updates. Settle, snooze for an hour and pin each undo themselves. In compact Inbox views
 **More** groups settle, snooze, pin and fork. In compact Sessions, **Changes**
 stays in the header beside **Session actions**, a single popover for the
 view switch, agent marks, fork and session controls.
 The Inbox’s **+** link opens the shared New session form. Its route carries
-an explicit selection’s host and a return address for Cancel.
+an explicit selection’s host and a return address for Cancel. While the form is
+open, each host has its own in-memory answers. Switching hosts reloads the
+choices; a missing checkout never falls back to the home directory.
 Inbox view options beside search also holds **Mark all seen** and **Settle all**.
 Both snapshot the filtered rows and issue up to four `agent.mark` calls at a
 time, with the same eligibility fixture as the picker. A failed mark does
 not cancel the others.
 An open session offers remove, after a confirm, its category and a refresh
-of its project and pull request. Restore is on **Settings** (`#/settings`),
+of metadata across all sessions. Restore is on **Settings** (`#/settings`),
 reachable from the header even with no session rows. Sessions unfolds
 every session's windows at once. Sessions' New opens the picker's create form
 (`#/new`, rules in `pages/new/createForm.ts` from `core.CreateForm`), with a
@@ -184,6 +194,13 @@ compact detail. Sessions and Automations still use `Split`: side by side
 from 768px and a `Sheet` on narrower screens. The app's tabs move from the
 bottom into the header at 768px and hide during full-screen Inbox detail.
 
+### Failed panes
+
+Sessions keeps recovery controls separate from live agent actions.
+`LaunchRecovery` uses the pane's failure flags and sends the chosen action
+and launch identity to the owning host. A dead active pane uses screen
+preview instead of a writable terminal.
+
 ## An open agent
 
 The Inbox-wide Text/Terminal switch uses `inbox_view` (Text by default),
@@ -199,8 +216,12 @@ Both modes start at the bottom. Scrolling up pauses following; **Jump to
 latest** returns to the bottom and resumes it. In Text, an answer goes
 through `agent.input` against the hash of the pane snapshot.
 Enter follows only if it still waits, since typing a menu's number can
-answer by itself. A changed screen is refused. If it no longer waits, the
-message goes through `agent.send` as usual.
+answer by itself. Answer drafts live above the routes in memory, separate
+from messages and annotations. A draft belongs to one agent run, waiting
+state, timestamp and screen hash. A screen change requires explicit reuse.
+The input receipt survives a switch to the message composer. If typing or
+Enter fails, keep the text for review. Never retry it automatically or
+convert it to an `agent.send` when the agent stops waiting.
 
 ## Changes
 
@@ -245,8 +266,9 @@ as plain text; highlighting never changes annotation line numbers or text.
 In Text, selecting any part of the rendered reply offers **Annotate** beside
 the selection. The waiting-question preview is not part of the reply.
 In Changes for an agent's pane, click or tap a diff line to annotate it.
-On touch screens and narrow windows, enable **Annotate** first to expand
-the line-number targets.
+On touch screens and narrow windows, tapping a line reveals a comment
+button in the gutter without changing the row height. **Annotate** enables
+direct line-number selection on both sides.
 The line-number buttons still work by keyboard and let you pick an explicit
 side. Clicking unchanged code in unified view uses the worktree side unless
 you are extending a range on the before side. Published comparisons use

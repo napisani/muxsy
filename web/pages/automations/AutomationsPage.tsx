@@ -19,19 +19,23 @@ export function AutomationsPage({ selected }: { selected?: string }) {
   const wide = useWide();
   const [query, setQuery] = useState("");
   const deferred = useDeferredValue(query);
+
   if (listed.state !== "ready") {
     return <p className={styles.empty} role="status">{listed.state === "error" ? `Could not list the automations: ${listed.problem}` : "Reading the automations…"}</p>;
   }
+
   const rows = listed.automations.filter((automation) => matches(automation, deferred, self));
   const groups = hostGroups(rows, self);
   const asked = selected ? listed.automations.find((automation) => automation.address === selected) : undefined;
   const current = asked ?? (wide && !selected ? groups[0]?.rows[0] : undefined);
   let detail = null;
+
   if (current) {
     detail = <AutomationDetail key={current.address} automation={current} now={now} onChanged={reload} />;
   } else if (selected || wide) {
     detail = <p className={styles.empty}>{selected ? "That automation is gone." : "No automations yet. Add one with muxsy automation add, or in init.lua."}</p>;
   }
+
   const listing = (
     <>
       <h1 className="visually-hidden">Automations</h1>
@@ -82,5 +86,6 @@ export function AutomationsPage({ selected }: { selected?: string }) {
         )}
     </>
   );
+
   return <Split list={listing} detail={detail} label={current?.address ?? "Automation"} onClose={() => close("automations")} />;
 }

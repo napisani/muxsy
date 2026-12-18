@@ -119,9 +119,10 @@ so those tests have none.
 The picker and web suites also run the [example clients](../../examples/).
 Both leave the client open through a daemon restart and check that it drops
 old rows, loads the new `ui_config` title, and keeps receiving session changes.
-The web test builds the board and its shared browser module with
-`make web-example`, then runs it at a custom mount using the original pairing.
-The terminal test also previews and switches in the sandbox's tmux server.
+The web test runs the `make web-example` build at a custom mount with the
+original pairing. The board uses the same browser client module as the embedded
+page. The terminal example also previews and switches in the sandbox's tmux
+server.
 
 ## Packages
 
@@ -139,6 +140,7 @@ The terminal test also previews and switches in the sandbox's tmux server.
 | `e2e/agents` | the fakes' screens and hooks against the recorded real programs |
 | `e2e/hosts` | other hosts over ssh and mosh, in containers |
 | `e2e/conformance` | the fakes' scenarios against the real programs, on request |
+| `e2e/screenshots` | the README's screenshots, made on request (`MUXSY_SCREENSHOTS=<dir>`); nothing otherwise |
 | `e2e/sandbox`, `e2e/tui`, `e2e/browser`, `e2e/remote` | the harness: sandboxes, terminals, browsers, containers |
 
 ## Fake agents

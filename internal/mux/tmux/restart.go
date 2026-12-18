@@ -34,12 +34,20 @@ func (b *Backend) RestartPane(ctx context.Context, restart mux.PaneRestart, exit
 	}
 	exited()
 	// Without -k, tmux refuses to replace a pane that another caller has revived.
-	args := []string{"respawn-pane", "-t", pane, "-c", literal(restart.Next.Dir)}
-	args = append(append(args, environment(restart.Next.Env)...), literals(restart.Next.Command)...)
-	if _, err := b.run(ctx, args...); err != nil {
+	if restart.Next.Env[mux.AgentEnv] != "" {
+		_, err = b.source(ctx, managedRespawn(pane, []string{"-t", pane, "-c", restart.Next.Dir}, restart.Next.Env, restart.Next.Command))
+	} else {
+		args := []string{"respawn-pane", "-t", pane, "-c", literal(restart.Next.Dir)}
+		args = append(append(args, environment(restart.Next.Env)...), literals(restart.Next.Command)...)
+		_, err = b.run(ctx, args...)
+	}
+	if err != nil {
 		return "", fmt.Errorf("the old run exited, but reopening the pane failed: %w", err)
 	}
 
+	if restart.Next.Env[mux.AgentEnv] != "" {
+		return "", nil
+	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()
 	restore := []string{"set-option", "-pu", "-t", pane, "remain-on-exit"}

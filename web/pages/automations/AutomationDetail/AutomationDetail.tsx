@@ -1,7 +1,9 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { z } from "zod";
+import { Clock, Effect, Schema } from "effect";
 import { LOCAL_HOST, Method, automationRunResultSchema, automationRunsSchema, type Automation, type AutomationRun } from "../../../api/contracts.ts";
 import { close, href, routeOf } from "../../../app/route.ts";
+import { mountEffect, useRunEffect } from "../../../hooks/effectTasks.ts";
+import type { CallProblem } from "../../../api/rpc.ts";
 import { useDaemon, useDaemonStore } from "../../../hooks/useDaemon.ts";
 import { creatorText, does, hostName, nextText, runSummary, sourceLabel, stateLabel, targetFields, trigger } from "../automations.ts";
 import styles from "./AutomationDetail.module.css";
@@ -9,22 +11,27 @@ import styles from "./AutomationDetail.module.css";
 const DurationChart = lazy(() => import("./DurationChart.tsx"));
 
 type Outcome = { state: "idle" } | { state: "busy" } | { state: "done"; message: string } | { state: "failed"; message: string };
-type Runs = { state: "loading" } | { state: "ready"; runs: AutomationRun[] } | { state: "error"; problem: string };
+
+type Runs = { state: "loading" } | { state: "ready"; runs: readonly AutomationRun[] } | { state: "error"; problem: string };
 
 // definitionOf says what an automation is, a field to a line, as the
 // picker's definition view does.
 function definitionOf(automation: Automation, now: number): [string, string][] {
   const next = nextText(automation, now);
   let state = automation.pause ? `paused (${automation.pause})` : "running on its trigger";
+
   if (automation.failures) {
     state += ` · ${automation.failures} ${automation.failures === 1 ? "failure" : "failures"} in a row`;
   }
+
   let edit = "";
+
   if (automation.source === "config") {
     edit = `Edit init.lua on ${automation.host === LOCAL_HOST ? "this host" : automation.host}.`;
   } else if (automation.source === "runtime") {
     edit = "Save the definition, then remove and recreate with muxsy automation add or the API.";
   }
+
   const fields: [string, string][] = [
     ["Source", sourceLabel(automation.source)],
     ["Edit", edit],
@@ -37,6 +44,7 @@ function definitionOf(automation: Automation, now: number): [string, string][] {
     ["State", state],
     ["Last run", automation.last_run ? runSummary(automation.last_run, now) : ""],
   ];
+
   return fields.filter(([, value]) => value !== "");
 }
 
@@ -48,15 +56,13 @@ function useRuns(address: string): Runs {
     if (connection.state !== "live") {
       return;
     }
-    let current = true;
-    store.call(Method.automationRuns, { automation: address }, automationRunsSchema).then(
-      (read) => current && setRuns({ state: "ready", runs: read.runs }),
-      (error: Error) => current && setRuns({ state: "error", problem: error.message }),
-    );
-    return () => {
-      current = false;
-    };
+
+    return mountEffect(store.call(Method.automationRuns, { automation: address }, automationRunsSchema).pipe(Effect.match({
+      onSuccess: ({ runs }) => setRuns({ state: "ready", runs }),
+      onFailure: ({ message }) => setRuns({ state: "error", problem: message }),
+    })));
   }, [address, store, changes, connection.state]);
+
   return runs;
 }
 
@@ -64,9 +70,11 @@ function RunList({ runs, now }: { runs: Runs; now: number }) {
   if (runs.state !== "ready") {
     return <p className={styles.note}>{runs.state === "error" ? `Could not read the runs: ${runs.problem}` : "Loading…"}</p>;
   }
+
   if (runs.runs.length === 0) {
     return <p className={styles.note}>No runs yet.</p>;
   }
+
   return (
     <ol className={styles.runs}>
       {runs.runs.toReversed().map((run) => (
@@ -89,11 +97,14 @@ function RunList({ runs, now }: { runs: Runs; now: number }) {
 
 function LastFailure({ automation }: { automation: Automation }) {
   const run = automation.last_run;
+
   if (run?.outcome !== "failed") {
     return null;
   }
+
   const session = automation.target?.session;
   const reason = run.reason || run.calls.find((call) => call.error)?.error;
+
   return (
     <div className={styles.failure} role="status">
       <p className={styles.problem}>Last run failed{reason ? `: ${reason}` : "."}</p>
@@ -116,32 +127,42 @@ export function AutomationDetail({ automation, now, onChanged }: { automation: A
   const paused = automation.pause !== undefined && automation.pause !== "";
   const fromConfig = automation.source === "config";
 
-  async function act(what: string, action: () => Promise<string>) {
+  const run = useRunEffect();
+
+  function act(what: string, action: Effect.Effect<string, CallProblem>) {
     setConfirming(false);
     setOutcome({ state: "busy" });
-    try {
-      setOutcome({ state: "done", message: await action() });
-      onChanged();
-    } catch (error) {
-      setOutcome({ state: "failed", message: `Could not ${what}: ${error instanceof Error ? error.message : String(error)}` });
-    }
+    run(action.pipe(Effect.match({
+      onSuccess: (message) => {
+        setOutcome({ state: "done", message });
+        onChanged();
+      },
+      onFailure: ({ message }) => setOutcome({ state: "failed", message: `Could not ${what}: ${message}` }),
+    })));
   }
-  const toggle = () => act(paused ? "resume it" : "pause it", async () => {
-    await store.call(Method.automationSet, { automation: automation.address, paused: !paused }, z.unknown());
-    return paused ? "Resumed." : "Paused.";
-  });
-  const runNow = () => act("run it", async () => {
-    const run = await store.call(Method.automationRun, { automation: automation.address }, automationRunResultSchema);
-    return run.ended ? `Ran: ${runSummary(run, Date.now())}` : "Started a run; Runs shows how it comes out.";
-  });
-  const remove = () => act("remove it", async () => {
-    await store.call(Method.automationRemove, { automation: automation.address }, z.unknown());
+
+  const target = { automation: automation.address };
+
+  const toggle = () => act(paused ? "resume it" : "pause it", store.call(Method.automationSet, { ...target, paused: !paused }, Schema.Unknown).pipe(
+    Effect.as(paused ? "Resumed." : "Paused."),
+  ));
+
+  const runNow = () => act("run it", Effect.gen(function*() {
+    const result = yield* store.call(Method.automationRun, target, automationRunResultSchema);
+    const now = yield* Clock.currentTimeMillis;
+
+    return result.ended ? `Ran: ${runSummary(result, now)}` : "Started a run; Runs shows how it comes out.";
+  }));
+
+  const remove = () => act("remove it", store.call(Method.automationRemove, target, Schema.Unknown).pipe(Effect.map(() => {
     const current = routeOf(location.hash);
+
     if (current.view === "automations" && current.selected === automation.address) {
       close("automations");
     }
+
     return "Removed.";
-  });
+  })));
 
   return (
     <div className={styles.panel}>

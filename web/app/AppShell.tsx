@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { HelpButton, HelpDialog } from "./HelpButton.tsx";
 import { Icon } from "../components/Icon/Icon.tsx";
 import { useDaemon } from "../hooks/useDaemon.ts";
 import { anyHostAllows } from "../model/capabilities.ts";
@@ -31,9 +32,11 @@ function HostItem({ host }: { host: Host }) {
 function HostStatus({ hosts }: { hosts: readonly Host[] }) {
   const down = hosts.filter((host) => host.down).length;
   let label = `${hosts.length - down} of ${hosts.length} hosts online`;
+
   if (down === 0) {
     label = hosts.length === 1 ? (hosts[0]?.name ?? "") : `${hosts.length} hosts online`;
   }
+
   return (
     <>
       <ul className={styles.hosts} aria-label="Hosts">
@@ -55,6 +58,7 @@ function HostStatus({ hosts }: { hosts: readonly Host[] }) {
 export function AppShell({ view, inboxDetail, children }: { view: View; inboxDetail: boolean; children: ReactNode }) {
   const daemon = useDaemon();
   const summary = summarize(daemon.list, daemon.self);
+
   const visibleTabs = tabs.filter((tab) => {
     switch (tab.view) {
       case "inbox": return anyHostAllows(daemon.list, "agent_track");
@@ -62,6 +66,7 @@ export function AppShell({ view, inboxDetail, children }: { view: View; inboxDet
       default: return true;
     }
   });
+
   const nav = (
     <nav className={styles.nav} aria-label="Views">
       {visibleTabs.map((tab) => (
@@ -75,14 +80,19 @@ export function AppShell({ view, inboxDetail, children }: { view: View; inboxDet
       ))}
     </nav>
   );
+
   return (
     <div data-view={view} className={inboxDetail ? `${styles.shell} ${styles.inboxDetail}` : styles.shell}>
-      <a className={styles.skip} href="#main">Skip to main content</a>
+      <a className={styles.skip} href="#main" onClick={(event) => {
+        event.preventDefault();
+        document.getElementById("main")?.focus();
+      }}>Skip to main content</a>
       <header className={styles.header}>
         <div className={styles.top}>
           <span className={styles.word} translate="no">muxsy</span>
           <div className={styles.wideNav}>{nav}</div>
           <HostStatus hosts={summary.hosts} />
+          <HelpButton inHeader />
           <a className={styles.settings} href={href("settings")} aria-current={view === "settings" ? "page" : undefined} aria-label="Settings" title="Settings">
             <Icon name="settings" />
           </a>
@@ -98,6 +108,7 @@ export function AppShell({ view, inboxDetail, children }: { view: View; inboxDet
           : null}
         {daemon.list?.warnings.map((warning) => <p key={warning} className={styles.banner} role="status">{warning}</p>)}
       </header>
+      <HelpDialog />
       <main id="main" className={styles.main} tabIndex={-1}>{children}</main>
       <div className={styles.bottomNav}>{nav}</div>
     </div>

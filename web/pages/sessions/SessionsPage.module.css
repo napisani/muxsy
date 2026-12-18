@@ -81,7 +81,7 @@
   color: var(--color-text-muted);
 }
 
-@media (any-pointer: coarse), (max-width: 767px) {
+@media (width < 48rem) {
   .tab,
   .sort {
     min-width: var(--touch);

@@ -81,6 +81,24 @@ type PaneRestart struct {
 	Next SpawnSpec
 }
 
+// AgentEnv identifies a managed launch across sessions, windows and splits.
+const AgentEnv = "MUXSY_AGENT"
+
+// FailedPane identifies one exited launch, not just a potentially reused pane.
+type FailedPane struct {
+	Last    bool
+	Session SessionID
+	Pane    PaneID
+	Run     string
+}
+
+// PaneRecovery acts only while the dead pane still belongs to the named launch.
+type PaneRecovery interface {
+	RecoverPane(ctx context.Context, failed FailedPane, next SpawnSpec) error
+	DismissPane(ctx context.Context, failed FailedPane) error
+	Shell(ctx context.Context) (string, error)
+}
+
 // PaneRestarter is optional: only backends that can stop on a checked screen
 // and preserve the pane may replace a run in place.
 type PaneRestarter interface {

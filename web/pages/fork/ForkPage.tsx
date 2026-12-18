@@ -1,9 +1,11 @@
+import { Effect } from "effect";
 import { useState, type FormEvent } from "react";
 import { ErrorCode, Method, RpcError, WORKTREE_TIMEOUT_MS, madeSchema } from "../../api/contracts.ts";
 import { href } from "../../app/route.ts";
 import form from "../../components/Form/Form.module.css";
 import { Field } from "../../components/Form/Field.tsx";
 import { PromptInput } from "../../components/PromptInput/PromptInput.tsx";
+import { useRunEffect } from "../../hooks/effectTasks.ts";
 import { useDaemon, useDaemonStore } from "../../hooks/useDaemon.ts";
 import { useOpenWhenListed } from "../../hooks/useOpenWhenListed.ts";
 import { displayName, hostOf, place, qualified } from "../../model/present.ts";
@@ -21,40 +23,46 @@ export function ForkPage({ address }: { address?: string }) {
   const [here, setHere] = useState(false);
   const [prompt, setPrompt] = useState("");
   const [submitting, setSubmitting] = useState<Submitting>({ state: "idle" });
+  const run = useRunEffect();
   const open = useOpenWhenListed();
   const agent = list?.agents.find((candidate) => qualified(hostOf(candidate.host), candidate.id) === address);
+
   if (!list || !address) {
     return <p className={form.page} role="status">{list ? "Choose an agent to fork from its panel." : "Connecting to the daemon…"}</p>;
   }
+
   if (!agent) {
     return <p className={form.page} role="status">That agent is gone. <a href={href("inbox")}>Back to the inbox</a></p>;
   }
+
   const session = place(list.all.filter((candidate) => !candidate.hidden))(agent);
   const sessionName = session ? displayName(session.name) : agent.id;
   const host = hostOf(agent.host);
+  const dir = session?.windows.flatMap((window) => window.panes).find((pane) => pane.id === agent.pane)?.dir;
+  const branch = session?.metadata.branch;
 
-  async function submit(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault();
     setSubmitting({ state: "busy" });
-    try {
-      const params = { agent: address ?? "", name: name.trim() || undefined, here: here || undefined, prompt: prompt.trim() || undefined };
-      const made = await store.call(Method.fork, params, madeSchema, WORKTREE_TIMEOUT_MS);
-      open({ host, id: made.session });
-    } catch (error) {
-      let problem = error instanceof Error ? error.message : String(error);
-      if (error instanceof RpcError && error.code === ErrorCode.untrusted) {
-        problem += "; trust the repo first: muxsy repo trust";
-      }
-      setSubmitting({ state: "failed", problem });
-    }
+    const params = { agent: address ?? "", name: name.trim() || undefined, here: here || undefined, prompt: prompt.trim() || undefined };
+
+    run(store.call(Method.fork, params, madeSchema, WORKTREE_TIMEOUT_MS).pipe(Effect.match({
+      onSuccess: (made) => open({ host, id: made.session }),
+      onFailure: (error) => setSubmitting({
+        state: "failed",
+        problem: error instanceof RpcError && error.code === ErrorCode.untrusted
+          ? `${error.message}; trust the repo first: muxsy repo trust`
+          : error.message,
+      }),
+    })));
   }
 
   return (
     <div className={form.page}>
       <h1>Fork {agent.kind} in {sessionName}</h1>
-      <p className={form.lead}>A new {agent.kind} on a copy of its conversation; this one carries on as it is. Uncommitted changes stay behind.</p>
+      <p className={form.lead}>Copy the conversation to a new {agent.kind}. The original keeps running. {here ? "Both sessions share uncommitted changes." : "Uncommitted changes stay behind."}</p>
       <form className={form.form} onSubmit={(event) => void submit(event)}>
-        <Field label="Name" note="The new worktree's and session's; left empty, it is named after this session.">
+        <Field label="Name" note="Leave blank to use a name based on this session.">
           {({ id, describedBy }) => (
             <input id={id} aria-describedby={describedBy} value={name} autoComplete="off" spellCheck={false} placeholder={`${sessionName}-fork`} onChange={(event) => setName(event.target.value.replace(/[\t\r\n]/g, ""))} />
           )}
@@ -62,8 +70,8 @@ export function ForkPage({ address }: { address?: string }) {
         <fieldset className={form.field}>
           <legend>Where</legend>
           <div className={form.choice}>
-            <label><input type="radio" checked={!here} onChange={() => setHere(false)} /> A new worktree off its line</label>
-            <label><input type="radio" checked={here} onChange={() => setHere(true)} /> A new session in its directory</label>
+            <label><input type="radio" checked={!here} onChange={() => setHere(false)} /> New worktree from {branch || "the current branch"}</label>
+            <label><input type="radio" checked={here} onChange={() => setHere(true)} /> New session in {dir || "this directory"}</label>
           </div>
         </fieldset>
         <Field label="Prompt" note="Optional: the fork's first message. Type / for skills. Enter forks; Shift and Enter starts a new line.">

@@ -74,8 +74,7 @@ func TestWebSendsTextAndDiffAnnotationsInOneMessage(t *testing.T) {
 	if err := need.Locator(editor).ToHaveCount(0); err != nil {
 		t.Fatalf("tapping text while reading opened the annotation editor: %v", err)
 	}
-	tap(t, page.Role(playwright.AriaRoleButton, "Annotate"))
-	tap(t, removed)
+	tap(t, page.Role(playwright.AriaRoleButton, "Comment on HEAD line 2"))
 	page.ExpectIn(editor, "old behavior", "the removed line")
 	tap(t, page.Role(playwright.AriaRoleButton, "Select a line range"))
 	tap(t, patch.GetByText("keep this", playwright.LocatorGetByTextOptions{Exact: playwright.Bool(true)}))

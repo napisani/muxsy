@@ -1,9 +1,11 @@
+import { Effect } from "effect";
 import { useDeferredValue, useState } from "react";
 import type { Session } from "../../api/contracts.ts";
 import { close, href } from "../../app/route.ts";
 import { Icon } from "../../components/Icon/Icon.tsx";
 import { ListFilter } from "../../components/ListFilter/ListFilter.tsx";
 import { Split } from "../../components/Split/Split.tsx";
+import { useRunEffect } from "../../hooks/effectTasks.ts";
 import { useDaemon, useDaemonStore } from "../../hooks/useDaemon.ts";
 import { useWide } from "../../hooks/useWide.ts";
 import { displayName, sessionKey } from "../../model/present.ts";
@@ -15,12 +17,14 @@ import styles from "./SessionsPage.module.css";
 // countByTab is how many visible sessions each category tab holds.
 function countByTab(sessions: readonly Session[], tabs: readonly string[]): Map<string, number> {
   const counts = new Map<string, number>();
+
   for (const session of sessions) {
     if (!session.hidden) {
       const resolved = resolveCategory(tabs, session.category);
       counts.set(resolved, (counts.get(resolved) ?? 0) + 1);
     }
   }
+
   return counts;
 }
 
@@ -55,33 +59,41 @@ function ListBar({ count, foldable, allUnfolded, onFoldAll, sort, onSort }: {
 
 export function SessionsPage({ selected, window, checkoutNotices }: { selected?: string; window?: string; checkoutNotices?: readonly string[] }) {
   const store = useDaemonStore();
+  const run = useRunEffect();
   const { list, settings } = useDaemon();
   const wide = useWide();
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+
   if (!list) {
     return <p className={styles.empty} role="status">Connecting to the daemon…</p>;
   }
+
   const tabs = categoriesOf(list.categories);
   const tab = resolveCategory(tabs, settings[SETTING_CATEGORY]);
   const order = parseSort(settings[SETTING_SORT]);
   const rows = visibleRows(list.all, tabs, tab, deferredQuery, order);
   const counts = countByTab(list.all, tabs);
+
   const toggle = (key: string) =>
     setUnfolded((current) => {
       const next = new Set(current);
+
       if (!next.delete(key)) {
         next.add(key);
       }
+
       return next;
     });
+
   // A wide screen always shows a session: the one asked for, else the first.
   const asked = selected ? list.all.find((session) => sessionKey(session) === selected) : undefined;
   const current = asked ?? (wide && !selected ? rows[0] : undefined);
   let detail = null;
+
   if (current) {
-    detail = <SessionPanel key={`${sessionKey(current)} ${window ?? ""}`} session={current} window={asked ? window : undefined} agents={list.agents} checkoutNotices={checkoutNotices} />;
+    detail = <SessionPanel key={`${sessionKey(current)} ${window ?? ""}`} session={current} opened={Boolean(asked)} window={asked ? window : undefined} agents={list.agents} checkoutNotices={checkoutNotices} />;
   } else if (selected || wide) {
     detail = <p className={styles.empty}>{selected ? "That session is gone." : "No sessions here."}</p>;
   }
@@ -90,6 +102,7 @@ export function SessionsPage({ selected, window, checkoutNotices }: { selected?:
   // picker's every-session's-windows key unfolds them all.
   const foldable = rows.filter((session) => session.windows.length > 1).map((session) => sessionKey(session));
   const allUnfolded = foldable.length > 0 && foldable.every((key) => unfolded.has(key));
+
   const listing = (
     <>
       <h1 className="visually-hidden">Sessions</h1>
@@ -103,7 +116,7 @@ export function SessionsPage({ selected, window, checkoutNotices }: { selected?:
                 type="button"
                 className={styles.tab}
                 aria-pressed={name === tab}
-                onClick={() => void store.setSetting(SETTING_CATEGORY, name).catch(() => {})}
+                onClick={() => run(store.setSetting(SETTING_CATEGORY, name).pipe(Effect.ignore))}
               >
                 {name}
                 <span className={styles.count}>{counts.get(name) ?? 0}</span>
@@ -120,7 +133,7 @@ export function SessionsPage({ selected, window, checkoutNotices }: { selected?:
           allUnfolded={allUnfolded}
           onFoldAll={() => setUnfolded(allUnfolded ? new Set() : new Set(foldable))}
           sort={sortLabel[order]}
-          onSort={() => void store.setSetting(SETTING_SORT, nextSort(order)).catch(() => {})}
+          onSort={() => run(store.setSetting(SETTING_SORT, nextSort(order)).pipe(Effect.ignore))}
         />
       </div>
       </div>
@@ -130,6 +143,7 @@ export function SessionsPage({ selected, window, checkoutNotices }: { selected?:
           <ul className={styles.rows}>
             {rows.map((session) => {
               const key = sessionKey(session);
+
               return (
                 <SessionRow
                   key={key}
@@ -146,5 +160,6 @@ export function SessionsPage({ selected, window, checkoutNotices }: { selected?:
         )}
     </>
   );
+
   return <Split list={listing} detail={detail} label={current ? displayName(current.name) : "Session"} onClose={() => close("sessions")} />;
 }

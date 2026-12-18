@@ -5,13 +5,17 @@ import styles from "./ChangesPage.module.css";
 function fuzzy(path: string, query: string): boolean {
   let at = 0;
   const name = path.toLowerCase();
+
   for (const char of query.toLowerCase()) {
     at = name.indexOf(char, at);
+
     if (at === -1) {
       return false;
     }
+
     at++;
   }
+
   return true;
 }
 
@@ -22,8 +26,10 @@ export function FilePicker({ files, pick, close }: { files: readonly FileChange[
   useLayoutEffect(() => {
     const element = dialog.current;
     element?.showModal();
+
     return () => element?.close();
   }, []);
+
   return <dialog ref={dialog} className={styles.filePicker} aria-label="Changed file picker" onCancel={close}>
     <div className={styles.pickerHead}><label>Find changed file <input type="search" value={query} onChange={(event) => setQuery(event.target.value)}
       onKeyDown={(event) => {

@@ -275,7 +275,12 @@ func (s Spawner) Start(starts []worktrees.AgentStart, makePanes worktrees.PaneMa
 	}
 	started := make([]worktrees.Started, 0, len(launches))
 	for index, launch := range launches {
-		send, startedWarnings := s.started(launch, panes[index], starts[index])
+		start := starts[index]
+		send, startedWarnings := s.started(launch, panes[index], start)
+		s.Agents.RememberLaunch(panes[index], launch.ID, agents.LaunchPlan{
+			Dir: start.Dir, Tuning: start.Tuning, Resume: start.Resume, Fork: start.Fork,
+			Worktree: start.Worktree, FirstSend: send,
+		})
 		warnings = append(warnings, startedWarnings...)
 		started = append(started, worktrees.Started{Agent: launch.ID, Pane: panes[index], Send: send})
 	}
@@ -350,7 +355,10 @@ func (s Spawner) launch(start worktrees.AgentStart) (worktrees.Launch, []string,
 		return worktrees.Launch{}, vetoed.Warnings, &hook.VetoError{Reason: vetoed.Veto}
 	}
 	id := s.Agents.Reserve()
-	return worktrees.Launch{ID: id, Kind: kind, Command: launch, Env: map[string]string{"MUXSY_AGENT": id}, Session: session, Dir: dir}, vetoed.Warnings, nil
+	env := map[string]string{}
+	maps.Copy(env, start.Env)
+	env[mux.AgentEnv] = id
+	return worktrees.Launch{ID: id, Kind: kind, Command: launch, Env: env, Session: session, Dir: dir}, vetoed.Warnings, nil
 }
 
 func (s Spawner) canStart(prompt string) error {
@@ -467,7 +475,10 @@ func (s Spawner) session(ctx context.Context, spec mux.SessionSpec) (mux.Session
 	if err != nil {
 		return "", "", "", err
 	}
-	read, err := s.Backend.Snapshot(ctx)
+	// A confirmed launch needs its pane registered even if the caller left.
+	lookup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	read, err := s.Backend.Snapshot(lookup)
 	if err != nil {
 		return id, name, "", err
 	}

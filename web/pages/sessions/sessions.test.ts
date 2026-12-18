@@ -1,3 +1,4 @@
+import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import fixture from "../../../internal/ui/picker/core/testdata/order.json";
 import { sessionSchema } from "../../api/contracts.ts";
@@ -8,7 +9,8 @@ const pr = (number: number) => ({ pull_request: { found: true, number } });
 
 describe("sessions", () => {
   it("filters and sorts the fixture the picker's Go test does", () => {
-    const sessions = fixture.sessions.map((row) => sessionSchema.parse(row));
+    const sessions = fixture.sessions.map((row) => Schema.decodeUnknownSync(sessionSchema)(row));
+
     for (const c of fixture.cases) {
       const got = sortRows(sessions.filter((row) => matches(row, c.query)), parseSort(c.order)).map((row) => row.name);
       expect(got, `${c.order} ${c.query}`).toEqual(c.want);
@@ -54,6 +56,7 @@ describe("sessions", () => {
       "",
       "recency",
     );
+
     expect(rows.map((row) => row.name)).toEqual(["b"]);
   });
 });

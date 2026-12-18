@@ -68,7 +68,7 @@ func TestRemovalsThroughTheDaemonReportInOneBatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := core.New(core.Deps{Daemon: picked}, list, nil)
+	c := core.New(core.Deps{Daemon: &picked}, list, nil)
 	removeBeta := c.Remove(api.Session{Host: api.LocalHost, ID: "$2", Name: "beta"})
 	removeGone := c.Remove(api.Session{Host: api.LocalHost, ID: "$1", Name: "renamed"})
 	if outcome := removal(t, removeBeta()).Outcome; outcome.Pending != 1 || len(outcome.Failures) != 0 || !outcome.Refreshed {

@@ -9,16 +9,21 @@ function skillToken(text: string, caret: number | undefined) {
   if (caret === undefined) {
     return undefined;
   }
+
   const query = /(?:^|\s)\/([a-zA-Z0-9_-]{0,64})$/.exec(text.slice(0, caret))?.[1];
+
   if (query === undefined) {
     return undefined;
   }
+
   const rest = /^[a-zA-Z0-9_-]*/.exec(text.slice(caret))?.[0] ?? "";
   const end = caret + rest.length;
   const next = text[end];
+
   if (next && "/.:".includes(next)) {
     return undefined;
   }
+
   return { query, start: caret - query.length - 1, end };
 }
 
@@ -42,12 +47,15 @@ export function PromptInput({ id, describedBy, value, onChange, target, classNam
   const [selected, setSelected] = useState(0);
   const token = target && !hidden && !composing ? skillToken(value, caret) : undefined;
   const { listing, clearFailure } = useSkills(target, token !== undefined);
+
   const matches = token && listing?.state === "ready"
     ? matchingSkills(listing.skills, token.query)
     : [];
+
   const active = Math.min(selected, matches.length - 1);
   const listId = `${id}-skills`;
   let note: string | undefined;
+
   if (token && matches.length === 0) {
     if (!listing) {
       note = "Loading skills…";
@@ -60,13 +68,16 @@ export function PromptInput({ id, describedBy, value, onChange, target, classNam
 
   useLayoutEffect(() => {
     const element = box.current;
+
     if (!element) {
       return;
     }
+
     if (restoreCaret.current !== undefined) {
       element.setSelectionRange(restoreCaret.current, restoreCaret.current);
       restoreCaret.current = undefined;
     }
+
     if (rows === 1) {
       element.style.height = "auto";
       element.style.height = `${element.scrollHeight}px`;
@@ -75,6 +86,7 @@ export function PromptInput({ id, describedBy, value, onChange, target, classNam
 
   function readCaret(element: HTMLTextAreaElement) {
     const next = element.selectionStart === element.selectionEnd ? element.selectionStart : undefined;
+
     if (next !== caret) {
       setCaret(next);
       setSelected(0);
@@ -86,6 +98,7 @@ export function PromptInput({ id, describedBy, value, onChange, target, classNam
     if (!token) {
       return;
     }
+
     const tail = value.slice(token.end);
     const inserted = value.slice(0, token.start) + skill.insert;
     const separated = /^\s/.test(tail);
@@ -102,27 +115,35 @@ export function PromptInput({ id, describedBy, value, onChange, target, classNam
     if (event.nativeEvent.isComposing || composing) {
       return;
     }
+
     if (token && event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
       setHidden(true);
       clearFailure();
+
       return;
     }
+
     if (active >= 0 && event.key === "Tab" && !event.shiftKey) {
       const skill = matches[active];
+
       if (skill) {
         event.preventDefault();
         insert(skill);
+
         return;
       }
     }
+
     if (active >= 0 && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
       event.preventDefault();
       const step = event.key === "ArrowUp" ? -1 : 1;
       setSelected((active + step + matches.length) % matches.length);
+
       return;
     }
+
     submitOnEnter(event);
   }
 
@@ -157,9 +178,11 @@ export function PromptInput({ id, describedBy, value, onChange, target, classNam
           setCaret(element.selectionEnd);
           setSelected(0);
           setHidden(false);
+
           if (!skillToken(element.value, element.selectionEnd)) {
             clearFailure();
           }
+
           onChange(element.value);
         }}
         onKeyDown={keys}

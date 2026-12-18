@@ -28,13 +28,14 @@
 }
 
 .controls,
-.controls label {
+.controls > div {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
 
+.controls > div { flex-wrap: wrap; }
 .controls {
   flex-wrap: wrap;
   margin-block: 4px;

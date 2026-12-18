@@ -1,54 +1,93 @@
+import { useAtomRef } from "@effect/atom-react";
+import { Effect } from "effect";
+import { AtomRef } from "effect/reactivity";
 import { useState } from "react";
 import { ErrorCode, Method, RpcError, inputResultSchema } from "../../api/contracts.ts";
-import { useDaemonStore } from "../../hooks/useDaemon.ts";
-import { sendMessage, type Delivery } from "../../model/delivery.ts";
+import { useRunEffect } from "../../hooks/effectTasks.ts";
+import { useDaemonStore, type WebDaemon } from "../../hooks/useDaemon.ts";
 import { askingState } from "../../model/present.ts";
+import type { CallProblem } from "../../api/rpc.ts";
 
-/** Types an answer into the screen named by hash, or sends it if the agent stopped waiting. */
-export function useAnswer(address: string, hash: string | undefined) {
+type Answer = {
+  question: string;
+  text: string;
+  state: "editing" | "sending" | "failed" | "done";
+  note?: string;
+};
+
+function failure(error: CallProblem, typed: boolean): string {
+  const refused = error instanceof RpcError && (
+    error.code === ErrorCode.screenChanged || error.code === ErrorCode.notWaiting ||
+    error.code === ErrorCode.disabled || error.code === ErrorCode.forbidden || error.code === ErrorCode.invalidParams
+  );
+
+  if (typed) {
+    return `Text entered. Enter ${refused ? "refused" : "unconfirmed"}. Check the terminal before trying again.`;
+  }
+
+  return refused ? `Answer refused: ${error.message}` : "Input unconfirmed. Check the terminal before trying again.";
+}
+
+const answer = Effect.fnUntraced(function*(store: WebDaemon, address: string, hash: string, text: string) {
+  const typed = yield* store.call(Method.input, { agent: address, screen_hash: hash, text }, inputResultSchema).pipe(
+    Effect.mapError((error) => failure(error, false)),
+  );
+
+  // A menu choice can answer by itself. Never replay text if the second guard fails.
+  if (askingState(typed.state)) {
+    yield* store.call(Method.input, { agent: address, screen_hash: typed.screen_hash, keys: ["Enter"] }, inputResultSchema).pipe(
+      Effect.mapError((error) => failure(error, true)),
+    );
+  }
+});
+
+export function useAnswers() {
   const store = useDaemonStore();
-  const [delivery, setDelivery] = useState<Delivery>({ state: "idle" });
+  const run = useRunEffect();
+  const [state] = useState(() => AtomRef.make<ReadonlyMap<string, Answer>>(new Map()));
+  const drafts = useAtomRef(state);
 
-  async function answer(text: string): Promise<Delivery> {
-    if (!hash) {
-      return { state: "failed", problem: "Its screen is still loading; try again in a moment." };
-    }
-    try {
-      const typed = await store.call(Method.input, { agent: address, screen_hash: hash, text }, inputResultSchema);
-      // Typing a menu's number can answer it by itself, so Enter goes only to
-      // an agent still waiting.
-      if (askingState(typed.state)) {
-        await store.call(Method.input, { agent: address, screen_hash: typed.screen_hash, keys: ["Enter"] }, inputResultSchema);
+  function put(key: string, value?: Answer) {
+    state.update((all) => {
+      const next = new Map(all);
+
+      if (value) {
+        next.set(key, value);
+      } else {
+        next.delete(key);
       }
-      return { state: "done", note: "Answered." };
-    } catch (error) {
-      if (error instanceof RpcError && error.code === ErrorCode.screenChanged) {
-        return { state: "failed", problem: "Its screen changed before your answer went in. Read it again, then answer." };
-      }
-      if (error instanceof RpcError && error.code === ErrorCode.notWaiting) {
-        const sent = await sendMessage(store, address, text);
-        return sent.state === "pending" ? { state: "done", note: "It takes your message once it can." } : sent;
-      }
-      throw error;
+
+      return next;
+    });
+  }
+
+  function edit(key: string, question: string, text: string) {
+    if (state.value.get(key)?.state !== "sending") {
+      put(key, text ? { question, text, state: "editing" } : undefined);
     }
   }
 
-  async function submit(raw: string): Promise<boolean> {
-    // An answer is typed on one line, as the picker types a paste.
-    const text = raw.replace(/\s*\n\s*/g, " ").trim();
-    if (!text) {
-      return false;
+  function submit(key: string, address: string, question: string, hash: string) {
+    const draft = state.value.get(key);
+
+    if (!hash || draft?.state !== "editing" || draft.question !== question || !draft.text.trim()) {
+      return;
     }
-    setDelivery({ state: "sending" });
-    try {
-      const result = await answer(text);
-      setDelivery(result);
-      return result.state === "done";
-    } catch (error) {
-      setDelivery({ state: "failed", problem: error instanceof Error ? error.message : String(error) });
-      return false;
-    }
+
+    put(key, { ...draft, state: "sending", note: "Sending answer…" });
+    const receipt: Answer = { question, text: "", state: "done", note: "Answer input confirmed." };
+    run(answer(store, address, hash, draft.text.replace(/\s*\n\s*/g, " ").trim()).pipe(Effect.matchEffect({
+      onSuccess: () => Effect.gen(function*() {
+        put(key, receipt);
+        yield* Effect.sleep(8000);
+
+        if (state.value.get(key) === receipt) {
+          put(key);
+        }
+      }),
+      onFailure: (note) => Effect.sync(() => put(key, { ...draft, state: "failed", note })),
+    })));
   }
 
-  return { delivery, submit };
+  return { drafts, edit, submit };
 }

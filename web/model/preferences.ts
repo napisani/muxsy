@@ -1,22 +1,30 @@
-import { z } from "zod";
+import { Effect, Option, Schema } from "effect";
 
 export const SortOrder = { recency: "recency", branch: "branch", prNumber: "pr-number" } as const;
+
 export type SortOrder = (typeof SortOrder)[keyof typeof SortOrder];
 
-const panel = z.enum(["text", "terminal"]).optional().catch(undefined);
-export const uiConfigSchema = z.object({
-  sort: z.enum(SortOrder).optional().catch(undefined),
-  category: z.string().optional().catch(undefined),
+function preference<S extends Schema.Constraint>(schema: S) {
+  return Schema.optional(schema).pipe(Schema.catchDecoding(() => Effect.succeed(Option.some(undefined))));
+}
+
+const panel = preference(Schema.Literals(["text", "terminal"]));
+
+export const uiConfigSchema = Schema.Struct({
+  sort: preference(Schema.Literals(Object.values(SortOrder))),
+  category: preference(Schema.String),
   view: panel,
   inbox_view: panel,
 });
 
-export function configuredPreferences(remembered: Record<string, string>, config: z.output<typeof uiConfigSchema>) {
+export function configuredPreferences(remembered: Readonly<Record<string, string>>, config: typeof uiConfigSchema.Type) {
   const settings = { ...remembered };
+
   for (const [key, value] of Object.entries(config)) {
     if (value !== undefined) {
       settings[key] = value;
     }
   }
+
   return settings;
 }

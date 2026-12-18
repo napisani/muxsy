@@ -33,6 +33,8 @@ type Size struct {
 	Width, Height int
 	// Phone emulates a phone: touch, and a mobile browser's viewport.
 	Phone bool
+	// Scale is the device pixel ratio; zero is 1.
+	Scale float64
 }
 
 var (
@@ -107,9 +109,10 @@ func OpenApp(t testing.TB, s *sandbox.Sandbox, size Size, name string) *Page {
 func open(t testing.TB, size Size, link string) *Page {
 	t.Helper()
 	context, err := chromium.NewContext(playwright.BrowserNewContextOptions{
-		Viewport: &playwright.Size{Width: size.Width, Height: size.Height},
-		IsMobile: playwright.Bool(size.Phone),
-		HasTouch: playwright.Bool(size.Phone),
+		Viewport:          &playwright.Size{Width: size.Width, Height: size.Height},
+		IsMobile:          playwright.Bool(size.Phone),
+		HasTouch:          playwright.Bool(size.Phone),
+		DeviceScaleFactor: scale(size),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -329,4 +332,11 @@ func (p *Page) Eval(function string, argument any) any {
 		p.t.Fatalf("evaluate: %v", err)
 	}
 	return result
+}
+
+func scale(size Size) *float64 {
+	if size.Scale == 0 {
+		return nil
+	}
+	return &size.Scale
 }

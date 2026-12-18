@@ -39,6 +39,11 @@ stateDiagram-v2
   started it and no report has arrived).
 - **Restored.** An agent read back after a daemon restart is shown as
   restored until it reports again.
+- **Failed launch.** A managed tmux pane kept after a process failure is
+  still inspectable, but the Agent is exited, even if it never reported.
+  Recovery targets that launch only. Retry starts a different Agent and
+  never inherits the old queue. Only an explicit choice can create a new
+  send from a dropped first prompt.
 - **Pane gone.** An agent whose pane is gone is forgotten from whatever state
   it was in, and `agent.exited` is reported for it.
 - **Not settled while work remains.** An agent with an open turn or a running

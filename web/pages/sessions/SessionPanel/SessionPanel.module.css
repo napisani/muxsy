@@ -52,6 +52,27 @@
   overflow-wrap: anywhere;
 }
 
+.recovery {
+  flex: none;
+  max-height: 45%;
+  overflow: auto;
+  padding: 6px var(--gutter);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.recoverRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-block: 3px;
+}
+
+.recoverRow strong {
+  color: var(--color-danger);
+}
+
 .body {
   display: flex;
   flex: 1;

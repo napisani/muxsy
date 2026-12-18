@@ -90,6 +90,8 @@ type Launch struct {
 type AgentStart struct {
 	AgentRequest
 	Session, Dir string
+	Worktree     *agents.LaunchWorktree
+	Env          map[string]string
 	// Resume starts the agent on a conversation it had; it and Fork are not
 	// both set.
 	Resume *agents.Conversation
@@ -575,6 +577,46 @@ func (m *Manager) drop(ctx context.Context, path string) error {
 		m.deps.Changed(path, nil)
 	}
 	return err
+}
+
+// RetryEnvironment resolves trusted configuration without repeating setup or
+// opening any of the layout's other panes.
+func (m *Manager) RetryEnvironment(ctx context.Context, session mux.SessionID, kind agents.Kind, plan agents.LaunchPlan) (map[string]string, error) {
+	source := plan.Worktree
+	path := source.Path
+	if err := m.requireMutations(); err != nil {
+		return nil, err
+	}
+	entry, err := m.Find(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	if entry.Path != path || entry.State != store.Ready || !slices.Contains(entry.Sessions, session) || entry.Instance != m.deps.Backend.Instance() {
+		return nil, errors.New("the original worktree is not ready in this session")
+	}
+	if source.Profile == "" && source.Layout == nil {
+		return env(path, entry.Worktree), nil
+	}
+	repo, err := m.Repo(ctx, entry.RepoRoot)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := repo.config()
+	if err != nil {
+		return nil, err
+	}
+	profile, err := cfg.Profile(source.Profile)
+	if err != nil {
+		return nil, err
+	}
+	if source.Layout == nil {
+		return env(path, entry.Worktree, profile.Env), nil
+	}
+	paneEnv, err := m.retryPaneEnv(entry, cfg, *source.Layout, kind, plan.Dir)
+	if err != nil {
+		return nil, err
+	}
+	return env(path, entry.Worktree, profile.Env, paneEnv), nil
 }
 
 // env is what a worktree's panes and commands learn of it.

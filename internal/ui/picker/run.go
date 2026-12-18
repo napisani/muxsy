@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -57,7 +58,7 @@ func Run(options Options) error {
 		return fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	list := feed.mirror.List()
-	deps := core.Deps{Daemon: daemonAPI{client: client, caller: options.Caller}, GitHub: options.GitHub, Logger: options.Logger}
+	deps := core.Deps{Daemon: &daemonAPI{client: client, caller: options.Caller}, GitHub: options.GitHub, Logger: options.Logger}
 	if options.Hello != nil {
 		hello, err := options.Hello(ctx)
 		if err != nil {
@@ -108,130 +109,150 @@ func Run(options Options) error {
 // terminal the picker was opened over, so the daemon finds the client to move.
 type daemonAPI struct {
 	client *apiclient.Client
+	mu     sync.Mutex
 	caller api.Caller
 }
 
-func (d daemonAPI) List(ctx context.Context) (api.SessionList, error) {
+func (d *daemonAPI) terminal() api.Caller {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.caller
+}
+
+func (d *daemonAPI) List(ctx context.Context) (api.SessionList, error) {
 	return d.client.ListSessions(ctx)
 }
 
-func (d daemonAPI) SwitchTo(ctx context.Context, session api.Session, window string) error {
+func (d *daemonAPI) SwitchTo(ctx context.Context, session api.Session, window string) error {
 	return d.client.SwitchSession(ctx, api.SessionSwitchParams{
-		Session: session.ID, Host: session.Host, ShortID: session.ShortID, Name: session.Name, Window: window, Caller: d.caller,
+		Session: session.ID, Host: session.Host, ShortID: session.ShortID, Name: session.Name, Window: window, Caller: d.terminal(),
 	})
 }
 
-func (d daemonAPI) Mark(ctx context.Context, params api.MarkParams) (api.MarkResult, error) {
+func (d *daemonAPI) Mark(ctx context.Context, params api.MarkParams) (api.MarkResult, error) {
 	return d.client.Mark(ctx, params)
 }
 
-func (d daemonAPI) Send(ctx context.Context, params api.SendParams) (api.Send, error) {
+func (d *daemonAPI) Send(ctx context.Context, params api.SendParams) (api.Send, error) {
 	return d.client.Send(ctx, params)
 }
 
-func (d daemonAPI) SendStatus(ctx context.Context, send string) (api.Send, error) {
+func (d *daemonAPI) SendStatus(ctx context.Context, send string) (api.Send, error) {
 	return d.client.SendStatus(ctx, api.SendStatusParams{Send: send})
 }
 
-func (d daemonAPI) Read(ctx context.Context, params api.ReadParams) (api.ReadResult, error) {
+func (d *daemonAPI) Read(ctx context.Context, params api.ReadParams) (api.ReadResult, error) {
 	return d.client.Read(ctx, params)
 }
 
-func (d daemonAPI) Input(ctx context.Context, params api.InputParams) (api.InputResult, error) {
+func (d *daemonAPI) Input(ctx context.Context, params api.InputParams) (api.InputResult, error) {
 	return d.client.Input(ctx, params)
 }
 
-func (d daemonAPI) Preview(ctx context.Context, params api.SessionPreviewParams) (api.SessionPreview, error) {
+func (d *daemonAPI) Preview(ctx context.Context, params api.SessionPreviewParams) (api.SessionPreview, error) {
 	return d.client.PreviewSession(ctx, params)
 }
 
 // SetCategory addresses the Session by the short id its daemon minted, after
 // its host's name for another host's.
-func (d daemonAPI) SetCategory(ctx context.Context, session api.Session, category string) error {
+func (d *daemonAPI) SetCategory(ctx context.Context, session api.Session, category string) error {
 	address := present.Qualified(session.Host, session.ShortID)
 	return d.client.SetSession(ctx, api.SessionSetParams{Session: address, Setting: api.SettingCategory, Value: category})
 }
 
-func (d daemonAPI) Create(ctx context.Context, params api.SessionCreateParams) (api.Created, error) {
+func (d *daemonAPI) Create(ctx context.Context, params api.SessionCreateParams) (api.Created, error) {
 	return d.client.CreateSession(ctx, params)
 }
 
-func (d daemonAPI) OpenRepo(ctx context.Context, params api.RepoOpenParams) (api.RepoOpened, error) {
+func (d *daemonAPI) OpenRepo(ctx context.Context, params api.RepoOpenParams) (api.RepoOpened, error) {
 	return d.client.RepoOpen(ctx, params)
 }
 
-func (d daemonAPI) CreateWorktree(ctx context.Context, params api.WorktreeCreateParams) (api.WorktreeCreated, error) {
+func (d *daemonAPI) CreateWorktree(ctx context.Context, params api.WorktreeCreateParams) (api.WorktreeCreated, error) {
 	return d.client.WorktreeCreate(ctx, params)
 }
 
-func (d daemonAPI) Spawn(ctx context.Context, params api.SpawnParams) (api.Spawned, error) {
+func (d *daemonAPI) Spawn(ctx context.Context, params api.SpawnParams) (api.Spawned, error) {
 	return d.client.Spawn(ctx, params)
 }
 
-func (d daemonAPI) Fork(ctx context.Context, params api.ForkParams) (api.Spawned, error) {
+func (d *daemonAPI) Fork(ctx context.Context, params api.ForkParams) (api.Spawned, error) {
 	return d.client.Fork(ctx, params)
 }
 
-func (d daemonAPI) RestartAgent(ctx context.Context, params api.RestartParams) (api.Restarted, error) {
+func (d *daemonAPI) RecoverPane(ctx context.Context, p api.RecoverParams) (api.Recovered, error) {
+	return d.client.RecoverPane(ctx, p)
+}
+
+func (d *daemonAPI) RestartAgent(ctx context.Context, params api.RestartParams) (api.Restarted, error) {
 	return d.client.RestartAgent(ctx, params)
 }
 
-func (d daemonAPI) Agents(ctx context.Context, on string) (api.AgentKinds, error) {
+func (d *daemonAPI) Agents(ctx context.Context, on string) (api.AgentKinds, error) {
 	return d.client.AgentKinds(ctx, api.AgentKindsParams{Host: on})
 }
 
-func (d daemonAPI) Models(ctx context.Context, on, kind string) (api.AgentModels, error) {
+func (d *daemonAPI) Models(ctx context.Context, on, kind string) (api.AgentModels, error) {
 	return d.client.AgentModels(ctx, api.AgentModelsParams{Host: on, Kind: kind})
 }
 
-func (d daemonAPI) Skills(ctx context.Context, params api.AgentSkillsParams) (api.AgentSkills, error) {
+func (d *daemonAPI) Skills(ctx context.Context, params api.AgentSkillsParams) (api.AgentSkills, error) {
 	return d.client.AgentSkills(ctx, params)
 }
 
-func (d daemonAPI) Repos(ctx context.Context, on string) ([]api.Repo, error) {
+func (d *daemonAPI) Repos(ctx context.Context, on string) ([]api.Repo, error) {
 	repos, err := d.client.RepoList(ctx, api.RepoListParams{Host: on})
 	return repos.Repos, err
 }
 
-func (d daemonAPI) Remove(ctx context.Context, session api.Session) api.Removed {
-	removed, err := d.client.RemoveSession(ctx, api.SessionRemoveParams{Session: session.Ref(), Name: session.Name, Caller: d.caller})
+func (d *daemonAPI) Remove(ctx context.Context, session api.Session) api.Removed {
+	removed, err := d.client.RemoveSession(ctx, api.SessionRemoveParams{Session: session.Ref(), Name: session.Name, Caller: d.terminal()})
 	if err != nil {
 		return api.Removed{Ref: session.Ref(), Failure: err.Error()}
+	}
+	if !session.Ref().Remote() && removed.Client != "" {
+		d.mu.Lock()
+		d.caller = api.Caller{Client: removed.Client, Multiplexer: d.caller.Multiplexer}
+		d.mu.Unlock()
 	}
 	return removed
 }
 
-func (d daemonAPI) Enrich(ctx context.Context, session api.Session, force bool) (api.SessionEnrichResult, error) {
+func (d *daemonAPI) RefreshMetadata(ctx context.Context) (api.MetadataRefresh, error) {
+	return d.client.RefreshMetadata(ctx)
+}
+
+func (d *daemonAPI) Enrich(ctx context.Context, session api.Session, force bool) (api.SessionEnrichResult, error) {
 	return d.client.EnrichSession(ctx, api.SessionEnrichParams{Host: session.Host, ShortID: session.ShortID, Name: session.Name, Force: force})
 }
 
-func (d daemonAPI) Restore(ctx context.Context, host string) (api.RestoreReport, error) {
+func (d *daemonAPI) Restore(ctx context.Context, host string) (api.RestoreReport, error) {
 	return d.client.RestoreRun(ctx, api.RestoreRunParams{Host: host})
 }
 
-func (d daemonAPI) Automations(ctx context.Context) (api.AutomationList, error) {
+func (d *daemonAPI) Automations(ctx context.Context) (api.AutomationList, error) {
 	return d.client.AutomationList(ctx, api.AutomationListParams{})
 }
 
-func (d daemonAPI) PauseAutomation(ctx context.Context, address string, paused bool) error {
+func (d *daemonAPI) PauseAutomation(ctx context.Context, address string, paused bool) error {
 	_, err := d.client.AutomationSet(ctx, api.AutomationSetParams{Automation: address, Paused: paused})
 	return err
 }
 
-func (d daemonAPI) RunAutomation(ctx context.Context, address string) (api.AutomationRun, error) {
+func (d *daemonAPI) RunAutomation(ctx context.Context, address string) (api.AutomationRun, error) {
 	return d.client.AutomationRun(ctx, api.AutomationParams{Automation: address})
 }
 
-func (d daemonAPI) RemoveAutomation(ctx context.Context, address string) error {
+func (d *daemonAPI) RemoveAutomation(ctx context.Context, address string) error {
 	return d.client.AutomationRemove(ctx, api.AutomationParams{Automation: address})
 }
 
-func (d daemonAPI) AutomationRuns(ctx context.Context, address string) ([]api.AutomationRun, error) {
+func (d *daemonAPI) AutomationRuns(ctx context.Context, address string) ([]api.AutomationRun, error) {
 	runs, err := d.client.AutomationRuns(ctx, api.AutomationRunsParams{Automation: address})
 	return runs.Runs, err
 }
 
-func (d daemonAPI) Remember(ctx context.Context, key, value string) error {
+func (d *daemonAPI) Remember(ctx context.Context, key, value string) error {
 	return d.client.UISet(ctx, UI, key, value)
 }
 

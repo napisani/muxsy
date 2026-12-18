@@ -95,7 +95,8 @@ them. Adapters do nothing outside tmux or Rex, or with no daemon running. Print 
 copy matching your muxsy with `muxsy agent adapter pi|claude|codex`; dotfiles-nix
 installs all three.
 
-- **Pi:** create the extensions directory and save the adapter there:
+- **Pi:** create the extensions directory and save the self-contained
+  adapter there. Pi does not need a separate npm install:
 
   ```sh
   mkdir -p ~/.pi/agent/extensions
@@ -291,6 +292,31 @@ muxsy agent models --host supermicro pi
 
 Without `default_agent`, a host's default is the first agent installed there
 (claude, codex, pi, in that order). `--host` starts an agent on another host.
+
+### Recover a failed agent
+
+When an agent that Muxsy started in tmux exits unsuccessfully, the pane
+keeps the terminal output and exit status. A slow start is not an exit.
+A clean exit still closes the pane.
+
+In **Sessions**, select the session or window. In the picker, leave the
+filter with Escape, press `u`, choose a pane and action with the arrows,
+then press Enter. In the browser, use the controls beside the failed pane.
+
+- **Retry without sending** starts the launch again in the same pane with
+  current agent settings. It does not rerun worktree setup or the automation
+  that launched the agent. A fork forks again; a resume reopens its original
+  conversation. A fresh launch does not resume a later conversation.
+- **Retry and send unsent prompt** appears only when Muxsy can prove the
+  first prompt was dropped before typing. It queues a new send. An
+  unconfirmed delivery never qualifies, even if there is no reply.
+- **Open shell** replaces the failed process with a login shell in its
+  launch directory. **Dismiss** closes the pane. Dismissing the last pane
+  removes the session under the usual removal rules.
+
+Muxsy rebuilds worktree environment variables from trusted configuration,
+not from saved secrets. If the layout no longer identifies the agent pane,
+retry stops rather than starting it with the wrong environment.
 
 ## Automations
 
@@ -793,6 +819,7 @@ In normal mode:
   Escape cancels. Worktree is selected first. Legacy viewers open the
   worktree directly. Quitting returns to the picker without switching
   sessions or marking the agent seen.
+- `u` in Sessions to [recover a failed agent](#recover-a-failed-agent).
 - `R` to restart and resume the selected agent in its local tmux pane. The
   agent must own the pane and be idle, with a saved conversation, an empty
   composer, no dialog, and no pending delivery. Restart requires tmux's
@@ -801,7 +828,7 @@ In normal mode:
   current launch settings. If the old process has not exited in time, Muxsy
   leaves `remain-on-exit` on for the pane and does not start a replacement.
   Inspect the pane before trying again.
-- `M` to force-refresh the selected session's project and pull-request metadata
+- `M` to refresh project, branch and pull-request metadata for all listed sessions, across hosts and categories, regardless of the filter
 - `s` to cycle sorting through recency, branch, and PR number
 - `o` to open the selected session's pull request
 - `q` or `Ctrl-C` to close; `Esc` does nothing in normal mode
@@ -813,7 +840,9 @@ pull requests. Project names and complete PR records—including aggregate CI
 and review status—are kept by the session's daemon, so later picker launches,
 on any host, populate the PROJECT and PR columns immediately. A cached PR is reused for 15 minutes
 when its repository and branch still match. Changed Git identity, expired
-entries, and `M` refresh through the GitHub CLI adapter. The PROJECT column
+entries, and `M` refresh through the GitHub CLI adapter. A manual refresh
+runs one session at a time with a quarter-second pause between sessions.
+The same daemon won’t start a second pass while one is running. The PROJECT column
 assigns each project a distinct theme color. The PR column uses Nerd Font icons
 colored green for open, grey for draft, purple for merged, and red for closed
 pull requests. `C✓` / `C✗` / `C…` report passing, failing, or pending checks;
@@ -952,20 +981,33 @@ It defaults to Text and remembers its choice separately from Sessions,
 which defaults to Terminal. Text shows the selected agent's last reply, any
 waiting question in plain text, and an input at the bottom. Terminal shows
 only the pane, without the reply input. Both open at the bottom; scroll up to
-pause, or use **Jump to latest** to follow again. Marks such as seen, settle,
-snooze, and pin sit above the output.
+pause, or use **Jump to latest** to follow again. Opening an Inbox item or session, or selecting an agent, marks only the
+result you opened as seen. A split-view preview does not mark anything, and
+new replies stay unread until you open them. Settle, snooze, and pin are
+still available above the output.
 
 In Text, Enter answers what the agent asks or sends a message between turns;
 Shift and Enter adds a new line. Answers apply only to the screen you saw.
+You can check Changes or switch agents without losing an answer in this tab.
+If the question changes, review the draft before choosing **Reuse answer**.
+It never becomes a message automatically. If input is unconfirmed, check
+Terminal before trying again. **Answer in Text** switches from a read-only
+snapshot to the answer box.
+
+Outside fields and dialogs, press **?** for help. In Inbox, **Shift+N** opens
+the next waiting agent and **Shift+R** focuses the Text composer. In Changes,
+**Ctrl+P** (Mac: **⌘+P**) opens the file picker.
+
 Sessions has the picker's category tabs, filter and sort orders, kept
 under the page's own settings, and folds each session's windows open, or all
 of them at once. On a phone, open a session and tap the sliders beside
-**Changes** for **Session actions**. Switch between Text and Terminal, mark
-or fork an agent, change category, refresh the project and pull request, or
+**Changes** for **Session actions**. On larger screens, use **Session**
+beside the agent actions. Switch between Text and Terminal, mark
+or fork an agent, change category, **Refresh all session metadata**, or
 remove the session. To restore sessions after a restart, open **Settings**
-from the header. New makes a session as the picker's
-create form does, at home, in a repo or in a new worktree, with an agent when
-you give a prompt; Fork… on an open agent starts a copy of its conversation.
+from the header. New makes a session at home, in a repo or in a new worktree.
+Add a prompt to start an agent. Each host keeps its own draft until you
+leave the form. Fork… on an open agent starts a copy of its conversation.
 Both open the session they made. Automations lists every host's automations,
 with each one's definition and latest runs, and pauses, resumes, runs or
 removes them.
@@ -1010,7 +1052,10 @@ reads stay on the original revisions until you refresh or reopen.
 
 Filter the file tree by name, path glob, after-side contents, changed token, file kind, change type, Viewed status, or draft
 annotations. On phones, **Files** opens a searchable list; **Tree** groups it by
-directory. On desktop, **Find file** (Ctrl/⌘+P) jumps by path. **Find** opens
+directory. When the list and diff are side by side, drag the divider left or
+right to resize them. With the divider focused, use the arrow keys, Home or
+End. Double-click or press Enter to reset the width.
+On desktop, **Find file** (Ctrl/⌘+P) jumps by path. **Find** opens
 text search and hunk navigation. **More → High contrast** strengthens the
 line and search highlights. Use **Show earlier lines** or **Show later lines**
 inside the diff to reveal up to 50 unchanged lines at a time. Short gaps
@@ -1025,7 +1070,9 @@ room keep the tree open; on wide screens, choose split diffs, **Continuous revie
 last reply alongside one file. This view has no terminal-picker counterpart.
 
 Select text in an agent's reply and choose **Annotate**, or select a line
-number in **Changes**. On touch screens, turn on **Annotate** first. To select
+number in **Changes**. On touch screens, tap a line to reveal its comment
+button, then tap that button to write. **Annotate** still lets you choose a
+side directly by line number. To select
 a range, drag across line numbers or choose **Select a line range**. Both
 attach to the same draft for that agent. If the agent is waiting for an
 answer, choose **Answer agent** before sending your annotations. Review,

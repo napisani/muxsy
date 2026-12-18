@@ -63,6 +63,7 @@ type Snapshots interface {
 type Lifecycle interface {
 	Create(ctx context.Context, request lifecycle.CreateRequest) (lifecycle.Created, error)
 	Remove(target snapshot.Session, candidates []snapshot.Session, client mux.ClientID) lifecycle.Removed
+	DismissLast(target snapshot.Session, candidates []snapshot.Session, closePane func(context.Context) error) ([]string, error)
 	// HoldKills runs change while no removal is between its final block
 	// check and its kill.
 	HoldKills(change func() error) error
@@ -181,9 +182,10 @@ type Server struct {
 	moments moments
 	// layouts saves the host's layout; nil when Deps.Layouts is. restoring
 	// holds one restore at a time.
-	layouts     *restore.Saver
-	restoring   sync.Mutex
-	automations *automationRunner
+	layouts            *restore.Saver
+	restoring          sync.Mutex
+	refreshingMetadata sync.Mutex
+	automations        *automationRunner
 	// automationsErr is why they could not be resumed, which Serve returns.
 	automationsErr error
 	// methods is routes, for calls the daemon makes of itself.
@@ -700,6 +702,7 @@ func (s *Server) ownSessions() (api.SessionList, error) {
 	}
 	if s.deps.Agents != nil {
 		list.Agents = wireAgents(s.deps.Agents.Agents(), time.Now())
+		s.wireFailures(list.All)
 	}
 	return list, err
 }
@@ -861,7 +864,11 @@ func (s *Server) removeSession(ctx context.Context, params api.SessionRemovePara
 			failure := fmt.Sprintf("%s is now named %q; refresh first", target.Ref(), session.Name)
 			return api.Removed{Ref: wireRef(target.Ref()), Current: wireList(current), Refreshed: true, Failure: failure}, nil
 		}
-		return wireRemoved(s.deps.Lifecycle.Remove(target, current.Visible, client)), nil
+		removed := wireRemoved(s.deps.Lifecycle.Remove(target, current.Visible, client))
+		if params.Caller.Session == target.ID && client != lifecycle.NoClient {
+			removed.Client = string(client)
+		}
+		return removed, nil
 	}
 	return api.Removed{Ref: wireRef(target.Ref()), Current: wireList(current), Refreshed: true}, nil
 }

@@ -33,6 +33,7 @@ describe("stateIcon", () => {
 describe("windowName and paneProgram", () => {
   it("name a window or pane after its agent, from the fixture the Go test reads", () => {
     const agents = windows.agents.map((sample) => agent(sample.id, sample));
+
     for (const sample of windows.cases) {
       const pane = sample.window.panes[0];
       expect([sample.name, windowName(sample.host, sample.window, agents), pane ? paneProgram(sample.host, pane, agents) : undefined])

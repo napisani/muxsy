@@ -33,6 +33,47 @@ func spawnReplied(t *testing.T, s *sandbox.Sandbox) string {
 	return id
 }
 
+func TestOpeningASessionAcknowledgesOnlyItsDisplayedResult(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	first := spawnReplied(t, s)
+	second, err := s.Client().Spawn(t.Context(), api.SpawnParams{Kind: "pi", In: "agent", Prompt: "another conversation"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait := func(a, b api.AttentionStatus) {
+		t.Helper()
+		s.Eventually(15*time.Second, func() (bool, string) {
+			states := map[string]api.AttentionStatus{}
+			for _, agent := range list(t, s).Agents {
+				if agent.Attention != nil {
+					states[agent.ID] = agent.Attention.Status
+				}
+			}
+			return states[first] == a && states[second.Agent] == b, "claude: " + string(states[first]) + " pi: " + string(states[second.Agent])
+		})
+	}
+	wait(api.AttentionUnread, api.AttentionUnread)
+	page := browser.Open(t, s, browser.Desktop, "#/sessions")
+	choices := page.Role(playwright.AriaRoleGroup, "Agents here")
+	page.ExpectVisible(choices, "the preview of both agents")
+	wait(api.AttentionUnread, api.AttentionUnread)
+	if err := page.Link("agent").Click(); err != nil {
+		t.Fatal(err)
+	}
+	wait(api.AttentionIdle, api.AttentionUnread)
+	page.ExpectVisible(page.Role(playwright.AriaRoleRegion, "claude in agent's terminal"), "the same agent after marking it seen")
+	if _, err := s.Client().Send(t.Context(), api.SendParams{Agent: first, Text: "reply again"}); err != nil {
+		t.Fatal(err)
+	}
+	page.Expect("ok: reply again")
+	wait(api.AttentionUnread, api.AttentionUnread)
+	if err := choices.Locator(`button[aria-pressed="false"]`).Click(); err != nil {
+		t.Fatal(err)
+	}
+	wait(api.AttentionUnread, api.AttentionIdle)
+}
+
 // The open agent shows its live terminal, or its last reply rendered alone.
 func TestTheTerminalAndTextViewsShowTheAgent(t *testing.T) {
 	t.Parallel()
@@ -250,11 +291,13 @@ func TestTheInboxListsWhatNeedsYouAndOpensIt(t *testing.T) {
 	if err := page.Link("done").Click(); err != nil {
 		t.Fatal(err)
 	}
-	page.Click(playwright.AriaRoleButton, "Mark seen")
+	if err := expect.Locator(page.Role(playwright.AriaRoleButton, "Mark seen")).ToHaveCount(0); err != nil {
+		t.Fatal(err)
+	}
 	s.Eventually(10*time.Second, func() (bool, string) {
 		return status(t, s, "done") == api.AttentionIdle, "done is " + string(status(t, s, "done"))
 	})
-	page.Expect("Idle")
+	page.ExpectIn(sections.Nth(1), "Idle", "the result moved from Unread to Idle")
 	if err := page.Link("needs").Click(); err != nil {
 		t.Fatal(err)
 	}
@@ -380,9 +423,23 @@ func TestAPhoneOpensAnAgentFromTheInbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	page.ExpectVisible(page.Role(playwright.AriaRoleTextbox, "Answer claude"), "the answer field")
+	page.Press("Shift+r")
+	answer := page.Role(playwright.AriaRoleTextbox, "Answer claude")
+	if err := expect.Locator(answer).ToBeFocused(); err != nil {
+		t.Fatal(err)
+	}
+	if err := expect.Locator(answer).ToHaveValue(""); err != nil {
+		t.Fatal(err)
+	}
 	page.Fill("Answer claude", "1")
+	page.Click(playwright.AriaRoleLink, "Back to Inbox")
+	tap(t, page.Link("needs"))
+	if err := expect.Locator(answer).ToHaveValue("1"); err != nil {
+		t.Fatal(err)
+	}
 	tap(t, page.Role(playwright.AriaRoleButton, "Answer"))
 	lastReply(t, s, "needs", "ok: write the file")
+	page.Expect(id + ": Answer input confirmed.")
 }
 
 func TestTheAutomationsShowSourcesAndLaunchSettings(t *testing.T) {

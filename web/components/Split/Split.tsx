@@ -12,14 +12,16 @@ export function Split({ list, detail, label, onClose }: {
   onClose: () => void;
 }) {
   const wide = useWide();
+
   if (!wide) {
     return (
       <>
-        <div className={styles.narrow} inert={detail !== null}>{list}</div>
+        <div className={styles.narrow}>{list}</div>
         {detail ? <Sheet label={label} onClose={onClose}>{detail}</Sheet> : null}
       </>
     );
   }
+
   return (
     <div className={styles.split}>
       <div className={styles.list}>{list}</div>

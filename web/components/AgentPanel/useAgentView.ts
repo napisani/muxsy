@@ -1,6 +1,9 @@
+import { Effect } from "effect";
+import { useRunEffect } from "../../hooks/effectTasks.ts";
 import { useDaemon, useDaemonStore } from "../../hooks/useDaemon.ts";
 
 export type AgentViewMode = "terminal" | "text";
+
 export type AgentViewSurface = "inbox" | "sessions";
 
 export function useAgentView(surface: AgentViewSurface) {
@@ -10,5 +13,7 @@ export function useAgentView(surface: AgentViewSurface) {
   const saved = settings[key];
   const fallback = surface === "inbox" ? "text" : "terminal";
   const mode: AgentViewMode = saved === "text" || saved === "terminal" ? saved : fallback;
-  return { mode, select: (value: AgentViewMode) => void store.setSetting(key, value).catch(() => {}) };
+  const run = useRunEffect();
+
+  return { mode, select: (value: AgentViewMode) => run(store.setSetting(key, value).pipe(Effect.ignore)) };
 }

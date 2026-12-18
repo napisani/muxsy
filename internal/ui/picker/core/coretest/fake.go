@@ -66,10 +66,11 @@ type Fake struct {
 	// either with " kind: prompt" when it starts an agent.
 	Created []string
 	// Worktrees, Spawns and Forks are those calls' params, whole.
-	Worktrees []api.WorktreeCreateParams
-	Spawns    []api.SpawnParams
-	Forks     []api.ForkParams
-	Restarts  []api.RestartParams
+	Worktrees  []api.WorktreeCreateParams
+	Spawns     []api.SpawnParams
+	Forks      []api.ForkParams
+	Restarts   []api.RestartParams
+	Recoveries []api.RecoverParams
 	// Switched are the Sessions switched to, and Windows the window each
 	// switch named.
 	Switched []api.SessionRef
@@ -275,6 +276,11 @@ func (f *Fake) Spawn(_ context.Context, params api.SpawnParams) (api.Spawned, er
 	return api.Spawned{Agent: "a1", Session: "$ag", SessionName: params.Name}, f.CreateErr
 }
 
+func (f *Fake) RecoverPane(_ context.Context, p api.RecoverParams) (api.Recovered, error) {
+	f.Recoveries = append(f.Recoveries, p)
+	return api.Recovered{}, nil
+}
+
 func (f *Fake) RestartAgent(_ context.Context, params api.RestartParams) (api.Restarted, error) {
 	f.Restarts = append(f.Restarts, params)
 	return api.Restarted{Run: "a999"}, nil
@@ -331,6 +337,18 @@ func (f *Fake) Remember(_ context.Context, key, value string) error {
 
 // LookupName is the name of the one lookup a Fake runs.
 const LookupName = "fake"
+
+func (f *Fake) RefreshMetadata(ctx context.Context) (api.MetadataRefresh, error) {
+	var pass api.MetadataRefresh
+	for _, row := range f.Rows {
+		result, err := f.Enrich(ctx, row, true)
+		if err != nil {
+			return pass, err
+		}
+		pass.Sessions = append(pass.Sessions, api.RefreshedSession{Ref: row.Ref(), ShortID: row.ShortID, Result: result})
+	}
+	return pass, nil
+}
 
 // Enrich answers with LookupResult and LookupErr, the way one lookup of
 // project, branch and pull request would; what it does not find keeps the

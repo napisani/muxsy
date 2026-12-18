@@ -9,6 +9,7 @@ describe("annotatedMessage", () => {
       range: { before: "fork", after: "tip", pull: { number: 9, repository: "org/app", head_repository: "fork/app",
         base_line: "parent", head_line: "topic", base: "new-parent", head: "tip" } },
     };
+
     const message = annotatedMessage("", [{ id: 1, anchor, body: "Why?" }]);
     expect(message).toContain('"old":2 · merge base · PR #9');
     expect(message).toContain("Comparison: fork → tip · org/app#9");
@@ -19,6 +20,7 @@ describe("annotatedMessage", () => {
       kind: "diff", range: { before: "v1" }, reviewKey: "review", href: "#/changes", root: "/repo", path: "log\nnotes\r\u2028sample.txt",
       side: "after", start: 4, end: 5, excerpt: "first\r\nsecond\rthird",
     };
+
     expect(annotatedMessage("One line\nAnother line", [{ id: 1, anchor, body: "Explain this." }])).toBe(
       'One line\nAnother line\n\nAnnotations\n\n1. "log\\nnotes\\r\\u2028sample.txt":4–5 · worktree\nComparison: v1 → live worktree\n\n> first\n> second\n> third\n\nAnnotation: Explain this.',
     );

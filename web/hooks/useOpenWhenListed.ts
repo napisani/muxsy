@@ -1,30 +1,46 @@
+import { Effect } from "effect";
 import { useEffect, useState } from "react";
 import { href } from "../app/route.ts";
 import { sessionKey } from "../model/present.ts";
-import { useDaemon } from "./useDaemon.ts";
+import { mountEffect } from "./effectTasks.ts";
+import { useDaemonStore } from "./useDaemon.ts";
 
-// LISTED_WAIT_MS bounds the wait for a new session to reach the list, after
-// which the page shows every session instead.
 const LISTED_WAIT_MS = 10_000;
 
 export type Made = { host: string; id: string };
 
-// useOpenWhenListed opens a session a form made once the daemon lists it,
-// as the picker switches to it: the call answers before the list changes.
+/** Waits for the mirror because creation can answer before its event arrives. */
 export function useOpenWhenListed(): (made: Made) => void {
-  const { list } = useDaemon();
+  const { snapshotRef } = useDaemonStore();
   const [wanted, setWanted] = useState<Made>();
+
   useEffect(() => {
     if (!wanted) {
       return;
     }
-    const found = list?.all.find((session) => session.host === wanted.host && session.id === wanted.id);
-    if (found) {
-      location.replace(href("sessions", sessionKey(found)));
-      return;
-    }
-    const timer = setTimeout(() => location.replace(href("sessions")), LISTED_WAIT_MS);
-    return () => clearTimeout(timer);
-  }, [list, wanted]);
+
+    const listed = Effect.callback<string>((resume) => {
+      const check = () => {
+        const found = snapshotRef.value.list?.all.find((session) => session.host === wanted.host && session.id === wanted.id);
+
+        if (found) {
+          unsubscribe();
+          resume(Effect.succeed(href("sessions", sessionKey(found))));
+        }
+      };
+
+      const unsubscribe = snapshotRef.subscribe(check);
+
+      check();
+
+      return Effect.sync(unsubscribe);
+    });
+
+    return mountEffect(listed.pipe(
+      Effect.timeoutOrElse({ duration: LISTED_WAIT_MS, orElse: () => Effect.succeed(href("sessions")) }),
+      Effect.map((where) => location.replace(where)),
+    ));
+  }, [snapshotRef, wanted]);
+
   return setWanted;
 }

@@ -15,7 +15,9 @@
     "verbatimModuleSyntax": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "types": ["vite/client"]
+    "types": ["vite/client", "node"],
+    "plugins": [{ "name": "@effect/language-service" }],
+    "paths": { "effect": ["./node_modules/effect/dist/index.d.ts"] }
   },
-  "include": ["app", "api", "components", "hooks", "model", "pages", "preview", "styles", "main.tsx", "vite.config.ts", "vite.client.config.ts", "test-setup.ts"]
+  "include": ["app", "api", "components", "hooks", "model", "pages", "preview", "examples", "styles", "main.tsx", "vite.config.ts", "vite.client.config.ts", "vite.adapter.config.ts", "test-setup.ts"]
 }

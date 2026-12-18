@@ -52,6 +52,11 @@ func (b *Backend) run(ctx context.Context, args ...string) ([]byte, error) {
 	return b.runner.Run(ctx, "tmux", append([]string{utf8Flag}, args...)...)
 }
 
+func (b *Backend) source(ctx context.Context, script string) ([]byte, error) {
+	// argv goes into command logs and errors. The script can contain credentials.
+	return command.RunInput(ctx, b.runner, []byte(script+"\n"), "tmux", utf8Flag, "source-file", "-")
+}
+
 // literal keeps a free-text argument whole: tmux ends a command at an
 // argument that ends in ";", unless the semicolon is escaped.
 func literal(arg string) string {
@@ -228,27 +233,18 @@ func attachedAt(seconds string) time.Time {
 }
 
 func (b *Backend) Spawn(ctx context.Context, spec mux.SpawnSpec) (mux.PaneID, error) {
-	args := []string{"new-window", "-d", "-P", "-F", "#{pane_id}", "-t", string(spec.Session) + ":"}
+	args := []string{"new-window", "-d", "-P", "-F", paneFormat(spec.Env), "-t", string(spec.Session) + ":"}
 	if spec.Name != "" {
 		args = append(args, "-n", literal(spec.Name))
 	}
 	if spec.Dir != "" {
 		args = append(args, "-c", literal(spec.Dir))
 	}
-	args = append(append(args, environment(spec.Env)...), literals(spec.Command)...)
-	output, err := b.run(ctx, args...)
-	if err != nil {
-		return "", err
-	}
-	id := strings.TrimSpace(string(output))
-	if id == "" {
-		return "", fmt.Errorf("tmux returned an empty pane ID")
-	}
-	return mux.PaneID(id), nil
+	return b.newPane(ctx, args, spec.Env, spec.Command)
 }
 
 func (b *Backend) SplitPane(ctx context.Context, target mux.PaneID, spec mux.SplitSpec) (mux.PaneID, error) {
-	args := []string{"split-window", "-d", "-P", "-F", "#{pane_id}", "-t", string(target), "-v"}
+	args := []string{"split-window", "-d", "-P", "-F", paneFormat(spec.Env), "-t", string(target), "-v"}
 	if spec.Horizontal {
 		args[len(args)-1] = "-h"
 	}
@@ -258,14 +254,25 @@ func (b *Backend) SplitPane(ctx context.Context, target mux.PaneID, spec mux.Spl
 	if spec.Dir != "" {
 		args = append(args, "-c", literal(spec.Dir))
 	}
-	args = append(append(args, environment(spec.Env)...), literals(spec.Command)...)
+	return b.newPane(ctx, args, spec.Env, spec.Command)
+}
+
+func (b *Backend) newPane(ctx context.Context, args []string, env map[string]string, argv []string) (mux.PaneID, error) {
+	if env[mux.AgentEnv] != "" {
+		args = append(args, "cat")
+	} else {
+		args = append(append(args, environment(env)...), literals(argv)...)
+	}
 	output, err := b.run(ctx, args...)
 	if err != nil {
 		return "", err
 	}
 	id := strings.TrimSpace(string(output))
 	if id == "" {
-		return "", fmt.Errorf("tmux returned an empty pane ID")
+		return "", errors.New("tmux returned an empty pane ID")
+	}
+	if env[mux.AgentEnv] != "" {
+		return b.replacePlaceholder(ctx, id, env, argv)
 	}
 	return mux.PaneID(id), nil
 }
@@ -374,7 +381,7 @@ func (b *Backend) WriteIfShown(ctx context.Context, pane mux.PaneID, seen mux.Vi
 	// tmux limits the size of a command sent as argv. Stream the quoted
 	// screen check separately from the paste so both can exceed that limit.
 	script := command.Line("if-shell", "-F", "-t", string(pane), shownFormat(seen), strings.Join(writes, " ; "), "display-message -p "+guardHeld)
-	output, err := command.RunInput(ctx, b.runner, []byte(script+"\n"), "tmux", utf8Flag, "source-file", "-")
+	output, err := b.source(ctx, script)
 	result := strings.TrimSpace(string(output))
 	if err == nil && result == guardWrote {
 		return true, nil
@@ -394,6 +401,7 @@ func shownFormat(seen mux.View) string {
 	// select-pane -d silently discards writes without moving the cursor.
 	checks := []string{
 		"#{==:#{pane_input_off},0}",
+		"#{==:#{pane_dead},0}",
 		fmt.Sprintf("#{==:#{cursor_x},%d}", seen.X),
 		fmt.Sprintf("#{==:#{cursor_y},%d}", seen.Y),
 	}
@@ -484,7 +492,8 @@ func (b *Backend) Preview(ctx context.Context, session mux.SessionID, window mux
 	if window != "" {
 		target = string(window)
 	}
-	output, err := b.run(ctx, "capture-pane", "-p", "-e", "-t", target, ";", "display-message", "-p", "-t", target, "#{pane_id}")
+	// tmux scrolls the first diagnostic off the screen to show its exit banner.
+	output, err := b.run(ctx, "capture-pane", "-p", "-e", "-S", "#{?pane_dead,-100,0}", "-t", target, ";", "display-message", "-p", "-t", target, "#{pane_id}")
 	if err != nil {
 		return "", "", err
 	}
@@ -540,7 +549,12 @@ func (b *Backend) HostWindowDestination(ctx context.Context, id mux.SessionID) (
 // then a placeholder holds the pane until options are set by ID, because a
 // command sequence cannot target the session it just created by name.
 func (b *Backend) createSession(ctx context.Context, spec mux.SessionSpec, options map[string]string) (mux.SessionID, string, error) {
-	args := []string{"new-session", "-d", "-P", "-F", "#{session_id}\t#{session_name}"}
+	format := "#{session_id}\t#{session_name}"
+	managed := len(spec.Command) > 0 && spec.Env[mux.AgentEnv] != ""
+	if managed {
+		format = placeholderFormat + "\t" + format
+	}
+	args := []string{"new-session", "-d", "-P", "-F", format}
 	if spec.Name != "" {
 		args = append(args, "-s", literal(spec.Name))
 	}
@@ -560,14 +574,23 @@ func (b *Backend) createSession(ctx context.Context, spec mux.SessionSpec, optio
 	if err != nil {
 		return "", "", err
 	}
-	rawID, name, _ := strings.Cut(strings.TrimSuffix(string(output), "\n"), "\t")
+	created := strings.TrimSuffix(string(output), "\n")
+	if managed {
+		identity, session, _ := strings.Cut(created, "\t")
+		if _, err := b.replacePlaceholder(ctx, identity, spec.Env, spec.Command); err != nil {
+			return "", "", err
+		}
+		created = session
+	}
+	rawID, name, _ := strings.Cut(created, "\t")
 	if rawID == "" {
 		return "", "", fmt.Errorf("tmux returned an empty created session ID")
 	}
 	id := mux.SessionID(rawID)
 	setup := sessionSetup(id, spec, options)
-	if len(spec.Command) > 0 {
-		setup = append(append(append(setup, "respawn-pane", "-k", "-t", rawID), environment(spec.Env)...), literals(spec.Command)...)
+	if len(spec.Command) > 0 && !managed {
+		setup = append(setup, "respawn-pane", "-k", "-t", rawID)
+		setup = append(append(setup, environment(spec.Env)...), literals(spec.Command)...)
 	}
 	if len(setup) == 0 {
 		return id, name, nil

@@ -15,8 +15,10 @@ export type Summary = {
 // hosts' links are down.
 export function summarize(list: SessionList | undefined, self: string | undefined): Summary {
   const counts = { needsYou: 0, working: 0, unread: 0 };
+
   for (const agent of list?.agents ?? []) {
     const section = sectionOf(agent);
+
     if (section === Attention.needsYou) {
       counts.needsYou++;
     } else if (section === Attention.working) {
@@ -25,6 +27,7 @@ export function summarize(list: SessionList | undefined, self: string | undefine
       counts.unread++;
     }
   }
+
   const hosts = [
     ...(self ? [{ name: self, down: false }] : []),
     ...(list?.host_states ?? []).map((state) => ({
@@ -33,5 +36,6 @@ export function summarize(list: SessionList | undefined, self: string | undefine
       problem: state.error,
     })),
   ];
+
   return { agents: list?.agents.length ?? 0, ...counts, hosts };
 }

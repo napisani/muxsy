@@ -181,6 +181,10 @@ func (f *fakeLifecycle) Create(_ context.Context, request lifecycle.CreateReques
 	return lifecycle.Created{ID: "$7", Name: request.Name}, nil
 }
 
+func (f *fakeLifecycle) DismissLast(_ snapshot.Session, _ []snapshot.Session, closePane func(context.Context) error) ([]string, error) {
+	return nil, closePane(context.Background())
+}
+
 func (f *fakeLifecycle) Remove(target snapshot.Session, _ []snapshot.Session, client mux.ClientID) lifecycle.Removed {
 	f.clients = append(f.clients, client)
 	return lifecycle.Removed{Ref: target.Ref()}
@@ -227,6 +231,7 @@ func TestEveryRoutedCallIsRefusedByAPeerTooOldForIt(t *testing.T) {
 	here, _, made, sent := linked(api.Protocol{Major: 3, Minor: 0})
 	for method, params := range map[string]any{
 		api.MethodSessionCreate:  api.SessionCreateParams{Host: "supermicro", Name: "app", Dir: "~/code/app"},
+		api.MethodSessionRecover: api.RecoverParams{Host: "supermicro", Session: "s1", Pane: "%1", Run: "a1", Action: "retry"},
 		api.MethodSpawn:          api.SpawnParams{Host: "supermicro", Kind: "claude"},
 		api.MethodMark:           api.MarkParams{Agent: "supermicro/a1", Action: api.MarkPin},
 		api.MethodRepoList:       api.RepoListParams{Host: "supermicro"},

@@ -156,14 +156,18 @@ func (s *Server) wakeDeliveries() {
 // read, its processes and its screens.
 func (s *Server) agentChecks(list api.SessionList, read time.Time) agents.Checks {
 	panes := make(map[mux.PaneID]bool)
+	dead := make(map[mux.PaneID]bool)
 	for _, session := range list.All {
 		for _, window := range session.Windows {
 			for _, pane := range window.Panes {
 				panes[mux.PaneID(pane.ID)] = true
+				if pane.Dead {
+					dead[mux.PaneID(pane.ID)] = true
+				}
 			}
 		}
 	}
-	return agents.Checks{Panes: panes, Read: read, Alive: alive, Screen: s.screen, View: s.view}
+	return agents.Checks{Panes: panes, Dead: dead, Read: read, Alive: alive, Screen: s.screen, View: s.view}
 }
 
 // view reads a pane for blocked detection, logging when its reads start and

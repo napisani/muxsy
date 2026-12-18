@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { expect, it } from "vitest";
 import { describeFile } from "./changeModel.ts";
 import { highlightPatch } from "./diffSyntax.ts";
@@ -6,11 +7,14 @@ it("colors unchanged context using each side's own syntax without changing the s
   const file = describeFile({ path: "src/source.ts", status: "modified", patch: [
     "@@ -1,3 +1,3 @@", "-/*", "+const before = true;", " const value = '<tag>';", "-*/", "+const after = true;",
   ].join("\n") });
+
   const context = file.hunks[0]?.lines.find((line) => line.kind === "same");
+
   if (!context) {
     throw new Error("Expected one context line");
   }
-  const syntax = await highlightPatch(file.path, file.hunks);
+
+  const syntax = await Effect.runPromise(highlightPatch(file.path, file.hunks));
   const before = syntax?.before.get(context);
   const after = syntax?.after.get(context);
   expect(before?.map((token) => token.content).join("")).toBe(context.text);
@@ -21,6 +25,6 @@ it("colors unchanged context using each side's own syntax without changing the s
 
 it("leaves unsupported and oversized diffs as plain text", async () => {
   const line = { kind: "added", after: 1, text: "const number = 42;" } as const;
-  expect(await highlightPatch("example.txt", [{ lines: [line] }])).toBeUndefined();
-  expect(await highlightPatch("example.ts", [{ lines: [{ ...line, text: "x".repeat(200_001) }] }])).toBeUndefined();
+  expect(await Effect.runPromise(highlightPatch("example.txt", [{ lines: [line] }]))).toBeUndefined();
+  expect(await Effect.runPromise(highlightPatch("example.ts", [{ lines: [{ ...line, text: "x".repeat(200_001) }] }]))).toBeUndefined();
 });

@@ -16,6 +16,7 @@ function FileRow({ file, active, viewed, notes, onPick, flat }: { flat?: boolean
   const counts = file.deferred ? "" : `, ${file.adds} added, ${file.deletes} removed`;
   const noteLabel = `${notes} draft annotation${notes === 1 ? "" : "s"}`;
   const label = `${file.path}, ${status}, ${file.kind}${viewed ? ", Viewed" : ""}${counts}${notes ? `, ${noteLabel}` : ""}`;
+
   return <button type="button" className={styles.file} title={file.path} aria-label={label}
     aria-current={active ? "true" : undefined} onClick={() => onPick(file.path)}>
     <span className={styles.fileMark} data-status={file.status} title={status} aria-hidden="true">{file.previous_path ? "→" : changeMarks[file.status]}</span>
@@ -36,10 +37,13 @@ function Tree({ folder, closed, onToggle, onPick, active, viewed, notes, flat }:
   return <ul className={styles.tree}>
     {folder.folders.map((entry) => {
       let child = entry;
+
       while (!child.files.length && child.folders.length === 1 && child.folders[0]) {
         child = child.folders[0];
       }
+
       const open = !closed.has(child.path);
+
       return <li key={child.path}>
         <button type="button" className={styles.directory} title={child.path} aria-expanded={open} onClick={() => onToggle(child.path)}><span aria-hidden="true">{open ? "▾" : "▸"}</span> {child.path.slice(folder.path ? folder.path.length + 1 : 0)}</button>
         {open ? <Tree folder={child} closed={closed} onToggle={onToggle} onPick={onPick} active={active} viewed={viewed} notes={notes} /> : null}
@@ -66,6 +70,7 @@ function FilterGroup<T extends string>({ title, options, selected, count, onChan
 }) {
   return <fieldset><legend>{title}</legend>{options.map((item) => {
     const included = selected.includes(item);
+
     return <button type="button" key={item} className={styles.filterOption} aria-pressed={included}
       onClick={() => onChange(filterValues(selected, item))} onDoubleClick={() => onChange([item])}>
       <span className={styles.filterMark} aria-hidden="true">{included ? "✓" : ""}</span>
@@ -89,11 +94,14 @@ export function FileSelector({ compact, files, total, active, filters, viewed, n
   function fileKeys(event: KeyboardEvent<HTMLDivElement>) {
     const down = event.key === "ArrowDown" || event.key === "j";
     const up = event.key === "ArrowUp" || event.key === "k";
+
     if (!down && !up) {
       return;
     }
+
     const rows = [...event.currentTarget.querySelectorAll("button")];
     const next = rows[rows.findIndex((row) => row === document.activeElement) + (down ? 1 : -1)];
+
     if (next) {
       event.preventDefault();
       next.focus();

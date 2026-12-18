@@ -4,6 +4,7 @@
 # AREA e2e    PACKAGE    GO-TEST-REGEX (run with --e2e; PACKAGE in ../e2e)
 # The muxsy-verify skill names what each area covers.
 
+send-delivery guards ./internal/agents/delivery ^TestRecoveryRequiresADroppedFirstSendOfThisLaunch$
 send-delivery guards ./internal/daemon ^TestAnInterruptedAutomationNeverRetypesOrConfirmsItsUncertainSend$
 send-delivery model send/SendDelivery Recovery pass
 send-delivery model send/SendDelivery RetryOnCrash NoDuplicatePaste
@@ -32,6 +33,7 @@ worktrees model worktree-removal/WorktreeRemoval SessionDuringRemoval NoDeleteUn
 worktrees model worktree-removal/WorktreeRemoval EditBeforeMove NoLostEdits
 worktrees guards ./internal/worktrees ^TestARemovalResumedAtStartKeepsACheckoutASessionUses$
 worktrees guards ./internal/vcs/git ^(TestRemoveChecksTheMovedCheckoutAndPutsItBackOnARefusal|TestRemoveRefusesChangesUnlessForcedAndFreesThePathAtOnce)$
+worktrees e2e ./worktrees ^TestRetryWorktreeAgentDoesNotRepeatSetup$
 worktrees e2e ./worktrees ^(TestASessionOpenedDuringTeardownKeepsTheWorktree|TestAnInterruptedRemovalPreservesTheLineAndAnyLiveWorktree|TestAWorktreeWithChangesOrAFailingTeardownIsKept|TestRemovingTheLastSessionReleasesTheWorktree)$
 
 automations guards ./internal/automations ^TestDailySkipsAMissingClockAndRunsOnceAtARepeatedClock$
@@ -43,8 +45,12 @@ automations model automation-cause/AutomationCause PersonsTurn NoMissedTrigger
 automations guards ./internal/automations ^(TestAnOccurrenceCannotActOnAnOutdatedSendCheck|TestAnOccurrenceWhileThePreviousPromptWaitsIsSkipped|TestARunStillRunningHoldsBackTheNext|TestAWaitingPromptOutlastsManySkipsAndARestart|TestAnEventItsOwnPromptCausedDoesNotTriggerTheAutomation|TestARunTheDaemonStoppedDuringIsInterrupted|TestReenablingSkipsMissedSchedulesWithoutDroppingHistory|TestReenablingHonorsAMissedOccurrenceFromBeforeSuspension)$
 automations guards ./internal/store/sqlite ^TestAutomationSuspensionKeepsItsFirstTimestampUntilCleared$
 automations guards ./internal/agents/delivery ^TestTheCauseOfATurnIsTheLastSendTypedBeforeItsRest$
+automations e2e ./automations ^TestRecoveringAnAutomationLaunchDoesNotRepeatTheRun$
 automations e2e ./automations ^(TestAnEventTriggerFollowsATurnButNotTheTurnItStarted|TestATurnTypedByHandAfterTheAutomationsTurnTriggersIt)$
 
+agents guards ./internal/agents ^TestDeadPaneBeforeFirstReportExitsOnlyItsLaunch$
+agents guards ./internal/mux/tmux ^(TestFailedAgentSurvivesInEveryPaneShape|TestOnlyFailedManagedPanesStayOpen|TestManagedRestartKeepsTheFailedReplacement)$
+agents e2e ./orchestrate ^(TestRecoverFailedLaunch|TestRecoveryRefusesAPromptThatReachedTheAgent)$
 agents guards ./internal/daemon ^TestARetiredRunsReportCannotEndItsReplacementsTurn$
 agents model agent-observation/AgentObservation Observe pass
 agents model agent-observation/AgentObservation StaleFinding NewReportStands
@@ -72,6 +78,12 @@ layouts model layout-pin/LayoutPin LateCapture PinBelongsToPreviousBoot
 layouts guards ./internal/restore ^(TestALateCaptureCannotReplaceThePinFromThePreviousBoot|TestARestartedServerPinsTheLastLayoutAndCannotOverwriteIt|TestALayoutSeenOnAnotherBootStartsItsWaitAgain|TestAnEmptyServerOrNoServerSavesNothing|TestAChangeThatDoesNotStandStillIsNotSaved)$
 layouts e2e ./restore .
 
+clients guards ./internal/daemon ^TestMetadataRefreshPacesLookupsAndRejectsAnotherPass$
+clients guards ./internal/ui/picker ^TestMRefreshesEverySessionOnceWhileFiltered$
+clients e2e ./picker ^TestSwitchAfterRemovingASession$
+clients e2e ./web ^Test(OpeningASessionAcknowledgesOnlyItsDisplayedResult|TheInboxListsWhatNeedsYouAndOpensIt|WebSendsTextAndDiffAnnotationsInOneMessage|WebChangesReviewThePanesWorktree)$
+clients e2e ./picker ^TestCreateRecoversAnUnsentPrompt$
+clients e2e ./web ^TestWebRecoversAnUnsentPrompt$
 clients guards ./internal/relay ^TestAReconnectingPeerCannotReplaceItsNeighborsRows$
 clients e2e ./web ^TestWebSendsOnlyTheSelectedAgentsAnnotatedDraft$
 clients e2e ./hosts ^TestAnotherHostsReposAndWorktreesAreItsDaemons$

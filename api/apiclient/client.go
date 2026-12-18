@@ -351,6 +351,18 @@ func (c *Client) EnrichSession(ctx context.Context, params api.SessionEnrichPara
 	return result, err
 }
 
+func (c *Client) RefreshMetadata(ctx context.Context) (api.MetadataRefresh, error) {
+	var result api.MetadataRefresh
+	err := c.Call(ctx, api.MethodRefreshMetadata, struct{}{}, &result)
+	return result, err
+}
+
+func (c *Client) RecoverPane(ctx context.Context, params api.RecoverParams) (api.Recovered, error) {
+	var result api.Recovered
+	err := c.Call(ctx, api.MethodSessionRecover, params, &result)
+	return result, err
+}
+
 // PreviewSession is session.preview.
 func (c *Client) PreviewSession(ctx context.Context, params api.SessionPreviewParams) (api.SessionPreview, error) {
 	var result api.SessionPreview

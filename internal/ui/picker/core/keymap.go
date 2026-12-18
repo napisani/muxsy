@@ -19,6 +19,7 @@ const (
 	ModeInboxFilter     Mode = "inbox-filter"
 	ModeCategoryChooser Mode = "category-chooser"
 	ModeComparison      Mode = "comparison"
+	ModeRecovery        Mode = "recovery"
 	ModeCreateForm      Mode = "create-form"
 	ModeForkForm        Mode = "fork-form"
 	ModeReply           Mode = "reply"
@@ -61,7 +62,7 @@ func DefaultKeymap() Keymap {
 			{"enter", SessionSwitch},
 			{"c", SessionCreate}, {"C", SessionChanges},
 			{"r", AgentReply},
-			{"F", AgentFork}, {"R", AgentRestart},
+			{"F", AgentFork}, {"R", AgentRestart}, {"u", SessionRecover},
 			{"x", SessionRemove},
 			{"m", SessionReassignCategory}, {"U", SessionRestore},
 			{"tab", WindowsToggle}, {"w", WindowsToggleAll},
@@ -128,6 +129,9 @@ func DefaultKeymap() Keymap {
 		ModeAnswer: {
 			{"ctrl+]", AnswerLeave},
 			{"ctrl+u", PreviewScrollUp}, {"ctrl+d", PreviewScrollDown},
+		},
+		ModeRecovery: {
+			{"esc", ChooserCancel}, {"ctrl+c", ChooserCancel}, {"k", ChooserPrev}, {"up", ChooserPrev}, {"j", ChooserNext}, {"down", ChooserNext}, {"enter", SessionRecover},
 		},
 		ModeComparison: {
 			{"esc", ChooserCancel}, {"ctrl+c", ChooserCancel},
@@ -252,6 +256,7 @@ var hintLayouts = map[Mode][]hintEntry{
 		{label: "every session's windows", group: GroupMove, actions: []Action{WindowsToggleAll}},
 		{label: "move to a category", group: GroupSession, actions: []Action{SessionReassignCategory}},
 		{label: "restore sessions after a restart", group: GroupSession, actions: []Action{SessionRestore}},
+		{label: "recover", group: GroupAgent, actions: []Action{SessionRecover}, footer: true},
 		{label: "restart and resume agent", group: GroupAgent, actions: []Action{AgentRestart}},
 		{label: "refresh project and PR", group: GroupSession, actions: []Action{MetadataRefresh}},
 		{label: "sort", group: GroupPicker, actions: []Action{SortCycle}},
@@ -316,6 +321,11 @@ var hintLayouts = map[Mode][]hintEntry{
 	ModeConfirm: {
 		{label: "remove", actions: []Action{ConfirmRemove}, footer: true},
 		{label: "keep", actions: []Action{ConfirmKeep}, primary: true, footer: true},
+	},
+	ModeRecovery: {
+		{label: "choose", actions: []Action{ChooserPrev, ChooserNext}, footer: true},
+		{label: "apply", actions: []Action{SessionRecover}, footer: true},
+		{label: "cancel", actions: []Action{ChooserCancel}, primary: true, footer: true},
 	},
 	ModeComparison: {
 		{label: "choose", actions: []Action{ChooserPrev, ChooserNext}, footer: true},

@@ -49,11 +49,12 @@ export function AgentPanel({ agent, address, name, surface, next, details, actio
   const policy = hostCapabilities(list, host);
   // Only this host's panes stream; another host's screen is polled.
   const live = terminals === true && host === LOCAL_HOST;
-  const screen = useAgentScreen(address, mode === "terminal" ? !live : waiting);
+  const screen = useAgentScreen(address, mode === "terminal" ? !live : waiting, agent.since);
   const age = ago(agent.attention?.returned_at ?? agent.since, now);
   const label = `${agent.kind} in ${name}`;
   const forkLink = policy?.agent_launch === false ? undefined : fork;
   const marks = <Marks agent={agent} address={address} inbox={surface === "inbox"} fork={forkLink ? <a className={styles.fork} href={forkLink}>Fork…</a> : null} />;
+
   return (
     <div className={surface === "inbox" ? `${styles.panel} ${styles.inbox}` : styles.panel}>
       <header className={sessionMenu ? styles.compactHead : styles.head}>
@@ -67,7 +68,6 @@ export function AgentPanel({ agent, address, name, surface, next, details, actio
           <>
             {surface === "sessions" ? <AgentViewSwitch {...view} className={styles.modes} /> : null}
             <div className={styles.actions}>
-              {actions}
               <div className={styles.marks}>
                 {changes ? <a className={styles.fork} href={changes}>Changes</a> : null}
                 {next ? (
@@ -76,6 +76,7 @@ export function AgentPanel({ agent, address, name, surface, next, details, actio
                   </a>
                 ) : null}
                 {marks}
+                {actions}
               </div>
             </div>
           </>
@@ -95,41 +96,47 @@ export function AgentPanel({ agent, address, name, surface, next, details, actio
         : null}
       <div className={styles.body}>
         {mode === "terminal"
-          ? <TerminalView live={live} pane={agent.pane} screen={screen} label={label} />
-          : <TextView agent={agent} address={address} waiting={waiting} screen={screen} policy={policy} />}
+          ? <TerminalView live={live} pane={agent.pane} screen={screen} label={label} waiting={waiting} policy={policy} view={view} />
+          : <TextView terminal={() => view.select("terminal")} agent={agent} address={address} waiting={waiting} screen={screen} policy={policy} />}
       </div>
     </div>
   );
 }
 
-function TextView({ agent, address, waiting, screen, policy }: {
+function TextView({ agent, address, waiting, screen, policy, terminal }: {
+  terminal: () => void;
   agent: Agent;
   address: string;
   waiting: boolean;
   screen: ReturnType<typeof useAgentScreen>;
   policy: ReturnType<typeof hostCapabilities>;
 }) {
-  const reply = useLastReply(address, true);
+  const { reply, retry } = useLastReply(address, true);
   const exited = agent.state === AgentState.exited;
   const canAnnotate = !exited && policy?.agent_send !== false;
   const canReply = waiting ? policy?.agent_answer !== false : canAnnotate;
   const hash = screen.state === "ready" ? screen.data.hash : undefined;
+
   const waitingPane = waiting && screen.state === "ready"
     ? screen.data.lines.map((line) => line.map((segment) => segment.text).join("")).join("\n")
     : undefined;
+
   let unavailable = waiting ? "Answering is disabled on this host." : "Messaging is disabled on this host.";
+
   if (exited) {
     unavailable = "This agent exited and cannot receive new messages.";
   }
+
   const composer = canReply
-    ? <Reply key={String(waiting)} address={address} kind={agent.kind} waiting={waiting} hash={hash} />
+    ? <Reply address={address} agent={agent} waiting={waiting} hash={hash} />
     : <p className={styles.note}>{unavailable}</p>;
+
   return (
     <AnnotationWorkspace address={address} composer={composer}>
       <LastReply
         address={canAnnotate ? address : undefined}
         text={reply.state === "ready" ? reply.data : ""}
-        empty={<ReplyNote state={reply.state} agent={agent} />}
+        empty={<ReplyNote state={reply.state} agent={agent} retry={retry} terminal={terminal} />}
         waitingPane={waitingPane}
       />
     </AnnotationWorkspace>
@@ -138,13 +145,19 @@ function TextView({ agent, address, waiting, screen, policy }: {
 
 // ReplyNote stands in for a reply there is none of yet, with what the agent is
 // doing meanwhile: thinking, idle, or asking.
-function ReplyNote({ state, agent }: { state: string; agent: Agent }) {
+function ReplyNote({ state, agent, retry, terminal }: { state: string; agent: Agent; retry: () => void; terminal: () => void }) {
   if (state === "loading") {
     return <p className={styles.note}>Reading its last reply…</p>;
   }
+
   if (state === "error") {
-    return <p className={styles.note}>Could not read its last reply.</p>;
+    return <div className={styles.review}>
+      <span role="status">Could not read its last reply.</span>
+      <button type="button" onClick={retry}>Retry</button>
+      <button type="button" onClick={terminal}>Terminal</button>
+    </div>;
   }
+
   return (
     <p className={styles.waitingNote}>
       <StateIcon agent={agent} />
@@ -157,7 +170,10 @@ function ReplyNote({ state, agent }: { state: string; agent: Agent }) {
 }
 
 // TerminalView is the pane live where it streams, else its polled screen.
-function TerminalView({ live, pane, screen, label }: {
+function TerminalView({ live, pane, screen, label, waiting, policy, view }: {
+  waiting: boolean;
+  policy: ReturnType<typeof hostCapabilities>;
+  view: ReturnType<typeof useAgentView>;
   live: boolean;
   pane: string;
   screen: ReturnType<typeof useAgentScreen>;
@@ -166,9 +182,16 @@ function TerminalView({ live, pane, screen, label }: {
   if (live) {
     return <LiveTerminal pane={pane} label={`${label}'s terminal`} />;
   }
+
   if (screen.state === "ready") {
-    return <Screen lines={screen.data.lines} label={`${label}'s screen`} />;
+    return <>
+      <Screen lines={screen.data.lines} label={`${label}'s screen`} />
+      {waiting && policy?.agent_answer !== false
+        ? <button className={styles.answerLink} type="button" onClick={() => view.select("text")}>Answer in Text</button>
+        : null}
+    </>;
   }
+
   return (
     <p className={styles.note} role="status">
       {screen.state === "error" ? `Could not read its screen: ${screen.problem}` : "Reading its screen…"}

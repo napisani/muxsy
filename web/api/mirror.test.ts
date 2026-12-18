@@ -1,3 +1,4 @@
+import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import fixture from "../../api/apiclient/testdata/mirror.json";
 import { agent, list, session } from "../model/fixtures.ts";
@@ -6,10 +7,12 @@ import { Mirror } from "./mirror.ts";
 
 describe("Mirror", () => {
   it("folds the fixture's events as apiclient.Mirror does", () => {
-    const mirror = new Mirror(sessionListSchema.parse(fixture.list), fixture.seq);
+    const mirror = new Mirror(Schema.decodeUnknownSync(sessionListSchema)(fixture.list), fixture.seq);
+
     for (const event of fixture.events) {
-      mirror.apply(eventSchema.parse(event));
+      mirror.apply(Schema.decodeUnknownSync(eventSchema)(event));
     }
+
     const folded = mirror.list;
     expect({
       rows: folded.all.map((row) => `${row.host}/${row.short_id}:${row.name}:${row.category ?? ""}:${row.freshness}`),

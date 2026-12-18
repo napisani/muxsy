@@ -1,3 +1,4 @@
+import { Deferred, Effect, Fiber, Schema, type StandardSchema } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { list, session } from "../model/fixtures.ts";
 import { BrowserClient } from "./browserClient.ts";
@@ -62,9 +63,10 @@ beforeEach(() => {
   localStorage.setItem("muxsy.pairing", JSON.stringify({ id: "p1", token: "secret" }));
   vi.stubGlobal("WebSocket", FakeSocket);
   vi.stubGlobal("fetch", (path: string) => {
-    if (path === "/v1/ticket") {
+    if (new URL(path, location.href).pathname === "/v1/ticket") {
       return ticketStatus === 200 ? json({ ticket: "t" }) : Promise.resolve(new Response("denied", { status: ticketStatus }));
     }
+
     return json({ protocol: { major: 3, minor: 15 }, host: "mbp", version });
   });
   FakeSocket.answer = (socket, call) => {
@@ -73,6 +75,7 @@ beforeEach(() => {
       ["ui.get", { sort: "branch" }],
       ["ui.config", uiConfig],
     ]);
+
     queueMicrotask(() => socket.reply(call.id, results.get(call.method) ?? null));
   };
 });
@@ -87,8 +90,8 @@ async function live(store: DaemonStore) {
 }
 
 it("delivers out-of-order config replies to the client that requested each one", async () => {
-  const socket = new RpcSocket("ticket");
-  try {
+  await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const socket = yield* RpcSocket.open("ticket");
     FakeSocket.answer = (wire) => {
       if (wire.sent.length === 2) {
         for (const pending of [...wire.sent].reverse()) {
@@ -96,14 +99,93 @@ it("delivers out-of-order config replies to the client that requested each one",
         }
       }
     };
-    const answers = await Promise.all([socket.uiConfig("board"), socket.uiConfig("picker")]);
+
+    const answers = yield* Effect.forEach(["board", "picker"], (ui) => socket.callEffect("ui.config", { ui }, Schema.JsonObject), { concurrency: 2 });
     expect(answers).toEqual([{ title: "board" }, { title: "picker" }]);
-  } finally {
-    socket.close();
-  }
+  })));
+});
+
+it("accepts a consumer's Standard Schema decoder on both Promise RPC entry points", async () => {
+  const standard: StandardSchema.StandardSchemaV1<unknown, string> = {
+    "~standard": {
+      version: 1,
+      vendor: "fixture",
+      validate(input) {
+        return this.vendor === "fixture" && Schema.is(Schema.String)(input)
+          ? { value: input.toUpperCase() }
+          : { issues: [{ message: "expected text" }] };
+      },
+    },
+  };
+
+  const answer = FakeSocket.answer;
+  const update = vi.fn();
+
+  const client = new BrowserClient({
+    storageKey: "muxsy.pairing", update,
+    prepare: async ({ rpc }) => { expect(await rpc.call("fixture.valid", {}, standard)).toBe("TITLE"); },
+  });
+
+  FakeSocket.answer = (socket, call) => {
+    if (call.method.startsWith("fixture.")) {
+      socket.reply(call.id, call.method === "fixture.valid" ? "title" : 17);
+    } else {
+      answer(socket, call);
+    }
+  };
+
+  client.start();
+  await vi.waitFor(() => expect(update).toHaveBeenCalledWith(expect.objectContaining({ kind: "connected" })));
+  await expect(client.call("fixture.valid", {}, standard)).resolves.toBe("TITLE");
+  await expect(client.call("fixture.invalid", {}, standard)).rejects.toMatchObject({ message: expect.stringContaining("shape this page does not read") });
+  await Effect.runPromise(client.dispose());
+});
+
+it("allows an interrupted caller to leave without closing or replaying the socket", async () => {
+  await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const rpc = yield* RpcSocket.open("ticket");
+    const sent = yield* Deferred.make<number>();
+
+    FakeSocket.answer = (wire, call) => {
+      if (call.method === "old") {
+        Deferred.doneUnsafe(sent, Effect.succeed(call.id));
+      } else {
+        wire.reply(call.id, "fresh");
+      }
+    };
+
+    const old = yield* rpc.callEffect("old", {}, Schema.String, 50).pipe(Effect.forkChild);
+    const id = yield* Deferred.await(sent);
+
+    yield* Fiber.interrupt(old);
+    const wire = FakeSocket.all[0];
+
+    wire?.reply(id, "stale");
+    expect(yield* rpc.callEffect("new", {}, Schema.String)).toBe("fresh");
+    expect(wire?.sent.map(({ method }) => method)).toEqual(["old", "new"]);
+    expect(wire?.readyState).toBe(FakeSocket.OPEN);
+  })));
+  expect(FakeSocket.all[0]?.readyState).toBe(3);
 });
 
 describe("DaemonStore", () => {
+  it("applies a notification delivered in the same batch as the subscription reply", async () => {
+    const store = new DaemonStore();
+    const answer = FakeSocket.answer;
+
+    FakeSocket.answer = (socket, call) => {
+      if (call.method === "events.subscribe") {
+        socket.reply(call.id, { seq: 4, generation: "g1", list: list({ all: [session("web")] }) });
+        socket.notify({ seq: 5, type: "session.added", session: session("in-batch") });
+      } else {
+        answer(socket, call);
+      }
+    };
+
+    store.start();
+    await vi.waitFor(() => expect(store.snapshot().list?.all.map((row) => row.name)).toEqual(["web", "in-batch"]));
+    await Effect.runPromise(store.dispose());
+  });
   it("connects with its pairing, subscribes, and folds the daemon's events in", async () => {
     const store = new DaemonStore();
     store.start();
@@ -112,7 +194,7 @@ describe("DaemonStore", () => {
     expect(store.snapshot().settings).toEqual({ sort: "branch" });
     expect(FakeSocket.all[0]?.url).toContain(`protocol=${PROTOCOL}`);
     FakeSocket.all[0]?.notify({ seq: 5, type: "session.added", session: session("api") });
-    expect(store.snapshot().list?.all.map((row) => row.name)).toEqual(["web", "api"]);
+    await vi.waitFor(() => expect(store.snapshot().list?.all.map((row) => row.name)).toEqual(["web", "api"]));
     store.stop();
   });
 
@@ -132,6 +214,7 @@ describe("DaemonStore", () => {
         answer(socket, call);
       }
     };
+
     FakeSocket.all[0]?.close();
     await vi.waitFor(() => expect(store.snapshot().connection.state).toBe("offline"));
     await vi.advanceTimersByTimeAsync(1000);
@@ -148,9 +231,11 @@ describe("DaemonStore", () => {
     store.start();
     await live(store);
     const [socket] = FakeSocket.all;
+
     if (!socket) {
       throw new Error("expected a live socket");
     }
+
     socket.notify({ seq: 5, type: "session.added", session: session("before-drop") });
     const beforeProbe = socket.sent.length;
     await vi.advanceTimersByTimeAsync(30_000);
@@ -162,6 +247,7 @@ describe("DaemonStore", () => {
         answer(connection, call);
       }
     };
+
     const close = vi.spyOn(socket, "close").mockImplementation(() => {});
 
     await vi.advanceTimersByTimeAsync(35_000);
@@ -228,10 +314,10 @@ describe("DaemonStore", () => {
     const socket = FakeSocket.all[0];
     const held: Call[] = [];
     FakeSocket.answer = (_socket, call) => held.push(call);
-    const first = store.setSetting("sort", "a");
+    const first = Effect.runPromise(store.setSetting("sort", "a"));
     await vi.waitFor(() => expect(held).toHaveLength(1));
     // b and c arrive while a is still being written: b is never sent.
-    const later = [store.setSetting("sort", "b"), store.setSetting("sort", "c")];
+    const later = ["b", "c"].map((value) => Effect.runPromise(store.setSetting("sort", value)));
     socket?.reply(held[0]?.id ?? 0, null);
     await vi.waitFor(() => expect(held).toHaveLength(2));
     socket?.reply(held[1]?.id ?? 0, null);
@@ -239,6 +325,29 @@ describe("DaemonStore", () => {
     expect(held.map((call) => call.params.value)).toEqual(["a", "c"]);
     expect(store.snapshot().settings.sort).toBe("c");
     store.stop();
+  });
+
+  it("persists the queued preference even after the view stops waiting", async () => {
+    const store = new DaemonStore();
+
+    store.start();
+    await live(store);
+    const socket = FakeSocket.all[0];
+    const held: Call[] = [];
+
+    FakeSocket.answer = (_socket, call) => held.push(call);
+    const first = Effect.runPromise(store.setSetting("sort", "a"));
+
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    const view = Effect.runFork(store.setSetting("sort", "b"));
+
+    expect(store.snapshot().settings.sort).toBe("b");
+    await Effect.runPromise(Fiber.interrupt(view));
+    socket?.reply(held[0]?.id ?? 0, null);
+    await first;
+    await vi.waitFor(() => expect(held.map(({ params }) => params.value)).toEqual(["a", "b"]));
+    socket?.reply(held[1]?.id ?? 0, null);
+    await Effect.runPromise(store.dispose());
   });
 
   it("doesn't open a socket or retry when stopped while its ticket is in flight", async () => {
@@ -255,6 +364,28 @@ describe("DaemonStore", () => {
     expect(fetch).toHaveBeenCalledOnce();
     expect(FakeSocket.all).toHaveLength(0);
     expect(localStorage.getItem("muxsy.pairing")).not.toBeNull();
+  });
+
+  it("aborts the body as well as the request when a ticket exchange times out", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let aborted = false;
+
+    vi.stubGlobal("fetch", (_path: URL, init: RequestInit) => Promise.resolve(new Response(new ReadableStream({
+      start(body) {
+        init.signal?.addEventListener("abort", () => {
+          aborted = true;
+          body.error(new Error("aborted"));
+        }, { once: true });
+      },
+    }))));
+    const store = new DaemonStore();
+
+    store.start();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(aborted).toBe(true);
+    expect(store.snapshot().connection).toEqual({ state: "offline", problem: "/v1/ticket got no answer in time" });
+    expect(FakeSocket.all).toHaveLength(0);
+    await Effect.runPromise(store.dispose());
   });
 
   it("gives up on a connection the network drops without saying so, and tries again", async () => {
@@ -294,8 +425,10 @@ describe("BrowserClient pairing", () => {
     const newer = Promise.withResolvers<Response>();
     const exchange = vi.fn().mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
     const daemonFetch = globalThis.fetch;
+
     const fetchCalls = vi.fn((path: string, init: RequestInit) =>
-      path === "/v1/pair" ? exchange(init) : daemonFetch(path, init));
+      new URL(path, location.href).pathname === "/v1/pair" ? exchange(init) : daemonFetch(path, init));
+
     vi.stubGlobal("fetch", fetchCalls);
     const client = new BrowserClient({ storageKey: "muxsy.pairing", update: vi.fn() });
 
@@ -307,7 +440,7 @@ describe("BrowserClient pairing", () => {
     await first;
 
     expect(localStorage.getItem("muxsy.pairing")).toBe(JSON.stringify({ id: "newer", token: "newer-token" }));
-    const tickets = fetchCalls.mock.calls.filter(([path]) => path === "/v1/ticket");
+    const tickets = fetchCalls.mock.calls.filter(([path]) => new URL(path, location.href).pathname === "/v1/ticket");
     expect(tickets).toHaveLength(1);
     expect(new Headers(tickets[0]?.[1].headers).get("Authorization")).toBe("Bearer newer-token");
     client.stop();

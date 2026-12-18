@@ -52,7 +52,9 @@ The code is the source of truth, and the docs describe it as built:
   agent's name: it asks the interface, or an optional interface such as
   `agents.Approver`, and a program that differs gets a method in its
   package. A new agent needs both packages; a test fails until it has the
-  second.
+  second. For Pi adapter changes, follow `web/AGENTS.md` for Effect and
+  rebuild the embedded extension with `npm run build:adapter` in `web/`.
+  Commit the generated extension with its source; Go-only builds embed it.
 - Only `internal/command` imports `os/exec` in muxsy's own non-test code,
   and only `internal/vcs/git` runs git (`internal/vcs/git/boundary_test.go`);
   everything else asks the `vcs.VCS` interface in Repo, Worktree and Line

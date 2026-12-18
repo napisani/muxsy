@@ -239,6 +239,11 @@ A coding agent (Pi, Claude Code or Codex) running in a Pane, known from the
 reports of its adapter, with an id such as `a3`. A Pane has at most one: the
 outermost agent process in it.
 
+**Failed Launch**:
+A managed agent process that exited unsuccessfully and left its Pane for
+inspection. Recovery replaces or dismisses that process, not a failed turn
+of a running Agent.
+
 **Attention**:
 What an Agent needs from a person: a status (needs you, unread, working, idle,
 snoozed or settled), why, and the Marks set on it. Derived by the daemon from

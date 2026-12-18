@@ -1,3 +1,5 @@
+import { Clock, Effect } from "effect";
+import { HttpProblem } from "./pairing.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TerminalStream, type TerminalState } from "./terminal.ts";
 
@@ -10,10 +12,13 @@ describe("TerminalStream", () => {
     vi.useFakeTimers();
     const asked: number[] = [];
     const states: TerminalState[] = [];
-    const stream = new TerminalStream("%1", () => {
-      asked.push(Date.now());
-      return Promise.reject(new Error("could not reach the daemon"));
-    }, { onSize: () => {}, onData: () => {}, onState: (state) => states.push(state) });
+
+    const stream = new TerminalStream("%1", () => Effect.gen(function*() {
+      asked.push(yield* Clock.currentTimeMillis);
+
+      return yield* new HttpProblem({ message: "could not reach the daemon" });
+    }), { onSize: () => {}, onData: () => {}, onState: (state) => states.push(state) });
+
     await vi.runAllTimersAsync();
     const waits = asked.slice(1).map((at, index) => at - (asked[index] ?? 0));
     expect(waits).toEqual([1000, 2000, 5000, 10_000, 10_000]);

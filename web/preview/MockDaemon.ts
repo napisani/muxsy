@@ -1,7 +1,9 @@
-import { z } from "zod";
-import { ErrorCode, Method, RpcError, type Agent } from "../api/contracts.ts";
+import { Clock, Effect, Schema } from "effect";
+import { AtomRef } from "effect/reactivity";
+import { HttpProblem } from "../api/pairing.ts";
+import { ErrorCode, Method, RpcError, comparisonSchema, type Agent, type SessionList } from "../api/contracts.ts";
 import type { DaemonSnapshot } from "../api/daemonStore.ts";
-import type { JsonValue } from "../api/rpc.ts";
+import { ConnectionProblem, MalformedReply, type CallProblem, type JsonValue } from "../api/rpc.ts";
 import type { WebDaemon } from "../hooks/useDaemon.ts";
 import { Attention } from "../model/lamp.ts";
 import { AgentState, asking, qualified } from "../model/present.ts";
@@ -9,30 +11,36 @@ import { previewAutomations } from "./automations.ts";
 import { previewChanges } from "./changes.ts";
 import { longReply, previewList, previewScreen } from "./data.ts";
 
-function markedStatus(agent: Agent, marks: NonNullable<Agent["attention"]>) {
-  if (marks.snoozed_until && Date.parse(marks.snoozed_until) > Date.now()) {
+function markedStatus(agent: Agent, marks: NonNullable<Agent["attention"]>, now: number) {
+  if (marks.snoozed_until && Date.parse(marks.snoozed_until) > now) {
     return Attention.snoozed;
   }
+
   if (asking(agent)) {
     return Attention.needsYou;
   }
+
   if (marks.returned_at <= (marks.settled_at ?? "")) {
     return Attention.settled;
   }
+
   if (agent.state === AgentState.working) {
     return Attention.working;
   }
+
   if (marks.returned_at > (marks.seen_at ?? "")) {
     return marks.reason === "failed" ? Attention.needsYou : Attention.unread;
   }
+
   return Attention.idle;
 }
 
-const addressParams = z.object({ agent: z.string() });
-const automationParams = z.object({ automation: z.string() });
-const agentKind = z.enum(["claude", "codex", "pi"]);
-const skillTarget = z.union([addressParams, z.object({ kind: agentKind })]);
+const addressParams = Schema.Struct({ agent: Schema.String });
+const automationParams = Schema.Struct({ automation: Schema.String });
+const agentKind = Schema.Literals(["claude", "codex", "pi"]);
+const skillTarget = Schema.Union([addressParams, Schema.Struct({ kind: agentKind })]);
 const skillPrefixes = { claude: "/", codex: "$", pi: "/skill:" };
+
 const previewSkills = [
   { name: "code-simplification", description: "Simplify code without changing behavior" },
   { name: "diagnosing-bugs", description: "Reproduce a bug and test the fix" },
@@ -40,136 +48,159 @@ const previewSkills = [
   { name: "review", description: "Review the proposed changes" },
   { name: "review-tests", description: "Look for gaps in test coverage" },
 ];
-const textParams = addressParams.extend({ text: z.string() });
-const answerParams = textParams.extend({ screen_hash: z.string() });
-const markParams = addressParams.extend({
-  action: z.enum(["seen", "settle", "unsettle", "snooze", "unsnooze", "pin", "unpin"]),
-  through: z.string().optional(),
-  until: z.string().optional(),
+
+const textParams = Schema.Struct({ ...addressParams.fields, text: Schema.String });
+const answerParams = Schema.Struct({ ...textParams.fields, screen_hash: Schema.String });
+
+const markParams = Schema.Struct({
+  ...addressParams.fields,
+  action: Schema.Literals(["seen", "settle", "unsettle", "snooze", "unsnooze", "pin", "unpin"]),
+  through: Schema.optional(Schema.String),
+  until: Schema.optional(Schema.String),
+});
+
+const changeParams = Schema.Struct({
+  comparison: Schema.optional(comparisonSchema), handle: Schema.optional(comparisonSchema), session: Schema.String,
+  contains: Schema.optional(Schema.String), path: Schema.optional(Schema.String), full_context: Schema.optional(Schema.Boolean),
 });
 
 export class MockDaemon implements WebDaemon {
-  #state = { connection: { state: "live" }, list: previewList(), settings: {}, self: "Mock preview", automations: 0 } satisfies DaemonSnapshot;
-  #listeners = new Set<() => void>();
-  #automations = previewAutomations();
+  #state: AtomRef.AtomRef<DaemonSnapshot & { list: SessionList }>;
+  #automations;
   #replies = new Map([["checkout", longReply], ["search", "The search layout is ready for review."], ["studio/docs", "I updated the onboarding guide and verified the links."]]);
+  readonly snapshotRef: AtomRef.ReadonlyRef<DaemonSnapshot>;
 
-  snapshot = (): DaemonSnapshot => this.#state;
-
-  subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
-  };
-
-  async setSetting(key: string, value: string): Promise<void> {
-    this.#state = { ...this.#state, settings: { ...this.#state.settings, [key]: value } };
-    this.#notify();
+  constructor(now: number) {
+    this.#state = AtomRef.make<DaemonSnapshot & { list: SessionList }>({ connection: { state: "live" }, list: previewList(now), settings: {}, self: "Mock preview", automations: 0 });
+    this.#automations = previewAutomations(now);
+    this.snapshotRef = this.#state;
   }
 
-  async pairWith(): Promise<never> {
-    throw new Error("The mock preview does not pair with a daemon.");
+  setSetting(key: string, value: string) {
+    return Effect.sync(() => { this.#state.update((state) => ({ ...state, settings: { ...state.settings, [key]: value } })); });
   }
 
-  async ticket(): Promise<never> {
-    throw new Error("The mock preview shows terminal snapshots only.");
+  pairWith() {
+    return Effect.sync(() => { this.#state.update((state) => ({ ...state, connection: { state: "unpaired", problem: "The mock preview does not pair with a daemon." } })); });
   }
 
-  async call<T extends z.ZodType>(method: string, params: JsonValue, schema: T): Promise<z.output<T>> {
-    return schema.parse(this.#result(method, params));
+  ticket() {
+    return Effect.fail(new HttpProblem({ message: "The mock preview shows terminal snapshots only." }));
   }
 
-  #notify(): void {
-    for (const listener of this.#listeners) {
-      listener();
-    }
+  call<T>(method: string, params: JsonValue, schema: Schema.ConstraintDecoder<T>): Effect.Effect<T, CallProblem> {
+    return this.#result(method, params).pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(schema)),
+      Effect.catchTag("SchemaError", () => Effect.fail(new MalformedReply({ message: `${method}: invalid preview data` }))),
+    );
   }
 
-  #agent(address: string): Agent {
-    const agent = this.#state.list.agents.find((entry) => qualified(entry.host, entry.id) === address);
-    if (!agent) {
-      throw new Error(`No preview agent named ${address}.`);
-    }
-    return agent;
+  #agent(address: string) {
+    const agent = this.#state.value.list.agents.find((entry) => qualified(entry.host, entry.id) === address);
+
+    return agent ? Effect.succeed(agent) : Effect.fail(new ConnectionProblem({ message: `No preview agent named ${address}.` }));
   }
 
   #updateAgent(old: Agent, updated: Agent): void {
-    const list = this.#state.list;
-    this.#state = { ...this.#state, list: { ...list, agents: list.agents.map((entry) => entry === old ? updated : entry) } };
-    this.#notify();
+    this.#state.update((state) => ({ ...state, list: { ...state.list, agents: state.list.agents.map((entry) => entry === old ? updated : entry) } }));
   }
 
-  #result(method: string, params: JsonValue) {
+  #result = Effect.fnUntraced(function*(this: MockDaemon, method: string, params: JsonValue) {
     switch (method) {
       case Method.read: {
-        const { agent } = addressParams.parse(params);
-        const { state, since } = this.#agent(agent);
+        const { agent } = yield* Schema.decodeUnknownEffect(addressParams)(params);
+        const { state, since } = yield* this.#agent(agent);
+
         return { agent, reply: this.#replies.get(agent), screen: previewScreen(state), screen_hash: since };
       }
+
       case Method.send: {
-        const { agent, text } = textParams.parse(params);
-        this.#receive(agent, text);
+        const { agent, text } = yield* Schema.decodeUnknownEffect(textParams)(params);
+        yield* this.#receive(agent, text);
+
         return { id: "mock-message", agent, state: "submitted" };
       }
+
       case Method.input: {
-        const { agent, text, screen_hash } = answerParams.parse(params);
-        const current = this.#agent(agent);
+        const { agent, text, screen_hash } = yield* Schema.decodeUnknownEffect(answerParams)(params);
+        const current = yield* this.#agent(agent);
+
         if (!asking(current)) {
-          throw new RpcError(ErrorCode.notWaiting, "The preview agent is not waiting.");
+          return yield* new RpcError({ code: ErrorCode.notWaiting, message: "The preview agent is not waiting." });
         }
+
         if (screen_hash !== current.since) {
-          throw new RpcError(ErrorCode.screenChanged, "The preview question changed.");
+          return yield* new RpcError({ code: ErrorCode.screenChanged, message: "The preview question changed." });
         }
-        const updated = this.#receive(agent, text);
+
+        const updated = yield* this.#receive(agent, text);
+
         return { agent, state: updated.state, screen: previewScreen(updated.state), screen_hash: updated.since, changed: true };
       }
+
       case Method.mark:
-        return { agent: this.#mark(markParams.parse(params)) };
+        return { agent: yield* this.#mark(yield* Schema.decodeUnknownEffect(markParams)(params)) };
+      case Method.refreshMetadata:
+        return { failed: 0, already_running: false };
       case Method.preview:
         return { pane: "%shell", screen: "\x1b[36m$ tail -f server.log\x1b[0m\ninfo  Server listening on port 3000\ninfo  GET /health 200 4ms" };
       case Method.restore:
-        throw new RpcError(ErrorCode.noSnapshot, "No saved layout in the mock preview.");
+        return yield* new RpcError({ code: ErrorCode.noSnapshot, message: "No saved layout in the mock preview." });
       case Method.changes: {
-        const input = z.object({ comparison: z.string().optional(), handle: z.string().optional(), session: z.string(), contains: z.string().optional(), path: z.string().optional(), full_context: z.boolean().optional() }).parse(params);
-        return previewChanges(input);
+        const { contains, ...input } = yield* Schema.decodeUnknownEffect(changeParams)(params);
+
+        const pattern = contains ? yield* Effect.try({
+          try: () => new RegExp(contains, /[A-Z]/.test(contains) ? "" : "i"),
+          catch: () => new RpcError({ code: ErrorCode.invalidParams, message: "Invalid search expression." }),
+        }) : undefined;
+
+        return previewChanges(input, pattern);
       }
+
       case Method.repos:
         return { repos: [{ name: "storefront", root: "/demo/storefront", default_line: "main" }] };
       case Method.kinds:
-        return { default: "claude", installed: agentKind.options };
+        return { default: "claude", installed: agentKind.literals };
       case Method.models:
         return { models: [] };
       case Method.skills: {
-        const target = skillTarget.parse(params);
-        const kind = "agent" in target ? agentKind.parse(this.#agent(target.agent).kind) : target.kind;
+        const target = yield* Schema.decodeUnknownEffect(skillTarget)(params);
+        const kind = "agent" in target ? yield* Schema.decodeUnknownEffect(agentKind)((yield* this.#agent(target.agent)).kind) : target.kind;
         const prefix = skillPrefixes[kind];
+
         return {
           skills: previewSkills.map((skill) => ({ ...skill, insert: prefix + skill.name })),
-          listed_at: new Date().toISOString(),
+          listed_at: new Date(yield* Clock.currentTimeMillis).toISOString(),
         };
       }
+
       case Method.automations:
         return {
           automations: this.#automations.map(({ runs, ...automation }) => ({ ...automation, last_run: runs.at(-1) })),
           warnings: [],
         };
       case Method.automationRuns: {
-        const { automation } = automationParams.parse(params);
+        const { automation } = yield* Schema.decodeUnknownEffect(automationParams)(params);
         const entry = this.#automations.find((candidate) => candidate.address === automation);
+
         if (!entry) {
-          throw new Error(`No preview automation named ${automation}.`);
+          return yield* new ConnectionProblem({ message: `No preview automation named ${automation}.` });
         }
+
         return { runs: entry.runs };
       }
-      default:
-        throw new Error(`${method} is not simulated in the mock preview.`);
-    }
-  }
 
-  #receive(address: string, text: string): Agent {
-    const agent = this.#agent(address);
-    const now = new Date().toISOString();
+      default:
+        return yield* new ConnectionProblem({ message: `${method} is not simulated in the mock preview.` });
+    }
+  });
+
+  #receive = Effect.fnUntraced(function*(this: MockDaemon, address: string, text: string) {
+    const agent = yield* this.#agent(address);
+    const now = new Date(yield* Clock.currentTimeMillis).toISOString();
     const quoted = text.split("\n").map((line) => `    ${line}`).join("\n");
     this.#replies.set(address, `**Mock reply**\n\nReceived:\n\n${quoted}`);
+
     const updated = {
       ...agent,
       state: AgentState.settled,
@@ -177,23 +208,30 @@ export class MockDaemon implements WebDaemon {
       since: now,
       attention: { status: Attention.unread, returned_at: now, pinned: agent.attention?.pinned },
     };
-    this.#updateAgent(agent, updated);
-    return updated;
-  }
 
-  #mark({ agent: address, action, through, until }: z.output<typeof markParams>): Agent {
-    const agent = this.#agent(address);
+    this.#updateAgent(agent, updated);
+
+    return updated;
+  });
+
+  #mark = Effect.fnUntraced(function*(this: MockDaemon, { agent: address, action, through, until }: typeof markParams.Type) {
+    const agent = yield* this.#agent(address);
+    const now = yield* Clock.currentTimeMillis;
+
     if (!agent.attention) {
-      throw new Error("This preview agent has no Inbox marks.");
+      return yield* new ConnectionProblem({ message: "This preview agent has no Inbox marks." });
     }
+
     const attention = { ...agent.attention };
+
     switch (action) {
       case "seen": attention.seen_at = through; break;
       case "settle":
         if (through && through !== attention.returned_at) {
-          throw new Error("The agent changed since it was shown.");
+          return yield* new ConnectionProblem({ message: "The agent changed since it was shown." });
         }
-        attention.settled_at = new Date().toISOString();
+
+        attention.settled_at = new Date(now).toISOString();
         attention.seen_at = attention.settled_at;
         break;
       case "unsettle": delete attention.settled_at; break;
@@ -202,9 +240,11 @@ export class MockDaemon implements WebDaemon {
       case "pin": attention.pinned = true; break;
       case "unpin": attention.pinned = false; break;
     }
-    attention.status = markedStatus(agent, attention);
+
+    attention.status = markedStatus(agent, attention, now);
     const updated = { ...agent, attention };
     this.#updateAgent(agent, updated);
+
     return updated;
-  }
+  });
 }

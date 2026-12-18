@@ -56,8 +56,10 @@ mouse, and keyboard support are independent of layout width.
   show the selected agent's last reply; keep questions and the answer
   workflow available for waiting agents.
 - **The row opens the detail.** One tap opens the agent directly and hides
-  the list on compact screens. Put the marks above the output. Keep the
-  controls visually compact while retaining 44px touch targets.
+  the list on compact screens. Put the marks above the output. Below
+  48rem keep 44px targets. At tablet and desktop widths use 28px actions,
+  32px fields, 39px list rows and 26px file rows. Pointer type determines
+  touch interactions, not the density of the layout.
 - **Output takes the available space.** In Text, put the input and compact
   Send or Answer button side by side in a bottom row outside the output
   scroller. In Terminal, show the terminal without the text or composer.

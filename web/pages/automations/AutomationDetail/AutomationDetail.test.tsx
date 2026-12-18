@@ -1,22 +1,28 @@
+import { Deferred, Effect, Schema } from "effect";
+import { AtomRef } from "effect/reactivity";
+import { MalformedReply } from "../../../api/rpc.ts";
 import { act, fireEvent, render } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { Method, type Automation } from "../../../api/contracts.ts";
-import { DaemonStore } from "../../../api/daemonStore.ts";
+import { DaemonStore, type DaemonSnapshot } from "../../../api/daemonStore.ts";
 import { href } from "../../../app/route.ts";
-import { DaemonContext } from "../../../hooks/useDaemon.ts";
+import { DaemonContext, type WebDaemon } from "../../../hooks/useDaemon.ts";
 import { AutomationDetail } from "./AutomationDetail.tsx";
 
 it("shows the missing target and recovery beside Run now, then clears them on success", () => {
   const store = new DaemonStore();
   const run = { id: "r1", trigger: "manual", started: "2026-12-01T12:00:00Z", ended: "2026-12-01T12:01:00Z", calls: [] };
+
   const automation: Automation = {
     address: "box/review", host: "box", name: "review", source: "runtime", creator: { kind: "person" },
     cap: 6, missed: "skip", timeout: "60s", target: { session: "release" },
     last_run: { ...run, outcome: "failed", reason: "Session not found" },
   };
+
   const detail = (job: Automation) => (
     <DaemonContext value={store}><AutomationDetail automation={job} now={0} onChanged={() => {}} /></DaemonContext>
   );
+
   const page = render(detail(automation));
   const header = page.getByRole("button", { name: "Run now" }).closest("header");
   expect(header?.textContent).toContain("Session not found");
@@ -31,14 +37,21 @@ it("shows the missing target and recovery beside Run now, then clears them on su
 });
 
 it("does not close another automation when a removal finishes after navigation", async () => {
-  const store = new DaemonStore();
-  vi.spyOn(store, "snapshot").mockReturnValue({ connection: { state: "live" }, automations: 0, settings: {} });
-  const removal = Promise.withResolvers<null>();
-  const call = vi.spyOn(store, "call").mockResolvedValueOnce({ runs: [] }).mockReturnValue(removal.promise);
+  const snapshotRef = AtomRef.make<DaemonSnapshot>({ connection: { state: "live" }, automations: 0, settings: {} });
+  const removal = Deferred.makeUnsafe<null>();
+  const client = new DaemonStore();
+
+  const call = vi.spyOn(client, "call").mockImplementation((method, _params, schema) => (
+    method === Method.automationRuns ? Effect.succeed({ runs: [] }) : Deferred.await(removal)
+  ).pipe(Effect.flatMap(Schema.decodeUnknownEffect(schema)), Effect.mapError(() => new MalformedReply({ message: "Invalid test response" }))));
+
+  const store: WebDaemon = { snapshotRef, call: (method, params, schema) => client.call(method, params, schema), pairWith: client.pairWith, setSetting: client.setSetting, ticket: client.ticket };
+
   const automation: Automation = {
     address: "box/review", host: "box", name: "review", source: "runtime", creator: { kind: "person" },
     cap: 6, missed: "skip", timeout: "60s",
   };
+
   location.hash = href("automations", automation.address);
   const page = render(<DaemonContext value={store}><AutomationDetail automation={automation} now={0} onChanged={() => {}} /></DaemonContext>);
   fireEvent.click(page.getByRole("button", { name: "Remove…" }));
@@ -48,6 +61,6 @@ it("does not close another automation when a removal finishes after navigation",
   page.unmount();
   const destination = href("automations", "peer/review");
   location.hash = destination;
-  await act(async () => { removal.resolve(null); await removal.promise; });
+  await act(() => Effect.runPromise(Deferred.succeed(removal, null)));
   expect(location.hash).toBe(destination);
 });

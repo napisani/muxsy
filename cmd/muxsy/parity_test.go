@@ -39,6 +39,8 @@ var parity = []struct {
 	{api.MethodSessionRemove, on("session kill"), on("session_kill")},
 	{api.MethodSessionSet, on("session set"), on("session_set")},
 	{api.MethodSessionEnrich, omit("the picker's project and pull request lookups"), omit("the picker's project and pull request lookups")},
+	{api.MethodRefreshMetadata, omit("interactive metadata refresh"), omit("interactive metadata refresh")},
+	{api.MethodSessionRecover, omit("Sessions offers interactive recovery"), omit("only a person recovers failed launches")},
 	{api.MethodSessionPreview, omit("the picker's preview; agent read shows an agent's screen"), omit("agent_read shows an agent's screen")},
 	{api.MethodSessionChanges, omit("browser renders patch data"), omit("browser renders patch data")},
 	{api.MethodSessionDiff, omit("the local picker opens the configured viewer"), omit("only the person's local picker needs the live conversation")},

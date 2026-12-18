@@ -41,6 +41,7 @@ type Daemon interface {
 	Spawn(ctx context.Context, params api.SpawnParams) (api.Spawned, error)
 	// Fork starts an agent on a copy of another's conversation, on its Host.
 	Fork(ctx context.Context, params api.ForkParams) (api.Spawned, error)
+	RecoverPane(ctx context.Context, params api.RecoverParams) (api.Recovered, error)
 	RestartAgent(ctx context.Context, params api.RestartParams) (api.Restarted, error)
 	// Repos lists the repos a Host offers.
 	Repos(ctx context.Context, on string) ([]api.Repo, error)
@@ -53,6 +54,7 @@ type Daemon interface {
 	Remove(ctx context.Context, session api.Session) api.Removed
 	// Enrich looks a Session's project and pull request up.
 	Enrich(ctx context.Context, session api.Session, force bool) (api.SessionEnrichResult, error)
+	RefreshMetadata(ctx context.Context) (api.MetadataRefresh, error)
 	// Restore rebuilds a Host's Sessions from the layout pinned when its
 	// multiplexer restarted; an empty host is the daemon's own.
 	Restore(ctx context.Context, host string) (api.RestoreReport, error)
@@ -103,6 +105,7 @@ const (
 	operationMovingCategory
 	operationCreating
 	operationRestarting
+	operationRecovering
 )
 
 // operation is the one switch, category move or create that may be in flight.
@@ -121,18 +124,20 @@ type Core struct {
 	inboxGrouped        bool
 	savingInboxGrouping bool
 	// marking are the agents, by address, whose mark has not answered.
-	marking      map[string]bool
-	hostStates   []api.HostState
-	capabilities *api.Capabilities
-	agents       []api.Agent
-	paneAgents   present.PaneAgents
-	lookups      map[api.SessionRef]*lookup
-	tabs         tabs
-	category     string
-	sortOrder    sortorder.Order
-	operation    operation
-	removals     map[api.SessionRef]struct{}
-	batch        batch
+	marking            map[string]bool
+	hostStates         []api.HostState
+	capabilities       *api.Capabilities
+	agents             []api.Agent
+	paneAgents         present.PaneAgents
+	lookups            map[api.SessionRef]*lookup
+	refreshingMetadata bool
+	lookupGeneration   uint64
+	tabs               tabs
+	category           string
+	sortOrder          sortorder.Order
+	operation          operation
+	removals           map[api.SessionRef]struct{}
+	batch              batch
 	// tags are every quick-jump tag given this launch, kept for Sessions
 	// that went so a filter never jumps to a newcomer under an old tag.
 	tags      map[string]string
@@ -301,6 +306,11 @@ func (c *Core) Apply(event Event) bool {
 			return false
 		}
 		c.operation = operation{}
+	case RecoveryFinished:
+		if c.operation.kind != operationRecovering {
+			return false
+		}
+		c.operation = operation{}
 	case RestartFinished:
 		if c.operation.kind != operationRestarting {
 			return false
@@ -333,8 +343,15 @@ func (c *Core) Apply(event Event) bool {
 		}
 		c.answerListed()
 		c.dropGone()
+	case MetadataRefreshed:
+		c.refreshingMetadata = false
+		for _, entry := range ev.Result.Sessions {
+			if entry.Error == "" {
+				c.recordLookups(EnrichFinished{Ref: entry.Ref, shortID: entry.ShortID, Result: entry.Result})
+			}
+		}
 	case EnrichFinished:
-		return c.recordLookups(ev)
+		return ev.generation == c.lookupGeneration && c.recordLookups(ev)
 	case SkillsLoaded:
 		if ev.request != c.skills.request {
 			return false
@@ -385,8 +402,6 @@ func (c *Core) replaceRows(current api.SessionList) {
 	c.prunePreviews()
 }
 
-// setRows replaces the rows, keeping what the lookups found during this
-// launch: a refreshed row may carry an older cache than the one just found.
 // Every row gets a quick-jump tag, the one it had if it had one.
 func (c *Core) setRows(rows []api.Session) {
 	c.rows = append([]api.Session(nil), rows...)

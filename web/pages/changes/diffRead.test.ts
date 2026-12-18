@@ -21,9 +21,11 @@ describe("reading a comparison", () => {
     const shown = new Map<number, number>();
     const next = contextGap(lines.slice(0, 12), "trailing", false, shown);
     const previous = contextGap(lines.slice(-12), "leading", false, shown);
+
     if (!next?.load || !previous?.load) {
       throw new Error("expected both edges to offer more context");
     }
+
     shown.set(next.down, 50);
     expect(contextGap(lines, "middle", true, shown)).toMatchObject({ head: 53, tail: 3, hidden: 69, load: false });
     shown.set(previous.up, 50);

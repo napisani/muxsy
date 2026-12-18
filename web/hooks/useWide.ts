@@ -6,10 +6,13 @@ const WIDE = "(min-width: 768px)";
 
 export function useMediaQuery(condition: string): boolean {
   const media = useMemo(() => matchMedia(condition), [condition]);
+
   const subscribe = useMemo(() => (listener: () => void) => {
     media.addEventListener("change", listener);
+
     return () => media.removeEventListener("change", listener);
   }, [media]);
+
   return useSyncExternalStore(subscribe, () => media.matches);
 }
 

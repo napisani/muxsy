@@ -11,11 +11,13 @@ const symbols = new Map<string, IconName>([
 
 function symbol(glyph: string) {
   const name = symbols.get(glyph);
+
   return name ? <span key={glyph} data-symbol={name}><Icon name={name} /></span> : null;
 }
 
 export function StateIcon({ agent }: { agent: Agent }) {
   const words = stateText(agent);
+
   return <span className={styles.icon} role="img" aria-label={words} title={words}>{symbol(stateIcon(agent))}</span>;
 }
 

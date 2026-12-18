@@ -62,14 +62,14 @@ and `internal/mux/rex` implement it; init.lua's `multiplexer` picks a host's
   | `PeerSessions` | `PeerSessionsOf` | showing another host's sessions in this host's clients, which reach its server themselves (Rex) |
   | `Events` | `EventsOf` | change hooks or a change stream, so refreshes need not wait for the poll: a `mux.Change` carries a command to run and a function to call |
   | `BootID` | `BootIDOf` | telling a restarted server from the old one, for hooks and for pinning the saved layout |
+  | `PaneRecovery` | type assertion | guarded retry, shell or dismissal of a failed managed launch |
   | `ClientKeeper` | `KeeperOf` | keeping clients attached when a session dies |
   | `Terminals` | `TerminalsOf` | streaming a pane to the browser's live terminal and typing into it: tmux through a control-mode client, Rex through its data connection. A stream is never one of `Clients`; it sizes its pane's window only while the browser types (`Fit`) |
   | `Guarded` | `GuardedOf` | writing to a pane only while it shows the screen the caller read, checked and written in one step of the multiplexer: delivery's paste and `agent.input`. tmux evaluates an `if-shell -F` condition on the cursor and on each distinct line's row; Rex has none, and those writes go unguarded |
 
 - **Rules.** Nothing outside `internal/mux/<name>` knows that multiplexer's
-  commands, formats or option names, nor where its executable is. No shell strings cross the seam. muxsy stores
-  nothing in the multiplexer: state lives in the store, because not every
-  multiplexer has per-pane storage.
+  commands, formats or option names, nor where its executable is. No shell strings cross the seam. Durable state lives in the store. tmux uses a pane-local launch ID and PID
+  only as a replacement guard, never to reconstruct a launch.
 - **Adding one.** Write `internal/mux/<name>` implementing `Backend` and
   whichever groups it can, declare them in `Caps`, add `var _ mux.Backend =
   (*Backend)(nil)`, run `muxtest.Contract` against it on a private server,

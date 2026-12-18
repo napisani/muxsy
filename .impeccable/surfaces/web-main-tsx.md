@@ -9,7 +9,7 @@ related_targets: ["web/pages/inbox/InboxPage.tsx","web/pages/sessions/SessionsPa
 
 Scope: the whole web client (inbox, sessions, session detail, answer, reply, create, fork, automations, help), mobile first. Mode: Operate.
 Audience and job: the person running muxsy, on a phone away from the desk, a second device beside it, or a desktop browser. Main job: unblock agents. First screen: what needs me. Parity with the tmux picker's features; the layout may differ.
-Constraints: pi-surface's Kanagawa Dragon palette as lineage, no shared code; names, not codes; density over padding; answering supports the live terminal and the last reply.
+Constraints: Gen Surface's Kanagawa Dragon palette as lineage, no shared code; names, not codes; density over padding; answering supports the live terminal and the last reply.
 
 ## Direction contract
 

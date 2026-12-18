@@ -69,6 +69,18 @@ func (m Model) rowDetail() string {
 		return ""
 	}
 	var details []string
+	if entry, selected := m.selectedEntry(); selected {
+		if panes := core.FailedPanes(entry); len(panes) > 0 {
+			note := failureLabel(panes[0])
+			for _, hint := range m.keymap.Hints(core.ModeNormal) {
+				if hint.Action == core.SessionRecover {
+					note += " · " + hint.Keys + " recover"
+					break
+				}
+			}
+			details = append(details, note)
+		}
+	}
 	if row.Alert != "" {
 		details = append(details, icons.Alert+" "+row.Alert)
 	}
@@ -177,13 +189,17 @@ func (m Model) applies(mode core.Mode, action core.Action) bool {
 	}
 	entry, ok := m.selectedEntry()
 	switch action {
-	case core.SessionSwitch, core.SessionReassignCategory, core.MetadataRefresh:
+	case core.MetadataRefresh:
+		return len(m.core.Rows()) != 0
+	case core.SessionSwitch, core.SessionReassignCategory:
 		return ok
 	case core.AgentReply:
 		_, err := m.core.ReplyTarget(entry)
 		return ok && err == nil
 	case core.WindowsToggle:
 		return ok && core.Folds(entry.Session)
+	case core.SessionRecover:
+		return ok && len(core.FailedPanes(entry)) > 0
 	case core.SessionRemove:
 		return ok && entry.Window == nil
 	case core.PROpen:

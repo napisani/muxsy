@@ -89,8 +89,14 @@ list. A refresh cannot be overwritten by a scan that began earlier.
 Claude Code and Codex hooks run `muxsy internal agent-event <kind>`, which
 reads the hook's stdin, makes a report with the `Hooks` interface, and posts
 it to `/v1/agent` on the daemon's socket. Pi's extension posts the same JSON
-line itself. A report names the pane (`$TMUX_PANE`, else a Rex terminal's `$REX_BLOCK`), the agent's own session
-id, its pid and the event, with a turn id, tool, working directory,
+line itself. Pi queues reports in its terminal UI, sends them in order with
+one second per request, and drains the queue on session shutdown. The worker
+owns its socket requests; a daemon that does not answer never stalls a turn.
+The extension is bundled with Effect and embedded in Muxsy, so installing it
+through `muxsy agent adapter pi` requires no npm packages on the Pi host.
+
+A report names the pane (`$TMUX_PANE`, else `$REX_BLOCK`), the agent's own
+session ID, its PID and the event, with a turn ID, tool, working directory,
 transcript path and reply when the event carries them.
 
 `serveAgentEvents` believes a report only when the process that connected
@@ -120,10 +126,43 @@ The daemon reserves the pane against delivery, prepares a normal spawn
 with its hooks, then tmux compares the full captured screen, cursor and
 pane-root PID in the same command queue as the program's quit keys. A
 pane-local `remain-on-exit` protects the pane until a replacement launches,
-including after an unresolved quit. An option cleanup failure after launch
-is a warning, not a failed launch. Report admission and retirement serialize
+including after an unresolved quit. A managed replacement inherits the
+same failure protection as a new launch. Report admission and retirement serialize
 per pane so a report from the old process cannot join the replacement.
 Success requires the replacement to report the same conversation.
+
+## Failed launches
+
+Every managed start goes through `Spawner.Start`, including layout panes,
+forks, automation launches and replacements. The tracker keeps the launch
+directory, requested tuning, fork or resume source, worktree and first send
+ID with the reserved launch ID. It never persists the command, prompt bytes
+or environment values as part of the plan. Worktree retries resolve the
+profile and any pane variables from trusted configuration, using the original
+layout request and pane position. They never repeat setup. A native conversation change
+within the launch does not lose the plan.
+
+tmux sets pane-local `remain-on-exit failed` before starting the command.
+The first tmux call returns the placeholder pane and PID. The second
+replaces only that process. If the reply is lost, a bounded check independent
+of caller cancellation removes only the original placeholder and accepts a
+replacement only when the launch stamp matches its PID. Managed launches,
+restarts and retries pass the tmux script on stdin so command diagnostics
+do not include environment values.
+
+A dead pane is
+liveness evidence even before the agent reports a PID. The daemon joins
+the dead pane to its exited launch for Sessions. It does not infer failure
+from elapsed time or a missing turn.
+
+Recovery locks pane input and refuses an in-progress delivery. The backend
+checks the session, dead flag and launch/PID stamp in the same tmux command
+queue as replacement or dismissal. Last-pane dismissal goes through session
+removal with that conditional close in place of an unconditional kill.
+Retry goes through the spawner again, with a fresh launch ID. Only the
+delivery ledger can authorize a requested first prompt: the original send
+must be dropped and match launch, pane and program. The new send retains
+its automation cause, not the old send ID.
 
 ## The tracker
 

@@ -130,6 +130,34 @@ func (f *fixture) pastes() []string {
 	return pasted
 }
 
+func TestRecoveryRequiresADroppedFirstSendOfThisLaunch(t *testing.T) {
+	f := newFixture(t)
+	d := f.deliverer()
+	defer d.Close()
+	run := agents.Agent{Launch: "a1", Kind: claude.Kind, Pane: "%1", Plan: &agents.LaunchPlan{FirstSend: "m1"}}
+	send := Send{ID: "m1", Agent: "a1", Pane: "%1", Kind: claude.Kind, Text: "exact\nfirst prompt", Cause: "job"}
+	if _, ok := d.UnsentPrompt(run); ok {
+		t.Fatal("absent send treated as unsent")
+	}
+	for _, state := range []State{Queued, Held, Submitting, Submitted, Indeterminate, Dropped} {
+		send.State = state
+		f.book.ledger.Sends = map[string]Send{"m1": send}
+		got, ok := d.UnsentPrompt(run)
+		if ok != (state == Dropped) || ok && got != send {
+			t.Fatalf("%s: got=%+v ok=%t", state, got, ok)
+		}
+	}
+	for _, other := range []agents.Agent{
+		{Launch: "a2", Kind: run.Kind, Pane: run.Pane, Plan: run.Plan},
+		{Launch: run.Launch, Kind: run.Kind, Pane: "%2", Plan: run.Plan},
+		{Launch: run.Launch, Kind: codex.Kind, Pane: run.Pane, Plan: run.Plan},
+	} {
+		if _, ok := d.UnsentPrompt(other); ok {
+			t.Fatal("offered another launch's send")
+		}
+	}
+}
+
 func TestRestartAndSendsCannotShareAPane(t *testing.T) {
 	f := newFixture(t)
 	d := f.deliverer()

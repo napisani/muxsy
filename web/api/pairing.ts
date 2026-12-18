@@ -1,75 +1,117 @@
-// A browser pairs with a daemon as another host does: it trades a one-time
-// code for a token, keeps the token, and buys a ticket with it for each
-// WebSocket (docs/api.md, "Other hosts").
-import type { z } from "zod";
-import { PROTOCOL, pairTokenSchema, ticketSchema } from "./contracts.ts";
+import { Effect, Option, Redacted, Schema } from "effect";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { PROTOCOL, helloSchema, pairTokenSchema, ticketSchema } from "./contracts.ts";
 
-export type Pairing = z.output<typeof pairTokenSchema>;
+export const browserHttp = FetchHttpClient.layer;
+
+const credentialsJson = Schema.fromJsonString(pairTokenSchema);
+const pairingRequest = Schema.Struct({ code: Schema.String });
+const json = Schema.fromJsonString(Schema.Json);
+
+type Pairing = typeof pairTokenSchema.Type;
 
 /** Takes the one-time code out of the current pairing link and browser history. */
 export function takePairCode(replacementHash = ""): string | undefined {
   if (!location.hash.startsWith("#pair=")) {
     return undefined;
   }
+
   const code = new URLSearchParams(location.hash.slice(1)).get("pair") || undefined;
+
   history.replaceState(null, "", `${location.pathname}${location.search}${replacementHash}`);
+
   return code;
 }
 
-/** Reads a pairing for this origin. The key separates apps, not their privileges. */
-export function storedPairing(key: string): Pairing | undefined {
-  try {
-    const parsed = pairTokenSchema.safeParse(JSON.parse(localStorage.getItem(key) ?? "null"));
-    return parsed.success ? parsed.data : undefined;
-  } catch {
-    return undefined;
-  }
-}
+export class Refused extends Schema.TaggedError<Refused>()("Refused", { message: Schema.String }) {}
 
-// Refused is the daemon turning down a code or a token.
-export class Refused extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "Refused";
-  }
-}
+export class HttpProblem extends Schema.TaggedError<HttpProblem>()("HttpProblem", { message: Schema.String }) {}
 
-// FETCH_TIMEOUT_MS bounds a request a network drops without saying so.
-export const FETCH_TIMEOUT_MS = 10_000;
+export const storedPairing = Effect.fnUntraced(function*(key: string) {
+  const stored = yield* Effect.try({
+    try: () => localStorage.getItem(key),
+    catch: () => new HttpProblem({ message: "Browser storage is unavailable." }),
+  }).pipe(Effect.orElseSucceed(() => null));
 
-/** Reads the daemon response and its body within one deadline. */
-export async function fetchWithin<T>(path: string, init: RequestInit, read: (response: Response) => Promise<T>): Promise<T> {
-  const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(new Error(`${path} got no answer in time`)), FETCH_TIMEOUT_MS);
-  const signal = init.signal ? AbortSignal.any([init.signal, abort.signal]) : abort.signal;
-  try {
-    return await read(await fetch(path, { ...init, signal }));
-  } finally {
-    clearTimeout(timer);
-  }
-}
+  return Option.flatMap(Option.fromNullishOr(stored), Schema.decodeUnknownOption(credentialsJson));
+});
 
-async function post<T extends z.ZodType>(path: string, schema: T, init: RequestInit): Promise<z.output<T>> {
-  const headers = new Headers(init.headers);
-  headers.set("Muxsy-Protocol", PROTOCOL);
-  headers.set("Content-Type", "application/json");
-  return fetchWithin(path, { ...init, method: "POST", headers }, async (response) => {
-    if (response.status === 401) {
-      throw new Refused((await response.text()).trim() || "the daemon refused");
-    }
-    if (!response.ok) {
-      throw new Error(`${path}: ${response.status} ${(await response.text()).trim()}`);
-    }
-    return schema.parse(await response.json());
+export const savePairing = Effect.fnUntraced(function*(key: string, pairing: Pairing) {
+  const value = yield* Schema.encodeEffect(credentialsJson)(pairing).pipe(
+    Effect.mapError(() => new HttpProblem({ message: "Invalid pairing credentials." })),
+  );
+
+  yield* Effect.try({
+    try: () => localStorage.setItem(key, value),
+    catch: () => new HttpProblem({ message: "Could not save pairing in browser storage." }),
+  });
+});
+
+export function forgetPairing(key: string) {
+  return Effect.try({
+    try: () => localStorage.removeItem(key),
+    catch: () => new HttpProblem({ message: "Could not remove pairing from browser storage." }),
   });
 }
 
-/** Exchanges a one-time code for credentials without storing them. */
-export function pair(code: string, signal: AbortSignal): Promise<Pairing> {
-  return post("/v1/pair", pairTokenSchema, { body: JSON.stringify({ code: code.trim() }), signal });
-}
+export const FETCH_TIMEOUT_MS = 10_000;
 
-export async function buyTicket(pairing: Pairing, signal?: AbortSignal): Promise<string> {
-  const response = await post("/v1/ticket", ticketSchema, { headers: { Authorization: `Bearer ${pairing.token}` }, body: "{}", signal });
-  return response.ticket;
-}
+const request = Effect.fnUntraced(function*<A>(
+  pathname: string,
+  schema: Schema.ConstraintDecoder<A>,
+  body?: Schema.Json,
+  token?: Redacted.Redacted<string>,
+) {
+  const url = new URL(pathname, location.origin);
+
+  const req = body === undefined ? HttpClientRequest.get(url) : HttpClientRequest.post(url).pipe(
+    HttpClientRequest.setHeader("Muxsy-Protocol", PROTOCOL),
+    HttpClientRequest.bodyText(Schema.encodeSync(json)(body), "application/json"),
+  );
+
+  const authenticated = token ? HttpClientRequest.bearerToken(req, Redacted.value(token)) : req;
+
+  const client = HttpClient.withScope(yield* HttpClient.HttpClient);
+
+  const response = yield* client.execute(authenticated).pipe(
+    Effect.mapError(() => new HttpProblem({ message: `${pathname}: could not reach the daemon` })),
+  );
+
+  if (response.status === 401 && body !== undefined) {
+    return yield* new Refused({ message: "not paired with this daemon" });
+  }
+
+  if (response.status < 200 || response.status >= 300) {
+    return yield* new HttpProblem({ message: `${pathname}: ${response.status}` });
+  }
+
+  const text = yield* response.text.pipe(
+    Effect.mapError(() => new HttpProblem({ message: `${pathname}: could not read the daemon's response` })),
+  );
+
+  return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(text).pipe(
+    Effect.mapError(() => new HttpProblem({ message: `${pathname}: invalid response from the daemon` })),
+  );
+}, (operation, pathname) => operation.pipe(
+  Effect.scoped,
+  Effect.provideService(HttpClient.TracerPropagationEnabled, false),
+  Effect.timeoutOrElse({
+    duration: FETCH_TIMEOUT_MS,
+    orElse: () => Effect.fail(new HttpProblem({ message: `${pathname} got no answer in time` })),
+  }),
+));
+
+/** Exchanges a one-time code for credentials without storing them. */
+export const pair = Effect.fnUntraced(function*(code: string) {
+  const body = yield* Schema.encodeEffect(pairingRequest)({ code: code.trim() }).pipe(
+    Effect.mapError(() => new HttpProblem({ message: "Invalid pairing code." })),
+  );
+
+  return yield* request("/v1/pair", pairTokenSchema, body);
+});
+
+export const buyTicket = (pairing: Pairing) => request("/v1/ticket", ticketSchema, {}, pairing.token).pipe(
+  Effect.map((response) => response.ticket),
+);
+
+export const readHello = request("/v1/hello", helloSchema);

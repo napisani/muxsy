@@ -3,6 +3,7 @@ import type { Line } from "./changeModel.ts";
 import { anchorDiff } from "./diffAnchor.ts";
 
 const checkout = { range: { before: "v1" }, reviewKey: "review", href: "#/changes", path: "src.ts", root: "/repo" };
+
 const lines: Line[] = [
   { kind: "same", before: 4, after: 4, text: "context" },
   { kind: "deleted", before: 5, text: "old" },

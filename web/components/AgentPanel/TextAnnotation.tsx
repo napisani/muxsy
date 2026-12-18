@@ -24,11 +24,14 @@ function positionOf(range: Range, scroller: HTMLElement) {
   const visible = [...range.getClientRects()].filter((rect) => rect.right > left && rect.left < right && rect.bottom > top && rect.top < bottom);
   const first = visible[0];
   const last = visible.at(-1);
+
   if (!first || !last) {
     return undefined;
   }
+
   const spaceAbove = first.top - top;
   const y = spaceAbove >= 50 ? first.top - 50 : Math.max(top + 2, Math.min(last.bottom + 5, bottom - 46));
+
   return { left: Math.min(Math.max(first.left, left + 4), right - 98) - bounds.left, top: y - bounds.top };
 }
 
@@ -42,25 +45,32 @@ export function TextAnnotation({ address, text, content, region, onJump }: Props
   useLayoutEffect(() => {
     const root = content.current;
     const scroller = region.current;
+
     if (!enabled || !root || !scroller) {
       return;
     }
+
     function readSelection() {
       const selection = window.getSelection();
+
       if (!root || !scroller || !selection?.rangeCount) {
         setSelected(undefined);
+
         return;
       }
+
       const range = selection.getRangeAt(0);
       const anchor = range === ignored.current ? undefined : captureTextAnchor(root, selection, text, href("inbox", address));
       const position = anchor ? positionOf(range, scroller) : undefined;
       setSelected(anchor && position ? { anchor, position } : undefined);
     }
+
     document.addEventListener("selectionchange", readSelection);
     window.addEventListener("scroll", readSelection, { capture: true, passive: true });
     window.addEventListener("resize", readSelection);
     const resize = new ResizeObserver(readSelection);
     resize.observe(scroller);
+
     return () => {
       document.removeEventListener("selectionchange", readSelection);
       window.removeEventListener("scroll", readSelection, true);
@@ -72,28 +82,37 @@ export function TextAnnotation({ address, text, content, region, onJump }: Props
   useLayoutEffect(() => {
     const root = content.current;
     const scroller = region.current;
+
     if (!jump || jump.reply !== text || !root || !scroller) {
       return;
     }
+
     const range = resolveTextAnchor(root, jump);
+
     if (!range) {
       return;
     }
+
     const top = range.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
     onJump(scroller.scrollTop + top - 22);
     scroller.focus({ preventScroll: true });
+
     if (window.CSS?.highlights && window.Highlight) {
       CSS.highlights.set(highlightName, new Highlight(range));
+
       return () => { CSS.highlights.delete(highlightName); };
     }
+
     const selection = window.getSelection();
     ignored.current = range;
     selection?.removeAllRanges();
     selection?.addRange(range);
+
     return () => {
       if (selection?.rangeCount && selection.getRangeAt(0) === range) {
         selection.removeAllRanges();
       }
+
       ignored.current = undefined;
     };
   }, [content, jump, onJump, region, text]);

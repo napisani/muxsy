@@ -82,6 +82,11 @@ order within each group (exact, prefix, other) and shows the first five
 results across all groups. `Tab`
 inserts the native command and a space. Enter still submits the draft.
 
+Sessions uses `core.FailedPanes` to scope the recovery menu to the selected
+session or window. Each choice captures the original launch and pane IDs;
+a feed update cannot retarget an open menu. `Core.Recover` runs the selected
+action as a tracked operation.
+
 ## Data in and out
 
 - **The session list.** On open, the picker subscribes to events and keeps an
@@ -110,8 +115,16 @@ inserts the native command and a space. Enter still submits the draft.
   the protocol and both endpoints before lending its terminal to the
   configured command. Legacy commands get the worktree with a literal
   `HEAD` as before. Closing the viewer resumes the same picker.
-- **Enrichment.** Project, branch and pull request are asked for per session
-  (`session.enrich`) when the list arrives and on `metadata.refresh`.
+- **Removal.** When the popup loses its original session, `session.remove`
+  returns its resolved local client. Later switches and removals address that
+  terminal directly. A successful removal that leaves no filter matches clears
+  the filter.
+- **Enrichment.** Selection lazily calls `session.enrich`. `metadata.refresh`
+  requests one daemon-wide pass (`session.refresh_metadata`) regardless of
+  filter or category. The picker ignores older lazy replies and applies the
+  batch by host, session ID and short ID. A local answer overrides unchanged
+  snapshot metadata only until the feed reports a change for that session.
+  This lets another client's refresh update an open picker or clear an old PR.
 - **The preview** reads the selected entry's active pane (`session.preview`)
   every second, or the agent's last reply (`agent.read`) every 2 s when the
   reply view is on.

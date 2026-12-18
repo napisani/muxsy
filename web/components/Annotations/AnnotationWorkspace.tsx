@@ -13,21 +13,26 @@ function AnnotationEditor({ editor, onSave, onClose }: { editor: Editor; onSave:
   const id = useId();
   useLayoutEffect(() => {
     const element = dialog.current;
+
     if (!element) {
       return;
     }
+
     const viewport = window.visualViewport;
+
     function fitViewport() {
       if (viewport && element) {
         element.style.setProperty("--visible-height", `${viewport.height}px`);
         element.style.setProperty("--keyboard-inset", `${Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)}px`);
       }
     }
+
     viewport?.addEventListener("resize", fitViewport);
     viewport?.addEventListener("scroll", fitViewport);
     fitViewport();
     element.showModal();
     input.current?.focus();
+
     return () => {
       viewport?.removeEventListener("resize", fitViewport);
       viewport?.removeEventListener("scroll", fitViewport);
@@ -38,6 +43,7 @@ function AnnotationEditor({ editor, onSave, onClose }: { editor: Editor; onSave:
   return <dialog ref={dialog} aria-labelledby={id} className={styles.dialog} onCancel={(event) => { event.preventDefault(); onClose(); }}>
     <form className={styles.editor} onSubmit={(event) => {
       event.preventDefault();
+
       if (body.trim()) {
         onSave(body.trim());
       }
@@ -74,6 +80,7 @@ export function AnnotationWorkspace({ address, children, composer }: { address: 
   const count = draft.annotations.length;
   const enabled = !deliveryBusy(draft.delivery);
   const { jump, clearJump } = draft;
+
   const tools = useMemo<Tools>(() => ({
     enabled, jump, clearJump,
     open: (item, returnFocus) => {
@@ -86,6 +93,7 @@ export function AnnotationWorkspace({ address, children, composer }: { address: 
 
   function close(restoreFocus = true) {
     setEditor(undefined);
+
     if (restoreFocus) {
       const target = restore.current;
       requestAnimationFrame(() => { (target?.getClientRects().length ? target : tray.current)?.focus({ preventScroll: true }); });
@@ -106,9 +114,11 @@ export function AnnotationWorkspace({ address, children, composer }: { address: 
               <a href={item.anchor.href} aria-label={`Go to source: ${anchorLabel(item.anchor)}`} onClick={(event) => {
                 if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
                   setExpanded(false);
+
                   if (item.anchor.kind === "text" && inboxView.mode !== "text") {
                     inboxView.select("text");
                   }
+
                   draft.jumpTo({ ...item.anchor });
                 }
               }}>{item.anchor.kind === "text" ? item.anchor.excerpt.replace(/\s+/g, " ").trim() : anchorLabel(item.anchor)}</a>

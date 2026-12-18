@@ -1,6 +1,8 @@
 /* A page-sized form: one column of labelled fields, readable on a phone. */
 .page {
-  max-width: 640px;
+  width: min(100%, 640px);
+  overflow: auto;
+  overflow-wrap: anywhere;
   margin: 0 auto;
   padding: 20px var(--gutter) 40px;
 }

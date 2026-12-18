@@ -1,32 +1,10 @@
-import { useSyncExternalStore } from "react";
+import { useAtomValue } from "@effect/atom-react";
+import { Clock, Schedule, Stream } from "effect";
+import { AsyncResult, Atom } from "effect/reactivity";
 
-// Ages are written in minutes, so the clock every row reads ticks once a
-// minute, for all of them at once.
-const TICK_MS = 30_000;
-let now = Date.now();
-const listeners = new Set<() => void>();
-let timer: ReturnType<typeof setInterval> | undefined;
+const time = Atom.make(Stream.fromEffectSchedule(Clock.currentTimeMillis, Schedule.spaced(30_000)));
 
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  if (!timer) {
-    now = Date.now();
-    timer = setInterval(() => {
-      now = Date.now();
-      for (const notify of listeners) {
-        notify();
-      }
-    }, TICK_MS);
-  }
-  return () => {
-    listeners.delete(listener);
-    if (listeners.size === 0) {
-      clearInterval(timer);
-      timer = undefined;
-    }
-  };
-}
-
+/** All rows share one clock while mounted. */
 export function useNow(): number {
-  return useSyncExternalStore(subscribe, () => now);
+  return AsyncResult.getOrElse(useAtomValue(time), () => 0);
 }

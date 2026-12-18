@@ -86,8 +86,8 @@ func TestRefreshingAndOpeningTheSelectedPullRequest(t *testing.T) {
 	s.ReviewSession(root)
 	page := browser.Open(t, s, browser.Phone, sessionRoute(t, s, "review"))
 	tap(t, page.Role(playwright.AriaRoleButton, "Session actions"))
-	page.Click(playwright.AriaRoleButton, "Refresh project and PR")
-	page.Expect("Refreshed its project and pull request.")
+	page.Click(playwright.AriaRoleButton, "Refresh all session metadata")
+	page.Expect("Refreshed metadata for all sessions.")
 	link := page.Link("Open the pull request")
 	page.ExpectVisible(link, "the refreshed PR")
 	if href, err := link.GetAttribute("href"); err != nil || href != "https://github.com/example/app/pull/17" {
@@ -105,6 +105,7 @@ func TestASessionMovesToAnotherCategoryAndItsTab(t *testing.T) {
 	t.Parallel()
 	s := world(t, "")
 	page := browser.Open(t, s, browser.Desktop, sessionRoute(t, s, "beta"))
+	page.Click(playwright.AriaRoleButton, "Session actions")
 	page.Choose("Category", "PR")
 	page.Expect("Moved beta to PR")
 	s.Eventually(5*time.Second, func() (bool, string) {
@@ -145,6 +146,7 @@ func TestRemovingASessionKillsIt(t *testing.T) {
 	t.Parallel()
 	s := world(t, "")
 	page := browser.Open(t, s, browser.Desktop, sessionRoute(t, s, "gamma"))
+	page.Click(playwright.AriaRoleButton, "Session actions")
 	page.Click(playwright.AriaRoleButton, "Remove…")
 	page.Expect("Remove gamma and what runs in it?")
 	page.Click(playwright.AriaRoleButton, "Remove")
@@ -161,6 +163,7 @@ func TestARemovalInitLuaRefusesShowsItsReason(t *testing.T) {
   if ev.session.name == "gamma" then return false, "gamma is precious" end
 end, { mode = "blocking" })`)
 	page := browser.Open(t, s, browser.Desktop, sessionRoute(t, s, "gamma"))
+	page.Click(playwright.AriaRoleButton, "Session actions")
 	page.Click(playwright.AriaRoleButton, "Remove…")
 	page.Click(playwright.AriaRoleButton, "Remove")
 	page.Expect("gamma is precious")

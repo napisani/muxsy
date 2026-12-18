@@ -11,35 +11,44 @@ export function usePinnedScroll<T extends HTMLElement, C>(content: C) {
   const [away, setAway] = useState(false);
   useLayoutEffect(() => {
     const element = ref.current;
+
     if (!element) {
       return;
     }
+
     const resize = new ResizeObserver(() => {
       if (pinned.current) {
         element.scrollTop = element.scrollHeight;
       }
     });
+
     resize.observe(element);
+
     return () => resize.disconnect();
   }, []);
   useLayoutEffect(() => {
     const element = ref.current;
+
     if (element && pinned.current) {
       element.scrollTop = element.scrollHeight;
     }
   }, [content]);
+
   const onScroll = useCallback(() => {
     const element = ref.current;
+
     if (element) {
       pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < PINNED_SLACK;
       setAway(!pinned.current);
     }
   }, []);
+
   const jumpTo = useCallback((top: number) => {
     ref.current?.scrollTo({ top });
     // A content layout effect can run before the browser dispatches scroll.
     onScroll();
   }, [onScroll]);
+
   return {
     ref,
     away,

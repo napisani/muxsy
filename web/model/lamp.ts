@@ -18,12 +18,15 @@ export const Attention = {
 // it works, green when it finished and is unread, dark otherwise.
 export function lampOf(agent: Agent): Lamp {
   const attention = agent.attention;
+
   if (!attention) {
     if (asking(agent)) {
       return "ask";
     }
+
     return agent.state === AgentState.working ? "work" : "off";
   }
+
   switch (attention.status) {
     case Attention.needsYou:
       return attention.reason === "failed" ? "fail" : "ask";
@@ -32,5 +35,6 @@ export function lampOf(agent: Agent): Lamp {
     case Attention.unread:
       return "done";
   }
+
   return "off";
 }

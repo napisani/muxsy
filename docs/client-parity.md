@@ -11,8 +11,9 @@ The test names below omit `Test`. **P** = [picker PTY tests](../e2e/picker/picke
 | Change category | `m` → category; P `ASessionMovesToAnotherCategoryAndItsTab` | Session → Category; S same test |
 | Remember sort and category | `s`, category tabs; P `TheSortOrderAndTabAreRememberedForTheNextLaunch` | Sort button, tabs; S same test |
 | See a session alert | Session row; P `ASessionsAlertShowsInThePicker` | Session row; S `ASessionsAlertShowsOnThePage` |
-| Refresh project/PR metadata | `M`; P `RefreshingAndOpeningTheSelectedPullRequest` | More → Refresh; S same test |
+| Refresh project/PR metadata across sessions | `M` and updates from another client; P `RefreshingAndOpeningTheSelectedPullRequest` | More → Refresh all session metadata; S same test |
 | Open the PR | `o` opens the selected URL via gh; P `RefreshingAndOpeningTheSelectedPullRequest` | Open the pull request link; S same test checks the URL without contacting GitHub |
+| Recover a failed managed agent | Sessions → `u` → retry, open shell or dismiss; [`CreateRecoversAnUnsentPrompt`](../e2e/picker/recovery_test.go) | Session → same actions; C `WebRecoversAnUnsentPrompt`. Both offer a separate retry with the first prompt only for proven non-delivery. |
 | Remove a session | `x`, confirm; P `RemovingASessionKillsIt`, `ARemovalInitLuaRefusesShowsItsReason` | Remove…, confirm; S same two tests |
 | Restore missing sessions | `U` on a host, local if no row; P `PickerRestoresTheLostSession`, `RestoreFromThePickerReportsWhenNothingIsPinned` | Settings → Restore workspace → host; S `BrowserRestoresTheLostSessionWithoutASessionRow`, `RestoreIsReachableWithoutASessionRow`. Both clients rebuild a session lost in a tmux restart; [restore E2Es](../e2e/restore/restore_test.go) check layout and program fidelity |
 | Create an empty session | `c` or `tui create`, home + name; P `CreatingASessionInTheHomeDirectorySwitchesToIt`, `TUIOpensTheRequestedViewWithoutCreatingASession` | New → home + name; C `CreatingASessionInTheHomeDirectoryOpensIt` |
@@ -28,14 +29,14 @@ The test names below omit `Test`. **P** = [picker PTY tests](../e2e/picker/picke
 | Inspect a pane or last reply | Preview, `t` for text; P `ThePreviewShowsTheTerminalOrTheAgentsReply` | Agent → Terminal / Text; A `TheTerminalAndTextViewsShowTheAgent` |
 | Send a reply | `r`, Enter; P `AReplyFromThePickerReachesTheAgent` and the [Inbox reply ending in a skill](../e2e/picker/skills_test.go) | Reply → Send; A `AReplyFromThePageReachesTheAgent` and the [mobile skill reply](../e2e/web/skills_test.go) |
 | Answer a question | Full-width, scrollable answer view from either list; P `AQuestionIsAnsweredFromThePicker`, `TheInboxAnswersAQuestionInAShortPopup` | Agent terminal; A `AQuestionIsAnsweredFromTheLiveTerminal` |
-| Answer an approval | Interactive answer; P `ABlockedAgentIsAnsweredFromThePicker` | Agent terminal; A `ABlockedAgentIsAnsweredFromTheLiveTerminal`. Human-only; never automate a decision |
+| Answer an approval | Interactive answer; P `ABlockedAgentIsAnsweredFromThePicker` | Agent terminal; A `ABlockedAgentIsAnsweredFromTheLiveTerminal`. Text: A `APhoneOpensAnAgentFromTheInbox` checks draft retention and confirmed input. The browser keeps a stale answer for review instead of sending it as a message. Human-only; never automate a decision |
 | Find the agent that needs attention | `I` → agent; capital `S` switches to its window; P `TheInboxListsWhatNeedsYouAndOpensIt` | Inbox → agent; A same test |
 | Create from Inbox | `c` opens the picker’s create form, `Esc` returns; P `CreateFromInbox` | **+** opens New session, Cancel returns; A `CreateFromInbox` |
 | Filter Inbox agents | `/` → fuzzy query; P `TheInboxListsWhatNeedsYouAndOpensIt`, `TUIOpensTheRequestedViewWithoutCreatingASession` | Filter agents; A `TheInboxListsWhatNeedsYouAndOpensIt` |
 | Group Inbox agents by category | Inbox `b`; P `TheInboxRemembersCategoryGrouping` | Inbox → Inbox view options → Group by category; A same test. Both keep attention first and remember their own choice |
 | Return from Inbox to Sessions | Inbox `P`; P `TUIOpensTheRequestedViewWithoutCreatingASession`, `TheInboxListsWhatNeedsYouAndOpensIt` | Sessions navigation link; A `TheInboxListsWhatNeedsYouAndOpensIt` |
 | Mark matching results seen or settled | Inbox `E` / `D`; P `InboxBulkMarksOnlyMatchingResults` | Inbox view options → Mark all seen / Settle all; A same test |
-| Mark a reply seen | Inbox `e`; P `TheInboxListsWhatNeedsYouAndOpensIt` | Inbox → Mark seen; A same test |
+| Mark a reply seen | Inbox `e`; P `TheInboxListsWhatNeedsYouAndOpensIt` | Open the Inbox item, session or agent; A same test and `OpeningASessionAcknowledgesOnlyItsDisplayedResult` |
 | Pin or unpin | Inbox `p`; P `TheInboxListsWhatNeedsYouAndOpensIt` | Pin / Unpin; A `AnAgentIsPinnedSnoozedAndSettledFromThePage` |
 | Snooze or bring back | Inbox `z`, `H` for hidden rows; P same Inbox test | Snooze / End snooze; A same mark test |
 | Settle or reopen attention | Inbox `d`; P same Inbox test | Settle / Unsettle; A same mark test |

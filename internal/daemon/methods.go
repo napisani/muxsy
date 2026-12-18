@@ -67,6 +67,17 @@ var routes = routeTable(
 		Name: api.MethodSessionEnrich, Timeout: time.Minute,
 		Local: (*Server).enrichSession,
 	}.route(),
+	Method[struct{}, api.MetadataRefresh]{
+		Name: api.MethodRefreshMetadata, Optional: true, Timeout: api.LifecycleTimeout,
+		Local: (*Server).refreshMetadata,
+	}.route(),
+	Method[api.RecoverParams, api.Recovered]{
+		Name: api.MethodSessionRecover, Changes: true, Audited: true, AuditPeople: true, Timeout: api.LifecycleTimeout,
+		Prepare:  (*Server).prepareRecovery,
+		Target:   onHost(func(p *api.RecoverParams) *string { return &p.Host }),
+		Requires: func(api.RecoverParams) api.Protocol { return api.Protocol{Major: 3, Minor: 30} },
+		Local:    (*Server).recoverPane,
+	}.route(),
 	Method[api.SessionPreviewParams, api.SessionPreview]{
 		Name: api.MethodSessionPreview, Audited: true,
 		Local:    (*Server).previewSession,

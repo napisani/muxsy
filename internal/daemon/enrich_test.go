@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/napisani/muxsy/internal/vcs"
 
@@ -53,6 +54,58 @@ func TestALookupIsKeptWithTheSessionAndShownWithItsRow(t *testing.T) {
 	defer mu.Unlock()
 	if reads != 1 {
 		t.Fatalf("git read %d times", reads)
+	}
+}
+
+func TestMetadataRefreshPacesLookupsAndRejectsAnotherPass(t *testing.T) {
+	backend := muxtest.New(muxtest.Session("$1", "one"), muxtest.Session("$2", "two"))
+	deps := daemontest.Deps(t, backend, nil)
+	deps.Enrichers = []enrich.Enricher{project.New()}
+	started := make(chan time.Time, 2)
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	deps.CheckoutState = func(id string) (vcs.State, bool, error) {
+		started <- time.Now()
+		<-release
+		if id == "$1" {
+			return vcs.State{}, false, errors.New("cannot read checkout")
+		}
+		return vcs.State{RemoteURL: "git@github.com:example/app.git", Line: "main"}, true, nil
+	}
+	paths := daemontest.ShortPaths(t)
+	daemontest.Serve(t, paths, deps)
+	client := dial(t, paths)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	var pass api.MetadataRefresh
+	go func() {
+		var err error
+		pass, err = client.RefreshMetadata(ctx)
+		done <- err
+	}()
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	other, err := dial(t, paths).RefreshMetadata(ctx)
+	if err != nil || !other.AlreadyRunning || len(other.Sessions) != 0 {
+		t.Fatalf("overlapping pass: %+v, %v", other, err)
+	}
+	first := time.Now()
+	unblock()
+	if err := <-done; err != nil || len(pass.Sessions) != 2 || pass.Failed != 1 {
+		t.Fatalf("pass: %+v, %v", pass, err)
+	}
+	select {
+	case second := <-started:
+		if second.Sub(first) < 240*time.Millisecond {
+			t.Fatalf("lookups only %s apart", second.Sub(first))
+		}
+	default:
+		t.Fatal("missing second lookup")
 	}
 }
 

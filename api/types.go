@@ -74,12 +74,13 @@ type Window struct {
 // foreground program, left out when unknown; Rect places it in its window
 // (3.10).
 type Pane struct {
-	ID      string `json:"id"`
-	Active  bool   `json:"active,omitempty"`
-	Dead    bool   `json:"dead,omitempty"`
-	Dir     string `json:"dir,omitempty"`
-	Program string `json:"program,omitempty"`
-	Rect    *Rect  `json:"rect,omitempty"`
+	ID      string         `json:"id"`
+	Active  bool           `json:"active,omitempty"`
+	Dead    bool           `json:"dead,omitempty"`
+	Failure *LaunchFailure `json:"failure,omitempty"`
+	Dir     string         `json:"dir,omitempty"`
+	Program string         `json:"program,omitempty"`
+	Rect    *Rect          `json:"rect,omitempty"`
 }
 
 // Size is a width and a height in cells.
@@ -344,6 +345,8 @@ type Created struct {
 // Removed is one finished removal: the list after it when Refreshed, the
 // hooks' warnings, and why it failed, if it did.
 type Removed struct {
+	// Client identifies the local popup's terminal after its session goes away.
+	Client    string      `json:"client,omitempty"`
 	Ref       SessionRef  `json:"ref"`
 	Current   SessionList `json:"current"`
 	Refreshed bool        `json:"refreshed"`

@@ -38,7 +38,7 @@ func (m *Manager) reopen(ctx context.Context, path string, worktree store.Worktr
 		}
 		created := Created{Entry: Entry{Path: path, Worktree: worktree}, Session: session, Reused: true}
 		if request.Agent != nil {
-			if err := m.agentWindow(ctx, &created, path, worktree, profile, *request.Agent); err != nil {
+			if err := m.agentWindow(ctx, &created, path, worktree, profile, request); err != nil {
 				return created, err
 			}
 		}
@@ -57,15 +57,18 @@ func (m *Manager) reopen(ctx context.Context, path string, worktree store.Worktr
 
 // agentWindow starts the requested agent in a new window of a worktree's
 // live session.
-func (m *Manager) agentWindow(ctx context.Context, created *Created, path string, worktree store.Worktree, profile repoconfig.Profile, request AgentRequest) error {
-	start := AgentStart{AgentRequest: request, Session: string(created.Session), Dir: path}
+func (m *Manager) agentWindow(ctx context.Context, created *Created, path string, worktree store.Worktree, profile repoconfig.Profile, request CreateRequest) error {
+	start := AgentStart{
+		AgentRequest: *request.Agent, Session: string(created.Session), Dir: path,
+		Worktree: &agents.LaunchWorktree{Path: path, Profile: request.Profile}, Env: env(path, worktree, profile.Env),
+	}
 	started, warnings, err := m.deps.Agents.Start([]AgentStart{start}, func(launches []Launch) ([]mux.PaneID, error) {
 		argv := launches[0].Command
 		if awaitsSetup(worktree.State) {
 			argv = m.await(path, argv)
 		}
 		pane, err := m.deps.Backend.Spawn(ctx, mux.SpawnSpec{
-			Session: created.Session, Dir: path, Command: argv, Env: env(path, worktree, profile.Env, launches[0].Env),
+			Session: created.Session, Dir: path, Command: argv, Env: launches[0].Env,
 		})
 		return []mux.PaneID{pane}, err
 	})
@@ -105,12 +108,17 @@ func (m *Manager) open(ctx context.Context, path string, worktree store.Worktree
 	created := Created{Entry: Entry{Path: path, Worktree: worktree}}
 	var chosen layout.Layout
 	var warnings []string
+	input := agents.LaunchLayout{Reason: reason}
+	if request.Agent != nil {
+		input.Requested = request.Agent.Kind
+		input.Prompt = request.Agent.Prompt != ""
+	}
 	reviewPending := worktree.ForkPR > 0 && !worktree.ForkReviewed
 	if reviewPending {
 		chosen = layout.Layout{Panes: []layout.Pane{{Agent: layout.Agent{Wanted: request.Agent != nil}}}}
 		warnings = append(warnings, fmt.Sprintf("pull request %d comes from a fork; automatic layout, setup and copied files wait. Review it, then run `muxsy worktree setup --files %s`", worktree.ForkPR, worktree.Name))
 	} else {
-		chosen, warnings = m.layout(m.layoutEvent(path, worktree, request, reason), cfg)
+		chosen, warnings = m.layout(m.layoutEvent(path, worktree, input), cfg)
 	}
 	created.Warnings = append(created.Warnings, warnings...)
 	settingUp := worktree.State == store.SettingUp && !reviewPending
@@ -124,7 +132,7 @@ func (m *Manager) open(ctx context.Context, path string, worktree store.Worktree
 		return created, err
 	}
 	defer release()
-	plan := m.plan(path, worktree, profile, request, windows, name, m.userShell(ctx), settingUp)
+	plan := m.plan(path, worktree, profile, request, input, windows, name, m.userShell(ctx), settingUp)
 	var starts []AgentStart
 	var agentItems []*planned
 	for index := range plan {
@@ -207,18 +215,18 @@ func (m *Manager) unopened(ctx context.Context, path string, settingUp bool, err
 	}
 }
 
-func (m *Manager) layoutEvent(path string, worktree store.Worktree, request CreateRequest, reason string) hook.Table {
+func (m *Manager) layoutEvent(path string, worktree store.Worktree, input agents.LaunchLayout) hook.Table {
 	ev := hook.Table{
 		"host":     m.deps.Host,
 		"repo":     hook.Table{"name": worktree.Repo, "root": worktree.RepoRoot},
 		"worktree": hook.Table{"name": worktree.Name, "path": path, "line": worktree.Line, "base": worktree.Base},
-		"reason":   reason,
+		"reason":   input.Reason,
 	}
 	if worktree.Profile != "" {
 		ev["profile"] = worktree.Profile
 	}
-	if request.Agent != nil {
-		ev["agent"] = hook.Table{"kind": string(request.Agent.Kind), "prompt": request.Agent.Prompt != ""}
+	if input.Requested != "" {
+		ev["agent"] = hook.Table{"kind": string(input.Requested), "prompt": input.Prompt}
 	}
 	return ev
 }
@@ -304,11 +312,11 @@ func complete(chosen layout.Layout, agent, settingUp bool) ([]layout.Window, []s
 
 // plan works out every pane, starting no process; an agent pane gets its
 // command once its agent is launched.
-func (m *Manager) plan(path string, worktree store.Worktree, profile repoconfig.Profile, request CreateRequest, windows []layout.Window, session, shell string, settingUp bool) []planned {
+func (m *Manager) plan(path string, worktree store.Worktree, profile repoconfig.Profile, request CreateRequest, input agents.LaunchLayout, windows []layout.Window, session, shell string, settingUp bool) []planned {
 	var plan []planned
 	prompted := false
 	for windowIndex, window := range windows {
-		for _, pane := range window.Panes {
+		for paneIndex, pane := range window.Panes {
 			item := planned{window: windowIndex, pane: pane, name: window.Name, dir: filepath.Join(path, pane.Dir)}
 			item.env = env(path, worktree, profile.Env, pane.Env)
 			kind := agents.Kind(pane.Agent.Kind)
@@ -318,7 +326,16 @@ func (m *Manager) plan(path string, worktree store.Worktree, profile repoconfig.
 			item.setup = pane.Setup && settingUp
 			switch {
 			case pane.Agent.Wanted && kind != "" && !m.deps.AgentLaunchDisabled:
-				item.start = &AgentStart{AgentRequest: AgentRequest{Kind: kind}, Session: session, Dir: item.dir}
+				source := &agents.LaunchWorktree{Path: path, Profile: request.Profile}
+				if len(pane.Env) > 0 {
+					selected := input
+					selected.Window, selected.Pane = windowIndex, paneIndex
+					source.Layout = &selected
+				}
+				item.start = &AgentStart{
+					AgentRequest: AgentRequest{Kind: kind}, Session: session, Dir: item.dir,
+					Worktree: source, Env: item.env,
+				}
 				// The first agent pane is the requested agent; the others take its
 				// tuning, but not its prompt or the conversation it forks.
 				switch {
@@ -338,10 +355,33 @@ func (m *Manager) plan(path string, worktree store.Worktree, profile repoconfig.
 	return plan
 }
 
+func (m *Manager) retryPaneEnv(entry Entry, cfg *repoconfig.Config, input agents.LaunchLayout, kind agents.Kind, dir string) (map[string]string, error) {
+	if entry.ForkPR > 0 && !entry.ForkReviewed {
+		return nil, errors.New("review the fork before running its layout")
+	}
+	chosen, warnings := m.layout(m.layoutEvent(entry.Path, entry.Worktree, input), cfg)
+	windows := chosen.Normal()
+	// complete only appends fallback panes; none of those supplies variables.
+	changed := errors.New("the worktree layout no longer identifies the failed agent's environment")
+	if len(warnings) > 0 || input.Window < 0 || input.Window >= len(windows) {
+		return nil, changed
+	}
+	panes := windows[input.Window].Panes
+	if input.Pane < 0 || input.Pane >= len(panes) {
+		return nil, changed
+	}
+	pane := panes[input.Pane]
+	selected := cmp.Or(input.Requested, agents.Kind(pane.Agent.Kind))
+	if !pane.Agent.Wanted || selected != kind || filepath.Join(entry.Path, pane.Dir) != dir || len(pane.Env) == 0 {
+		return nil, changed
+	}
+	return pane.Env, nil
+}
+
 // launched gives an agent pane its launch's command and env; the agent waits
 // for a worktree that is not set up.
 func (m *Manager) launched(item *planned, launch Launch, path string, state store.WorktreeState) {
-	maps.Copy(item.env, launch.Env)
+	item.env = launch.Env
 	argv := launch.Command
 	if awaitsSetup(state) {
 		argv = m.await(path, argv)

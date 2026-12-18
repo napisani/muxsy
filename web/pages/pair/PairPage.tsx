@@ -1,4 +1,6 @@
+import { Effect } from "effect";
 import { useState, type FormEvent } from "react";
+import { useRunEffect } from "../../hooks/effectTasks.ts";
 import { useDaemon, useDaemonStore } from "../../hooks/useDaemon.ts";
 import styles from "./PairPage.module.css";
 
@@ -9,11 +11,12 @@ export function PairPage() {
   const [pairing, setPairing] = useState(false);
   const problem = connection.state === "unpaired" ? connection.problem : undefined;
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  const run = useRunEffect();
+
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setPairing(true);
-    await store.pairWith(code);
-    setPairing(false);
+    run(store.pairWith(code).pipe(Effect.ensuring(Effect.sync(() => setPairing(false)))));
   }
 
   return (

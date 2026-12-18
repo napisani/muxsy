@@ -1,32 +1,51 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "../Icon/Icon.tsx";
 import styles from "./Sheet.module.css";
 
-// Sheet holds what is open over the list on a narrow screen. Escape and the
-// close button close it, and focus moves into it as it opens.
+// Native dialog makes the document inert, but Tab can still leave for browser chrome.
+function wrapFocus(event: KeyboardEvent<HTMLDialogElement>) {
+  const panel = event.currentTarget;
+
+  if (event.key !== "Tab" || event.defaultPrevented || panel.querySelector("dialog[open], :popover-open")) {
+    return;
+  }
+
+  const stops = [...panel.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, summary, [tabindex]")]
+    .filter((node) => node.tabIndex >= 0 && !node.matches(":disabled") && !node.closest("[inert]") && node.getClientRects().length);
+
+  const first = stops.at(0);
+  const last = stops.at(-1);
+
+  if (event.target === (event.shiftKey ? first : last)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first)?.focus();
+  }
+}
+
 export function Sheet({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
-  const panel = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    panel.current?.focus();
-  }, []);
-  useEffect(() => {
-    function escape(event: KeyboardEvent) {
-      if (event.key === "Escape" && !event.defaultPrevented && !panel.current?.querySelector(":popover-open")) {
-        onClose();
-      }
+  const panel = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = panel.current;
+
+    if (!dialog) {
+      return;
     }
-    window.addEventListener("keydown", escape);
-    return () => window.removeEventListener("keydown", escape);
-  }, [onClose]);
+
+    dialog.showModal();
+
+    return () => dialog.close();
+  }, []);
+
   return (
-    <div className={styles.scrim}>
-      <div ref={panel} className={styles.sheet} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}>
-        <button type="button" className={styles.close} onClick={onClose}>
-          <Icon name="close" />
-          <span className="visually-hidden">Close</span>
-        </button>
-        {children}
-      </div>
-    </div>
+    <dialog ref={panel} className={styles.sheet} aria-label={label} onKeyDown={wrapFocus} onCancel={(event) => {
+      event.preventDefault();
+      onClose();
+    }}>
+      <button type="button" className={styles.close} onClick={onClose}>
+        <Icon name="close" />
+        <span className="visually-hidden">Close</span>
+      </button>
+      {children}
+    </dialog>
   );
 }

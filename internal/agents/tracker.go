@@ -77,6 +77,10 @@ func (t *Tracker) Observe(event Event) Observation {
 			return ReportIgnored
 		}
 	}
+	var plan *LaunchPlan
+	if agent != nil && agent.Kind == event.Agent && agent.Launch != "" && agent.Launch == event.Run {
+		plan = agent.Plan
+	}
 	created := false
 	if agent != nil && agent.Session == "" && agent.Kind == event.Agent {
 		// An agent muxsy started has its id before its first report.
@@ -88,7 +92,7 @@ func (t *Tracker) Observe(event Event) Observation {
 			delete(t.agents, agent.ID)
 		}
 		t.next++
-		agent = &Agent{ID: "a" + strconv.FormatUint(t.next, 10), Launch: event.Run, Kind: event.Agent, Session: event.Session, Pane: event.Pane, Since: t.now()}
+		agent = &Agent{ID: "a" + strconv.FormatUint(t.next, 10), Launch: event.Run, Plan: plan, Kind: event.Agent, Session: event.Session, Pane: event.Pane, Since: t.now()}
 		t.agents[agent.ID] = agent
 		created = true
 	}
@@ -113,6 +117,16 @@ func (t *Tracker) Reserve() string {
 	t.next++
 	t.version++
 	return "a" + strconv.FormatUint(t.next, 10)
+}
+
+// RememberLaunch attaches immutable retry inputs to the current launch only.
+func (t *Tracker) RememberLaunch(pane mux.PaneID, run string, plan LaunchPlan) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if agent := t.onPane(pane); agent != nil && agent.Launch == run {
+		agent.Plan = &plan
+		t.version++
+	}
 }
 
 // Retire forgets the run that was confirmed exited, without touching a replacement.
@@ -249,6 +263,7 @@ type Checks struct {
 	// Read is when they were listed: an agent that changed since, such as one
 	// just started, may be in a pane the list predates, and is kept.
 	Panes map[mux.PaneID]bool
+	Dead  map[mux.PaneID]bool
 	Read  time.Time
 	// Alive reports whether a process runs.
 	Alive func(pid int) bool
@@ -278,6 +293,9 @@ func (t *Tracker) Reconcile(checks Checks) bool {
 		case !checks.Panes[agent.Pane] && !agent.Since.After(checks.Read):
 			found.gone = true
 		case !checks.Panes[agent.Pane]:
+		case checks.Dead[agent.Pane]:
+			// A startup failure can precede the first report and its PID.
+			found.dead = !agent.Since.After(checks.Read)
 		case agent.PID != 0 && !checks.Alive(agent.PID):
 			found.dead = true
 		case agent.State != Exited:

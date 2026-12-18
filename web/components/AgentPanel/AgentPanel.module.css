@@ -332,6 +332,32 @@
   outline: none;
 }
 
+.review {
+  display: flex;
+  grid-column: 1 / -1;
+  grid-row: 3;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: var(--text-sm);
+}
+
+.review details { min-width: 0; }
+.review p { max-height: 15dvh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.review summary { cursor: pointer; }
+.review button, .answerLink {
+  padding-inline: 10px;
+  min-height: var(--control-height);
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-md);
+  color: var(--color-primary);
+  background: var(--color-panel);
+}
+
+.answerLink { align-self: end; margin-bottom: 8px; }
+.replyBar p:empty { display: none; }
+.replyBar p { overflow-wrap: anywhere; }
+
 .replyBar {
   display: contents;
 }
@@ -399,18 +425,19 @@
   color: var(--color-text-strong);
 }
 
-/* A split pane needs the same layout as a phone when its column is narrow. */
-@container (min-width: 34rem) {
+@container (min-width: 25rem) {
   .head {
     grid-template-columns: 1.5rem minmax(0, 1fr) auto;
   }
 
-  .actions {
-    grid-column: 2 / -1;
-  }
-
   .modes {
     grid-column: 3;
+  }
+}
+
+@container (min-width: 34rem) {
+  .actions {
+    grid-column: 2 / -1;
   }
 }
 
@@ -422,6 +449,11 @@
   }
 }
 
-@media (any-pointer: coarse), (width < 48rem) {
+@media (pointer: coarse) and (width >= 48rem) {
+  .panel .marks, .reply { gap: 8px 12px; }
+  .send { padding-inline: 12px; }
+}
+
+@media (width < 48rem) {
   .input { padding-block: 10px; }
 }

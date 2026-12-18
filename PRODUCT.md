@@ -65,7 +65,7 @@ seen.
 ## Brand Commitments
 
 - The name is muxsy, lowercase. `logo.jpg` is its logo.
-- Visual lineage: pi-surface's dark Kanagawa Dragon look is a reference, not a
+- Visual lineage: Gen Surface's dark Kanagawa Dragon look is a reference, not a
   dependency. No code is shared between the two projects.
 - Voice: plain, short, specific; sentence case; errors say what happened and
   what to do.

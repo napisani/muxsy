@@ -55,7 +55,7 @@ methods and fields; a client ignores fields it does not know. A daemon refuses
 a client of another major version with `426 Upgrade Required`, naming its
 host in `Muxsy-Host` and saying which side to upgrade. `apiclient.Connect`
 also refuses a daemon older than itself, which may lack what it needs. The
-current protocol is `3.29`. Upgrade participating daemons together and
+current protocol is `3.31`. Upgrade participating daemons together and
 re-pair network clients when moving to typed pairings. The relay does not
 connect to peers older than protocol 3.19.
 
@@ -127,7 +127,7 @@ old for the call `1001`.
 
 | Routed by | Methods |
 | --- | --- |
-| `host` | `session.create`, `session.preview`, `session.changes`, `repo.*`, `worktree.*`, `agent.kinds`, `automation.add`, and `agent.spawn` (else the host of its `in` session) |
+| `host` | `session.create`, `session.recover`, `session.preview`, `session.changes`, `repo.*`, `worktree.*`, `agent.kinds`, `automation.add`, and `agent.spawn` (else the host of its `in` session) |
 | the address | `session.remove`, `session.set`, `agent.send`, `agent.send_status`, `agent.read`, `agent.input`, `agent.wait`, `agent.fork`, `automation.remove`, `automation.set`, `automation.run`, `automation.runs` |
 
 Every other method is answered by the daemon called: `session.list`,
@@ -142,10 +142,12 @@ host.
 | `events.subscribe` | `SubscribeParams` | `SubscribeResult`, then `events.event` notifications; see Events |
 | `session.switch` | `SessionSwitchParams` | `{}`; moves the caller's client, opening a window onto another host when the session is there; `window` shows one of the session's windows (3.4). From a Rex host, the Rex app shows another Rex host's session itself (3.13). A session on a host of the other multiplexer is `1001` |
 | `session.create` | `SessionCreateParams` | `Created`, after `session.creating` hooks; `dir` starts it there, `~` for the host's home (3.1); `unique` takes the name, or it with the first `-N` no session of the host has, hidden ones too (3.2) |
-| `session.remove` | `SessionRemoveParams` | `Removed`, after `session.removing` hooks; a refused removal is a `Removed` with its `failure`, not an error |
+| `session.recover` | `RecoverParams` (3.30): optional `host`, session short ID `session`, `pane`, failed `run`, `action` (`retry`, `shell` or `dismiss`), optional `resend` and `last` | `Recovered`: new `run` on retry, `send` if queued, optional `warnings`. For people only. A dead managed tmux pane advertises `failure` with launch ID `run`, agent `kind`, and flags `startup` (no readiness report), `retry` and `resend`. Only retry accepts `resend: true`, only for the original dropped first send. Dismiss requires `last: true` exactly when it would remove the session. The owning host rechecks the target before acting. |
+| `session.remove` | `SessionRemoveParams` | `Removed`, after `session.removing` hooks; a refused removal is a `Removed` with its `failure`, not an error. When removing the local popup’s own session, `client` identifies its terminal for later switches (3.31). |
 | `session.set` | `SessionSetParams` | `{}`; sets `category`, `alert` or `remove-blocked`, an empty value clearing it |
+| `session.refresh_metadata` | none (3.31) | `MetadataRefresh`: forced lookup results for all visible sessions across hosts and `failed` count. One pass per connected daemon, one session at a time with a 250 ms pause between sessions. An overlapping request returns `already_running: true` without starting or queuing another pass. |
 | `session.enrich` | `SessionEnrichParams` | `SessionEnrichResult`: each lookup's state and the session's metadata with every answer applied |
-| `session.preview` | `SessionPreviewParams` | `SessionPreview` (3.4): the active pane of the session's shown window, or of `window`, and its visible screen with colors as escape sequences, which a client must filter before drawing |
+| `session.preview` | `SessionPreviewParams` | `SessionPreview` (3.4): the active pane of the session's shown window, or of `window`, and its visible screen (plus up to 100 history lines for a dead tmux pane in 3.30) with colors as escape sequences, which a client must filter before drawing |
 | `session.changes` | `SessionChangesParams` (3.18): `session`, `pane`, optional `host`, `contains`, `path`, `full_context` (3.24), and either `comparison` or `handle` (3.27) | `SessionChanges`: Git checkout root and changed paths, by default against `HEAD` (the empty tree before the first commit), including non-ignored untracked files. A file supplies its status and a patch, `deferred` if its patch must be requested separately, or a reason no text is available. `path` selects one literal checkout-relative changed file, not an arbitrary filesystem path. `contains` matches after-side changed-file text with a Go regular expression, case-insensitive unless it includes an uppercase letter; search does not send matching file contents beyond the usual patch. `unsearched` counts files skipped by content search. `full_context` requires an exact changed `path` and no `contains`; the response echoes it and returns all context for that comparison, subject to preview limits. Renames Git detects include `previous_path`. The checkout itself is always resolved from the named pane. |
 | `session.diff_context` | `SessionDiffParams` (3.25): `session`, `pane`, optional `agent` run ID, optional `comparison` (3.29) | `SessionDiffContext`: checkout root for a live pane, optionally its live agent kind and conversation ID. Explicit worktree, published and pr-local selections return the same resolved `comparison`, `before` and either `after` or `live: true` as session.changes, without a handle. Older viewers omit the selection. The explicit run, when given, must match that pane; it never substitutes another agent. Only a person on the owning daemon's local socket may call it. It does not launch a process or return a transcript. |
 

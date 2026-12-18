@@ -1,4 +1,8 @@
-import { LOCAL_HOST, type SessionList } from "../api/contracts.ts";
+import { Freshness, LOCAL_HOST, type SessionList } from "../api/contracts.ts";
+
+export function hostOffline(list: SessionList | undefined, host: string) {
+  return host !== LOCAL_HOST && list?.host_states.find((peer) => peer.name === host)?.freshness !== Freshness.live;
+}
 
 export function hostCapabilities(list: SessionList | undefined, host: string) {
   return host === LOCAL_HOST

@@ -1,3 +1,4 @@
+import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import marks from "../../../internal/ui/picker/core/testdata/marks.json";
 import fixture from "../../../internal/ui/present/testdata/inbox.json";
@@ -16,12 +17,12 @@ describe("inbox", () => {
   });
 
   it.each(fixture.cases)("filters and orders the shared fixture for $query", ({ query, want }) => {
-    const rows = inbox(sessionListSchema.parse(fixture.list));
+    const rows = inbox(Schema.decodeUnknownSync(sessionListSchema)(fixture.list));
     expect(filterInbox(rows, query).map((row) => row.address)).toEqual(want);
   });
 
   it("groups by category within each attention section as the picker does", () => {
-    const list = sessionListSchema.parse(fixture.list);
+    const list = Schema.decodeUnknownSync(sessionListSchema)(fixture.list);
     const rows = inbox(list, true);
     expect(rows.map((row) => ({
       address: row.address,
@@ -40,6 +41,7 @@ describe("inbox", () => {
         agent("busy", { attention: attention("working", "2026-12-01T10:40:00Z") }),
       ],
     }));
+
     expect(rows.map((row) => row.agent.id)).toEqual(["pin", "new", "old", "done", "busy", "idle"]);
   });
 

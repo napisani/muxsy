@@ -1,157 +1,205 @@
-// One JSON-RPC 2.0 WebSocket to the daemon: calls by id, and the event
-// notifications a subscription sends unasked.
-import { z } from "zod";
-import { Method, PROTOCOL, RpcError, eventSchema, type DaemonEvent } from "./contracts.ts";
+import { Deferred, Effect, Option, Queue, Schema, Stream, type StandardSchema } from "effect";
+import { Method, RpcError, eventSchema, type DaemonEvent } from "./contracts.ts";
+import { daemonSocket, socketProblem } from "./socket.ts";
 
-// JsonValue is what a call's params may hold.
-export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue | undefined };
+export { OPEN_TIMEOUT_MS } from "./socket.ts";
 
-// Every message the daemon sends: a response to a call, or a notification.
-const messageSchema = z.object({
-  id: z.number().nullish(),
-  method: z.string().optional(),
-  params: z.unknown().optional(),
-  result: z.unknown().optional(),
-  error: z.object({ code: z.number(), message: z.string() }).optional(),
-});
+export type JsonValue = null | boolean | number | string | readonly JsonValue[] | { readonly [key: string]: JsonValue | undefined };
 
-type Message = z.output<typeof messageSchema>;
-const uiConfigSchema = z.record(z.string(), z.json());
+const messageJson = Schema.fromJsonString(Schema.Struct({
+  id: Schema.optional(Schema.NullOr(Schema.Finite)),
+  method: Schema.optional(Schema.String),
+  params: Schema.optional(Schema.Unknown),
+  result: Schema.optional(Schema.Json),
+  error: Schema.optional(Schema.Struct({ code: Schema.Finite, message: Schema.String })),
+}));
 
-// A socket that has not opened by then, or a call not answered by then, means
-// a network that drops packets without saying so; closing the socket lets the
-// store reconnect instead of waiting forever.
-export const OPEN_TIMEOUT_MS = 10_000;
+const paramsSchema: Schema.Codec<JsonValue> = Schema.suspend(() => Schema.Union([
+  Schema.Null, Schema.Boolean, Schema.Finite, Schema.String, Schema.Array(paramsSchema),
+  Schema.Record(Schema.String, Schema.UndefinedOr(paramsSchema)),
+]));
+
+const requestJson = Schema.fromJsonString(Schema.Struct({
+  jsonrpc: Schema.Literal("2.0"),
+  id: Schema.Int,
+  method: Schema.String,
+  params: paramsSchema,
+}));
+
+type Message = typeof messageJson.Type;
+
+export class ConnectionProblem extends Schema.TaggedError<ConnectionProblem>()("ConnectionProblem", { message: Schema.String }) {}
+
+export class MalformedReply extends Schema.TaggedError<MalformedReply>()("MalformedReply", { message: Schema.String }) {}
+
+export type CallProblem = ConnectionProblem | MalformedReply | RpcError;
+
+/** Standalone clients may supply a decoder from their own schema library. */
+export type BrowserDecoder<T> = Schema.ConstraintDecoder<T> | StandardSchema.StandardSchemaV1<unknown, T>;
+
+type DecodeReply<T> = (result: Schema.Json) => Effect.Effect<T, MalformedReply>;
+
 export const CALL_TIMEOUT_MS = 20_000;
+const closedMessage = "the connection to the daemon closed";
 
+/** One socket and the replies that are still being waited on. */
 export class RpcSocket {
-  #socket: WebSocket;
   #next = 1;
-  #pending = new Map<number, { settle: (message: Message) => void; fail: (problem: Error) => void }>();
-  #opened: Promise<void>;
-  #closed: Promise<string>;
-  onEvent: (event: DaemonEvent) => void = () => {};
+  #pending = new Map<number, Deferred.Deferred<Message>>();
+  #closed = Deferred.makeUnsafe<ConnectionProblem>();
+  readonly events;
 
-  constructor(ticket: string) {
-    const url = new URL("/v1/rpc", location.href);
-    url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
-    url.searchParams.set("ticket", ticket);
-    url.searchParams.set("protocol", PROTOCOL);
-    this.#socket = new WebSocket(url);
-    this.#opened = new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        reject(new Error("the daemon did not answer in time"));
-        this.close();
-      }, OPEN_TIMEOUT_MS);
-      this.#socket.addEventListener("open", () => {
-        clearTimeout(timer);
-        resolve();
-      }, { once: true });
-      this.#socket.addEventListener("error", () => {
-        clearTimeout(timer);
-        reject(new Error("could not reach the daemon"));
-      }, { once: true });
-      this.#socket.addEventListener("close", () => {
-        clearTimeout(timer);
-        reject(new Error("the connection to the daemon closed"));
-      }, { once: true });
-    });
-    this.#socket.addEventListener("message", (message) => this.#receive(String(message.data)));
-    this.#closed = new Promise((resolve) => {
-      this.#socket.addEventListener("close", (closed) => {
-        const reason = closed.reason || "the connection to the daemon closed";
-        for (const pending of this.#pending.values()) {
-          pending.fail(new Error(reason));
+  private constructor(
+    private readonly write: (data: string) => Effect.Effect<void, ConnectionProblem>,
+    private readonly notices: Queue.Queue<DaemonEvent>,
+  ) {
+    this.events = Stream.fromQueue(notices);
+  }
+
+  static readonly open = Effect.fnUntraced(function*(ticket: string) {
+    const socket = yield* daemonSocket("/v1/rpc", ticket);
+    const reader = yield* socket.reader.pipe(Effect.mapError((error) => new ConnectionProblem({ message: socketProblem(error) })));
+    const writer = yield* socket.writer;
+    // A burst may follow the subscription reply before the mirror is ready.
+    const notices = yield* Effect.acquireRelease(Queue.dropping<DaemonEvent>(1024), Queue.shutdown);
+
+    const rpc = new RpcSocket((data) => writer.write(data).pipe(
+      Effect.mapError((error) => new ConnectionProblem({ message: socketProblem(error) })),
+    ), notices);
+
+    yield* reader.pull.pipe(
+      Effect.tap((messages) => Effect.sync(() => {
+        for (const msg of messages) {
+          if (Schema.is(Schema.String)(msg)) {
+            rpc.#receive(msg);
+          }
         }
-        this.#pending.clear();
-        resolve(reason);
-      }, { once: true });
-    });
-  }
+      })),
+      Effect.forever,
+      Effect.catch((error) => Deferred.succeed(rpc.#closed, new ConnectionProblem({ message: socketProblem(error) }))),
+      Effect.ensuring(Deferred.succeed(rpc.#closed, new ConnectionProblem({ message: closedMessage }))),
+      Effect.forkScoped,
+    );
 
-  opened(): Promise<void> {
-    return this.#opened;
-  }
+    return rpc;
+  });
 
-  closed(): Promise<string> {
-    return this.#closed;
-  }
-
-  close(): void {
-    this.#socket.close();
+  closed() {
+    return Deferred.await(this.#closed);
   }
 
   /** Reads a client's opaque Lua block without interpreting its fields. */
-  uiConfig(ui: string): Promise<z.output<typeof uiConfigSchema>> {
-    return this.call(Method.uiConfig, { ui }, uiConfigSchema);
+  uiConfig(ui: string): Promise<Schema.JsonObject> {
+    return Effect.runPromise(this.callEffect(Method.uiConfig, { ui }, Schema.JsonObject));
   }
 
-  // call answers with the method's result; with no answer within timeoutMs it
-  // closes the socket, since the daemon answers every call it receives.
-  async call<T extends z.ZodType>(method: string, params: JsonValue, schema: T, timeoutMs = CALL_TIMEOUT_MS): Promise<z.output<T>> {
-    await this.#opened;
-    if (this.#socket.readyState !== WebSocket.OPEN) {
-      throw new Error("the connection to the daemon is not open");
-    }
-    const id = this.#next++;
-    const request = JSON.stringify({ jsonrpc: "2.0", id, method, params });
-    return new Promise<z.output<T>>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.#pending.delete(id);
-        reject(new Error(`${method} got no answer in time`));
-        this.close();
-      }, timeoutMs);
-      this.#pending.set(id, {
-        settle: (message) => {
-          clearTimeout(timer);
-          if (message.error) {
-            reject(new RpcError(message.error.code, message.error.message));
-            return;
-          }
-          const parsed = schema.safeParse(message.result ?? null);
-          if (parsed.success) {
-            resolve(parsed.data);
-          } else {
-            reject(new Error(`${method} answered in a shape this page does not read: ${parsed.error.message}`));
-          }
-        },
-        fail: (problem) => {
-          clearTimeout(timer);
-          reject(problem);
-        },
-      });
-      try {
-        this.#socket.send(request);
-      } catch (problem) {
-        clearTimeout(timer);
-        this.#pending.delete(id);
-        reject(problem);
-      }
-    });
+  /** Promise edge for standalone page clients. The app uses callEffect. */
+  call<T>(method: string, params: JsonValue, schema: BrowserDecoder<T>, timeoutMs?: number): Promise<T> {
+    return Effect.runPromise(this.callExternal(method, params, schema, timeoutMs));
   }
+
+  callExternal<T>(method: string, params: JsonValue, schema: BrowserDecoder<T>, timeoutMs?: number) {
+    if (!("~standard" in schema)) {
+      return this.callEffect(method, params, schema, timeoutMs);
+    }
+
+    const validator = schema["~standard"];
+
+    const decode: DecodeReply<T> = (value) => Effect.tryPromise({
+      try: () => Promise.resolve(validator.validate(value)),
+      catch: () => unreadableReply(method),
+    }).pipe(Effect.flatMap((parsed) => parsed.issues ? Effect.fail(unreadableReply(method)) : Effect.succeed(parsed.value)));
+
+    return this.#call(method, params, decode, timeoutMs);
+  }
+
+  callEffect<T>(method: string, params: JsonValue, schema: Schema.ConstraintDecoder<T>, timeoutMs?: number) {
+    const decode = Schema.decodeUnknownEffect(schema);
+
+    return this.#call(method, params, (value) => decode(value).pipe(Effect.mapError(() => unreadableReply(method))), timeoutMs);
+  }
+
+  #call = Effect.fnUntraced(function*<T>(
+    this: RpcSocket,
+    method: string,
+    params: JsonValue,
+    decode: DecodeReply<T>,
+    timeoutMs = CALL_TIMEOUT_MS,
+  ) {
+    const stopped = yield* Deferred.poll(this.#closed);
+
+    if (Option.isSome(stopped)) {
+      return yield* Effect.flatMap(stopped.value, Effect.fail);
+    }
+
+    const id = this.#next++;
+
+    const request = yield* Schema.encodeEffect(requestJson)({ jsonrpc: "2.0", id, method, params }).pipe(
+      Effect.mapError(() => new MalformedReply({ message: `${method} could not encode its request` })),
+    );
+
+    const reply = yield* Deferred.make<Message>();
+
+    const waiting = Effect.gen({ self: this }, function*() {
+      this.#pending.set(id, reply);
+      yield* this.write(request);
+
+      return yield* Deferred.await(reply);
+    }).pipe(Effect.ensuring(Effect.sync(() => this.#pending.delete(id))));
+
+    const message = yield* Effect.raceFirst(waiting, this.closed().pipe(Effect.flatMap(Effect.fail))).pipe(
+      Effect.timeoutOrElse({
+        duration: timeoutMs,
+        orElse: () => Effect.gen({ self: this }, function*() {
+          const error = new ConnectionProblem({ message: `${method} got no answer in time` });
+
+          yield* Deferred.succeed(this.#closed, error);
+
+          return yield* error;
+        }),
+      }),
+    );
+
+    if (message.error) {
+      return yield* new RpcError(message.error);
+    }
+
+    return yield* decode(message.result ?? null);
+  });
 
   #receive(data: string): void {
-    let parsed;
-    try {
-      parsed = messageSchema.safeParse(JSON.parse(data));
-    } catch {
+    if (Deferred.isDoneUnsafe(this.#closed)) {
       return;
     }
-    if (!parsed.success) {
+
+    const parsed = Schema.decodeUnknownOption(messageJson)(data);
+
+    if (Option.isNone(parsed)) {
       return;
     }
-    const message = parsed.data;
+
+    const message = parsed.value;
+
     if (message.method === Method.event) {
-      const event = eventSchema.safeParse(message.params);
-      if (event.success) {
-        this.onEvent(event.data);
+      const event = Schema.decodeUnknownOption(eventSchema)(message.params);
+
+      if (Option.isSome(event) && !Queue.offerUnsafe(this.notices, event.value)) {
+        Deferred.doneUnsafe(this.#closed, Effect.succeed(new ConnectionProblem({ message: "Too many pending daemon events" })));
       }
+
       return;
     }
-    const pending = message.id === undefined || message.id === null ? undefined : this.#pending.get(message.id);
-    if (pending && message.id !== undefined && message.id !== null) {
-      this.#pending.delete(message.id);
-      pending.settle(message);
+
+    if (message.id !== null && message.id !== undefined) {
+      const pending = this.#pending.get(message.id);
+
+      if (pending) {
+        Deferred.doneUnsafe(pending, Effect.succeed(message));
+      }
     }
   }
+}
+
+function unreadableReply(method: string) {
+  return new MalformedReply({ message: `${method} answered in a shape this page does not read` });
 }

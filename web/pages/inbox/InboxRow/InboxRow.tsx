@@ -12,6 +12,7 @@ export function InboxRow({ row, now, selected, onOpen }: { row: Row; now: number
   const said = what(row, now);
   const name = inboxRowName(row);
   const rowClass = [styles.row, lampOf(row.agent) === "fail" && styles.failed, selected && styles.selected].filter(Boolean).join(" ");
+
   return (
     <li className={rowClass}>
       <a className={styles.head} href={href("inbox", row.address)} aria-current={selected ? "true" : undefined} onClick={onOpen}>

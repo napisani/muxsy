@@ -1,14 +1,10 @@
-// The page's one connection to its daemon, as a store React reads with
-// useSyncExternalStore: whether it is paired and live, every host's list kept
-// current by the subscription, and the settings this client keeps.
-import { z } from "zod";
-import { BrowserClient, type BrowserClientOptions, type BrowserUpdate } from "./browserClient.ts";
+import { Effect, Exit, Fiber, Schema, Scope, Semaphore } from "effect";
+import { AtomRef } from "effect/reactivity";
+import { BrowserClient, PageReplaced, type BrowserUpdate } from "./browserClient.ts";
 import { Event, Method, uiSettingsSchema, type SessionList } from "./contracts.ts";
 import { configuredPreferences, uiConfigSchema } from "../model/preferences.ts";
-import { Refused } from "./pairing.ts";
-import type { JsonValue } from "./rpc.ts";
+import type { CallProblem, JsonValue } from "./rpc.ts";
 
-// The name this client keeps its settings under, beside the picker's.
 export const UI = "web";
 
 export type Connection =
@@ -19,56 +15,58 @@ export type Connection =
 
 export type DaemonSnapshot = {
   connection: Connection;
-  // list is the last one known, kept while the connection is down.
+  /** The last list is kept during an outage. */
   list?: SessionList;
-  // self is the daemon's host name, which its own rows list as local.
   self?: string;
-  // terminals is whether the host's own panes stream live.
   terminals?: boolean;
-  // automations counts the daemon's automation changes, for a page that
-  // lists automations to read them again.
+  /** Revision of the automation list, independent of the session mirror. */
   automations: number;
-  settings: Record<string, string>;
+  settings: Readonly<Record<string, string>>;
 };
 
 export class DaemonStore {
-  #snapshot: DaemonSnapshot = { connection: { state: "connecting" }, settings: {}, automations: 0 };
-  #listeners = new Set<() => void>();
+  #snapshot = AtomRef.make<DaemonSnapshot>({ connection: { state: "connecting" }, settings: {}, automations: 0 });
   #client: BrowserClient;
-  #preparedSettings: Record<string, string> = {};
+  #preparedSettings: Readonly<Record<string, string>> = {};
   #version?: string;
-  #reload: () => void;
-  // writes are each setting's last ui.set, so the next waits for it, and
-  // latest is the value each setting should end on.
-  #writes = new Map<string, Promise<void>>();
-  #latest = new Map<string, string>();
+  #writes = new Map<string, { gate: Semaphore.Semaphore; latest: string }>();
+  #writeScope = Scope.makeUnsafe();
+  readonly snapshotRef: AtomRef.ReadonlyRef<DaemonSnapshot> = this.#snapshot;
 
   constructor(reload: () => void = () => location.reload()) {
-    this.#reload = reload;
     this.#client = new BrowserClient({
       storageKey: "muxsy.pairing",
-      prepare: this.#prepare,
       update: (update) => this.#applyUpdate(update),
       onEvent: (event) => {
         if (event.type === Event.automationChanged) {
-          this.#set({ automations: this.#snapshot.automations + 1 });
+          this.#set({ automations: this.snapshot().automations + 1 });
         }
       },
-    });
+    }, ({ rpc, hello }) => Effect.gen({ self: this }, function*() {
+      if (this.#version !== undefined && hello.version !== this.#version) {
+        reload();
+
+        return yield* new PageReplaced();
+      }
+
+      const [remembered, config] = yield* Effect.all([
+        rpc.callEffect(Method.uiGet, { ui: UI }, uiSettingsSchema),
+        rpc.callEffect(Method.uiConfig, { ui: UI }, uiConfigSchema).pipe(Effect.orElseSucceed(() => ({}))),
+      ], { concurrency: 2 });
+
+      this.#version = hello.version;
+      this.#preparedSettings = configuredPreferences(remembered, config);
+    }));
   }
 
-  subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
-  };
-
-  snapshot = (): DaemonSnapshot => this.#snapshot;
+  snapshot = (): DaemonSnapshot => this.snapshotRef.value;
 
   #set(change: Partial<DaemonSnapshot>): void {
-    this.#snapshot = { ...this.#snapshot, ...change };
-    for (const listener of this.#listeners) {
-      listener();
-    }
+    this.#snapshot.update((snapshot) => ({ ...snapshot, ...change }));
+  }
+
+  #unpaired(problem?: string): void {
+    this.#snapshot.set({ connection: { state: "unpaired", problem }, settings: {}, automations: 0 });
   }
 
   start(): void {
@@ -79,62 +77,40 @@ export class DaemonStore {
     this.#client.stop();
   }
 
-  // pairWith trades a code from `muxsy web` for a token, then connects.
-  async pairWith(code: string): Promise<void> {
-    try {
-      await this.#client.pairWith(code);
-    } catch (error) {
-      const problem = error instanceof Refused
-        ? "That code was not accepted. Codes work once and expire; run muxsy web for a new one."
-        : `Could not reach the daemon: ${error instanceof Error ? error.message : String(error)}`;
-      this.#set({ connection: { state: "unpaired", problem } });
-    }
+  dispose() {
+    return Scope.close(this.#writeScope, Exit.void).pipe(Effect.ensuring(this.#client.dispose()));
   }
 
-  // call answers with a method's result; timeoutMs lengthens the deadline for
-  // a method that runs a session's hooks or starts agents.
-  async call<T extends z.ZodType>(method: string, params: JsonValue, schema: T, timeoutMs?: number): Promise<z.output<T>> {
-    return this.#client.call(method, params, schema, timeoutMs);
+  pairWith = (code: string) => this.#client.pairEffect(code).pipe(
+    Effect.catchTags({
+      Refused: () => Effect.sync(() => this.#unpaired("That code was not accepted. Codes work once and expire; run muxsy web for a new one.")),
+      HttpProblem: ({ message }) => Effect.sync(() => this.#unpaired(`Could not reach the daemon: ${message}`)),
+    }),
+  );
+
+  call<T>(method: string, params: JsonValue, schema: Schema.ConstraintDecoder<T>, timeoutMs?: number): Effect.Effect<T, CallProblem> {
+    return this.#client.callEffect(method, params, schema, timeoutMs);
   }
 
-  // ticket buys a ticket for a WebSocket of the page's own, such as a terminal.
-  async ticket(): Promise<string> {
-    return this.#client.ticket();
-  }
+  ticket = () => this.#client.ticketEffect();
 
-  // setSetting keeps one of this client's settings, as the picker keeps its
-  // own. The daemon runs calls concurrently, so one setting's writes go one at
-  // a time, and a write a later one replaced is skipped: the last value wins.
-  setSetting(key: string, value: string): Promise<void> {
-    this.#set({ settings: { ...this.#snapshot.settings, [key]: value } });
-    this.#latest.set(key, value);
-    const write = (this.#writes.get(key) ?? Promise.resolve())
-      .catch(() => {})
-      .then(async () => {
-        if (this.#latest.get(key) === value) {
-          await this.call(Method.uiSet, { ui: UI, key, value }, z.unknown());
-        }
-      });
-    this.#writes.set(key, write);
-    return write;
-  }
+  /** Once the current write finishes, only the latest queued value is sent. */
+  setSetting = (key: string, value: string) => Effect.gen({ self: this }, function*() {
+    const writes = this.#writes.get(key) ?? { gate: Semaphore.makeUnsafe(1), latest: value };
 
-  #prepare: NonNullable<BrowserClientOptions["prepare"]> = async ({ rpc, hello, signal }) => {
-    // Only the bundled page is replaced alongside the daemon.
-    if (this.#version !== undefined && hello.version !== this.#version) {
-      this.stop();
-      this.#reload();
-      return;
-    }
-    const [remembered, config] = await Promise.all([
-      rpc.call(Method.uiGet, { ui: UI }, uiSettingsSchema),
-      rpc.call(Method.uiConfig, { ui: UI }, uiConfigSchema).catch(() => ({})),
-    ]);
-    if (!signal.aborted) {
-      this.#version = hello.version;
-      this.#preparedSettings = configuredPreferences(remembered, config);
-    }
-  };
+    this.#writes.set(key, writes);
+    writes.latest = value;
+    this.#set({ settings: { ...this.snapshot().settings, [key]: value } });
+
+    const write = writes.gate.withPermit(Effect.suspend(() => writes.latest === value
+      ? this.call(Method.uiSet, { ui: UI, key, value }, Schema.Unknown).pipe(Effect.asVoid)
+      : Effect.void));
+
+    // Navigation can stop waiting, but the remembered preference belongs to the app.
+    const task = yield* Effect.forkIn(write, this.#writeScope, { startImmediately: true });
+
+    yield* Fiber.join(task);
+  });
 
   #applyUpdate(update: BrowserUpdate): void {
     switch (update.kind) {
@@ -155,7 +131,8 @@ export class DaemonStore {
         break;
       case "unpaired": {
         const problem = update.refused ? "This browser's pairing was revoked or has expired. Run muxsy web for a new code." : undefined;
-        this.#set({ connection: { state: "unpaired", problem } });
+
+        this.#unpaired(problem);
         break;
       }
     }

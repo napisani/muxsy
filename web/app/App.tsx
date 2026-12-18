@@ -44,6 +44,7 @@ export function App() {
   const [notice, setNotice] = useState<CheckoutNotice>();
   const selected = route.view === "sessions" && list?.all.find((session) => sessionKey(session) === route.selected);
   const messages = selected && notice?.session.id === selected.id && notice.session.host === selected.host ? notice.messages : undefined;
+
   return (
     <AnnotationDrafts>
       {connection.state === "unpaired" ? <PairPage /> : (

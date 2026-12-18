@@ -1,8 +1,8 @@
-import type { z } from "zod";
-import { Method, helloSchema, subscribeResultSchema, uiSettingsSchema, type DaemonEvent, type Hello, type SessionList } from "./contracts.ts";
+import { Cause, Effect, Equal, Exit, Fiber, FiberHandle, Layer, Option, Schema, Scope, Stream } from "effect";
+import { Method, subscribeResultSchema, uiSettingsSchema, type DaemonEvent, type Hello, type SessionList } from "./contracts.ts";
 import { Mirror } from "./mirror.ts";
-import { Refused, buyTicket, fetchWithin, pair, storedPairing } from "./pairing.ts";
-import { RpcSocket, type JsonValue } from "./rpc.ts";
+import { Refused, browserHttp, buyTicket, forgetPairing, pair, readHello, savePairing, storedPairing, type HttpProblem } from "./pairing.ts";
+import { ConnectionProblem, RpcSocket, type BrowserDecoder, type CallProblem, type JsonValue } from "./rpc.ts";
 
 export type BrowserUpdate =
   | { kind: "unpaired"; refused: boolean }
@@ -11,230 +11,227 @@ export type BrowserUpdate =
   | { kind: "connected"; hello: Hello; list: SessionList }
   | { kind: "sessions"; list: SessionList };
 
+type Connection = { rpc: RpcSocket; hello: Hello };
+
+export class PageReplaced extends Schema.TaggedError<PageReplaced>()("PageReplaced", {}) {}
+
 export type BrowserClientOptions = {
   /** Use a key specific to the app. Apps on the same origin trust each other. */
   storageKey: string;
   /** App-specific reads may run before publishing the initial list. */
-  prepare?: (connection: { rpc: RpcSocket; hello: Hello; signal: AbortSignal }) => Promise<void>;
+  prepare?: (connection: Connection & { signal: AbortSignal }) => Promise<void>;
   update: (update: BrowserUpdate) => void;
   /** Live notices such as automation.changed, which don't change the list. */
   onEvent?: (event: DaemonEvent) => void;
 };
+
+type Prepare = (connection: Connection) => Effect.Effect<void, CallProblem | PageReplaced>;
 
 const FIRST_RETRY_MS = 1000;
 const MAX_RETRY_MS = 15_000;
 const KEEPALIVE_INTERVAL_MS = 30_000;
 const KEEPALIVE_TIMEOUT_MS = 5_000;
 
-async function watchConnection(socket: RpcSocket, signal: AbortSignal): Promise<string> {
-  const interrupted = Promise.withResolvers<string>();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let finished = false;
-  const stop = () => interrupted.resolve("observation stopped");
-  const scheduleProbe = () => {
-    if (finished || signal.aborted) {
-      return;
-    }
-    timer = setTimeout(() => {
-      // A small read on this socket checks both directions without fetching all sessions.
-      void socket.call(Method.uiGet, { ui: "muxsy-client-health" }, uiSettingsSchema, KEEPALIVE_TIMEOUT_MS)
-        .then(scheduleProbe, interrupted.reject);
-    }, KEEPALIVE_INTERVAL_MS);
-  };
-  signal.addEventListener("abort", stop, { once: true });
-  if (signal.aborted) {
-    stop();
-  }
-  scheduleProbe();
-  try {
-    // A dead connection might never finish the WebSocket close handshake.
-    return await Promise.race([socket.closed(), interrupted.promise]);
-  } finally {
-    finished = true;
-    clearTimeout(timer);
-    signal.removeEventListener("abort", stop);
-  }
+function watchConnection(socket: RpcSocket) {
+  const probe = Effect.sleep(KEEPALIVE_INTERVAL_MS).pipe(
+    Effect.andThen(socket.callEffect(Method.uiGet, { ui: "muxsy-client-health" }, uiSettingsSchema, KEEPALIVE_TIMEOUT_MS)),
+    Effect.forever,
+  );
+
+  return Effect.raceFirst(socket.closed(), probe).pipe(Effect.flatMap(Effect.fail));
 }
 
-/** Connects a paired app to its own daemon, keeping its session list current. */
+/** Connects a paired app to its daemon without retrying writes. */
 export class BrowserClient {
-  #options: BrowserClientOptions;
-  #run?: AbortController;
-  #pairing?: AbortController;
-  #socket?: RpcSocket;
   #ready?: RpcSocket;
-  #timer?: ReturnType<typeof setTimeout>;
   #mirror?: Mirror;
   #generation?: string;
+  #scope = Scope.makeUnsafe();
+  #http = Effect.runSync(Scope.provide(Layer.build(browserHttp), this.#scope));
+  #observation = Effect.runSync(Scope.provide(FiberHandle.make(), this.#scope));
+  #pairing = Effect.runSync(Scope.provide(FiberHandle.make<void, HttpProblem | Refused>(), this.#scope));
 
-  constructor(options: BrowserClientOptions) {
-    this.#options = options;
-  }
+  constructor(private readonly options: BrowserClientOptions, private readonly prepareEffect?: Prepare) {}
 
   /** Uses a saved pairing if available. Call stop when the app is done. */
   start(): void {
-    if (this.#run) {
-      return;
-    }
-    const run = new AbortController();
-    this.#run = run;
-    this.#options.update({ kind: "connecting" });
-    void this.#connect(run.signal, FIRST_RETRY_MS);
+    Effect.runFork(this.startEffect);
   }
 
   /** Cancels pending pairing and stops observation without forgetting saved credentials. */
   stop(): void {
-    this.#pairing?.abort();
-    this.#pairing = undefined;
-    this.#stopWatching();
+    Effect.runFork(this.stopEffect);
   }
 
-  #stopWatching(): void {
-    this.#run?.abort();
-    this.#run = undefined;
-    clearTimeout(this.#timer);
-    this.#socket?.close();
-    this.#socket = undefined;
-    this.#ready = undefined;
+  /** Releases the client when the owning page is destroyed. */
+  dispose() {
+    return Scope.close(this.#scope, Exit.void);
   }
 
-  /** Accepts a fresh code and starts watching. Stopped or superseded attempts have no effect. */
-  async pairWith(code: string): Promise<void> {
-    this.#pairing?.abort();
-    const attempt = new AbortController();
-    this.#pairing = attempt;
-    try {
-      const pairing = await pair(code, attempt.signal);
-      if (!attempt.signal.aborted) {
-        localStorage.setItem(this.#options.storageKey, JSON.stringify(pairing));
-        this.#stopWatching();
-        this.start();
-      }
-    } catch (error) {
-      if (!attempt.signal.aborted) {
-        throw error;
-      }
-    } finally {
-      if (this.#pairing === attempt) {
-        this.#pairing = undefined;
-      }
-    }
+  get stopEffect() {
+    return FiberHandle.clear(this.#pairing).pipe(Effect.andThen(FiberHandle.clear(this.#observation)));
   }
 
-  /** Calls a method on the live connection; writes are never retried. */
-  async call<T extends z.ZodType>(method: string, params: JsonValue, schema: T, timeoutMs?: number): Promise<z.output<T>> {
-    if (!this.#ready) {
-      throw new Error("Not connected to the daemon.");
-    }
-    return this.#ready.call(method, params, schema, timeoutMs);
+  get startEffect() {
+    const observe = this.#observe().pipe(Effect.provide(this.#http));
+
+    return FiberHandle.run(this.#observation, { onlyIfMissing: true })(observe).pipe(Effect.asVoid);
+  }
+
+  /** Accepts a fresh code and starts watching. Superseded attempts have no effect. */
+  pairWith(code: string): Promise<void> {
+    return Effect.runPromise(this.pairEffect(code));
+  }
+
+  pairEffect = Effect.fnUntraced(function*(this: BrowserClient, code: string) {
+    const attempt = yield* FiberHandle.run(this.#pairing)(Effect.gen({ self: this }, function*() {
+      const pairing = yield* pair(code).pipe(Effect.provide(this.#http));
+
+      yield* FiberHandle.clear(this.#observation);
+      yield* savePairing(this.options.storageKey, pairing);
+      this.#mirror = undefined;
+      this.#generation = undefined;
+      yield* this.startEffect;
+    }));
+
+    yield* Fiber.join(attempt).pipe(
+      Effect.catchCauseIf(Cause.hasInterruptsOnly, () => Effect.void),
+      Effect.onInterrupt(() => Fiber.interrupt(attempt)),
+    );
+  });
+
+  call<T>(method: string, params: JsonValue, schema: BrowserDecoder<T>, timeoutMs?: number): Promise<T> {
+    return Effect.runPromise(this.#connected.pipe(Effect.flatMap((rpc) => rpc.callExternal(method, params, schema, timeoutMs))));
+  }
+
+  callEffect<T>(method: string, params: JsonValue, schema: Schema.ConstraintDecoder<T>, timeoutMs?: number) {
+    return this.#connected.pipe(Effect.flatMap((rpc) => rpc.callEffect(method, params, schema, timeoutMs)));
+  }
+
+  get #connected() {
+    return Effect.suspend(() => this.#ready
+      ? Effect.succeed(this.#ready)
+      : Effect.fail(new ConnectionProblem({ message: "Not connected to the daemon." })));
   }
 
   /** Buys a separate one-use ticket, for example for a terminal stream. */
-  async ticket(): Promise<string> {
-    const pairing = storedPairing(this.#options.storageKey);
-    if (!pairing) {
-      throw new Refused("this browser is not paired");
-    }
-    return buyTicket(pairing);
+  ticket(): Promise<string> {
+    return Effect.runPromise(this.ticketEffect());
   }
 
-  async #connect(signal: AbortSignal, wait: number): Promise<void> {
-    if (signal.aborted) {
-      return;
+  ticketEffect = Effect.fnUntraced(function*(this: BrowserClient) {
+    const pairing = yield* storedPairing(this.options.storageKey);
+
+    if (Option.isNone(pairing)) {
+      return yield* new Refused({ message: "this browser is not paired" });
     }
-    const { storageKey, prepare, update } = this.#options;
-    const pairing = storedPairing(storageKey);
-    if (!pairing) {
-      this.#stopWatching();
-      update({ kind: "unpaired", refused: false });
-      return;
-    }
-    let socket: RpcSocket | undefined;
-    let problem: string;
-    try {
-      const ticket = await buyTicket(pairing, signal);
-      if (signal.aborted) {
+
+    return yield* buyTicket(pairing.value).pipe(Effect.provide(this.#http));
+  });
+
+  #observe = Effect.fnUntraced(function*(this: BrowserClient) {
+    const { storageKey, update } = this.options;
+    let delay = FIRST_RETRY_MS;
+
+    update({ kind: "connecting" });
+
+    while (true) {
+      const pairing = yield* storedPairing(storageKey);
+
+      if (Option.isNone(pairing)) {
+        update({ kind: "unpaired", refused: false });
+
         return;
       }
-      socket = new RpcSocket(ticket);
-      this.#socket = socket;
-      await socket.opened();
-      const hello = await fetchWithin("/v1/hello", { signal }, async (response) => {
-        if (!response.ok) {
-          throw new Error(`/v1/hello: ${response.status}`);
-        }
-        return helloSchema.parse(await response.json());
+
+      const attempt = Effect.gen({ self: this }, function*() {
+        const ticket = yield* buyTicket(pairing.value);
+        const rpc = yield* RpcSocket.open(ticket);
+        const hello = yield* readHello;
+
+        yield* this.#prepare(rpc, hello);
+        const mirror = yield* this.#subscribe(rpc);
+
+        yield* Effect.addFinalizer(() => Effect.sync(() => {
+          if (this.#ready === rpc) {
+            this.#ready = undefined;
+          }
+        }));
+        this.#ready = rpc;
+        delay = FIRST_RETRY_MS;
+        update({ kind: "connected", hello, list: mirror.list });
+
+        const apply = rpc.events.pipe(Stream.runForEach((event) => Effect.sync(() => {
+          if (event.seq <= mirror.seq) {
+            return;
+          }
+
+          if (mirror.apply(event)) {
+            update({ kind: "sessions", list: mirror.list });
+          }
+
+          this.options.onEvent?.(event);
+        })));
+
+        return yield* Effect.raceFirst(watchConnection(rpc), apply.pipe(Effect.andThen(Effect.never)));
       });
-      if (signal.aborted) {
-        return;
-      }
-      await prepare?.({ rpc: socket, hello, signal });
-      if (signal.aborted) {
-        return;
-      }
-      const list = await this.#subscribe(socket, signal);
-      if (!list) {
-        return;
-      }
-      this.#ready = socket;
-      wait = FIRST_RETRY_MS;
-      update({ kind: "connected", hello, list });
-      problem = await watchConnection(socket, signal);
-    } catch (error) {
-      if (signal.aborted) {
-        return;
-      }
-      if (error instanceof Refused && storedPairing(storageKey)?.token === pairing.token) {
-        localStorage.removeItem(storageKey);
-        this.#mirror = undefined;
-        this.#generation = undefined;
-        this.#stopWatching();
-        update({ kind: "unpaired", refused: true });
-        return;
-      }
-      problem = error instanceof Error ? error.message : String(error);
-    } finally {
-      if (this.#socket === socket) {
-        this.#socket = undefined;
-        this.#ready = undefined;
-        socket?.close();
-      }
-    }
-    if (signal.aborted) {
-      return;
-    }
-    update({ kind: "offline", problem });
-    if (!signal.aborted) {
-      this.#timer = setTimeout(() => void this.#connect(signal, Math.min(wait * 2, MAX_RETRY_MS)), wait);
-    }
-  }
 
-  async #subscribe(socket: RpcSocket, signal: AbortSignal): Promise<SessionList | undefined> {
+      const failure = yield* Effect.flip(Effect.scoped(attempt));
+
+      if (failure instanceof PageReplaced) {
+        return;
+      }
+
+      if (failure instanceof Refused) {
+        const saved = yield* storedPairing(storageKey);
+
+        if (Option.isSome(saved) && Equal.equals(saved.value.token, pairing.value.token)) {
+          yield* forgetPairing(storageKey).pipe(Effect.ignore);
+          this.#mirror = undefined;
+          this.#generation = undefined;
+          update({ kind: "unpaired", refused: true });
+
+          return;
+        }
+      }
+
+      update({ kind: "offline", problem: failure.message });
+      yield* Effect.sleep(delay);
+      delay = Math.min(delay * 2, MAX_RETRY_MS);
+    }
+  });
+
+  #prepare = Effect.fnUntraced(function*(this: BrowserClient, rpc: RpcSocket, hello: Hello) {
+    if (this.prepareEffect) {
+      return yield* this.prepareEffect({ rpc, hello });
+    }
+
+    const prepare = this.options.prepare;
+
+    if (prepare) {
+      yield* Effect.tryPromise({
+        try: (signal) => prepare({ rpc, hello, signal }),
+        catch: (cause) => new ConnectionProblem({ message: cause instanceof Error ? cause.message : "Could not prepare the connection" }),
+      });
+    }
+  });
+
+  #subscribe = Effect.fnUntraced(function*(this: BrowserClient, socket: RpcSocket) {
     const resume = this.#mirror && this.#generation ? { after: this.#mirror.seq, generation: this.#generation } : {};
-    const subscribed = await socket.call(Method.subscribe, resume, subscribeResultSchema);
-    if (signal.aborted) {
-      return undefined;
+    const subscribed = yield* socket.callEffect(Method.subscribe, resume, subscribeResultSchema);
+    const mirror = subscribed.list ? new Mirror(subscribed.list, subscribed.seq) : this.#mirror;
+
+    if (!mirror || (!subscribed.list && subscribed.generation !== this.#generation)) {
+      return yield* new ConnectionProblem({ message: "the daemon did not send an initial session list" });
     }
-    let mirror = this.#mirror;
-    if (subscribed.list) {
-      mirror = new Mirror(subscribed.list, subscribed.seq);
-    } else if (!mirror || subscribed.generation !== this.#generation) {
-      throw new Error("the daemon did not send an initial session list");
-    }
+
     for (const event of subscribed.events) {
       mirror.apply(event);
     }
+
     this.#mirror = mirror;
     this.#generation = subscribed.generation;
-    socket.onEvent = (event) => {
-      if (signal.aborted || this.#socket !== socket || event.seq <= mirror.seq) {
-        return;
-      }
-      if (mirror.apply(event)) {
-        this.#options.update({ kind: "sessions", list: mirror.list });
-      }
-      this.#options.onEvent?.(event);
-    };
-    return mirror.list;
-  }
+
+    return mirror;
+  });
 }

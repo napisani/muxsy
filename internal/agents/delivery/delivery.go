@@ -180,6 +180,27 @@ func (d *Deliverer) Enqueue(send Send) (Send, error) {
 	return send, nil
 }
 
+// UnsentPrompt is the one terminal state that proves no write took place.
+// Neither an absent receipt nor the lack of a turn proves that.
+func (d *Deliverer) UnsentPrompt(run agents.Agent) (Send, bool) {
+	if run.Plan == nil || run.Plan.FirstSend == "" {
+		return Send{}, false
+	}
+	send, ok := d.book.Ledger().Sends[run.Plan.FirstSend]
+	if !ok || send.State != Dropped || send.Agent != run.Launch || send.Pane != run.Pane || send.Kind != run.Kind {
+		return Send{}, false
+	}
+	return send, true
+}
+
+// Writing includes the gap between paste and Enter. A replacement must not
+// inherit either half of an old delivery.
+func (d *Deliverer) Writing(pane mux.PaneID) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.working[pane] || d.restarting[pane]
+}
+
 // WhileIdle excludes new sends and pane workers while change replaces a run.
 func (d *Deliverer) WhileIdle(agent agents.Agent, change func() error) error {
 	d.mu.Lock()

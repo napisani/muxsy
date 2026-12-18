@@ -1,14 +1,18 @@
+import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   publicDir: false,
   build: {
     outDir: "../dist/web-client",
     emptyOutDir: false,
     lib: {
-      entry: "api/client.ts",
+      entry: mode === "board" ? "examples/sessionBoard.ts" : "api/client.ts",
       formats: ["es"],
-      fileName: () => "muxsy-client.js",
+      fileName: () => mode === "board" ? "board.js" : "muxsy-client.js",
+    },
+    rolldownOptions: {
+      output: { banner: `/*!\n${readFileSync(new URL("./public/licenses/effect.txt", import.meta.url), "utf8")}*/` },
     },
   },
-});
+}));

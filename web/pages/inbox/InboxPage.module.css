@@ -171,9 +171,21 @@
   border-top: 1px solid var(--color-rule-strong);
 }
 
+.bulk p {
+  max-width: 31ch;
+  padding: 0 8px 6px;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
 .bulk > span {
+  font-weight: 600;
   padding: 4px 8px;
   color: var(--color-text-muted);
+}
+
+@media (pointer: coarse) and (width >= 48rem) {
+  .bulk { gap: 8px; }
 }
 
 .bulk button {

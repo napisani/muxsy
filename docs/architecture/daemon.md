@@ -117,6 +117,12 @@ flowchart LR
   moments for hooks and automations ([agents.md](agents.md)), and reconciles
   other hosts' viewers and this host's windows ([hosts.md](hosts.md)).
 
+A Sessions snapshot includes recovery choices only for dead panes with an
+exited managed launch. The owning daemon handles `session.recover` for people,
+including paired browser users. It rechecks the session, pane, launch and
+delivery state; clients supply neither commands nor prompt text. See
+[failed launches](agents.md#failed-launches).
+
 ## Background loops
 
 Started by `Serve`, all ending with the daemon's context. Before them,
@@ -160,6 +166,10 @@ prunes to the newest 50000 entries of the last 90 days; `audit.query`
   and branch from Git, read on the session's own host, and its pull request,
   asked of GitHub by the daemon the client called, so a host without `gh`
   still shows pull requests. Answers are cached in the session's settings.
+  `session.refresh_metadata` takes one snapshot of visible sessions across
+  hosts and forces the same lookup serially, pausing 250 ms between sessions.
+  The connected daemon admits one pass at a time across all clients. Failures
+  count per session and do not stop the remaining lookups.
 - **Comparisons** (`changes.go`, `reviews.go`): the session host checks the
   live pane and keeps the 256 most recently used reviews in memory. A handle
   must match the multiplexer instance, session IDs and pane. Each read

@@ -9,9 +9,10 @@ call and its wire shape. If you're building with a coding agent, copy the
 ## Browser: a static session board
 
 From the Muxsy module (`pub/muxsy/` in the monorepo), run `make web-example`.
-It assembles the [example](../examples/web) and a self-contained JavaScript
-module in `dist/session-board/`. That directory can be copied to the daemon's
-host; it needs neither Node nor the bundled UI at runtime.
+It assembles the [static example](../examples/web) and compiles
+[`sessionBoard.ts`](../web/examples/sessionBoard.ts) with the shared client into
+`dist/session-board/`. That directory can be copied to the daemon's host; it
+needs neither Node nor the bundled UI at runtime.
 
 In the daemon's `init.lua` (normally `~/.config/muxsy/init.lua`, or the file in
 `MUXSY_CONFIG`), add these entries. Merge them into existing tables rather
@@ -47,7 +48,11 @@ updates, then `connected` with a list and `sessions` when the list changes.
 Use `prepare` to fetch app-specific data on open and reconnect; the board
 calls `rpc.uiConfig` there and interprets only its own `title`. Typed
 consumers can import the source entry [`web/api/client.ts`](../web/api/client.ts).
-The module is an alternative to writing the wire flow below yourself.
+Custom RPC calls accept an Effect Schema decoder or a Standard Schema v1
+validator for each result. The JavaScript methods still return Promises;
+Effect consumers can use `callEffect`,
+`pairEffect` and `ticketEffect` without crossing a Promise boundary. The module
+is an alternative to writing the wire flow below yourself.
 
 ### Wire flow
 

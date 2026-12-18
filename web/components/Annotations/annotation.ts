@@ -3,16 +3,22 @@ import type { SessionChanges } from "../../api/contracts.ts";
 type Reference = { href: string; excerpt: string };
 
 export type TextAnchor = Reference & { kind: "text"; reply: string; start: number; end: number };
+
 export type DiffSide = "before" | "after";
+
 export type DiffRange = Pick<SessionChanges["review"], "before" | "after" | "pull">;
+
 export type DiffAnchor = Reference & { kind: "diff"; reviewKey: string; root: string; path: string; previousPath?: string; range: DiffRange; side: DiffSide; start: number; end: number };
+
 export type Anchor = TextAnchor | DiffAnchor;
+
 export type Annotation = { id: number; anchor: Anchor; body: string };
 
 export function sideName(range: DiffRange, side: DiffSide): string {
   if (side === "before") {
     return range.pull ? "merge base" : "HEAD";
   }
+
   return range.after ? "published head" : "worktree";
 }
 
@@ -24,6 +30,7 @@ function diffLocation(anchor: DiffAnchor): string {
   const lines = anchor.start === anchor.end ? anchor.start : `${anchor.start}–${anchor.end}`;
   const pr = anchor.range.pull;
   const scope = pr ? ` · PR #${pr.number}${anchor.range.after ? "" : " + local"}` : "";
+
   return `${lines} · ${sideName(anchor.range, anchor.side)}${scope}`;
 }
 
@@ -35,9 +42,11 @@ function messageLabel(anchor: Anchor): string {
   if (anchor.kind === "text") {
     return anchorLabel(anchor);
   }
+
   const path = JSON.stringify(sourcePath(anchor)).replace(/[\u0085\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
   const { before, after, pull } = anchor.range;
   const published = pull ? ` · ${pull.repository}#${pull.number} · base ${pull.base} · head ${pull.head_repository}@${pull.head}` : "";
+
   return `${path}:${diffLocation(anchor)}\nComparison: ${before} → ${after ?? "live worktree"}${published}`;
 }
 
@@ -49,8 +58,10 @@ export function annotatedMessage(text: string, annotations: readonly Annotation[
   if (!annotations.length) {
     return text.trim();
   }
+
   const notes = annotations.map(({ anchor, body }, index) =>
     `${index + 1}. ${messageLabel(anchor)}\n\n${quote(anchor.excerpt)}\n\nAnnotation: ${body}`,
   );
+
   return [text.trim(), "Annotations", ...notes].filter(Boolean).join("\n\n");
 }

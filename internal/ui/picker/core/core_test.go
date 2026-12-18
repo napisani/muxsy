@@ -444,6 +444,28 @@ func TestAFailedLookupThatClearedItsAnswerIsNotKeptAsStale(t *testing.T) {
 	}
 }
 
+func TestAnotherClientsRefreshSupersedesThePickerLookup(t *testing.T) {
+	row := remote("supermicro", "$3", "homelab")
+	row.Metadata.Project = "original"
+	fake := &coretest.Fake{LookupResult: api.Metadata{Project: "local", PullRequest: api.PullRequest{Found: true, Number: 17}}}
+	c := open(fake, row)
+	c.Apply(c.Enrich(row, false)())
+	update := func(want int) {
+		t.Helper()
+		c.Apply(core.SnapshotChanged{Current: api.SessionList{All: []api.Session{row}}})
+		if got := c.Rows()[0].Metadata.PullRequest.Number; got != want {
+			t.Fatalf("got PR %d, want %d", got, want)
+		}
+	}
+	update(17)
+	row.Metadata = fake.LookupResult
+	update(17)
+	row.Metadata.PullRequest.Number = 21
+	update(21)
+	row.Metadata.PullRequest = api.PullRequest{}
+	update(0)
+}
+
 func TestUpdatesReplaceRowsAndKeepResolvedMetadata(t *testing.T) {
 	stored := remote("supermicro", "$3", "homelab")
 	stored.Freshness = api.Stored

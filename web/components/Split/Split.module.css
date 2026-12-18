@@ -5,7 +5,7 @@
 .split {
   display: grid;
   flex: 1;
-  grid-template-columns: minmax(320px, 420px) minmax(0, 1fr);
+  grid-template-columns: clamp(320px, 38vw, 420px) minmax(0, 1fr);
   min-height: 0;
 }
 

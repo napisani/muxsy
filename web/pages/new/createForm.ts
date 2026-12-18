@@ -5,7 +5,7 @@ import { LOCAL_HOST, Method, WORKTREE_TIMEOUT_MS, LIFECYCLE_TIMEOUT_MS, type Age
 import type { JsonValue } from "../../api/rpc.ts";
 
 // HostChoices are what one host offers the form, each list once it arrived.
-export type HostChoices = { repos?: Repo[]; reposProblem?: string; agents?: AgentKinds; agentsProblem?: string };
+export type HostChoices = { repos?: readonly Repo[]; reposProblem?: string; agents?: AgentKinds; agentsProblem?: string };
 
 // CreateAnswers are the form's answers. repo is a repo's root, empty for the
 // host's home directory; agent, model and effort are empty for the defaults.
@@ -38,43 +38,53 @@ export function agentKindOf(answers: CreateAnswers, choices: HostChoices): strin
 
 // Tuning is what a host's init.lua sets for an agent kind, and the efforts
 // the kind takes.
-export type Tuning = { model: string; effort: string; efforts: string[] };
+export type Tuning = { model: string; effort: string; efforts: readonly string[] };
 
 // tuningOf is what the host's init.lua sets for the chosen agent.
 export function tuningOf(answers: CreateAnswers, choices: HostChoices): Tuning {
   const kind = agentKindOf(answers, choices);
   const options = choices.agents?.options.find((option) => option.kind === kind);
+
   return { model: options?.model ?? "", effort: options?.effort ?? "", efforts: options?.efforts ?? [] };
 }
 
 // effortsOf are what the model the agent starts on takes, the chosen one or
 // else init.lua's: as its listing says, else the agent's own.
-export function effortsOf(answers: CreateAnswers, choices: HostChoices, models: readonly AgentModel[]): string[] {
+export function effortsOf(answers: CreateAnswers, choices: HostChoices, models: readonly AgentModel[]): readonly string[] {
   const tuning = tuningOf(answers, choices);
   const model = answers.model || tuning.model;
+
   return models.find((listed) => listed.id === model)?.efforts ?? tuning.efforts;
 }
 
 export function fieldsOf(answers: CreateAnswers, choices: HostChoices, models: readonly AgentModel[]): Field[] {
   const fields: Field[] = ["host", "repo"];
+
   if (answers.repo) {
     fields.push("start");
+
     if (answers.startFrom !== "default") {
       fields.push("source");
     }
+
     fields.push("worktree");
   }
+
   fields.push("name", "prompt");
   const prompted = answers.prompt.trim() !== "";
+
   if (prompted) {
     fields.push("agent");
   }
+
   if (prompted && agentKindOf(answers, choices)) {
     fields.push("model");
+
     if (effortsOf(answers, choices, models).length > 0) {
       fields.push("effort");
     }
   }
+
   return fields;
 }
 
@@ -82,7 +92,7 @@ export function fieldsOf(answers: CreateAnswers, choices: HostChoices, models: r
 export type CreateCall = { method: string; params: Record<string, JsonValue | undefined>; timeoutMs: number };
 
 // Need is what a form still needs before it can make a session.
-export type Need = "name" | "agent" | "source";
+export type Need = "name" | "agent" | "source" | "repo";
 
 export type CreateRequest = { call: CreateCall } | { problem: string; need: Need };
 
@@ -122,41 +132,64 @@ function worktreeCall(start: Start, root: string, name: string, source?: Checkou
   };
 }
 
-// requestOf turns the answers into a call, or says what is missing.
-export function requestOf(answers: CreateAnswers, choices: HostChoices): CreateRequest {
-  const prompt = answers.prompt.trim();
-  const start: Start = {
+function startOf(answers: CreateAnswers, choices: HostChoices, prompt: string): Start {
+  return {
     host: answers.host === LOCAL_HOST ? undefined : answers.host,
     kind: agentKindOf(answers, choices),
     agent: prompt ? { prompt, model: answers.model || undefined, effort: answers.effort || undefined } : {},
   };
+}
+
+// requestOf turns the answers into a call, or says what is missing.
+export function requestOf(answers: CreateAnswers, choices: HostChoices): CreateRequest {
+  const prompt = answers.prompt.trim();
+
+  const start = startOf(answers, choices, prompt);
+
+  if (prompt && answers.agent && !choices.agents?.installed.includes(answers.agent)) {
+    return { problem: "Check the available agents on this host.", need: "agent" };
+  }
+
   if (prompt && !start.kind) {
     return { problem: choices.agentsProblem ? `The host has no agent to start: ${choices.agentsProblem}` : "The host has no agent to start.", need: "agent" };
   }
+
   const repo = choices.repos?.find((candidate) => candidate.root === answers.repo);
   const name = answers.name.trim();
+
+  if (answers.repo && repo === undefined) {
+    return { problem: "Check the repository on this host or choose a different location.", need: "repo" };
+  }
+
   if (!repo) {
     return name ? { call: sessionCall(start, { name }, "~") } : { problem: "Type a session name.", need: "name" };
   }
+
   if (answers.startFrom !== "default") {
     return sourceRequest(answers, start, repo, name);
   }
+
   if (answers.worktree) {
     return name ? { call: worktreeCall(start, repo.root, name) } : { problem: "Type a worktree name.", need: "name" };
   }
+
   // Unnamed, a root session takes its repo's name, or the first free -N of it.
   return { call: sessionCall(start, name ? { name } : { name: repo.name, unique: true }, repo.root) };
 }
 
 function sourceRequest(answers: CreateAnswers, start: Start, repo: Repo, name: string): CreateRequest {
   const text = answers.source.trim();
+
   if (!text) {
     return { problem: answers.startFrom === "branch" ? "Type a branch name." : "Type a PR number or URL.", need: "source" };
   }
+
   const source = answers.startFrom === "branch" ? { branch: text } : { pull_request: text };
+
   if (answers.worktree) {
     return name ? { call: worktreeCall(start, repo.root, name, source) } : { problem: "Type a worktree name.", need: "name" };
   }
+
   return { call: {
     method: Method.openRepo,
     params: { host: start.host, dir: repo.root, source, name: name || repo.name, agent: start.agent.prompt ? start.kind : undefined, ...start.agent },

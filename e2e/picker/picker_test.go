@@ -223,6 +223,32 @@ func TestRemovingASessionKillsIt(t *testing.T) {
 	}
 }
 
+func TestSwitchAfterRemovingASession(t *testing.T) {
+	for _, removed := range []string{"alpha", "gamma"} {
+		t.Run(removed, func(t *testing.T) {
+			t.Parallel()
+			s, term := world(t)
+			pick(term)
+			term.Type(removed)
+			term.Press("Escape")
+			term.Type("x")
+			term.Expect("Remove " + removed + "?")
+			term.Press("Enter")
+			term.Expect("✓ Removed")
+			term.ExpectGone("No matching sessions")
+			target := "beta"
+			if shown(s) == target {
+				target = "gamma"
+			}
+			term.Type("/")
+			term.Type(target)
+			term.Press("Enter")
+			closed(s, term)
+			waitShown(s, target)
+		})
+	}
+}
+
 func TestARemovalInitLuaRefusesShowsItsReason(t *testing.T) {
 	t.Parallel()
 	s, term := world(t)
@@ -582,6 +608,18 @@ func TestRefreshingAndOpeningTheSelectedPullRequest(t *testing.T) {
 	term.Expect("NORMAL")
 	term.Type("M")
 	term.Expect("Project and PR refreshed")
+	gh := filepath.Join(s.Bin, "gh")
+	script, err := os.ReadFile(gh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(gh, []byte(strings.ReplaceAll(string(script), "Review checkout", "Updated elsewhere")), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Client().RefreshMetadata(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	term.Expect("#17 Updated elsewhere")
 	term.Type("o")
 	term.Expect("Opened the pull request")
 }

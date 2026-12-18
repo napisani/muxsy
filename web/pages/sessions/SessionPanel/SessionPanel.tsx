@@ -5,11 +5,13 @@ import { AgentPanel, type Choice } from "../../../components/AgentPanel/AgentPan
 import { StatusIcons } from "../../../components/StateIcon/StateIcon.tsx";
 import { Screen } from "../../../components/Screen/Screen.tsx";
 import { LiveTerminal } from "../../../components/Terminal/LiveTerminal.tsx";
+import { useSeenOnOpen } from "../../../hooks/useSeenOnOpen.ts";
 import { useDaemon } from "../../../hooks/useDaemon.ts";
 import { useMediaQuery } from "../../../hooks/useWide.ts";
 import { lampOf } from "../../../model/lamp.ts";
 import { AgentState, agentsIn, displayName, hostOf, qualified, sessionKey, statusIcons, windowName } from "../../../model/present.ts";
 import styles from "./SessionPanel.module.css";
+import { LaunchRecovery } from "./LaunchRecovery.tsx";
 import { SessionActions } from "./SessionActions.tsx";
 import { useSessionPreview } from "./useSessionPreview.ts";
 
@@ -22,10 +24,13 @@ function choicesOf(session: Session, agents: readonly Agent[]): Choice[] {
   const labels = agents.map((agent) => {
     const window = session.windows.find((candidate) => candidate.panes.some((pane) => pane.id === agent.pane));
     const name = window ? windowName(session.host, window, agents) : "window";
+
     return name === agent.kind ? agent.kind : `${agent.kind} · ${name}`;
   });
+
   return agents.map((agent, index) => {
     const label = labels[index] ?? agent.kind;
+
     return { agent, label: labels.filter((other) => other === label).length > 1 ? `${label} ${agent.id}` : label };
   });
 }
@@ -34,14 +39,18 @@ function choicesOf(session: Session, agents: readonly Agent[]): Choice[] {
 function facts(session: Session): string[] {
   const pr: PullRequest = session.metadata.pull_request;
   const found: string[] = [];
+
   if (session.metadata.project) {
     found.push(session.metadata.branch ? `${session.metadata.project} · ${session.metadata.branch}` : session.metadata.project);
   }
+
   if (pr.found && pr.number) {
     found.push(`#${pr.number} ${pr.draft ? "draft" : (pr.state ?? "open").toLowerCase()}`);
+
     if (pr.checks) {
       found.push(`checks ${pr.checks}`);
     }
+
     if (pr.review === "changes-requested") {
       found.push("changes requested");
     } else if (pr.review === "required") {
@@ -50,14 +59,17 @@ function facts(session: Session): string[] {
       found.push("approved");
     }
   }
+
   if (session.windows.length > 1) {
     found.push(`${session.windows.length} windows`);
   }
+
   return found;
 }
 
 function SessionFacts({ session, checkoutNotices }: { session: Session; checkoutNotices?: readonly string[] }) {
   const pr = session.metadata.pull_request;
+
   return (
     <>
       <p className={styles.facts}>
@@ -72,18 +84,32 @@ function SessionFacts({ session, checkoutNotices }: { session: Session; checkout
 // shownPane is the active pane of window, or of the window session shows.
 function shownPane(session: Session, window: Window | undefined): string | undefined {
   const shown = window ?? session.windows.find((candidate) => candidate.active) ?? session.windows[0];
-  return (shown?.panes.find((pane) => pane.active) ?? shown?.panes[0])?.id;
+
+  const selected = shown?.panes.find((pane) => pane.active) ?? shown?.panes[0];
+
+  return selected?.dead ? undefined : selected?.id;
+}
+
+function useSessionAgent(session: Session, window: Window | undefined, agents: readonly Agent[], opened: boolean) {
+  const own = agentsIn(session.host, window ? [window] : session.windows, agents)
+    .filter((agent) => agent.state !== AgentState.exited)
+    .toSorted((a, b) => urgency.indexOf(lampOf(a)) - urgency.indexOf(lampOf(b)));
+
+  // Marking the displayed result seen can move its agent down the urgency order.
+  const [initial] = useState(own[0]?.id);
+  const [picked, setPicked] = useState<string>();
+  const agent = own.find((candidate) => candidate.id === (picked ?? initial)) ?? own[0];
+  useSeenOnOpen(opened ? `session:${picked ?? ""}` : picked, agent);
+
+  return { own, agent, setPicked };
 }
 
 // SessionPanel shows a session, or one of its windows: its agent, the most
 // pressing when it runs several, else the screen of the window.
-export function SessionPanel({ session, window: windowId, agents, checkoutNotices }: { session: Session; window?: string; agents: readonly Agent[]; checkoutNotices?: readonly string[] }) {
+export function SessionPanel({ session, opened, window: windowId, agents, checkoutNotices }: { session: Session; opened: boolean; window?: string; agents: readonly Agent[]; checkoutNotices?: readonly string[] }) {
   const window = session.windows.find((candidate) => candidate.id === windowId);
-  const own = agentsIn(session.host, window ? [window] : session.windows, agents)
-    .filter((agent) => agent.state !== AgentState.exited)
-    .toSorted((a, b) => urgency.indexOf(lampOf(a)) - urgency.indexOf(lampOf(b)));
-  const [picked, setPicked] = useState<string>();
-  const agent = own.find((candidate) => candidate.id === picked) ?? own[0];
+
+  const { own, agent, setPicked } = useSessionAgent(session, window, agents, opened);
   const { terminals } = useDaemon();
   const compact = useMediaQuery("(width < 50rem), (height < 32rem)");
   const pane = shownPane(session, window);
@@ -94,6 +120,7 @@ export function SessionPanel({ session, window: windowId, agents, checkoutNotice
   const preview = useSessionPreview(session, window?.id, agent === undefined && !live);
   const name = window ? `${displayName(session.name)} · ${windowName(session.host, window, agents)}` : displayName(session.name);
   const known = <SessionFacts session={session} checkoutNotices={checkoutNotices} />;
+
   return (
     <div className={styles.panel}>
       {agent ? null : (
@@ -111,6 +138,7 @@ export function SessionPanel({ session, window: windowId, agents, checkoutNotice
           )}
         </header>
       )}
+      <LaunchRecovery key={sessionKey(session)} session={session} window={window} />
       {agent
         ? (
           <AgentPanel
@@ -143,5 +171,6 @@ function PreviewOrNote({ preview, name }: { preview: ReturnType<typeof useSessio
   if (preview.state === "ready") {
     return <Screen lines={preview.data} label={`${name}'s screen`} />;
   }
+
   return <p className={styles.note} role="status">{preview.state === "error" ? `Could not read its screen: ${preview.problem}` : "Reading its screen…"}</p>;
 }

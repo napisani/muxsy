@@ -1,10 +1,12 @@
 import { type ReactNode, useId, useState } from "react";
-import { z } from "zod";
+import { Effect, Schema } from "effect";
 import { LIFECYCLE_TIMEOUT_MS, Method, removedSchema, type Session } from "../../../api/contracts.ts";
 import { AgentViewSwitch } from "../../../components/AgentPanel/AgentViewSwitch.tsx";
 import type { useAgentView } from "../../../components/AgentPanel/useAgentView.ts";
 import { Icon } from "../../../components/Icon/Icon.tsx";
 import { close } from "../../../app/route.ts";
+import { useRunEffect } from "../../../hooks/effectTasks.ts";
+import type { CallProblem } from "../../../api/rpc.ts";
 import { useDaemon, useDaemonStore } from "../../../hooks/useDaemon.ts";
 import { displayName, hostOf, qualified } from "../../../model/present.ts";
 import { categoriesOf, resolveCategory } from "../sessions.ts";
@@ -12,19 +14,22 @@ import styles from "./SessionActions.module.css";
 
 type Outcome = { state: "idle" } | { state: "busy"; what: string } | { state: "done"; message: string } | { state: "failed"; message: string };
 
+class RemovalProblem extends Schema.TaggedError<RemovalProblem>()("RemovalProblem", { message: Schema.String }) {}
+
 type MenuProps = {
   changes?: string;
   view?: ReturnType<typeof useAgentView>;
   marks?: ReactNode;
 };
 
-function SessionMenu({ changes, view, marks, onClose, children }: MenuProps & { onClose: () => void; children: ReactNode }) {
+function SessionMenu({ changes, view, marks, onClose, children, compact }: MenuProps & { compact: boolean; onClose: () => void; children: ReactNode }) {
   const id = useId();
+
   return (
-    <div className={styles.toolbar}>
+    <div className={compact ? styles.toolbar : styles.manage}>
       {changes ? <a href={changes}>Changes</a> : null}
       <button type="button" aria-label="Session actions" title="Session actions" popoverTarget={id}>
-        <Icon name="sliders" />
+        <Icon name="sliders" />{compact ? null : "Session"}
       </button>
       <div className={styles.popover} id={id} popover="auto" onToggle={(event) => {
         if (event.newState === "closed") {
@@ -45,42 +50,53 @@ export function SessionActions({ session, compact }: { session: Session; compact
   const { list } = useDaemon();
   const [outcome, setOutcome] = useState<Outcome>({ state: "idle" });
   const [confirming, setConfirming] = useState(false);
-  const [menu, setMenu] = useState(false);
   const host = hostOf(session.host);
-  const reviewMetadata = list?.capabilities?.review_metadata !== false;
   const name = displayName(session.name);
   const tabs = categoriesOf(list?.categories ?? []);
   const category = resolveCategory(tabs, session.category);
   const busy = outcome.state === "busy";
 
-  async function run(what: string, action: () => Promise<string>) {
-    setMenu(false);
+  const run = useRunEffect();
+
+  function act(what: string, action: Effect.Effect<string, CallProblem | RemovalProblem>) {
     setOutcome({ state: "busy", what });
-    try {
-      setOutcome({ state: "done", message: await action() });
-    } catch (error) {
-      setOutcome({ state: "failed", message: `Could not ${what}: ${error instanceof Error ? error.message : String(error)}` });
-    }
+    run(action.pipe(Effect.match({
+      onSuccess: (message) => setOutcome({ state: "done", message }),
+      onFailure: ({ message }) => setOutcome({ state: "failed", message: `Could not ${what}: ${message}` }),
+    })));
   }
 
-  const remove = () => run(`remove ${name}`, async () => {
+  const remove = () => {
     setConfirming(false);
-    const removed = await store.call(Method.remove, { session: { host: session.host, id: session.id }, name: session.name }, removedSchema, LIFECYCLE_TIMEOUT_MS);
-    if (removed.failure) {
-      throw new Error(removed.failure);
+    act(`remove ${name}`, Effect.gen(function*() {
+      const removed = yield* store.call(Method.remove, { session: { host: session.host, id: session.id }, name: session.name }, removedSchema, LIFECYCLE_TIMEOUT_MS);
+
+      if (removed.failure) {
+        return yield* new RemovalProblem({ message: removed.failure });
+      }
+
+      close("sessions");
+
+      return [`Removed ${name}.`, ...removed.warnings].join(" ");
+    }));
+  };
+
+  const move = (to: string) => act(`move ${name}`, store.call(Method.set, { session: qualified(host, session.short_id ?? session.id), setting: "category", value: to }, Schema.Unknown).pipe(
+    Effect.as(`Moved ${name} to ${to || "the first category"}.`),
+  ));
+
+  const refresh = () => act("refresh session metadata", store.call(
+    Method.refreshMetadata, {}, Schema.Struct({ failed: Schema.Number, already_running: Schema.Boolean }), LIFECYCLE_TIMEOUT_MS,
+  ).pipe(Effect.map((result) => {
+    if (result.already_running) {
+      return "A metadata refresh is already running.";
     }
-    close("sessions");
-    return [`Removed ${name}.`, ...removed.warnings].join(" ");
-  });
-  const move = (to: string) => run(`move ${name}`, async () => {
-    await store.call(Method.set, { session: qualified(host, session.short_id ?? session.id), setting: "category", value: to }, z.unknown());
-    return `Moved ${name} to ${to || "the first category"}.`;
-  });
-  const refresh = () => run(reviewMetadata ? "refresh its project and pull request" : "refresh its project", async () => {
-    await store.call(Method.enrich, { host: session.host, short_id: session.short_id ?? "", name: session.name, force: true }, z.unknown());
-    return reviewMetadata ? "Refreshed its project and pull request." : "Refreshed its project.";
-  });
-  const refreshButton = <button type="button" disabled={busy} onClick={() => void refresh()}>{reviewMetadata ? "Refresh project and PR" : "Refresh project"}</button>;
+
+    return result.failed ? `Metadata refresh failed for ${result.failed} session${result.failed === 1 ? "" : "s"}.` : "Refreshed metadata for all sessions.";
+  })));
+
+  const refreshButton = <button type="button" disabled={busy} onClick={() => void refresh()}>Refresh all session metadata</button>;
+
   const removal = confirming
     ? (
       <span className={styles.confirm} role="alertdialog" aria-label={`Remove ${name}?`}>
@@ -90,10 +106,10 @@ export function SessionActions({ session, compact }: { session: Session; compact
       </span>
     )
     : <button type="button" className={styles.remove} disabled={busy} onClick={() => setConfirming(true)}>Remove…</button>;
-  const actions = (
-    <div className={styles.actions}>
+
+  return <>
+    <SessionMenu {...compact} compact={Boolean(compact)} onClose={() => setConfirming(false)}>
       <div className={styles.row} role="group" aria-label="Session actions">
-        {compact ? null : removal}
         {tabs.length > 1
           ? (
             <label className={styles.category}>
@@ -104,20 +120,16 @@ export function SessionActions({ session, compact }: { session: Session; compact
             </label>
           )
           : null}
-        {compact ? refreshButton : <details className={styles.more} open={menu} onToggle={(event) => setMenu(event.currentTarget.open)}>
-          <summary>More</summary>
-          <div className={styles.menu}>{refreshButton}</div>
-        </details>}
-        {compact ? removal : null}
+        {refreshButton}
+        {removal}
       </div>
-      {outcome.state === "idle"
-        ? null
-        : (
-          <p className={outcome.state === "failed" ? styles.problem : styles.note} role="status">
-            {outcome.state === "busy" ? `Working to ${outcome.what}…` : outcome.message}
-          </p>
-        )}
-    </div>
-  );
-  return compact ? <SessionMenu {...compact} onClose={() => setConfirming(false)}>{actions}</SessionMenu> : actions;
+    </SessionMenu>
+    {outcome.state === "idle"
+      ? null
+      : (
+        <p className={outcome.state === "failed" ? styles.problem : styles.note} role="status">
+          {outcome.state === "busy" ? `Working to ${outcome.what}…` : outcome.message}
+        </p>
+      )}
+  </>;
 }

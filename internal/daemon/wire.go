@@ -64,6 +64,31 @@ func wireSession(session snapshot.Session) api.Session {
 	return wired
 }
 
+func (s *Server) wireFailures(sessions []api.Session) {
+	if _, ok := s.deps.Backend.(mux.PaneRecovery); !ok {
+		return
+	}
+	for _, session := range sessions {
+		for _, window := range session.Windows {
+			for i, pane := range window.Panes {
+				if !pane.Dead {
+					continue
+				}
+				run, ok := s.deps.Agents.OnPane(mux.PaneID(pane.ID))
+				if !ok || run.State != agents.Exited || run.Plan == nil {
+					continue
+				}
+				retry := s.canRetry(run.Plan)
+				_, unsent := s.unsentPrompt(run)
+				window.Panes[i].Failure = &api.LaunchFailure{
+					Run: run.Launch, Kind: string(run.Kind), Startup: run.Session == "" && run.Starts == 0,
+					Retry: retry, Resend: retry && unsent,
+				}
+			}
+		}
+	}
+}
+
 func wireMetadata(found metadata.Result) api.Metadata {
 	return api.Metadata{Project: found.Project, Branch: found.Branch, PullRequest: wirePullRequest(found.PullRequest)}
 }

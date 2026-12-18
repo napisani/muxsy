@@ -1,8 +1,11 @@
+import { Effect } from "effect";
 import { useEffect, useState } from "react";
 import { agentSkillsSchema, Method, type AgentSkill } from "../../api/contracts.ts";
+import { mountEffect } from "../../hooks/effectTasks.ts";
 import { useDaemonStore } from "../../hooks/useDaemon.ts";
 
 export type SkillTarget = { agent: string } | { host: string; kind: string; dir: string };
+
 type SkillListing = { key: string; state: "ready"; skills: readonly AgentSkill[] } | { key: string; state: "unavailable" };
 
 const visibleSkills = 5;
@@ -11,12 +14,15 @@ export function matchingSkills(skills: readonly AgentSkill[], query: string): re
   if (!query) {
     return skills.slice(0, visibleSkills);
   }
+
   const lower = query.toLowerCase();
   const exact: AgentSkill[] = [];
   const prefixes: AgentSkill[] = [];
   const other: AgentSkill[] = [];
+
   for (const skill of skills) {
     const name = skill.name.toLowerCase();
+
     if (name === lower) {
       exact.push(skill);
     } else if (name.startsWith(lower)) {
@@ -25,6 +31,7 @@ export function matchingSkills(skills: readonly AgentSkill[], query: string): re
       other.push(skill);
     }
   }
+
   return exact.concat(prefixes, other).slice(0, visibleSkills);
 }
 
@@ -42,25 +49,18 @@ export function useSkills(target: SkillTarget | undefined, active: boolean) {
     if (!needed) {
       return;
     }
-    let live = true;
-    void store.call(Method.skills, { agent, host, kind, dir }, agentSkillsSchema).then(
-      ({ skills }) => {
-        if (live) {
-          setListing({ key, state: "ready", skills });
-        }
-      },
-      () => {
-        if (live) {
-          setListing({ key, state: "unavailable" });
-        }
-      },
-    );
-    return () => { live = false; };
+
+    return mountEffect(store.call(Method.skills, { agent, host, kind, dir }, agentSkillsSchema).pipe(Effect.match({
+      onSuccess: ({ skills }) => setListing({ key, state: "ready", skills }),
+      onFailure: () => setListing({ key, state: "unavailable" }),
+    })));
   }, [store, needed, key, agent, host, kind, dir]);
+
   function clearFailure() {
     if (current?.state === "unavailable") {
       setListing(undefined);
     }
   }
+
   return { listing: current, clearFailure };
 }

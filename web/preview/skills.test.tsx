@@ -14,6 +14,7 @@ it.each(fixture.cases)("ranks skills like the picker for '/$query'", ({ query, w
 
 function Draft({ target }: { target: SkillTarget }) {
   const [value, setValue] = useState("");
+
   return <PromptInput id="draft" value={value} onChange={setValue} target={target} />;
 }
 
@@ -22,7 +23,7 @@ it.each<{ target: SkillTarget; insert: string }>([
   { target: { agent: "search" }, insert: "$review-tests" },
   { target: { agent: "sync" }, insert: "/skill:review-tests" },
 ])("filters slash suggestions and inserts $insert with Tab", async ({ target, insert }) => {
-  render(<DaemonContext value={new MockDaemon()}><Draft target={target} /></DaemonContext>);
+  render(<DaemonContext value={new MockDaemon(0)}><Draft target={target} /></DaemonContext>);
   const prompt = screen.getByRole("textbox");
   fireEvent.change(prompt, { target: { value: "repo/re" } });
   expect(screen.queryByRole("listbox")).toBeNull();
@@ -39,7 +40,7 @@ it.each<{ target: SkillTarget; insert: string }>([
 });
 
 it("keeps the touch gesture available to activate a skill", async () => {
-  render(<DaemonContext value={new MockDaemon()}><Draft target={{ kind: "claude", host: "local", dir: "~" }} /></DaemonContext>);
+  render(<DaemonContext value={new MockDaemon(0)}><Draft target={{ kind: "claude", host: "local", dir: "~" }} /></DaemonContext>);
   const prompt = screen.getByRole("textbox");
   fireEvent.change(prompt, { target: { value: "/TeSt" } });
   const option = await screen.findByRole("option", { name: "review-tests" });

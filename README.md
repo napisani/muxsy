@@ -170,7 +170,7 @@ before pairing. Use loopback for local-only access.
 
 *Desktop: keep the queue in view while reading a completed reply.*
 
-![Phone Inbox with Needs you and Unread groups and navigation at the bottom.](docs/images/web-inbox-phone.webp)
+<img alt="Phone Inbox with Needs you and Unread groups and navigation at the bottom." src="docs/images/web-inbox-phone.webp" width="420">
 
 *Phone: spot the agent waiting on you, then tap its row to open the detail.*
 
@@ -193,6 +193,10 @@ muxsy tui inbox        # or: automations, create
   can open Worktree, Published PR or PR + local.
 - In the inbox, press `E` to mark matching unread and failed results seen
   or `D` to settle them along with matching idle agents.
+- If a managed tmux agent exits with an error, its pane stays open. In
+  Sessions, press `u` or use the web controls to retry, open a shell or
+  dismiss the pane. Retry sends nothing unless you explicitly choose to
+  send a [confirmed unsent prompt](docs/user-guide.md#recover-a-failed-agent).
 - Reply or answer an agent from the picker. Press `?` for key help.
 - The picker and its Markdown preview use Kanagawa Dragon by default. Choose
   another [picker theme](docs/configuration.md#configure-clients-with-ui_config) in Lua.

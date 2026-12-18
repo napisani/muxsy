@@ -46,6 +46,14 @@ func TestCreateFromInbox(t *testing.T) {
 	page.ExpectRoute("#/inbox")
 	page.Click(playwright.AriaRoleLink, "New session")
 	page.Fill("Name", "delta")
+	skip := page.Locator("a[href='#main']")
+	if err := skip.Focus(); err != nil {
+		t.Fatal(err)
+	}
+	page.Press("Enter")
+	if err := playwright.NewPlaywrightAssertions(5000).Locator(page.Locator("main")).ToBeFocused(); err != nil {
+		t.Fatal(err)
+	}
 	page.Click(playwright.AriaRoleButton, "Create and open")
 	created(t, s, page, "delta")
 }
@@ -56,6 +64,10 @@ func TestCreatingASessionInTheHomeDirectoryOpensIt(t *testing.T) {
 	page := openForm(t, s)
 	page.Click(playwright.AriaRoleButton, "Create and open")
 	page.Expect("Type a session name.")
+	expect := playwright.NewPlaywrightAssertions(5000)
+	if err := expect.Locator(page.Role(playwright.AriaRoleTextbox, "Name")).ToBeFocused(); err != nil {
+		t.Fatal(err)
+	}
 	page.Fill("Name", "delta")
 	page.Click(playwright.AriaRoleButton, "Create and open")
 	created(t, s, page, "delta")
@@ -204,6 +216,24 @@ func TestAPromptStartsTheDefaultAgentInTheNewSession(t *testing.T) {
 	})
 	lastReply(t, s, "app", "ok: say hello")
 	s.ExpectPiTuning("anthropic/claude-e2e", "high")
+}
+
+func TestWebRecoversAnUnsentPrompt(t *testing.T) {
+	t.Parallel()
+	s := sandbox.New(t)
+	cfg, repair := s.FailLaunch("pi")
+	s.WriteConfig(browser.Listen + cfg)
+	s.NewSession("alpha")
+	page := openForm(t, s)
+	page.Fill("Name", "broken")
+	page.Fill("Prompt", "try once")
+	page.Click(playwright.AriaRoleButton, "Create and open")
+	created(t, s, page, "broken")
+	page.Expect("exited before reporting ready")
+	page.Expect("Extension failed")
+	repair()
+	page.Click(playwright.AriaRoleButton, "Retry and send unsent prompt")
+	lastReply(t, s, "broken", "ok: try once")
 }
 
 // Fork… on an agent starts a copy of its conversation in a new worktree off

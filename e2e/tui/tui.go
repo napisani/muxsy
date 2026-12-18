@@ -37,6 +37,12 @@ type Terminal struct {
 // returns once tmux reports the client attached.
 func Attach(t testing.TB, s *sandbox.Sandbox, session string) *Terminal {
 	t.Helper()
+	return AttachSize(t, s, session, Cols, Rows)
+}
+
+// AttachSize is Attach with a terminal of cols by rows.
+func AttachSize(t testing.TB, s *sandbox.Sandbox, session string, cols, rows uint16) *Terminal {
+	t.Helper()
 	env := make(map[string]string)
 	for _, variable := range s.Env() {
 		name, value, _ := strings.Cut(variable, "=")
@@ -45,7 +51,7 @@ func Attach(t testing.TB, s *sandbox.Sandbox, session string) *Terminal {
 	client := tuitesttest.New(t, tuitesttest.Options{
 		Program: filepath.Join(s.Bin, "tmux"),
 		Args:    []string{"attach-session", "-t", "=" + session},
-		Spawn:   tuitest.SpawnOptions{Cols: tuitest.Ptr(uint16(Cols)), Rows: tuitest.Ptr(uint16(Rows)), Env: env, Cwd: s.Home},
+		Spawn:   tuitest.SpawnOptions{Cols: tuitest.Ptr(cols), Rows: tuitest.Ptr(rows), Env: env, Cwd: s.Home},
 		Client:  tuitest.ClientOptions{Trace: &tuitest.TraceOptions{Mode: tuitest.TraceOnFailure, Directory: artifacts(t)}},
 	})
 	term := &Terminal{t: t, client: client}
@@ -73,6 +79,14 @@ func (term *Terminal) Screen() string {
 		return "(no screen: " + err.Error() + ")"
 	}
 	return tuitesttest.TerminalSnapshot(text)
+}
+
+// Screenshot writes the screen to path as a PNG, zoom times its natural size.
+func (term *Terminal) Screenshot(path string, zoom float64) {
+	term.t.Helper()
+	if _, err := term.client.Screenshot(path, tuitest.ScreenshotOptions{Zoom: &zoom}); err != nil {
+		term.t.Fatalf("screenshot %s: %v\n%s", path, err, term.Screen())
+	}
 }
 
 // Expect waits until text is on the screen.

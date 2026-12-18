@@ -47,6 +47,7 @@ type Model struct {
 	openingDiff   bool
 	comparisons   bool
 	diffChoice    *comparisonChoice
+	recovery      *recoveryMenu
 	// previewLoop counts the preview's refresh loops started; the ticks of
 	// earlier ones, stopped by hiding it, are ignored.
 	previewLoop int
@@ -283,6 +284,9 @@ func (m Model) update(message tea.Msg) (Model, tea.Cmd) {
 		m.clampViewport()
 		return m, nil
 	case tea.KeyPressMsg:
+		if m.recovery != nil {
+			return m.updateRecovery(msg)
+		}
 		if m.diffChoice != nil {
 			return m.updateComparison(msg)
 		}
@@ -315,7 +319,7 @@ func (m Model) update(message tea.Msg) (Model, tea.Cmd) {
 		}
 		return m.updateKey(msg)
 	case tea.PasteMsg:
-		if m.createNotice != nil || m.diffChoice != nil {
+		if m.createNotice != nil || m.diffChoice != nil || m.recovery != nil {
 			return m, nil
 		}
 		switch m.core.Mode() {
@@ -380,14 +384,27 @@ func (m Model) handleEvent(event core.Event) (Model, tea.Cmd) {
 			return m, tea.Batch(m.lookupSelected(), m.awaitUpdate(), m.loadPreview(), m.tickIfPreview())
 		}
 		return m, tea.Batch(m.lookupSelected(), m.awaitUpdate())
+	case core.MetadataRefreshed:
+		m.reconcileSelection(m.selected)
+		if m.core.Idle() {
+			switch {
+			case msg.Err != nil:
+				m.say(failure("refresh metadata", msg.Err), footerWarning)
+			case msg.Result.AlreadyRunning:
+				m.say("A metadata refresh is already running", footerNormal)
+			case msg.Result.Failed > 0:
+				m.say(fmt.Sprintf("Metadata: %d of %d sessions failed", msg.Result.Failed, len(msg.Result.Sessions)), footerWarning)
+			default:
+				m.say("Project and PR refreshed", footerSuccess)
+			}
+		}
+		return m, nil
 	case core.EnrichFinished:
 		m.reconcileSelection(m.selected)
 		if msg.Err() != nil {
 			if m.core.Idle() {
 				m.say("Project and PR lookups are unavailable; the picker still works", footerWarning)
 			}
-		} else if msg.Forced {
-			m.say("Project and PR refreshed", footerSuccess)
 		} else if m.footerTone == footerWarning && m.core.Idle() {
 			if warning := m.hostWarning(); warning != "" {
 				m.say(warning, footerWarning)
@@ -463,6 +480,9 @@ func (m Model) handleEvent(event core.Event) (Model, tea.Cmd) {
 	case core.RemovalFinished:
 		outcome := msg.Outcome
 		if outcome.Refreshed {
+			if m.query != "" && len(m.visibleRows()) == 0 && len(outcome.Failures) == 0 {
+				m.query = ""
+			}
 			m.reconcileSelection(m.selected)
 		}
 		if outcome.Pending > 0 {
@@ -496,6 +516,9 @@ func (m Model) handleEvent(event core.Event) (Model, tea.Cmd) {
 			return m, nil
 		}
 		return m, tea.Quit
+	case core.RecoveryFinished:
+		m.recoveryResult(msg)
+		return m, nil
 	case core.RestartFinished:
 		switch {
 		case msg.Err != nil:
@@ -583,6 +606,11 @@ func (m Model) updateKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m.openReply()
 	case core.AgentFork:
 		return m.openFork()
+	case core.SessionRecover:
+		if entry, ok := m.selectedEntry(); ok {
+			m.openRecovery(entry)
+		}
+		return m, nil
 	case core.AgentRestart:
 		entry, ok := m.selectedEntry()
 		if !ok {
@@ -608,12 +636,11 @@ func (m Model) updateKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		m.say("Restoring sessions…", footerProgress)
 		return m, run(m.core.Restore(host))
 	case core.MetadataRefresh:
-		row, ok := m.selectedRow()
-		if !ok {
-			return m, nil
+		task := m.core.RefreshMetadata()
+		if task != nil {
+			m.say("Refreshing metadata for all sessions…", footerProgress)
 		}
-		m.say("Refreshing project and PR…", footerProgress)
-		return m, run(m.core.Enrich(row, true))
+		return m, run(task)
 	case core.SortCycle:
 		selected := m.selected
 		task := m.core.CycleSort()

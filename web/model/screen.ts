@@ -13,6 +13,7 @@ export type Style = {
 };
 
 export type Segment = { text: string; style: Style };
+
 export type Line = Segment[];
 
 // The 16 basic colors are the theme's (styles/theme.css), so a screen's red
@@ -27,11 +28,15 @@ function indexed(index: number): string {
   if (index < 16) {
     return basic(index);
   }
+
   if (index < 232) {
     const n = index - 16;
+
     return `rgb(${cube[Math.floor(n / 36)]}, ${cube[Math.floor(n / 6) % 6]}, ${cube[n % 6]})`;
   }
+
   const level = 8 + (index - 232) * 10;
+
   return `rgb(${level}, ${level}, ${level})`;
 }
 
@@ -41,9 +46,11 @@ function extended(params: number[], at: number): [string | undefined, number] {
   if (params[at] === 5 && params[at + 1] !== undefined) {
     return [indexed(params[at + 1] ?? 0), 2];
   }
+
   if (params[at] === 2 && params[at + 3] !== undefined) {
     return [`rgb(${params[at + 1]}, ${params[at + 2]}, ${params[at + 3]})`, 4];
   }
+
   return [undefined, 1];
 }
 
@@ -67,15 +74,19 @@ function basicColor(code: number): Partial<Style> | undefined {
   if (code >= 30 && code <= 37) {
     return { fg: basic(code - 30) };
   }
+
   if (code >= 40 && code <= 47) {
     return { bg: basic(code - 40) };
   }
+
   if (code >= 90 && code <= 97) {
     return { fg: basic(code - 90 + 8) };
   }
+
   if (code >= 100 && code <= 107) {
     return { bg: basic(code - 100 + 8) };
   }
+
   return undefined;
 }
 
@@ -83,9 +94,12 @@ function applySGR(style: Style, params: number[]): Style {
   if (params.length === 0) {
     return {};
   }
+
   let next: Style = { ...style };
+
   for (let index = 0; index < params.length; index++) {
     const code = params[index] ?? 0;
+
     if (code === 0) {
       next = {};
     } else if (code === 38 || code === 48) {
@@ -96,6 +110,7 @@ function applySGR(style: Style, params: number[]): Style {
       next = { ...next, ...(attributes.get(code) ?? basicColor(code)) };
     }
   }
+
   return next;
 }
 
@@ -103,32 +118,42 @@ function applySGR(style: Style, params: number[]): Style {
 // parameters when it is one.
 function escapeEnd(text: string, start: number): [number, number[] | undefined] {
   const kind = text[start + 1];
+
   if (kind === "[") {
     let index = start + 2;
+
     while (index < text.length && text.charCodeAt(index) >= 0x20 && text.charCodeAt(index) <= 0x3f) {
       index++;
     }
+
     if (index >= text.length) {
       return [text.length, undefined];
     }
+
     const final = text[index];
     const params = text.slice(start + 2, index);
+
     if (final === "m" && /^[0-9;:]*$/.test(params)) {
       return [index + 1, params === "" ? [] : params.split(/[;:]/).map((part) => Number.parseInt(part || "0", 10))];
     }
+
     return [index + 1, undefined];
   }
+
   if (kind === "]" || kind === "P" || kind === "_" || kind === "^" || kind === "X") {
     for (let index = start + 2; index < text.length; index++) {
       if (text[index] === "\u0007") {
         return [index + 1, undefined];
       }
+
       if (text[index] === "\u001b" && text[index + 1] === "\\") {
         return [index + 2, undefined];
       }
     }
+
     return [text.length, undefined];
   }
+
   return [Math.min(start + 2, text.length), undefined];
 }
 
@@ -140,23 +165,29 @@ export function parseScreen(screen: string): Line[] {
   const lines: Line[] = [[]];
   let style: Style = {};
   let text = "";
+
   const flush = () => {
     if (text) {
       lines[lines.length - 1]?.push({ text, style });
       text = "";
     }
   };
+
   for (let index = 0; index < screen.length;) {
     const char = screen[index] ?? "";
+
     if (char === "\u001b") {
       const [end, params] = escapeEnd(screen, index);
+
       if (params) {
         flush();
         style = applySGR(style, params);
       }
+
       index = end;
       continue;
     }
+
     if (char === "\n") {
       flush();
       lines.push([]);
@@ -165,9 +196,12 @@ export function parseScreen(screen: string): Line[] {
     } else if (printable(char.charCodeAt(0))) {
       text += char;
     }
+
     index++;
   }
+
   flush();
+
   return lines;
 }
 
@@ -180,14 +214,18 @@ function blank(line: Line): boolean {
 // preview does.
 export function tidy(lines: readonly Line[]): Line[] {
   const kept: Line[] = [];
+
   for (const line of lines) {
     if (blank(line) && (kept.length === 0 || blank(kept[kept.length - 1] ?? []))) {
       continue;
     }
+
     kept.push(line);
   }
+
   while (kept.length > 0 && blank(kept[kept.length - 1] ?? [])) {
     kept.pop();
   }
+
   return kept;
 }

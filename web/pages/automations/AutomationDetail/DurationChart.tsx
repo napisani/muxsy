@@ -14,21 +14,26 @@ const colors = new Map([
 
 const date: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" };
 
-export default function DurationChart({ runs, now }: { runs: AutomationRun[]; now: number }) {
+export default function DurationChart({ runs, now }: { runs: readonly AutomationRun[]; now: number }) {
   const [inspected, setInspected] = useState<string>();
+
   const data = runs.map((run) => {
     const outcome = run.outcome || "running";
+
     return {
       run, outcome, duration: durationMs(run, now), fill: colors.get(outcome),
       stroke: run.id === inspected ? "var(--color-text-strong)" : "none",
     };
   });
+
   const peak = Math.max(...data.map((point) => point.duration));
   const index = data.findIndex(({ run }) => run.id === inspected);
   const selected = data[index] ?? data.at(-1);
+
   if (!selected) {
     return null;
   }
+
   const { run, outcome, duration } = selected;
   const description = [new Date(run.started).toLocaleString(undefined, date), outcome, durationLabel(duration), run.reason].filter(Boolean).join(" · ");
 
@@ -67,6 +72,7 @@ export default function DurationChart({ runs, now }: { runs: AutomationRun[]; no
       <div className={styles.legend}>
         {[...colors].map(([label, color]) => {
           const count = data.filter((point) => point.outcome === label).length;
+
           return count > 0 ? <span key={label}><i style={{ backgroundColor: color }} />{count} {label}</span> : null;
         })}
       </div>

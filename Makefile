@@ -24,17 +24,21 @@ web/node_modules/.package-lock.json: web/package-lock.json
 	cd web && npm ci --no-audit --no-fund
 
 web: web/node_modules/.package-lock.json
-	cd web && npm run build
+	cd web && npm run build && npm run build:adapter
 
 web-example: web/node_modules/.package-lock.json
-	cd web && npm run build:client -- --outDir "$(abspath $(WEB_EXAMPLE_OUT))"
-	cp examples/web/index.html examples/web/board.js examples/web/board.css "$(WEB_EXAMPLE_OUT)/"
+	cd web && npm run build:client -- --mode board --outDir "$(abspath $(WEB_EXAMPLE_OUT))"
+	cp examples/web/index.html examples/web/board.css "$(WEB_EXAMPLE_OUT)/"
 
 web-mock: web/node_modules/.package-lock.json
 	cd web && npm run dev -- --mode mock --host 127.0.0.1 --port 5174 --strictPort
 
 web-check: web/node_modules/.package-lock.json
 	cd web && npm run check
+	@out=$$(mktemp -d); trap 'rm -r "$$out"' EXIT; \
+		(cd web && npm run build:adapter -- --outDir "$$out" && npm run build:client -- --outDir "$$out") && \
+		cmp "$$out/muxsy-agent-state.js" internal/agents/pi/bundled/muxsy-agent-state.js && \
+		node --input-type=module -e 'import assert from "node:assert/strict"; import { pathToFileURL } from "node:url"; const client = await import(pathToFileURL(process.argv[1])); assert.deepEqual(Object.keys(client).sort(), ["BrowserClient", "PROTOCOL", "Refused", "RpcError", "takePairCode"]);' "$$out/muxsy-client.js"
 
 web-lint: web/node_modules/.package-lock.json
 	cd web && npm run lint

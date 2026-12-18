@@ -3,6 +3,7 @@ package picker
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -58,6 +59,9 @@ func newModelFromSnapshot(current api.SessionList, fake *fakeActions) Model {
 	}
 	if _, set := fake.Remembered[core.SettingPreview]; !set {
 		fake.Remembered[core.SettingPreview] = "off"
+	}
+	if fake.Rows == nil {
+		fake.Rows = current.All
 	}
 	model := New(fake.NewCore(current))
 	// A command a test runs waits out its timer; a message's is cut short.
@@ -223,13 +227,47 @@ func TestMForcesMetadataRefreshAndClearsAbsentPR(t *testing.T) {
 	model.core.Apply(core.EnrichFinished{Ref: local("$1"), Result: api.SessionEnrichResult{Lookups: []api.Lookup{{Name: coretest.LookupName, State: api.LookupPresent}}}})
 	updated, refresh := model.Update(key("M"))
 	model = asModel(t, updated)
-	if refresh == nil || model.footer != "Refreshing project and PR…" {
+	if refresh == nil || model.footer != "Refreshing metadata for all sessions…" {
 		t.Fatalf("footer=%q cmd=%v", model.footer, refresh)
 	}
 	updated, _ = model.Update(refresh())
 	model = asModel(t, updated)
 	if len(actions.LookupForces) != 1 || !actions.LookupForces[0] || model.core.Rows()[0].Metadata.PullRequest.Number != 0 || model.footer != "Project and PR refreshed" {
 		t.Fatalf("forces=%#v row=%#v footer=%q", actions.LookupForces, model.core.Rows()[0], model.footer)
+	}
+}
+
+func TestMRefreshesEverySessionOnceWhileFiltered(t *testing.T) {
+	actions := &fakeActions{LookupResult: api.Metadata{Project: "app"}}
+	model := newModel([]Row{
+		{Host: api.LocalHost, ID: "$1", Name: "one"},
+		{Host: "desk", ID: "$1", Name: "two", Category: "PR"},
+		{Host: api.LocalHost, ID: "$3", Name: "three"},
+	}, actions)
+	model.query = "one"
+	model.selectFirst()
+	older := model.core.Enrich(model.core.Rows()[0], false)()
+	updated, cmd := model.Update(key("M"))
+	model = asModel(t, updated)
+	updated, duplicate := model.Update(key("M"))
+	model = asModel(t, updated)
+	if duplicate != nil {
+		t.Fatal("started an overlapping refresh")
+	}
+	for cmd != nil {
+		updated, cmd = model.Update(cmd())
+		model = asModel(t, updated)
+	}
+	if model.core.Apply(older) {
+		t.Fatal("accepted a lazy lookup that preceded the refresh")
+	}
+	if !slices.Equal(actions.LookupForces, []bool{false, true, true, true}) {
+		t.Fatalf("lookups: %v", actions.LookupForces)
+	}
+	for _, row := range model.core.Rows() {
+		if row.Metadata.Project != "app" {
+			t.Fatalf("missed %v", row.Ref())
+		}
 	}
 }
 

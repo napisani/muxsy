@@ -145,6 +145,16 @@ func contains(sessions []snapshot.Session, ref host.Ref) bool {
 // serializes only client handoff and final tmux deletion. A hook can cancel
 // the Removal; the Session is untouched then.
 func (manager *Manager) remove(target snapshot.Session, candidates []snapshot.Session, client mux.ClientID) ([]string, error) {
+	return manager.removeGuarded(target, candidates, client, nil)
+}
+
+// DismissLast keeps the normal veto, handoff and cleanup around a conditional
+// last-pane close. A new pane or process during a hook must survive.
+func (manager *Manager) DismissLast(target snapshot.Session, candidates []snapshot.Session, closePane func(context.Context) error) ([]string, error) {
+	return manager.removeGuarded(target, candidates, NoClient, closePane)
+}
+
+func (manager *Manager) removeGuarded(target snapshot.Session, candidates []snapshot.Session, client mux.ClientID, closePane func(context.Context) error) ([]string, error) {
 	ref := target.Ref()
 	if ref.Host != host.Local {
 		return nil, fmt.Errorf("%s is %s's to remove", ref, ref.Host)
@@ -183,7 +193,7 @@ func (manager *Manager) remove(target snapshot.Session, candidates []snapshot.Se
 			return warnings, &hook.VetoError{Reason: result.Veto}
 		}
 	}
-	if err := manager.kill(ctx, sessions, target, candidates, client); err != nil {
+	if err := manager.kill(ctx, sessions, target, candidates, client, closePane); err != nil {
 		return warnings, err
 	}
 	manager.release(id)
@@ -218,7 +228,7 @@ func (manager *Manager) HoldKills(change func() error) error {
 
 // kill hands the client off if it came back, parks other hosts' viewers, then
 // kills the Session; a viewer left unparked is moved later by Reconcile.
-func (manager *Manager) kill(ctx context.Context, sessions mux.Sessions, target snapshot.Session, candidates []snapshot.Session, client mux.ClientID) error {
+func (manager *Manager) kill(ctx context.Context, sessions mux.Sessions, target snapshot.Session, candidates []snapshot.Session, client mux.ClientID, closePane func(context.Context) error) error {
 	ref := target.Ref()
 	id := mux.SessionID(target.ID)
 	manager.lifecycleMu.Lock()
@@ -233,6 +243,9 @@ func (manager *Manager) kill(ctx context.Context, sessions mux.Sessions, target 
 		if err := manager.viewers.Park(ctx, id); err != nil {
 			manager.logger.Warn("viewers.park", "session", target.ID, "err", err.Error())
 		}
+	}
+	if closePane != nil {
+		return closePane(ctx)
 	}
 	if err := sessions.KillSession(ctx, id); err != nil && !errors.Is(err, mux.ErrSessionGone) {
 		return fmt.Errorf("kill session: %w", err)

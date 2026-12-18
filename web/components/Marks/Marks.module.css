@@ -40,13 +40,25 @@
   background: var(--color-raised);
 }
 
+.help {
+  flex-basis: 100%;
+  max-width: 36ch;
+  padding: 4px;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+@media (pointer: coarse) and (width >= 48rem) {
+  .marks, .marks .menu { gap: 10px 12px; }
+}
+
 .menu:popover-open {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
 }
 
-@media (any-pointer: coarse), (width < 48rem) {
+@media (width < 48rem) {
   .marks button {
     min-width: var(--touch);
   }

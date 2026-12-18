@@ -6,19 +6,27 @@
     flake-utils.url = "github:numtide/flake-utils";
   };
 
-  outputs = { self, nixpkgs, flake-utils }:
-    flake-utils.lib.eachDefaultSystem (system:
+  outputs =
+    {
+      self,
+      nixpkgs,
+      flake-utils,
+    }:
+    flake-utils.lib.eachDefaultSystem (
+      system:
       let
         pkgs = nixpkgs.legacyPackages.${system};
         # The date alone repeats within a day; muxsy doctor compares builds by
         # this, so it also names the source tree.
-        version = "${builtins.substring 0 8 self.lastModifiedDate}-${builtins.substring 0 8 (builtins.hashString "sha256" self.narHash)}";
+        version = "${builtins.substring 0 8 self.lastModifiedDate}-${
+          builtins.substring 0 8 (builtins.hashString "sha256" self.narHash)
+        }";
         # The browser client, which the binary embeds and the daemon serves.
         web = pkgs.buildNpmPackage {
           pname = "muxsy-web";
           inherit version;
           src = ./web;
-          npmDepsHash = "sha256-emgcKD1Y72GCIZESF2iD3kXVnYvRUDGDw19UiLO4X/w=";
+          npmDepsHash = "sha256-NgSDrI6Iq4QrG5C8daQTYjBKDJ68QKcvQdR6TGCnIvA=";
           # npm run build writes into the Go tree beside web/, outside this src.
           buildPhase = ''
             runHook preBuild
@@ -30,7 +38,8 @@
             cp -r dist/. $out/
           '';
         };
-      in {
+      in
+      {
         packages.web = web;
         packages.default = pkgs.buildGoModule {
           pname = "muxsy";
@@ -40,9 +49,12 @@
           # skill fixtures are documentation, not Go packages for this binary.
           src = pkgs.lib.cleanSourceWith {
             src = ./.;
-            filter = path: type:
-              let name = builtins.baseNameOf path;
-              in name != "agent" && name != ".claude" && name != "web";
+            filter =
+              path: type:
+              let
+                name = builtins.baseNameOf path;
+              in
+              name != "agent" && name != ".claude" && name != "web";
           };
           preBuild = ''
             cp -r ${web}/. internal/webui/dist/
@@ -65,5 +77,6 @@
             nodejs
           ];
         };
-      });
+      }
+    );
 }

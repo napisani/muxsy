@@ -65,6 +65,26 @@ func TestReconcileForgetsGonePanesExitsDeadProcessesAndReadsClaudesScreen(t *tes
 	}
 }
 
+func TestDeadPaneBeforeFirstReportExitsOnlyItsLaunch(t *testing.T) {
+	tracker := newTracker()
+	id := tracker.Reserve()
+	tracker.Spawned(id, pi.Kind, "%2")
+	checks := agents.Checks{Read: at.Add(-time.Second), Panes: map[mux.PaneID]bool{"%2": true}, Dead: map[mux.PaneID]bool{"%2": true}}
+	if tracker.Reconcile(checks) {
+		t.Fatal("a stale pane read exited a new launch")
+	}
+	checks.Read = at
+	if !tracker.Reconcile(checks) {
+		t.Fatal("the pane died without a PID report")
+	}
+	if run, ok := tracker.Get(id); !ok || run.State != agents.Exited || run.Source != agents.Liveness {
+		t.Fatalf("run=%+v", run)
+	}
+	if tracker.Reconcile(checks) {
+		t.Fatal("duplicate exit")
+	}
+}
+
 func TestAnOldScreenCannotSettleANewTurn(t *testing.T) {
 	tracker := newTracker()
 	event := agents.Event{Agent: claude.Kind, Session: "s1", Pane: "%1", Event: "UserPromptSubmit", Turn: "first"}

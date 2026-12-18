@@ -3,7 +3,7 @@ import { agent, list, session } from "../model/fixtures.ts";
 import { Attention } from "../model/lamp.ts";
 import { AgentState } from "../model/present.ts";
 
-export function previewList(now = Date.now()): SessionList {
+export function previewList(now: number): SessionList {
   const scenarios = [
     { id: "checkout", name: "Checkout accessibility and keyboard navigation", branch: "checkout-a11y", kind: "claude", state: AgentState.awaitingInput, status: Attention.needsYou },
     { id: "cache", name: "Cache migration", branch: "cache-migration", kind: "pi", state: AgentState.awaitingApproval, status: Attention.needsYou },
@@ -12,7 +12,9 @@ export function previewList(now = Date.now()): SessionList {
     { id: "docs", name: "Update onboarding guide", branch: "onboarding", kind: "claude", state: AgentState.settled, status: Attention.idle, host: "studio" },
     { id: "release", name: "Release verification", branch: "release", kind: "codex", state: AgentState.settled, status: Attention.snoozed },
   ];
+
   const scanned = new Date(now).toISOString();
+
   return list({
     categories: ["Work", "Personal"],
     host_states: [
@@ -36,6 +38,7 @@ export function previewList(now = Date.now()): SessionList {
     ],
     agents: scenarios.map(({ id, host, kind, state, status }, index) => {
       const since = new Date(now - index * 180_000).toISOString();
+
       return agent(id, {
         host,
         kind,
@@ -65,6 +68,7 @@ export const longReply = `## Checkout UI review\n\nI reviewed the checkout flow 
 
 export function previewScreen(state: string): string {
   const lines = Array.from({ length: 34 }, (_, index) => `  ${String(index + 1).padStart(2, "0")}  \x1b[32m✓\x1b[0m Checked checkout path ${index + 1}`);
+
   return ["\x1b[36m$ npm test\x1b[0m", ...lines, "", screenTail(state)].join("\n");
 }
 

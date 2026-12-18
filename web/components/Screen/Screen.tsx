@@ -13,15 +13,19 @@ function look(style: Style): Look {
     style.italic && styles.italic,
     style.underline && styles.underline,
   ].filter(Boolean);
+
   const fg = style.inverse ? (style.bg ?? "var(--color-well)") : style.fg;
   const bg = style.inverse ? (style.fg ?? "var(--color-text)") : style.bg;
   const css: CSSProperties = {};
+
   if (fg) {
     css.color = fg;
   }
+
   if (bg) {
     css.backgroundColor = bg;
   }
+
   return {
     className: classes.length > 0 ? classes.join(" ") : undefined,
     style: fg || bg ? css : undefined,
@@ -44,6 +48,7 @@ function Lines({ lines }: { lines: readonly Line[] }) {
 
 export function Screen({ lines, label }: { lines: readonly Line[]; label: string }) {
   const { ref, onScroll, away, toEnd } = usePinnedScroll<HTMLPreElement, readonly Line[]>(lines);
+
   return (
     <figure className={styles.screen} aria-label={label}>
       <pre ref={ref} onScroll={onScroll} className={styles.lines} tabIndex={0}>

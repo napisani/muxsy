@@ -37,7 +37,42 @@
   padding: 0 var(--gutter);
 }
 
+.help {
+  width: min(30rem, 100% - 24px);
+  max-height: calc(100dvh - 32px);
+  padding: 16px;
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-lg);
+  background: var(--color-panel);
+  color: var(--color-text);
+  line-height: 1.5;
+  overscroll-behavior: contain;
+}
+
+.help::backdrop { background: var(--color-scrim); }
+.help form { display: flex; align-items: center; justify-content: space-between; }
+.help h2 { font-size: var(--text-lg); }
+.help h3 { font-size: var(--text-md); margin: 16px 0 4px; }
+.help p + p { margin-top: 6px; }
+.help dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; }
+.help dt { color: var(--color-primary); }
+.help button {
+  min-height: var(--control-height);
+  padding: 0 10px;
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-raised);
+}
+
+@media (width < 26rem) {
+  .top { gap: 4px; }
+  .hostsNarrow { font-size: var(--text-xs); }
+}
+
 .settings {
+  border: 0;
+  background: transparent;
+  font-weight: 600;
   display: grid;
   place-items: center;
   flex: none;

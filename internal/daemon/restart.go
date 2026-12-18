@@ -138,6 +138,9 @@ func (s *Server) waitForRestart(ctx context.Context, id string, prior agents.Age
 	defer ticks.Stop()
 	for {
 		run, found := s.deps.Agents.OnPane(prior.Pane)
+		if found && run.ID == id && run.State == agents.Exited {
+			return errors.New("the replacement exited; recover the failed pane in Sessions")
+		}
 		if found && run.Session != "" {
 			if run.ID == id && run.Session == prior.Session && run.Kind == prior.Kind && run.State != agents.Exited {
 				return nil

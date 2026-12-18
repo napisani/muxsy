@@ -1,4 +1,8 @@
+import { useAtomRef } from "@effect/atom-react";
+import { Effect, Schedule } from "effect";
+import { AtomRef } from "effect/reactivity";
 import { useEffect, useEffectEvent, useState } from "react";
+import { mountEffect } from "./effectTasks.ts";
 
 export type Polled<T> =
   | { state: "loading" }
@@ -7,39 +11,26 @@ export type Polled<T> =
 
 type Held<T> = { key: string; polled: Polled<T> };
 
-// usePoll reads with read every intervalMs while active, starting over when
-// key, what it reads, changes. A read that fails keeps the last good data
-// shown only until the next one answers.
-export function usePoll<T>(key: string, read: () => Promise<T>, intervalMs: number, active = true): Polled<T> {
-  const [held, setHeld] = useState<Held<T>>({ key, polled: { state: "loading" } });
+/** Reads sequentially and restarts when the selected resource changes. */
+export function usePoll<T, E extends { message: string }>(key: string, read: () => Effect.Effect<T, E>, intervalMs: number, active = true): Polled<T> {
+  const [result] = useState(() => AtomRef.make<Held<T>>({ key, polled: { state: "loading" } }));
+  const held = useAtomRef(result);
   const onRead = useEffectEvent(read);
+
   useEffect(() => {
     if (!active) {
       return;
     }
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    async function poll() {
-      try {
-        const data = await onRead();
-        if (!stopped) {
-          setHeld({ key, polled: { state: "ready", data } });
-        }
-      } catch (error) {
-        if (!stopped) {
-          setHeld({ key, polled: { state: "error", problem: error instanceof Error ? error.message : String(error) } });
-        }
-      } finally {
-        if (!stopped) {
-          timer = setTimeout(poll, intervalMs);
-        }
-      }
-    }
-    void poll();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [key, intervalMs, active]);
+
+    return mountEffect(Effect.suspend(onRead).pipe(
+      Effect.match({
+        onSuccess: (data) => result.set({ key, polled: { state: "ready", data } }),
+        onFailure: ({ message }) => result.set({ key, polled: { state: "error", problem: message } }),
+      }),
+      Effect.repeat(Schedule.spaced(intervalMs)),
+      Effect.asVoid,
+    ));
+  }, [key, intervalMs, active, result]);
+
   return held.key === key && active ? held.polled : { state: "loading" };
 }

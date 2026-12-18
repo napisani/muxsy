@@ -236,6 +236,31 @@ func oneAgent(t *testing.T, s *sandbox.Sandbox, name string) string {
 	return agent
 }
 
+func TestRecoveringAnAutomationLaunchDoesNotRepeatTheRun(t *testing.T) {
+	t.Parallel()
+	s := sandbox.New(t)
+	config, repair := s.FailLaunch("pi")
+	s.WriteConfig(config)
+	muxsy(t, s, "automation", "add", "--name", "deps", "--every", "1h", "--session", "deps", "--dir", "~", "--kind", "pi", "status from {name}")
+	muxsy(t, s, "automation", "run", "deps")
+	first := done(t, s, "deps", 1)
+	if len(first.Calls) != 1 || first.Calls[0].Send == "" {
+		t.Fatalf("first run: %+v", first)
+	}
+	client := s.Client()
+	ctx := t.Context()
+	p := s.FailedLaunch("deps", api.LaunchFailure{Startup: true, Resend: true})
+	repair()
+	result, err := client.RecoverPane(ctx, p)
+	if err != nil || result.Send == "" || result.Send == first.Calls[0].Send {
+		t.Fatalf("recovery: %+v, %v", result, err)
+	}
+	lastReply(t, s, result.Run, "ok: status from deps")
+	if got := runs(t, s, "deps"); len(got) != 1 || got[0].Calls[0].Send != first.Calls[0].Send {
+		t.Fatalf("runs: %+v", got)
+	}
+}
+
 func TestARecurringAutomationStartsItsSessionOnceAndReusesIt(t *testing.T) {
 	t.Parallel()
 	each(t, func(t *testing.T, s *sandbox.Sandbox, fake agents.Agent) {

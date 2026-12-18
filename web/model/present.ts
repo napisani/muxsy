@@ -7,6 +7,7 @@ import { LOCAL_HOST, type Agent, type Pane, type Session, type Window } from "..
 // local; pane ids repeat from host to host, so a pane is named with its host.
 export function categoryIndex(categories: readonly string[], name: string | undefined): number {
   const lower = name?.toLowerCase();
+
   return Math.max(categories.findIndex((category) => category.toLowerCase() === lower), 0);
 }
 
@@ -38,6 +39,7 @@ export function displayName(name: string): string {
 // Node), else the program the multiplexer reports (present.PaneProgram).
 export function paneProgram(host: string, pane: Pane, agents: readonly Agent[]): string | undefined {
   const window: Window = { id: "", index: 0, name: "", active: false, panes: [pane] };
+
   return agentsIn(host, [window], agents)[0]?.kind ?? pane.program;
 }
 
@@ -46,6 +48,7 @@ export function paneProgram(host: string, pane: Pane, agents: readonly Agent[]):
 // gives it (present.WindowName).
 export function windowName(host: string, window: Window, agents: readonly Agent[]): string {
   const active = window.panes.find((pane) => pane.active && pane.program && pane.program === window.name);
+
   return active ? paneProgram(host, active, agents) ?? window.name : window.name;
 }
 
@@ -59,6 +62,7 @@ export type Placement = (agent: Agent) => Session | undefined;
 
 export function place(sessions: readonly Session[]): Placement {
   const placed = new Map<string, Session>();
+
   for (const session of sessions) {
     for (const window of session.windows) {
       for (const pane of window.panes) {
@@ -66,12 +70,14 @@ export function place(sessions: readonly Session[]): Placement {
       }
     }
   }
+
   return (agent) => placed.get(paneKey(agent.host, agent.pane));
 }
 
 // agentsIn are the agents in the panes of windows on host, in pane order.
 export function agentsIn(host: string, windows: readonly Window[], agents: readonly Agent[]): Agent[] {
   const found: Agent[] = [];
+
   for (const window of windows) {
     for (const pane of window.panes) {
       for (const agent of agents) {
@@ -81,6 +87,7 @@ export function agentsIn(host: string, windows: readonly Window[], agents: reado
       }
     }
   }
+
   return found;
 }
 
@@ -109,6 +116,7 @@ export function stateText(agent: Agent): string {
   if (agent.restored) {
     return "not reported since the daemon restarted";
   }
+
   switch (agent.state) {
     case AgentState.working:
       return "working";
@@ -126,8 +134,10 @@ export function stateText(agent: Agent): string {
       if (agent.outcome === "aborted") {
         return "stopped";
       }
+
       return agent.outcome === "errored" ? "failed" : "finished";
   }
+
   return agent.state;
 }
 
@@ -137,6 +147,7 @@ export function stateIcon(agent: Agent): string {
   if (agent.restored) {
     return "❔";
   }
+
   switch (agent.state) {
     case AgentState.working:
       return "🤖";
@@ -151,6 +162,7 @@ export function stateIcon(agent: Agent): string {
     case AgentState.settled:
       return settledIcon(agent.outcome);
   }
+
   return "";
 }
 
@@ -163,6 +175,7 @@ function settledIcon(outcome: string | undefined): string {
     case "errored":
       return "❌";
   }
+
   return "";
 }
 
@@ -170,12 +183,15 @@ function settledIcon(outcome: string | undefined): string {
 // in pane order, as the picker's session row shows them (present.Status).
 export function statusIcons(host: string, windows: readonly Window[], agents: readonly Agent[]): string[] {
   const icons: string[] = [];
+
   for (const agent of agentsIn(host, windows, agents)) {
     const icon = stateIcon(agent);
+
     if (icon !== "" && !icons.includes(icon)) {
       icons.push(icon);
     }
   }
+
   return icons;
 }
 
@@ -196,14 +212,18 @@ export function compareText(a: string, b: string): number {
 export function byRecency(sessions: readonly Session[]): Session[] {
   const attached = (session: Session) => {
     const value = Number.parseInt(session.last_attached, 10);
+
     return Number.isNaN(value) ? undefined : value;
   };
+
   return sessions.toSorted((a, b) => {
     const left = attached(a);
     const right = attached(b);
+
     if ((left === undefined) !== (right === undefined)) {
       return left === undefined ? 1 : -1;
     }
+
     return (right ?? 0) - (left ?? 0);
   });
 }
@@ -211,16 +231,22 @@ export function byRecency(sessions: readonly Session[]): Session[] {
 // ago is how long ago a moment was, short: "now", "4m", "3h", "2d".
 export function ago(since: string, now: number): string {
   const at = Date.parse(since);
+
   if (Number.isNaN(at) || at <= 0) {
     return "";
   }
+
   const minutes = Math.floor(Math.max(now - at, 0) / 60_000);
+
   if (minutes < 1) {
     return "now";
   }
+
   if (minutes < 60) {
     return `${minutes}m`;
   }
+
   const hours = Math.floor(minutes / 60);
+
   return hours < 48 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
 }

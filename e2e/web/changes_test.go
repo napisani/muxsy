@@ -161,6 +161,12 @@ func TestWebExpandsUnchangedLinesInline(t *testing.T) {
 	patch := page.Role(playwright.AriaRoleRegion, "File diff")
 	page.ExpectIn(patch, "value after", "the changed line")
 	page.ExpectGone("Needle at the beginning")
+	if _, err := page.Playwright().Evaluate("() => document.activeElement.blur()"); err != nil {
+		t.Fatal(err)
+	}
+	page.Press("Control+p")
+	page.ExpectVisible(page.Role(playwright.AriaRoleDialog, "Changed file picker"), "file picker with page focus")
+	page.Press("Escape")
 	page.Click(playwright.AriaRoleButton, "Mark viewed")
 	if err := playwright.NewPlaywrightAssertions(5000).Locator(page.Playwright().GetByLabel("File view")).ToHaveCount(0); err != nil {
 		t.Fatal(err)
@@ -346,6 +352,21 @@ func TestWebChangesReviewThePanesWorktree(t *testing.T) {
 	page.ExpectIn(patch, "const value = 'old';", "the HEAD row")
 	page.ExpectIn(patch, "const value = 'new';", "the staged row")
 	page.ExpectIn(patch, "const followup = 'unstaged';", "the unstaged row")
+	if err := page.Playwright().SetViewportSize(834, 1112); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		control playwright.Locator
+		height  float64
+	}{
+		{page.Role(playwright.AriaRoleButton, "Mark viewed"), 28},
+		{page.Playwright().GetByTitle("source.ts"), 26},
+	} {
+		box, err := test.control.BoundingBox()
+		if err != nil || box == nil || box.Height != test.height {
+			t.Fatalf("tablet: want %.0fpx, got %+v: %v", test.height, box, err)
+		}
+	}
 	for _, size := range []struct{ width, height, minDiff int }{
 		{320, 568, 280}, {844, 390, 150}, {390, 844, 591},
 	} {
@@ -424,7 +445,30 @@ func TestWebChangesReviewThePanesWorktree(t *testing.T) {
 	if err := page.Playwright().SetViewportSize(820, 900); err != nil {
 		t.Fatal(err)
 	}
-	page.ExpectVisible(page.Role(playwright.AriaRoleComplementary, "Changed files"), "the tablet's persistent tree")
+	files := page.Role(playwright.AriaRoleComplementary, "Changed files")
+	page.ExpectVisible(files, "the tablet's persistent tree")
+	handle := page.Role(playwright.AriaRoleSeparator, "Changed files width")
+	page.ExpectVisible(handle, "the file list divider")
+	before, err := files.BoundingBox()
+	if err != nil || before == nil {
+		t.Fatalf("file list bounds: %v", err)
+	}
+	if err := handle.Press("ArrowRight"); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := files.BoundingBox(); err != nil || after == nil || after.Width <= before.Width {
+		t.Fatalf("file list did not grow: before=%+v after=%+v err=%v", before, after, err)
+	}
+	if err := handle.Press("Enter"); err != nil {
+		t.Fatal(err)
+	}
+	if reset, err := files.BoundingBox(); err != nil || reset == nil || reset.Width != before.Width {
+		t.Fatalf("file list did not reset: before=%+v reset=%+v err=%v", before, reset, err)
+	}
+	dragGutter(t, page, handle, patch)
+	if dragged, err := files.BoundingBox(); err != nil || dragged == nil || dragged.Width <= before.Width || dragged.Width > 410 {
+		t.Fatalf("file list should grow up to half the workspace: before=%+v dragged=%+v err=%v", before, dragged, err)
+	}
 	page.ExpectIn(patch, "Document the new value.", "the same file after resizing")
 	if err := page.Playwright().SetViewportSize(1280, 800); err != nil {
 		t.Fatal(err)

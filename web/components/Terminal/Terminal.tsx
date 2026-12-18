@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 // A pane's live terminal, drawn by xterm.js, which the page loads only when
 // one opens. It shows the pane at the pane's own size, the font scaled to fit,
 // and types only once the person asks to.
@@ -5,6 +6,7 @@ import "@xterm/xterm/css/xterm.css";
 import { Terminal as Xterm, type IDisposable, type ITheme } from "@xterm/xterm";
 import { useEffect, useRef, useState } from "react";
 import { TerminalStream, type TerminalState } from "../../api/terminal.ts";
+import { mountEffect } from "../../hooks/effectTasks.ts";
 import { useDaemonStore } from "../../hooks/useDaemon.ts";
 import { arrowKey, fitFor, fontSizeFor, LINE_HEIGHT, MAX_FONT, withCtrl, type Arrow } from "./keys.ts";
 import styles from "./Terminal.module.css";
@@ -17,6 +19,7 @@ const ansiNames = [
 // themeOf reads the page's tokens, which xterm.js needs as colors.
 function themeOf(style: CSSStyleDeclaration): ITheme {
   const token = (name: string) => style.getPropertyValue(name).trim();
+
   const theme: ITheme = {
     background: token("--color-well"),
     foreground: token("--color-screen-text"),
@@ -24,19 +27,24 @@ function themeOf(style: CSSStyleDeclaration): ITheme {
     cursorAccent: token("--color-well"),
     selectionBackground: token("--color-rule-strong"),
   };
+
   ansiNames.forEach((name, index) => {
     theme[name] = token(`--ansi-${index}`);
   });
+
   return theme;
 }
 
 // advanceOf is a column's width per pixel of font.
 function advanceOf(fontFamily: string): number {
   const context = document.createElement("canvas").getContext("2d");
+
   if (!context) {
     return 0.6;
   }
+
   context.font = `100px ${fontFamily}`;
+
   return context.measureText("M").width / 100;
 }
 
@@ -46,6 +54,7 @@ function advanceOf(fontFamily: string): number {
 function swallowQueries(term: Xterm): IDisposable[] {
   const parser = term.parser;
   const swallow = () => true;
+
   return [
     parser.registerCsiHandler({ final: "c" }, swallow),
     parser.registerCsiHandler({ prefix: ">", final: "c" }, swallow),
@@ -100,12 +109,15 @@ export function Terminal({ pane, label }: { pane: string; label: string }) {
   useEffect(() => {
     const element = screen.current;
     const outer = frame.current;
+
     if (!element || !outer) {
       return;
     }
+
     const style = getComputedStyle(element);
     const fallbackFont = style.getPropertyValue("--font-mono-fallback").trim() || "monospace";
     const fontFamily = style.getPropertyValue("--font-mono").trim() || fallbackFont;
+
     const term = new Xterm({
       theme: themeOf(style),
       fontFamily: fallbackFont,
@@ -115,35 +127,46 @@ export function Terminal({ pane, label }: { pane: string; label: string }) {
       disableStdin: true,
       cursorBlink: false,
     });
+
     term.open(element);
     const handlers = swallowQueries(term);
     let advance = advanceOf(fallbackFont);
     let framePinned = true;
+
     const updateAway = () => {
       const { viewportY, baseY } = term.buffer.active;
       setAway(!framePinned || viewportY < baseY);
     };
+
     const follow = () => {
       if (framePinned) {
         outer.scrollTop = outer.scrollHeight;
       }
+
       updateAway();
     };
+
     const scrolled = () => {
       framePinned = outer.scrollHeight - outer.scrollTop - outer.clientHeight < 8;
       updateAway();
     };
+
     outer.addEventListener("scroll", scrolled, { passive: true });
     const bufferScroll = term.onScroll(updateAway);
+
     const fit = () => {
       const size = fontSizeFor(outer.clientWidth, term.cols, advance);
+
       if (term.options.fontSize !== size) {
         term.options.fontSize = size;
       }
+
       follow();
     };
+
     setState({ state: "connecting" });
     setAway(false);
+
     const stream = new TerminalStream(pane, () => store.ticket(), {
       onSize: (cols, rows) => {
         term.resize(cols, rows);
@@ -152,52 +175,70 @@ export function Terminal({ pane, label }: { pane: string; label: string }) {
       onData: (data) => term.write(data, follow),
       onState: setState,
     });
+
     const send = (data: string) => {
       if (ctrlHeld.current) {
         ctrlHeld.current = false;
         setCtrl(false);
         stream.type(withCtrl(data));
+
         return;
       }
+
       stream.type(data);
     };
+
     const typed = term.onData(send);
     const binary = term.onBinary((data) => stream.typeBytes(Uint8Array.from(data, (character) => character.charCodeAt(0))));
     // While the person types, the pane is sized to what fits here at a
     // readable font; the panel resizing sizes it again.
     let fitting = false;
-    let refit: ReturnType<typeof setTimeout> | undefined;
+    let cancelRefit: (() => void) | undefined;
+
     const fitTo = (wanted: boolean) => {
       fitting = wanted;
       const padding = 16;
+
       if (wanted && (outer.clientWidth <= padding || outer.clientHeight <= padding)) {
         return;
       }
+
       stream.fit(wanted ? fitFor(outer.clientWidth - padding, outer.clientHeight - padding, advance, outer.clientWidth < 600 ? 12 : MAX_FONT) : undefined);
     };
+
     const resized = new ResizeObserver(() => {
       fit();
+
       if (fitting) {
-        clearTimeout(refit);
-        refit = setTimeout(() => fitTo(true), 250);
+        cancelRefit?.();
+        cancelRefit = mountEffect(Effect.sleep(250).pipe(Effect.andThen(Effect.sync(() => fitTo(true)))));
       }
     });
+
     resized.observe(outer);
     live.current = { term, stream, fitTo };
+
     // xterm caches cell measurements, so change its font only after it loads.
-    void document.fonts.load(`400 ${MAX_FONT}px ${fontFamily}`).catch(() => []).then((faces) => {
-      if (faces.length === 0 || live.current?.term !== term) {
-        return;
-      }
-      term.options.fontFamily = fontFamily;
-      advance = advanceOf(fontFamily);
-      fit();
-      if (fitting) {
-        fitTo(true);
-      }
-    });
+    const cancelFont = mountEffect(Effect.tryPromise(() => document.fonts.load(`400 ${MAX_FONT}px ${fontFamily}`)).pipe(
+      Effect.map((faces) => {
+        if (faces.length === 0) {
+          return;
+        }
+
+        term.options.fontFamily = fontFamily;
+        advance = advanceOf(fontFamily);
+        fit();
+
+        if (fitting) {
+          fitTo(true);
+        }
+      }),
+      Effect.ignore,
+    ));
+
     return () => {
-      clearTimeout(refit);
+      cancelFont();
+      cancelRefit?.();
       outer.removeEventListener("scroll", scrolled);
       resized.disconnect();
       bufferScroll.dispose();
@@ -212,11 +253,14 @@ export function Terminal({ pane, label }: { pane: string; label: string }) {
 
   useEffect(() => {
     const current = live.current;
+
     if (!current) {
       return;
     }
+
     current.term.options.disableStdin = !typing;
     current.fitTo(typing);
+
     if (typing) {
       current.term.focus();
     } else {
@@ -229,26 +273,33 @@ export function Terminal({ pane, label }: { pane: string; label: string }) {
     frame.current?.scrollTo({ top: frame.current.scrollHeight });
     setAway(false);
   };
+
   // A phone opens its keyboard only for focus a tap gives.
   const startTyping = () => {
     jumpToLatest();
     const current = live.current;
+
     if (current) {
       current.term.options.disableStdin = false;
       current.term.focus();
     }
+
     setTyping(true);
   };
+
   const press = (data: string) => {
     live.current?.stream.type(data);
     live.current?.term.focus();
   };
+
   const pressArrow = (arrow: Arrow) => press(arrowKey(arrow, live.current?.term.modes.applicationCursorKeysMode ?? false));
+
   const toggleCtrl = () => {
     ctrlHeld.current = !ctrl;
     setCtrl(!ctrl);
     live.current?.term.focus();
   };
+
   const note = stateNote(state);
   const ended = state.state === "ended";
 
