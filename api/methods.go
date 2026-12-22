@@ -8,24 +8,29 @@ import (
 )
 
 const (
-	MethodSessionList     = "session.list"
-	MethodSessionSwitch   = "session.switch"
-	MethodSessionCreate   = "session.create"
-	MethodSessionRemove   = "session.remove"
-	MethodSessionSet      = "session.set"
-	MethodSessionEnrich   = "session.enrich"
-	MethodRefreshMetadata = "session.refresh_metadata"
-	MethodSessionRecover  = "session.recover"
-	MethodSessionPreview  = "session.preview"
-	MethodSessionChanges  = "session.changes"
-	MethodSessionDiff     = "session.diff_context"
-	MethodSubscribe       = "events.subscribe"
+	MethodSessionList         = "session.list"
+	MethodSessionSwitch       = "session.switch"
+	MethodSessionCreate       = "session.create"
+	MethodSessionRemove       = "session.remove"
+	MethodSessionSet          = "session.set"
+	MethodSessionEnrich       = "session.enrich"
+	MethodRefreshMetadata     = "session.refresh_metadata"
+	MethodSessionRecover      = "session.recover"
+	MethodSessionPreview      = "session.preview"
+	MethodSessionChanges      = "session.changes"
+	MethodSessionFiles        = "session.files"
+	MethodSessionFile         = "session.file"
+	MethodSessionSearch       = "session.search"
+	MethodSessionCancelSearch = "session.cancel_search"
+	MethodSessionDiff         = "session.diff_context"
+	MethodSubscribe           = "events.subscribe"
 	// MethodUIGet and MethodUISet keep each client's own settings, which the
 	// daemon stores without reading them.
 	// MethodUIConfig reads a client's opaque Lua configuration.
 	MethodUIConfig   = "ui.config"
 	MethodUIGet      = "ui.get"
 	MethodUISet      = "ui.set"
+	MethodUIFeedback = "ui.feedback"
 	MethodPairCreate = "pair.create"
 	MethodPairList   = "pair.list"
 	MethodPairRevoke = "pair.revoke"
@@ -48,8 +53,12 @@ const (
 	MethodSpawn      = "agent.spawn"
 	// MethodFork starts a new agent on a copy of an agent's conversation
 	// (3.12).
-	MethodFork       = "agent.fork"
-	MethodRestart    = "agent.restart"
+	MethodFork    = "agent.fork"
+	MethodRestart = "agent.restart"
+	// MethodStopped lists a host's agents that have no run, and
+	// MethodResume starts one again on its conversation (3.38).
+	MethodStopped    = "agent.stopped"
+	MethodResume     = "agent.resume"
 	MethodAgentKinds = "agent.kinds"
 	// MethodAgentModels lists the models an agent kind can start on (3.7).
 	MethodAgentModels = "agent.models"
@@ -60,19 +69,21 @@ const (
 	MethodInput = "agent.input"
 	// MethodMark sets what a person marks on an agent: seen, snooze, settle,
 	// pin (3.11).
-	MethodMark       = "agent.mark"
-	MethodAuditQuery = "audit.query"
+	MethodMark           = "agent.mark"
+	MethodAuditQuery     = "audit.query"
+	MethodFeedbackSubmit = "feedback.submit"
+	MethodFeedbackIntent = "feedback.intent"
 	// MethodEvent is the notification that carries one Event to a subscriber.
 	MethodEvent = "events.event"
 )
 
 // Methods are every method the daemon serves, as hello's caps list them.
 var Methods = []string{
-	MethodSessionList, MethodSessionSwitch, MethodSessionCreate, MethodSessionRemove, MethodSessionSet, MethodSessionEnrich, MethodRefreshMetadata, MethodSessionRecover, MethodSessionPreview, MethodSessionChanges, MethodSessionDiff, MethodSubscribe,
-	MethodUIConfig, MethodUIGet, MethodUISet,
+	MethodSessionList, MethodSessionSwitch, MethodSessionCreate, MethodSessionRemove, MethodSessionSet, MethodSessionEnrich, MethodRefreshMetadata, MethodSessionRecover, MethodSessionPreview, MethodSessionChanges, MethodSessionFiles, MethodSessionFile, MethodSessionSearch, MethodSessionCancelSearch, MethodSessionDiff, MethodSubscribe,
+	MethodUIConfig, MethodUIGet, MethodUISet, MethodUIFeedback,
 	MethodPairCreate, MethodPairList, MethodPairRevoke,
 	MethodSessionGit, MethodSessionCache, MethodClientRegister, MethodClientSwitch,
-	MethodSend, MethodSendStatus, MethodWait, MethodRead, MethodInput, MethodMark, MethodSpawn, MethodFork, MethodRestart, MethodAgentKinds, MethodAgentModels, MethodAgentSkills, MethodAuditQuery,
+	MethodSend, MethodSendStatus, MethodWait, MethodRead, MethodInput, MethodMark, MethodSpawn, MethodFork, MethodRestart, MethodStopped, MethodResume, MethodAgentKinds, MethodAgentModels, MethodAgentSkills, MethodAuditQuery, MethodFeedbackSubmit, MethodFeedbackIntent,
 	MethodRepoList, MethodRepoStatus, MethodRepoTrust, MethodRepoOpen,
 	MethodWorktreeList, MethodWorktreeCreate, MethodWorktreeRemove, MethodWorktreeMerge,
 	MethodWorktreeAdopt, MethodWorktreePrune, MethodWorktreeSetup, MethodWorktreeSetupDone,
@@ -137,6 +148,8 @@ type SessionPreviewParams struct {
 	Host    string `json:"host,omitempty"`
 	Session string `json:"session"`
 	Window  string `json:"window,omitempty"`
+	// Pane reads that pane of the session instead of a window's active one (3.37).
+	Pane string `json:"pane,omitempty"`
 }
 
 // SessionPreview is a pane's visible screen as the multiplexer captured it,
@@ -475,6 +488,44 @@ type SpawnParams struct {
 	// Unique takes Name, or Name with the first "-N" no session of the host
 	// has, for a new session; the result names the session made.
 	Unique bool `json:"unique,omitempty"`
+}
+
+// StoppedParams asks Host, empty for the daemon's own, for its agents that
+// have no run and reported within the last StoppedWithin, newest first, at
+// most StoppedLimit. The result is Stopped.
+type StoppedParams struct {
+	Host string `json:"host,omitempty"`
+}
+
+// StoppedWithin and StoppedLimit bound the agents agent.stopped lists; an
+// older one still resumes by its id.
+const (
+	StoppedWithin = 7 * 24 * time.Hour
+	StoppedLimit  = 50
+)
+
+type Stopped struct {
+	Agents []StoppedAgent `json:"agents"`
+}
+
+// StoppedAgent is an agent whose runs have all ended: its id (g3), where its
+// latest run was, and when it last reported.
+type StoppedAgent struct {
+	ID          string    `json:"id"`
+	Host        string    `json:"host,omitempty"`
+	Kind        string    `json:"kind"`
+	Dir         string    `json:"dir,omitempty"`
+	Session     string    `json:"session,omitempty"`
+	SessionName string    `json:"session_name,omitempty"`
+	Seen        time.Time `json:"seen"`
+}
+
+// ResumeParams starts the agent Agent (g3, or supermicro/g3) again on its
+// conversation: in a new window of the session its latest run was in, or,
+// when that session is gone, in a new session of its name in the agent's
+// directory. An agent with a live run is refused. The result is Spawned.
+type ResumeParams struct {
+	Agent string `json:"agent"`
 }
 
 // ForkParams starts a new agent of Agent's kind on a copy of its

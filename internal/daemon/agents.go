@@ -17,6 +17,7 @@ import (
 	"github.com/napisani/muxsy/internal/agents"
 	"github.com/napisani/muxsy/internal/mux"
 	"github.com/napisani/muxsy/internal/process"
+	"github.com/napisani/muxsy/internal/store"
 )
 
 const (
@@ -87,12 +88,33 @@ func (s *Server) rememberAgent(ctx context.Context, event agents.Event) {
 	if !agents.CanResume(s.deps.AgentPrograms[event.Agent], conversation) {
 		return
 	}
-	dir := event.Dir
-	if !filepath.IsAbs(dir) {
-		dir = ""
+	sighting := store.AgentSighting{Kind: event.Agent, Conversation: conversation, At: time.Now()}
+	if filepath.IsAbs(event.Dir) {
+		sighting.Dir = event.Dir
 	}
-	if err := s.deps.AgentEntries.Remember(ctx, event.Agent, conversation, dir); err != nil {
+	if session, pane, ok := s.hub.holding(string(event.Pane)); ok {
+		if session.ShortID != "" {
+			sighting.Session, sighting.SessionName = session.ShortID, session.Name
+		}
+		// Not every agent reports its directory; the pane's is where it started.
+		if sighting.Dir == "" && filepath.IsAbs(pane.Dir) {
+			sighting.Dir = pane.Dir
+		}
+	}
+	if run, ok := s.deps.Agents.OnPane(event.Pane); ok && run.Kind == event.Agent && run.Session == event.Session {
+		sighting.Run = run.ID
+	}
+	entry, err := s.deps.AgentEntries.Remember(ctx, sighting)
+	if err != nil {
 		s.deps.Logger.Warn("daemon.remember_agent", "kind", string(event.Agent), "err", err.Error())
+		return
+	}
+	run, identified := s.deps.Agents.Identify(event.Pane, event.Agent, event.Session, entry.Short, entry.Pinned)
+	// A pin set before the run had an identity is the identity's from now on.
+	if current, ok := s.deps.Agents.Get(run); identified && ok && current.Pinned && !entry.Pinned {
+		if err := s.deps.AgentEntries.Pin(ctx, entry.Short, true); err != nil {
+			s.deps.Logger.Warn("agent.pin", "agent", entry.Short, "err", err.Error())
+		}
 	}
 }
 

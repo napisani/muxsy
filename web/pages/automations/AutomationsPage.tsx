@@ -4,6 +4,7 @@ import { ListFilter } from "../../components/ListFilter/ListFilter.tsx";
 import { Split } from "../../components/Split/Split.tsx";
 import { useDaemon } from "../../hooks/useDaemon.ts";
 import { useNow } from "../../hooks/useNow.ts";
+import { FeedbackDetails } from "../../app/Feedback/Feedback.tsx";
 import { useWide } from "../../hooks/useWide.ts";
 import { AutomationDetail } from "./AutomationDetail/AutomationDetail.tsx";
 import { hostGroups, lastText, matches, nextText, sourceLabel, stateLabel, trigger } from "./automations.ts";
@@ -28,6 +29,7 @@ export function AutomationsPage({ selected }: { selected?: string }) {
   const groups = hostGroups(rows, self);
   const asked = selected ? listed.automations.find((automation) => automation.address === selected) : undefined;
   const current = asked ?? (wide && !selected ? groups[0]?.rows[0] : undefined);
+  const address = current?.address;
   let detail = null;
 
   if (current) {
@@ -38,6 +40,7 @@ export function AutomationsPage({ selected }: { selected?: string }) {
 
   const listing = (
     <>
+      <FeedbackDetails automation={address} filtering={Boolean(deferred)} rows={rows.length} />
       <h1 className="visually-hidden">Automations</h1>
       <div className={styles.toolbar}>
         <ListFilter label="Filter automations" placeholder="Filter by name, host or trigger" query={query} onChange={setQuery} />
@@ -68,9 +71,9 @@ export function AutomationsPage({ selected }: { selected?: string }) {
                 {jobs.map((automation) => (
                   <li key={automation.address}>
                     <a
-                      className={automation.address === current?.address && (wide || asked) ? styles.selectedRow : styles.row}
+                      className={automation.address === address && (wide || asked) ? styles.selectedRow : styles.row}
                       href={href("automations", automation.address)}
-                      aria-current={automation.address === current?.address ? "true" : undefined}
+                      aria-current={automation.address === address ? "true" : undefined}
                     >
                       <span className={styles.state}>{stateLabel(automation)}</span>
                       <span className={styles.name} title={automation.address}><span className="visually-hidden">{host}/</span>{automation.name}</span>
@@ -87,5 +90,5 @@ export function AutomationsPage({ selected }: { selected?: string }) {
     </>
   );
 
-  return <Split list={listing} detail={detail} label={current?.address ?? "Automation"} onClose={() => close("automations")} />;
+  return <Split list={listing} detail={detail} label={address ?? "Automation"} onClose={() => close("automations")} />;
 }

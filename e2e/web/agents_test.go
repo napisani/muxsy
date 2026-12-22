@@ -133,6 +133,15 @@ func TestInboxDefaultsToTheSelectedAgentsLastReplyAndKeepsItsOwnView(t *testing.
 	page.ExpectIn(page.Role(playwright.AriaRoleRegion, "claude in second's terminal"), "-- INSERT --", "Sessions' unchanged terminal default")
 }
 
+func TestInboxOffersTheSessionActionsTheSessionsPageHas(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	id := spawnReplied(t, s)
+	page := browser.Open(t, s, browser.Phone, "#/inbox/"+id)
+	page.Click(playwright.AriaRoleButton, "Session actions")
+	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Remove…"), "session removal from the Inbox")
+}
+
 // A message from the Text view reaches the agent between turns.
 func TestAReplyFromThePageReachesTheAgent(t *testing.T) {
 	t.Parallel()

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { FeedbackButton } from "./Feedback/Feedback.tsx";
 import { HelpButton, HelpDialog } from "./HelpButton.tsx";
 import { Icon } from "../components/Icon/Icon.tsx";
 import { useDaemon } from "../hooks/useDaemon.ts";
@@ -120,6 +121,7 @@ export function AppShell({ view, inboxDetail, children }: { view: View; inboxDet
           <span className={styles.word} translate="no">muxsy</span>
           <div className={styles.wideNav}>{nav}</div>
           <HostStatus hosts={summary.hosts} />
+          <FeedbackButton />
           <HelpButton inHeader />
           <a className={styles.settings} href={href("settings")} aria-current={view === "settings" ? "page" : undefined} aria-label="Settings" title="Settings">
             <Icon name="settings" />

@@ -123,6 +123,7 @@
 ---@field profile? string
 ---@field model? string
 ---@field effort? string
+---@field continue_conversation? boolean
 
 ---@class (exact) muxsy.automations.Entry
 ---@field host string
@@ -285,6 +286,9 @@ capabilities = nil
 
 ---@type muxsy.webui.Config
 web = nil
+
+---@type boolean
+dev_feedback = nil
 
 ---@type table<string, table>
 ui_config = nil

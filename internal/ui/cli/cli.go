@@ -57,6 +57,7 @@ func (c Command) Name() string {
 // holds them, the MCP tools and the daemon's methods to one table.
 var Commands = []Command{
 	{"", "doctor", bindDoctor},
+	{"", "feedback", bindFeedback},
 	{"", "restore", bindRestore},
 	{"", "web", bindWeb},
 	{"session", "list", plain(runList)},
@@ -66,6 +67,8 @@ var Commands = []Command{
 	{"agent", "send", bindSend},
 	{"agent", "spawn", bindSpawn},
 	{"agent", "fork", bindFork},
+	{"agent", "stopped", bindStopped},
+	{"agent", "resume", bindResume},
 	{"agent", "models", bindModels},
 	{"agent", "wait", bindWait},
 	{"agent", "read", bindRead},

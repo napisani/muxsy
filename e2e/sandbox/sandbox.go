@@ -416,7 +416,6 @@ func (s *Sandbox) closeClients() {
 func (s *Sandbox) Close() error {
 	_ = s.Command("muxsy", "daemon", "stop").Run()
 	_ = s.Command("tmux", "kill-server").Run()
-	s.closeSSHMasters()
 	leaked := s.leaked()
 	for _, line := range leaked {
 		var pid int
@@ -429,15 +428,6 @@ func (s *Sandbox) Close() error {
 		return fmt.Errorf("processes outlived the test:\n%s", strings.Join(leaked, "\n"))
 	}
 	return nil
-}
-
-// closeSSHMasters ends the ssh connections muxsy keeps open for reuse,
-// which would otherwise outlive the test by minutes.
-func (s *Sandbox) closeSSHMasters() {
-	sockets, _ := filepath.Glob(filepath.Join(s.Runtime, "ssh-*"))
-	for _, socket := range sockets {
-		_ = s.Command("ssh", "-o", "ControlPath="+socket, "-O", "exit", "muxsy-e2e").Run()
-	}
 }
 
 // Processes lists the processes running in the sandbox, as "pid command

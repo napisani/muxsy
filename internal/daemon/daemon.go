@@ -117,6 +117,7 @@ type Deps struct {
 	CheckoutState func(id string) (vcs.State, bool, error)
 	Enrichers     []enrich.Enricher
 	Reviews       comparison.Source
+	Files         vcs.FileSource
 	ReviewForge   comparison.Forge
 	// Deliverer types messages into agents; Audit records what agents did.
 	// Either may be nil.
@@ -176,6 +177,9 @@ type Server struct {
 	hooks       hooks
 	connections connections
 	terminals   terminalCount
+	feedback    feedbackInbox
+	continuity  *continuity
+	intent      feedbackInbox
 
 	reviews reviewCache
 	replies replyCache
@@ -186,6 +190,9 @@ type Server struct {
 	layoutCapture      sync.Mutex
 	restoring          sync.Mutex
 	refreshingMetadata sync.Mutex
+	fileSearches       searchRegistry
+	filePagesOnce      sync.Once
+	filePages          chan struct{}
 	automations        *automationRunner
 	// automationsErr is why they could not be resumed, which Serve returns.
 	automationsErr error
@@ -249,6 +256,7 @@ func New(deps Deps) *Server {
 		s.peers = deps.Relay
 	}
 	s.methods = routes
+	s.continuity = &continuity{server: s}
 	if deps.Layouts != nil {
 		s.layouts = restore.NewSaver(deps.Layouts, layoutSettle)
 	}
@@ -697,7 +705,7 @@ func (s *Server) listSessions() (api.SessionList, error) {
 func (s *Server) ownSessions() (api.SessionList, error) {
 	current, err := s.deps.Snapshots.Load()
 	list := wireList(current)
-	list.Capabilities = s.deps.Capabilities
+	list.Capabilities = s.feedbackCapabilities(s.feedbackEnabled())
 	if problem := s.deps.Problem(); problem != "" {
 		list.Warnings = []string{problem}
 	}

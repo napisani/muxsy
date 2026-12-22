@@ -110,6 +110,30 @@ A coordinator can find a worker, send it a check, wait, and read its last
 reply. The host can make MCP read-only or turn it off. Tools cannot answer
 approval dialogs on a person's behalf.
 
+#### Local feedback (opt-in)
+
+Enable developer feedback in `init.lua` with one setting:
+
+```lua
+dev_feedback = true
+```
+
+The daemon reloads the setting without a restart. Agents can then call
+`send_feedback` and include an optional `telemetry.intent` on any muxsy
+MCP tool call. To submit your own feedback, run:
+
+```sh
+muxsy feedback -
+```
+
+Type your report and press Ctrl-D on a new line. You can also pass text as
+an argument, but that can expose it in shell history and process listings.
+
+CLI and MCP reports go to the same [private Markdown inbox](docs/user-guide.md#developer-feedback)
+as web reports. Tool intents go in its `intent/` subdirectory. Nothing goes
+to an external service. CLI and MCP reports and intents are limited to 500
+bytes each. Leave out credentials, personal data, and raw tool arguments or results.
+
 ### Sessions across hosts over SSH
 
 Daemons connect directly to their configured peers over SSH. Each peer
@@ -149,6 +173,8 @@ selected item the full screen.
   Use **Inbox view options** beside search to mark all matching results seen
   or settle them across hosts.
 - Browse sessions and use a live terminal for a pane on the connected host.
+- Browse and search the live worktree in **Files**. Include lines from
+  unchanged files in the same agent draft as diff and reply annotations.
 - Review and annotate worktree changes, a published GitHub PR, or the PR
   with local work. Inspect, pause, or run automations.
 
@@ -166,6 +192,9 @@ muxsy host pairings        # List active pairings.
 
 For another device, configure a [reachable, trusted listener](docs/user-guide.md#the-web-page)
 before pairing. Use loopback for local-only access.
+
+Developers can opt in to [Give feedback](docs/user-guide.md#developer-feedback)
+with `dev_feedback = true` in `init.lua`. Reports stay on the serving host.
 
 ![Desktop Inbox showing the waiting review agent next to the search agent's last reply.](docs/images/web-inbox-desktop.webp)
 
@@ -198,6 +227,9 @@ muxsy tui inbox        # or: automations, create
   Sessions, press `u` or use the web controls to retry, open a shell or
   dismiss the pane. Retry sends nothing unless you explicitly choose to
   send a [confirmed unsent prompt](docs/user-guide.md#recover-a-failed-agent).
+- A stopped agent keeps its ID (`g3`): [resume it](docs/user-guide.md#resume-a-stopped-agent)
+  on its conversation with `muxsy agent resume`, `u` in the picker or
+  Resume in the web Inbox.
 - Reply or answer an agent from the picker. Press `?` for key help.
 - The picker and its Markdown preview use Kanagawa Dragon by default. Choose
   another [picker theme](docs/configuration.md#configure-clients-with-ui_config) in Lua.
@@ -348,4 +380,5 @@ Run `muxsy --help` to browse commands, then `muxsy agent --help` or
 ## License
 
 Muxsy is released under the [MIT License](LICENSE). The web UI bundles
-DejaVu Sans Mono under [its own font license](web/public/font-licenses/dejavu.txt).
+[Inter](web/public/font-licenses/inter.txt) and
+[JetBrains Mono](web/public/font-licenses/jetbrains-mono.txt) under the SIL Open Font License 1.1.

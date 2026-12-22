@@ -70,6 +70,29 @@ Each names the host, agent, kind, session, pane and state, and the
 **cause**: the automation whose prompt started the turn, if one did. A restarted daemon does
 not report what agents did while it was down.
 
+## Agent identities
+
+An Agent is one run, `a3`. When a run reports a conversation its program
+can reopen, the host remembers that conversation as an **agent identity**,
+`g3`, with its directory, the Session it ran in and when it last
+reported. Every later run that reports the same conversation, after a
+restart, a restore or a resume, is a run of `g3`; a run is never reused,
+so a Send or Wait naming `a3` cannot land on its successor.
+
+- **Stopped.** An identity with no live run is stopped. Clients list the
+  ones that reported in the last 7 days, newest 50 per host.
+- **Resume.** Starts a new run on the conversation, in its directory: in a
+  new window of the Session its last run was in, or, if that Session is
+  gone, in a new Session of its name. A live run of the conversation, an
+  unavailable transcript or directory, or a program that cannot resume
+  refuses it.
+- **Pins** move with the identity: a person's pin on a run is kept for the
+  identity, and its next run starts pinned. Other marks, Sends and Waits
+  stay with their run.
+- **Automations** opt in with `target.continue_conversation`: each run
+  prompts the identity's live run, or resumes it in the target session,
+  instead of whichever agent the session has.
+
 ## Restart and resume
 
 In the local tmux picker, restart replaces an idle run with an agent on

@@ -4,6 +4,7 @@ import { BrowserClient, PageReplaced, type BrowserUpdate } from "./browserClient
 import { Event, Method, uiSettingsSchema, type SessionList } from "./contracts.ts";
 import { configuredPreferences, uiConfigSchema } from "../model/preferences.ts";
 import type { CallProblem, JsonValue } from "./rpc.ts";
+import { SettingWrites } from "./setting-writes.ts";
 
 export const UI = "web";
 
@@ -18,7 +19,9 @@ export type DaemonSnapshot = {
   /** The last list is kept during an outage. */
   list?: SessionList;
   self?: string;
+  version?: string;
   terminals?: boolean;
+  devFeedback?: boolean;
   /** Revision of the automation list, independent of the session mirror. */
   automations: number;
   settings: Readonly<Record<string, string>>;
@@ -29,7 +32,9 @@ export class DaemonStore {
   #client: BrowserClient;
   #preparedSettings: Readonly<Record<string, string>> = {};
   #version?: string;
-  #writes = new Map<string, { gate: Semaphore.Semaphore; latest: string }>();
+  #holdReload = false;
+  #pendingReload?: () => void;
+  #writes = new SettingWrites<symbol, Semaphore.Semaphore>();
   #writeScope = Scope.makeUnsafe();
   readonly snapshotRef: AtomRef.ReadonlyRef<DaemonSnapshot> = this.#snapshot;
 
@@ -44,9 +49,13 @@ export class DaemonStore {
       },
     }, ({ rpc, hello }) => Effect.gen({ self: this }, function*() {
       if (this.#version !== undefined && hello.version !== this.#version) {
-        reload();
+        if (!this.#holdReload) {
+          reload();
 
-        return yield* new PageReplaced();
+          return yield* new PageReplaced();
+        }
+
+        this.#pendingReload = reload;
       }
 
       const [remembered, config] = yield* Effect.all([
@@ -57,6 +66,19 @@ export class DaemonStore {
       this.#version = hello.version;
       this.#preparedSettings = configuredPreferences(remembered, config);
     }));
+  }
+
+  /** Keep the connection usable for saving the open report, then apply any upgrade. */
+  deferReload(): () => void {
+    this.#holdReload = true;
+
+    return () => {
+      this.#holdReload = false;
+      const reload = this.#pendingReload;
+
+      this.#pendingReload = undefined;
+      reload?.();
+    };
   }
 
   snapshot = (): DaemonSnapshot => this.snapshotRef.value;
@@ -96,13 +118,12 @@ export class DaemonStore {
 
   /** Once the current write finishes, only the latest queued value is sent. */
   setSetting = (key: string, value: string) => Effect.gen({ self: this }, function*() {
-    const writes = this.#writes.get(key) ?? { gate: Semaphore.makeUnsafe(1), latest: value };
+    const request = Symbol("queued setting write");
+    const gate = this.#writes.reserve(key, request, () => Semaphore.makeUnsafe(1));
 
-    this.#writes.set(key, writes);
-    writes.latest = value;
     this.#set({ settings: { ...this.snapshot().settings, [key]: value } });
 
-    const write = writes.gate.withPermit(Effect.suspend(() => writes.latest === value
+    const write = gate.withPermit(Effect.suspend(() => this.#writes.isLatest(key, request)
       ? this.call(Method.uiSet, { ui: UI, key, value }, Schema.Unknown).pipe(Effect.asVoid)
       : Effect.void));
 
@@ -117,6 +138,7 @@ export class DaemonStore {
       case "connected":
         this.#set({
           connection: { state: "live" }, list: update.list, self: update.hello.host,
+          version: update.hello.version, devFeedback: update.hello.dev_feedback === true,
           terminals: update.hello.terminals === true, settings: this.#preparedSettings,
         });
         break;

@@ -9,6 +9,7 @@ import (
 	"github.com/napisani/muxsy/internal/agents"
 	"github.com/napisani/muxsy/internal/agents/kinds"
 	"github.com/napisani/muxsy/internal/restore"
+	"github.com/napisani/muxsy/internal/store"
 	"github.com/napisani/muxsy/internal/store/sqlite"
 )
 
@@ -25,7 +26,7 @@ func TestRestoreResolvesOnlyThePinnedConversationAndRefusesALiveRun(t *testing.T
 	})
 	conversation := agents.Conversation{ID: "pair", Transcript: "/saved/transcript"}
 	entries := db.AgentEntries()
-	if err := entries.Remember(ctx, "pi", conversation, "/checkout"); err != nil {
+	if _, err := entries.Remember(ctx, store.AgentSighting{Kind: "pi", Conversation: conversation, Dir: "/checkout"}); err != nil {
 		t.Fatal(err)
 	}
 	tracker := agents.NewTracker(kinds.All(), nil, 0, time.Now)

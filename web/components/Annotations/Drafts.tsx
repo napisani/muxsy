@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ErrorCode, RpcError } from "../../api/contracts.ts";
 import { mountEffect, useRunEffect } from "../../hooks/effectTasks.ts";
 import { useDaemon, useDaemonStore } from "../../hooks/useDaemon.ts";
-import { checkSend, deliveryBusy, sendMessage, type Delivery } from "../../model/delivery.ts";
+import { beginDelivery, checkSend, deliveryBusy, sendMessage, type Delivery, pollableDelivery } from "../../model/delivery.ts";
 import { useAnswers } from "../AgentPanel/useAnswer.ts";
 import { annotatedMessage } from "./annotation.ts";
 import { DraftContext, emptyDraft, type Draft, type Drafts, type Jump } from "./draftContext.ts";
@@ -19,7 +19,7 @@ export function AnnotationDrafts({ children }: { children: ReactNode }) {
   const [jump, setJump] = useState<Jump>();
   const nextId = useRef(0);
   const run = useRunEffect();
-  const pending = [...drafts.values()].some((draft) => draft.delivery.state === "pending");
+  const pending = [...drafts.values()].some((draft) => pollableDelivery(draft.delivery) !== undefined);
 
   useEffect(() => {
     if (!online || !pending) {
@@ -27,11 +27,13 @@ export function AnnotationDrafts({ children }: { children: ReactNode }) {
     }
 
     const poll = Effect.suspend(() => Effect.forEach(state.value, ([address, draft]) => {
-      if (draft.delivery.state !== "pending") {
+      const ready = pollableDelivery(draft.delivery);
+
+      if (!ready) {
         return Effect.void;
       }
 
-      const { id, note } = draft.delivery;
+      const { id, note } = ready;
 
       const receive = (delivery: Delivery) => state.update((all) => {
         const current = all.get(address);
@@ -69,11 +71,13 @@ export function AnnotationDrafts({ children }: { children: ReactNode }) {
       const draft = state.value.get(address) ?? emptyDraft;
       const text = annotatedMessage(draft.text, draft.annotations);
 
-      if (!text || deliveryBusy(draft.delivery)) {
+      const delivery = beginDelivery(text, draft.delivery);
+
+      if (!delivery) {
         return;
       }
 
-      update(address, (current) => ({ ...current, delivery: { state: "sending" } }));
+      update(address, (current) => ({ ...current, delivery }));
       yield* sendMessage(store, address, text).pipe(Effect.match({
         onSuccess: (delivery) => update(address, (current) => delivered(current, delivery)),
         onFailure: ({ message }) => update(address, (current) => delivered(current, {

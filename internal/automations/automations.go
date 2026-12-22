@@ -95,6 +95,9 @@ type Target struct {
 	Session string `json:"session,omitempty"`
 	New     string `json:"new,omitempty"`
 	Recipe  Recipe `json:"recipe,omitzero"`
+	// ContinueConversation keeps one agent across runs: each run prompts
+	// that agent, resumed when it has stopped, rather than the session's.
+	ContinueConversation bool `json:"continue_conversation,omitempty"`
 }
 
 // Recipe is how to start a target's agent when its session is gone.
@@ -158,6 +161,8 @@ func (a Automation) Validate() error {
 		return errors.New("target: a prompt needs exactly one of session and new")
 	case a.Target.Session != "" && a.Target.New != "":
 		return errors.New("target: session and new cannot both be set")
+	case a.Target.ContinueConversation && a.Target.Session == "":
+		return errors.New("target: continue_conversation needs session; a new session per run starts a new conversation")
 	case a.Missed != SkipMissed && a.Missed != RunMissedOnce:
 		return errors.New(`missed: must be "skip" or "once"`)
 	case a.Cap < 1:
@@ -270,6 +275,11 @@ type State struct {
 	// occurrence waits behind both.
 	Running string   `json:"running,omitempty"`
 	Sends   []string `json:"sends,omitempty"`
+	// Agent is the agent a continue_conversation target keeps across runs,
+	// and AgentRun the run of it a prompt last went to, which names the
+	// agent until that run reports its conversation.
+	Agent    string `json:"agent,omitempty"`
+	AgentRun string `json:"agent_run,omitempty"`
 	// Acted are when runs started that ran their program, within the last
 	// hour, for the cap.
 	Acted []time.Time `json:"acted,omitempty"`
@@ -516,9 +526,9 @@ func (e *Engine) Next() (time.Time, bool) {
 // ErrNoAutomation is a name no automation on this host has.
 var ErrNoAutomation = errors.New("no automation has that name")
 
-// Sends are the deliveries the automation's latest acting run queued, for
-// the caller to ask, without the Engine's lock, whether any still waits.
-func (e *Engine) Sends(name string) []string {
+// sends are the deliveries the automation's latest acting run queued, for
+// Begin to ask, without the Engine's lock, whether any still waits.
+func (e *Engine) sends(name string) []string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	automation, ok := e.find(name)
@@ -528,10 +538,10 @@ func (e *Engine) Sends(name string) []string {
 	return slices.Clone(e.saved.States[keyOf(automation)].Sends)
 }
 
-// Begin passes an occurrence through the policy and records its run.
+// begin passes an occurrence through the policy and records its run.
 // pending describes checkedSends, which may no longer be the latest run's
-// sends by the time Begin takes the lock. A run acts only if Acted is set.
-func (e *Engine) Begin(occurrence Occurrence, checkedSends []string, pending bool, now time.Time) (Automation, Run, error) {
+// sends by the time begin takes the lock. A run acts only if Acted is set.
+func (e *Engine) begin(occurrence Occurrence, checkedSends []string, pending bool, now time.Time) (Automation, Run, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	automation, ok := e.find(occurrence.Automation)
@@ -569,9 +579,43 @@ func (e *Engine) Begin(occurrence Occurrence, checkedSends []string, pending boo
 	return automation, run, e.save()
 }
 
-// Sent records a delivery the running run id queued, as it queues it, so it
+// Continued is the agent and run a continue_conversation target last
+// prompted.
+func (e *Engine) Continued(name string) (agent, run string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	automation, ok := e.find(name)
+	if !ok {
+		return "", ""
+	}
+	state := e.saved.States[keyOf(automation)]
+	return state.Agent, state.AgentRun
+}
+
+// Continue records the agent and run a continue_conversation target
+// prompted; an empty agent keeps the one recorded only if run is its.
+func (e *Engine) Continue(name, agent, run string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	automation, ok := e.find(name)
+	if !ok {
+		return fmt.Errorf("%s: %w", name, ErrNoAutomation)
+	}
+	key := keyOf(automation)
+	state := e.saved.States[key]
+	if agent == "" && run != state.AgentRun {
+		state.Agent = ""
+	} else if agent != "" {
+		state.Agent = agent
+	}
+	state.AgentRun = run
+	e.saved.States[key] = state
+	return e.save()
+}
+
+// sent records a delivery the running run id queued, as it queues it, so it
 // is known though the run never finishes.
-func (e *Engine) Sent(name, id, send string) error {
+func (e *Engine) sent(name, id, send string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	key, state, _, ok := e.run(name, id)
@@ -603,7 +647,7 @@ func keep(runs []Run, running string) []Run {
 	oldest := len(runs) - runsKept
 	for _, run := range runs[:oldest] {
 		if run.ID == running {
-			// Sent and Finish still address this record while newer skips fill the history.
+			// sent and finish still address this record while newer skips fill the history.
 			runs[oldest] = run
 			break
 		}
@@ -611,10 +655,10 @@ func keep(runs []Run, running string) []Run {
 	return runs[oldest:]
 }
 
-// Finish records how the run ended and what its program called. A failure
-// counts toward pausing the automation, and Finish returns the pause it
+// finish records how the run ended and what its program called. A failure
+// counts toward pausing the automation, and finish returns the pause it
 // caused, if any.
-func (e *Engine) Finish(name, id string, outcome Outcome, reason string, calls []Call, now time.Time) (Pause, error) {
+func (e *Engine) finish(name, id string, outcome Outcome, reason string, calls []Call, now time.Time) (Pause, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	key, state, index, ok := e.run(name, id)

@@ -238,7 +238,14 @@ do not run.
 **Agent**:
 A coding agent (Pi, Claude Code or Codex) running in a Pane, known from the
 reports of its adapter, with an id such as `a3`. A Pane has at most one: the
-outermost agent process in it.
+outermost agent process in it. Each is one run of an Agent Identity.
+
+**Agent Identity**:
+One conversation of one Program on its Host, with an id such as `g3`, that
+every Agent reporting that conversation belongs to. It outlives them: one no
+Agent runs is stopped, and resuming it starts a new Agent on the
+conversation, in the Session its last one ran in. A person's pin carries over.
+_Avoid_: thread, session (a multiplexer's)
 
 **Failed Launch**:
 A managed agent process that exited unsuccessfully and left its Pane for
@@ -336,7 +343,8 @@ checkout that contains the pushed head.
 
 **Annotation**:
 A note in the web client's draft for an Agent, anchored to selected reply
-text or lines on one side of a diff. The note and its excerpt go with the
+text, lines in a live worktree file, or lines on one side of a diff.
+The note and its excerpt go with the
 next Send, never with terminal Input.
 
 **Blocked**:
@@ -401,6 +409,11 @@ by the Events of that turn, so the turn never triggers that Automation.
 The `audit` table, the record of every action an Agent took through muxsy, and of
 every Input, a person's too, keeping the keys named but not the characters
 typed.
+
+**Feedback inbox**:
+Private Markdown notes on the Host that receives them. `dev_feedback`
+enables reports from a person or Agent and optional MCP tool intent.
+Intent notes have a separate limit so tools cannot fill the report inbox.
 
 **Setting**:
 A plain value `init.lua` assigns (`categories`, `poll_interval`, `hosts`,

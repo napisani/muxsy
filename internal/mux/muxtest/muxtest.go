@@ -296,7 +296,7 @@ func (b *Backend) Capture(_ context.Context, pane mux.PaneID, _ int) (string, er
 
 // Preview returns the screen of the first pane of window, or of session's
 // active window, else of its first.
-func (b *Backend) Preview(_ context.Context, session mux.SessionID, window mux.WindowID) (mux.PaneID, string, error) {
+func (b *Backend) Preview(_ context.Context, session mux.SessionID, window mux.WindowID, pane mux.PaneID) (mux.PaneID, string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if err := b.Errs["preview"]; err != nil {
@@ -320,7 +320,16 @@ func (b *Backend) Preview(_ context.Context, session mux.SessionID, window mux.W
 	if found == nil {
 		return "", "", fmt.Errorf("%s %s: %w", session, window, mux.ErrSessionGone)
 	}
-	return found.Panes[0].ID, b.Screens[found.Panes[0].ID], nil
+	shown := found.Panes[0].ID
+	for _, candidate := range found.Panes {
+		if candidate.ID == pane || (pane == "" && candidate.Active) {
+			shown = candidate.ID
+		}
+	}
+	if pane != "" && shown != pane {
+		return "", "", fmt.Errorf("%s %s: %w", window, pane, mux.ErrSessionGone)
+	}
+	return shown, b.Screens[shown], nil
 }
 
 func (b *Backend) Process(_ context.Context, pane mux.PaneID) (int, error) {

@@ -48,7 +48,8 @@ type Filter struct {
 	Action string    `json:"action,omitempty"`
 	Since  time.Time `json:"since,omitzero"`
 	// Limit keeps the newest entries; zero keeps all.
-	Limit int `json:"limit,omitempty"`
+	Limit           int `json:"limit,omitempty"`
+	ExcludeFeedback bool
 }
 
 // Log keeps entries.

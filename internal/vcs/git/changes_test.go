@@ -214,7 +214,7 @@ func TestFullContextIncludesExactRenamesButNotUnchangedPaths(t *testing.T) {
 	}
 }
 
-func TestFullContextRejectsAnExcessiveNumberOfShortRows(t *testing.T) {
+func TestFullContextLimitsAnExcessiveNumberOfShortRowsToTheOnesAroundTheChange(t *testing.T) {
 	root := repo(t)
 	body := strings.Repeat("same\n", contextRows+1)
 	commit(t, root, "long.txt", body, "original")
@@ -222,8 +222,38 @@ func TestFullContextRejectsAnExcessiveNumberOfShortRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	result, err := readWorktree(t, root, vcs.DiffQuery{Path: "long.txt", FullContext: true})
-	if err != nil || len(result.Files) != 1 || result.Files[0].Problem == "" || result.Files[0].Patch != "" {
-		t.Fatalf("expected a bounded refusal, got %d files, %v", len(result.Files), err)
+	if err != nil || len(result.Files) != 1 || result.Files[0].Problem != "" || !strings.Contains(result.Files[0].Patch, "+new\n") {
+		t.Fatalf("expected the change with bounded context, got %+v, %v", result.Files, err)
+	}
+	if rows := strings.Count(result.Files[0].Patch, "\n"); rows > contextRows {
+		t.Fatalf("%d rows exceed the limit of %d", rows, contextRows)
+	}
+}
+
+func TestFullContextOfAFileTooLargeToReadWholeCoversTheLinesAroundItsChanges(t *testing.T) {
+	root := repo(t)
+	rows := make([]string, 40_000)
+	for i := range rows {
+		rows[i] = fmt.Sprintf("row %d filler filler filler filler\n", i+1)
+	}
+	commit(t, root, "lock.txt", strings.Join(rows, ""), "original")
+	rows[20_000] = "changed row\n"
+	if err := os.WriteFile(filepath.Join(root, "lock.txt"), []byte(strings.Join(rows, "")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	result, err := readWorktree(t, root, vcs.DiffQuery{Path: "lock.txt", FullContext: true})
+	if err != nil || len(result.Files) != 1 {
+		t.Fatalf("full context: %+v, %v", result, err)
+	}
+	file := result.Files[0]
+	if file.Problem != "" || !strings.Contains(file.Patch, "+changed row\n") {
+		t.Fatalf("expected the change, got problem %q", file.Problem)
+	}
+	if !strings.Contains(file.Patch, " row 18000 ") || !strings.Contains(file.Patch, " row 22000 ") {
+		t.Fatal("the lines far from the change were not opened")
+	}
+	if strings.Contains(file.Patch, " row 1 ") || strings.Contains(file.Patch, " row 40000 ") {
+		t.Fatal("a file over the limit was read whole")
 	}
 }
 

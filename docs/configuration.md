@@ -62,6 +62,7 @@ the client.
 | --- | --- | --- |
 | `capabilities` | Per-host policy. See [Host capabilities](#host-capabilities). | Restart |
 | `web` | `{ default_web_ui = true, apps = { ops = "/path/to/dist" } }`. Neither the built-in UI nor custom mounts are enabled by default. | Restart |
+| `dev_feedback` | Boolean, default `false`. Accept [private feedback](user-guide.md#developer-feedback) from the CLI, MCP and paired browsers. Adds `send_feedback` and optional `telemetry.intent` when MCP tools are available. | Lua reload; reopen the page to update the button. Connected MCP adapters refresh automatically. |
 | `ui_config` | Client ID → JSON-compatible Lua object. Unset IDs return an empty object. | Lua reload; clients fetch on open or reconnect |
 | `multiplexer` | One backend per daemon. See [Multiplexer](#multiplexer). | Restart |
 | `categories` | Ordered list of category names. The first configured category is the default for uncategorized sessions. | Lua reload |
@@ -488,7 +489,7 @@ or digit. Names are one namespace per host.
 | `event` | `on` = `agent.settled`, `agent.asked` or `agent.exited`, narrowed by `session`, `kind` and, for `agent.settled` only, `outcome` (`ok`, `aborted`, `errored`). Only this host's own agents |
 | `run` | a program: `function(occ, muxsy) ... end` |
 | `prompt` | instead of `run`: the text to send, with `target` |
-| `target` | for `prompt`: exactly one of `session` (the same session every run) or `new` (a new session per run, named from a template), plus the recipe that starts its agent: `dir`, `kind`, `model`, `effort`, `worktree` (a line template; the agent then works in that worktree), `profile` |
+| `target` | for `prompt`: exactly one of `session` (the same session every run) or `new` (a new session per run, named from a template), plus the recipe that starts its agent: `dir`, `kind`, `model`, `effort`, `worktree` (a line template; the agent then works in that worktree), `profile`. `continue_conversation = true`, with `session` only, keeps one agent across runs (below) |
 | `missed` | `"skip"` (default) or `"once"`: what an occurrence due while the host was down does |
 | `cap` | runs allowed within an hour before it pauses; default 20 |
 | `timeout` | how long one run may take, `1s` to `10m`; default `60s` |
@@ -505,6 +506,29 @@ written.
 without an agent gets one started from the recipe, and a missing session is
 made, but only when `target.dir` is set. Without `dir`, a run whose session
 has no agent fails. `kind` defaults to the host's default agent.
+
+**Continuing one conversation.** By default a session target prompts
+whichever agent runs in the session, and starts a fresh one from the recipe
+when none does. With `continue_conversation = true` the automation keeps the
+agent its first run reached (its identity, such as `g3`): each later run
+prompts that agent's live run, or resumes its conversation in the target
+session when it has stopped, even if another agent runs there. Until the
+first run's agent has reported its conversation, a run prompts the session
+as usual. The target session must be on the automation's host;
+`continue_conversation` with `new` is refused at load, since a new session
+per run starts a new conversation each time.
+
+```lua
+-- One entry of automations:
+automations = {
+  triage = {
+    host = "supermicro",
+    schedule = { daily = "09:00" },
+    prompt = "Triage yesterday's alerts; you have your notes from before.",
+    target = { session = "triage", dir = "~/code/ops", kind = "pi", continue_conversation = true },
+  },
+}
+```
 
 ### Programs
 

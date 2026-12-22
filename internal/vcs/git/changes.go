@@ -132,7 +132,8 @@ func (LocalReviews) Diff(ctx context.Context, versions vcs.Range, query vcs.Diff
 			file.Deferred = true
 		} else {
 			reads++
-			text, problem := readChangedText(root, file.Path)
+			read, problem := readWorktreeText(root, file.Path, fileBytes)
+			text := read.Data
 			if query.Contains != nil {
 				if problem != "" {
 					view.Unsearched++
@@ -145,7 +146,7 @@ func (LocalReviews) Diff(ctx context.Context, versions vcs.Range, query vcs.Diff
 				file.Patch, file.Problem = addedPatch(text), problem
 				if query.FullContext && strings.Count(file.Patch, "\n") > contextRows {
 					file.Patch = ""
-					file.Problem = "Full context exceeds the diff preview limit."
+					file.Problem = fullContextProblem
 				}
 				if len(file.Patch) > remaining {
 					file.Patch, file.Deferred = "", true
@@ -182,7 +183,38 @@ func withUntracked(ctx context.Context, runner command.Local, prefix []string, f
 
 var objectID = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 
+const (
+	previewLimitProblem = "This file exceeds the diff preview limit."
+	fullContextProblem  = "Full context exceeds the diff preview limit."
+)
+
+// A file too large to read whole still opens as far as these windows of unchanged
+// lines around its changes fit the limits. The first is every line.
+var contextWindows = []int{changeBytes, 4096, 1024, 256, 64}
+
 func trackedPreview(ctx context.Context, runner command.Local, prefix, versions []string, query vcs.DiffQuery) ([]vcs.FileDiff, int, error) {
+	if !query.FullContext {
+		return trackedPreviewWindow(ctx, runner, prefix, versions, query, 12)
+	}
+	var (
+		files     []vcs.FileDiff
+		remaining int
+		err       error
+	)
+	for _, window := range contextWindows {
+		files, remaining, err = trackedPreviewWindow(ctx, runner, prefix, versions, query, window)
+		if err != nil || !overLimit(files) {
+			break
+		}
+	}
+	return files, remaining, err
+}
+
+func overLimit(files []vcs.FileDiff) bool {
+	return len(files) == 1 && (files[0].Problem == previewLimitProblem || files[0].Problem == fullContextProblem)
+}
+
+func trackedPreviewWindow(ctx context.Context, runner command.Local, prefix, versions []string, query vcs.DiffQuery, window int) ([]vcs.FileDiff, int, error) {
 	diff := append(slices.Clone(prefix), "diff", "--no-color", "--find-renames", "-l200", "--no-ext-diff", "--no-textconv", "--no-relative", "--ignore-submodules=dirty", "--submodule=short", "-z")
 	names := append(slices.Clone(diff), "--name-status")
 	names = append(append(names, versions...), "--")
@@ -204,17 +236,13 @@ func trackedPreview(ctx context.Context, runner command.Local, prefix, versions 
 			paths = append(paths, selected.PreviousPath)
 		}
 	}
-	contextLines := "--unified=12"
-	if query.FullContext {
-		// Every line that could fit within the byte limit fits this context.
-		contextLines = "--unified=" + strconv.Itoa(changeBytes)
-	}
+	contextLines := "--unified=" + strconv.Itoa(window)
 	patchArgs := append(slices.Clone(diff), "--raw", "--patch", "--no-abbrev", "--full-index", contextLines, "--line-prefix=", "--output-indicator-new=+", "--output-indicator-old=-", "--output-indicator-context= ")
 	patchArgs = append(patchArgs, versions...)
 	patches, err := runner.RunBounded(ctx, changeBytes, "git", append(patchArgs, paths...)...)
 	if errors.Is(err, command.ErrOutputLimit) {
 		if query.Path != "" {
-			selected.Problem = "This file exceeds the diff preview limit."
+			selected.Problem = previewLimitProblem
 			return []vcs.FileDiff{selected}, 0, nil
 		}
 		files, namesErr := changedNames(ctx, runner, names)
@@ -248,7 +276,7 @@ func completeContext(ctx context.Context, runner command.Local, prefix []string,
 			text, err := runner.RunBounded(ctx, changeBytes-len(output), "git", append(slices.Clone(prefix), "cat-file", "blob", fields[2])...)
 			switch {
 			case errors.Is(err, command.ErrOutputLimit):
-				file.Problem = "Full context exceeds the diff preview limit."
+				file.Problem = fullContextProblem
 			case err != nil:
 				file.Problem = "Could not read the original text."
 			case !utf8.Valid(text) || bytes.ContainsRune(text, '\x00'):
@@ -262,7 +290,7 @@ func completeContext(ctx context.Context, runner command.Local, prefix []string,
 	}
 	if len(file.Patch) > changeBytes || strings.Count(file.Patch, "\n") > contextRows {
 		file.Patch = ""
-		file.Problem = "Full context exceeds the diff preview limit."
+		file.Problem = fullContextProblem
 	}
 	return file
 }
@@ -381,29 +409,51 @@ func changeStatus(status string) string {
 	}
 }
 
-func readChangedText(root *os.Root, name string) ([]byte, string) {
+func readWorktreeText(root *os.Root, name string, limit int64) (vcs.FileText, string) {
+	// Bind each directory to the non-link entry we inspected, even across renames.
+	for strings.Contains(name, "/") {
+		part, rest, _ := strings.Cut(name, "/")
+		info, err := root.Lstat(part)
+		if err != nil || !info.IsDir() {
+			return vcs.FileText{}, "Not a regular directory."
+		}
+		child, err := root.OpenRoot(part)
+		if err != nil {
+			return vcs.FileText{}, "Directory unavailable."
+		}
+		defer child.Close()
+		opened, err := child.Stat(".")
+		if err != nil || !os.SameFile(info, opened) {
+			return vcs.FileText{}, "Directory changed."
+		}
+		root, name = child, rest
+	}
 	entry, err := root.Lstat(name)
 	if err != nil || !entry.Mode().IsRegular() {
-		return nil, "File is unavailable or is not a regular file."
+		return vcs.FileText{}, "File is unavailable or is not a regular file."
 	}
 	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return nil, "File is unavailable or is a symbolic link."
+		return vcs.FileText{}, "File is unavailable or is a symbolic link."
 	}
 	defer file.Close()
 	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		return nil, "Not a regular file."
+	if err != nil || !info.Mode().IsRegular() || !os.SameFile(entry, info) {
+		return vcs.FileText{}, "File changed or is not a regular file."
 	}
-	text, err := io.ReadAll(io.LimitReader(file, fileBytes+1))
+	if info.Size() > limit {
+		return vcs.FileText{}, "File exceeds the text preview limit."
+	}
+	text, err := io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil {
-		return nil, "Could not read this file."
+		return vcs.FileText{BytesRead: len(text)}, "Could not read this file."
 	}
-	return previewText(text)
+	valid, problem := previewText(text, limit)
+	return vcs.FileText{Data: valid, BytesRead: len(text)}, problem
 }
 
-func previewText(text []byte) ([]byte, string) {
-	if len(text) > fileBytes {
+func previewText(text []byte, limit int64) ([]byte, string) {
+	if int64(len(text)) > limit {
 		return nil, "File exceeds the text preview limit."
 	}
 	if !utf8.Valid(text) || bytes.ContainsRune(text, '\x00') {

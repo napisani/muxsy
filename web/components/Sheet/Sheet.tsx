@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { FeedbackButton } from "../../app/Feedback/Feedback.tsx";
 import { Icon } from "../Icon/Icon.tsx";
 import styles from "./Sheet.module.css";
 
@@ -45,6 +46,7 @@ export function Sheet({ label, onClose, children }: { label: string; onClose: ()
         <Icon name="close" />
         <span className="visually-hidden">Close</span>
       </button>
+      <FeedbackButton sheet />
       {children}
     </dialog>
   );

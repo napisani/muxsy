@@ -671,6 +671,9 @@
             "target": {
               "additionalProperties": false,
               "properties": {
+                "continue_conversation": {
+                  "type": "boolean"
+                },
                 "dir": {
                   "type": "string"
                 },
@@ -907,6 +910,9 @@
         "target": {
           "additionalProperties": false,
           "properties": {
+            "continue_conversation": {
+              "type": "boolean"
+            },
             "dir": {
               "type": "string"
             },
@@ -1151,6 +1157,9 @@
               "target": {
                 "additionalProperties": false,
                 "properties": {
+                  "continue_conversation": {
+                    "type": "boolean"
+                  },
                   "dir": {
                     "type": "string"
                   },
@@ -1420,6 +1429,9 @@
         "target": {
           "additionalProperties": false,
           "properties": {
+            "continue_conversation": {
+              "type": "boolean"
+            },
             "dir": {
               "type": "string"
             },
@@ -1690,6 +1702,9 @@
         "target": {
           "additionalProperties": false,
           "properties": {
+            "continue_conversation": {
+              "type": "boolean"
+            },
             "dir": {
               "type": "string"
             },

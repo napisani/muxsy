@@ -28,7 +28,7 @@ letting one client at a time start it.
 
 | Path | Method | Purpose |
 | --- | --- | --- |
-| `/v1/hello` | GET | the daemon's `Hello`: protocol, methods (`caps`), version, pid, host, network port, the multiplexer it watches, `tmux` or `rex` (3.13; left out before, meaning tmux), the network listener's address, `listen` (3.14), and whether its panes stream through `/v1/terminal`, `terminals` (3.15), the daemon's effective `capabilities` separate from supported methods (3.19), and configured browser builds as `web_apps`, a list of `{name, path}` entries (3.20) |
+| `/v1/hello` | GET | the daemon's `Hello`: protocol, methods (`caps`), version, pid, host, network port, the multiplexer it watches, `tmux` or `rex` (3.13; left out before, meaning tmux), the network listener's address, `listen` (3.14), and whether its panes stream through `/v1/terminal`, `terminals` (3.15), the daemon's effective `capabilities` separate from supported methods (3.19), and configured browser builds as `web_apps`, a list of `{name, path}` entries (3.20). `dev_feedback: true` advertises browser feedback (3.35); `capabilities.feedback_collection` (3.36) reports the same live opt-in to local MCP clients even when web access is off. Absent means off. |
 | `/v1/rpc` | GET | upgrades to the WebSocket that carries JSON-RPC; a browser, which cannot set the protocol header there, gives it as the `protocol` query parameter (3.14) |
 | `/v1/mcp` | GET | the same JSON-RPC transport restricted to the configured MCP tool policy; private Unix socket only (3.19) |
 | `/v1/notify` | POST | tmux's hooks report a change; unix socket only. A Rex host's daemon follows Rex's events itself |
@@ -55,7 +55,7 @@ methods and fields; a client ignores fields it does not know. A daemon refuses
 a client of another major version with `426 Upgrade Required`, naming its
 host in `Muxsy-Host` and saying which side to upgrade. `apiclient.Connect`
 also refuses a daemon older than itself, which may lack what it needs. The
-current protocol is `3.31`. Upgrade participating daemons together and
+current protocol is `3.38`. Upgrade participating daemons together and
 re-pair network clients when moving to typed pairings. The relay does not
 connect to peers older than protocol 3.19.
 
@@ -127,8 +127,8 @@ old for the call `1001`.
 
 | Routed by | Methods |
 | --- | --- |
-| `host` | `session.create`, `session.recover`, `session.preview`, `session.changes`, `repo.*`, `worktree.*`, `agent.kinds`, `automation.add`, and `agent.spawn` (else the host of its `in` session) |
-| the address | `session.remove`, `session.set`, `agent.send`, `agent.send_status`, `agent.read`, `agent.input`, `agent.wait`, `agent.fork`, `automation.remove`, `automation.set`, `automation.run`, `automation.runs` |
+| `host` | `session.create`, `session.recover`, `session.preview`, `session.changes`, `session.files`, `session.file`, `session.search`, `session.cancel_search`, `repo.*`, `worktree.*`, `agent.kinds`, `agent.stopped`, `automation.add`, and `agent.spawn` (else the host of its `in` session) |
+| the address | `session.remove`, `session.set`, `agent.send`, `agent.send_status`, `agent.read`, `agent.input`, `agent.wait`, `agent.fork`, `agent.resume`, `automation.remove`, `automation.set`, `automation.run`, `automation.runs` |
 
 Every other method is answered by the daemon called: `session.list`,
 `events.subscribe`, `automation.list` and `host.check` already cover every
@@ -147,8 +147,12 @@ host.
 | `session.set` | `SessionSetParams` | `{}`; sets `category`, `alert` or `remove-blocked`, an empty value clearing it |
 | `session.refresh_metadata` | none (3.31) | `MetadataRefresh`: forced lookup results for all visible sessions across hosts and `failed` count. One pass per connected daemon, one session at a time with a 250 ms pause between sessions. An overlapping request returns `already_running: true` without starting or queuing another pass. |
 | `session.enrich` | `SessionEnrichParams` | `SessionEnrichResult`: each lookup's state and the session's metadata with every answer applied |
-| `session.preview` | `SessionPreviewParams` | `SessionPreview` (3.4): the active pane of the session's shown window, or of `window`, and its visible screen (plus up to 100 history lines for a dead tmux pane in 3.30) with colors as escape sequences, which a client must filter before drawing |
+| `session.preview` | `SessionPreviewParams`; optional `pane` (3.37) names one of the session's panes, which must be in `window` when both are given | `SessionPreview` (3.4): `pane` when given, else the active pane of the session's shown window, or of `window`, and its visible screen (plus up to 100 history lines for a dead tmux pane in 3.30) with colors as escape sequences, which a client must filter before drawing |
 | `session.changes` | `SessionChangesParams` (3.18): `session`, `pane`, optional `host`, `contains`, `path`, `full_context` (3.24), and either `comparison` or `handle` (3.27) | `SessionChanges`: Git checkout root and changed paths, by default against `HEAD` (the empty tree before the first commit), including non-ignored untracked files. A file supplies its status and a patch, `deferred` if its patch must be requested separately, or a reason no text is available. `path` selects one literal checkout-relative changed file, not an arbitrary filesystem path. `contains` matches after-side changed-file text with a Go regular expression, case-insensitive unless it includes an uppercase letter; search does not send matching file contents beyond the usual patch. `unsearched` counts files skipped by content search. `full_context` requires an exact changed `path` and no `contains`; the response echoes it and returns all context for that comparison, subject to preview limits. Renames Git detects include `previous_path`. The checkout itself is always resolved from the named pane. |
+| `session.files` | `SessionFilesParams` (3.32): `session`, `pane`, optional `host`. In 3.33 add `directory` (empty for root) or `find` (fuzzy path query), optional `expected` checkout and `offset`. In 3.34 optionally restrict pages by `kinds` or request `count_kinds: true` alone for whole-worktree `kind_counts`. | `SessionFiles`: live `checkout` identity, eligible relative `paths` and optional `directories`. Directory pages return up to 1,024 immediate children; find pages return up to 200 files across the checkout. Pass `next` as `offset` for more; refresh after changes. Omitting both modes requests the legacy flat listing (2 MiB). |
+| `session.file` | `SessionFileParams` (3.32): as above with `checkout`, `path` | `SessionFile`: UTF-8 text and content fingerprint for one exact eligible path, up to 1 MiB. A changed checkout requires reopening Files. |
+| `session.search` | `SessionSearchParams` (3.32): as above with `checkout`, `query`, optional `regex`, `case_sensitive`, `include`, `exclude` | `SessionSearch`: one result per matching line (path, 1-based line and preview). Case-insensitive literal by default, optional Go regex and comma-separated path globs. Reports skipped files and truncation at 500 hits or the scan budget. Supply a unique optional `search_id` (3.33) to allow cancellation. As with file pages, `kinds` (3.34) selects from `Implementation`, `Tests`, `Docs`, `Config` before limits; omitted means all and `[]` matches none. |
+| `session.cancel_search` | `SessionCancelSearchParams` (3.33): `search_id`, optional `host` | Stops the corresponding active scan on the owning daemon. Returns `{}` even if it already finished. |
 | `session.diff_context` | `SessionDiffParams` (3.25): `session`, `pane`, optional `agent` run ID, optional `comparison` (3.29) | `SessionDiffContext`: checkout root for a live pane, optionally its live agent kind and conversation ID. Explicit worktree, published and pr-local selections return the same resolved `comparison`, `before` and either `after` or `live: true` as session.changes, without a handle. Older viewers omit the selection. The explicit run, when given, must match that pane; it never substitutes another agent. Only a person on the owning daemon's local socket may call it. It does not launch a process or return a transcript. |
 
 A session's `windows` carry, from 3.10, each window's `size` and `layout` (a
@@ -204,6 +208,7 @@ hosts return errors, never a different comparison.
 | `ui.config` | `UIGetParams` (3.21): `ui`, the client ID | The JSON object declared for that client in this daemon's `ui_config`, or `{}` when unset. Read-only; separate from remembered state. Not forwarded to peers. |
 | `ui.get` | `UIGetParams` | the settings the named client keeps, as a JSON object of strings |
 | `ui.set` | `UISetParams` | `{}`; an empty value removes the setting |
+| `ui.feedback` | `UIFeedbackParams` (3.35): 32 lowercase hex digits as `id`, nonblank `message` (16 KiB), optional `target` (1 KiB), `context` with RFC 3339 `captured_at`, `view`, `layout` (phone, tablet or desktop), positive CSS pixel `width` and `height`, and string map `details` (16 KiB formatted metadata limit) | `{}` once the private Markdown note exists. Only browser pairings on a daemon with `dev_feedback = true`; never forwarded. An identical retry is safe, even after an upgrade or at capacity; an existing ID cannot be overwritten. New notes are limited to 10 per minute per daemon and 500 in the inbox (error `1023`). |
 
 The daemon stores these without reading them, under the client's name: the
 picker keeps `sort`, `category` and `tags` under `picker`. Names are lower
@@ -222,11 +227,15 @@ at most 64 KiB each.
 | `agent.mark` | `MarkParams` | `MarkResult` (3.11): the agent as marked, with its `attention`. `action` is `seen` (up to `through`, an `attention.returned_at` the caller showed, never later than now and now when left out), `snooze` (until `until`, after now and within 30 days, else `-32602`), `unsnooze`, `settle`, `unsettle`, `pin` or `unpin`. For `settle`, optional `through` (3.26) must equal the current `attention.returned_at`, else `-32602` without changing marks. Only a person may call it: an agent's call, one another host forwards for an agent, or one from a command this daemon runs for a hook or automation is `1021`. On the host's own socket, a person's `session.switch` marks the agents in the window it shows seen, and their `agent.send` to or `agent.input` for an agent marks it seen as of that moment; a call over the network marks nothing, so such a client marks with `agent.mark` |
 | `agent.spawn` | `SpawnParams` | `Spawned`: the agent's id, its session (and the new session's name) and pane, and the send holding its first prompt; `worktree` creates a worktree whose agent pane it gets, or names an existing one; `unique` takes the name, or it with the first free `-N` (3.3); `model` and `effort` tune the agent, as `init.lua`'s `agents` would; an effort is the agent's own word, refused with `-32602` when the model, as its listed models say, or else the agent does not take it (3.7) |
 | `agent.restart` | `RestartParams` (3.22): `run`, the exact local run ID | `Restarted`: the new `run` and any hook warnings. Only a person at the owning host's Unix socket may use it. Stops a confirmed idle agent that owns its tmux pane and reopens its saved conversation there; succeeds only after the replacement reports that conversation. The host must support tmux's full-screen buffer format. Does not forward to peers or accept a Session alias. |
+| `agent.stopped` | `StoppedParams` (3.38): optional `host` | `Stopped`: `agents`, the host's agents with no live run that reported in the last 7 days, newest first, at most 50. Each has its durable `id` (`g3`), `kind`, `dir`, the `session` short ID and `session_name` of its latest run, and `seen`, when a run last reported, to the minute. |
+| `agent.resume` | `ResumeParams` (3.38): `agent`, a durable agent ID, qualified on a peer | `Spawned`: a new run on the agent's remembered conversation, in its directory: in a new window of its latest session, or in a new session of that name (the first free `-N`) when the session is gone. Refused while a run has the conversation open, or when the program, its transcript or the directory cannot be resumed. |
 | `agent.fork` | `ForkParams` | `Spawned` (3.12): a new agent of `agent`'s kind on a copy of its conversation, on its host, leaving it as it is: in a new worktree called `name`, branched from the line `agent` has checked out, and that worktree's session; with `here`, a new session called `name` in `agent`'s own directory. An empty `name` is `agent`'s session's with `-fork`, or with the first free `-N`; a `name` the repo already has as a line is refused for a worktree, since checking that line out would not start from `agent`'s. `prompt` is the first message, held as `agent.spawn`'s. `-32602` when the agent has reported no conversation, its program cannot fork one, or for a worktree its checkout is on no line |
 | `agent.kinds` | `AgentKindsParams` | `AgentKinds`: the agents the host can start, and its default: `init.lua`'s `default_agent`, else the first installed (3.3); `options`, per kind, the efforts the agent takes (none when each model says) and `init.lua`'s model and effort for it (3.7) |
 | `agent.skills` | `AgentSkillsParams` | `AgentSkills` (3.16): list filesystem skills for a running `agent` (including its host and pane directory), or a `kind` with optional `host` and `dir` (that host's home by default). Each entry has a `name`, optional `description`, and native `insert` text. Lists are cached for one minute per kind and directory; `refresh` re-reads them. No agent is started. |
 | `agent.models` | `AgentModelsParams` | `AgentModels`: the models `kind` lists, as its model flag takes them, each with its efforts when the agent says, and when it listed them. The host asks the agent the first time, and again the first time after six hours; an agent that cannot list is code `1001` (3.7) |
-| `audit.query` | `AuditFilter` | `[]AuditEntry`, what agents did through the daemon and every `agent.input`, oldest first; a person's entry names no agent |
+| `audit.query` | `AuditFilter` | `[]AuditEntry`, what agents did through the daemon and every `agent.input`, oldest first; a person's entry names no agent. Only local people can read legacy feedback entries. |
+| `feedback.submit` | `FeedbackParams`: `text` and optional `tool` (3.36) | `{}`. Save a private Markdown note in the same inbox as `ui.feedback`. The private Unix RPC socket rejects tracked agents and daemon descendants. CLI notes mark the caller as unverified if tracking or process ancestry is unavailable. The MCP socket accepts agent feedback. No network submissions. Returns `1023` if collection is disabled. |
+| `feedback.intent` | `ToolIntentParams`: `tool`, `intent`, and optional `failed` (3.36) | `{}`. MCP socket only. Save a Markdown note in `feedback/intent/` with the tool name, intent and outcome. No arguments, results, or errors are copied. Returns `1023` if collection is disabled. |
 
 The daemon knows which agent a call comes from by the calling process's
 ancestry, never from what the call says, and records an agent's changes in
@@ -239,6 +248,12 @@ naming why, as a plugin's dialog does. A turn's block ends when the screen
 moves by itself, a block between turns when the dialog is gone, and either on
 a report. An asking state makes `agent.wait` answer `needs_input`, holds
 sends, and fires `agent.asked`, once per block.
+
+An agent in `session.list` is one run, `a3`, in a pane. Its `identity`
+(3.38), such as `g3`, is the durable agent the run belongs to: one
+conversation of one program on its host, kept after every run of it ends.
+It appears once the run reports a resumable conversation, and
+`agent.resume` starts a new run of it.
 
 An agent's `attention` (3.11) is what it needs from a person, and rides on
 the agent in `session.list`, in `list.changed` and in a peer's `host.changed`;
@@ -296,7 +311,7 @@ one as `shadowed`.
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `automation.add` | `AutomationAddParams` | `Automation`; `automation.run` is Lua source, the body of `function(occ, muxsy)`, refused with `-32602` and its line when it does not compile. An agent adding one is recorded as its `creator`, with its kind and session; an add another host's daemon forwards records its pairing, and may not name an agent of this host |
+| `automation.add` | `AutomationAddParams` | `Automation`; `automation.run` is Lua source, the body of `function(occ, muxsy)`, refused with `-32602` and its line when it does not compile. An agent adding one is recorded as its `creator`, with its kind and session; an add another host's daemon forwards records its pairing, and may not name an agent of this host. `target.continue_conversation` (3.38), with `target.session` only, keeps one agent identity across runs and resumes it when stopped |
 | `automation.remove` | `AutomationParams` | `{}`; one `init.lua` defines is code `1018` |
 | `automation.set` | `AutomationSetParams` | `Automation`; `paused` pauses it, else resumes it from any pause but `shadowed`, starting its cap and failure count afresh |
 | `automation.run` | `AutomationParams` | `AutomationRun` as it began: skipped, with its reason, when the automation is paused, its previous run is still running, its previous prompt is still queued, or it is at its cap; else running, its program going on after the call returns |

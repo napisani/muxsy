@@ -453,15 +453,19 @@ func TestWebChangesReviewThePanesWorktree(t *testing.T) {
 		t.Fatal(err)
 	}
 	fonts, err := patch.Evaluate(`async diff => {
-		const family = '"Muxsy DejaVu Sans Mono"';
-		const regular = await document.fonts.load('400 14px ' + family);
-		const bold = await document.fonts.load('700 14px ' + family);
-		return regular.length === 1 && bold.length === 1 &&
-			getComputedStyle(diff.querySelector('code')).fontFamily.startsWith(family) &&
-			!getComputedStyle(document.body).fontFamily.includes(family);
+		const ui = '"Muxsy Inter"';
+		const mono = '"Muxsy JetBrains Mono"';
+		const faces = await Promise.all([
+			...[400, 500, 600, 700].map(weight => document.fonts.load(weight + ' 14px ' + ui)),
+			...[400, 700].map(weight => document.fonts.load(weight + ' 14px ' + mono)),
+		]);
+		const code = getComputedStyle(diff.querySelector('code'));
+		return faces.every(face => face.length === 1) &&
+			code.fontFamily.startsWith(mono) && code.fontSize === '14px' &&
+			getComputedStyle(document.body).fontFamily.startsWith(ui);
 	}`, nil)
 	if err != nil || fonts != true {
-		t.Fatalf("the diff should use bundled DejaVu Sans Mono without changing the interface font: %v (%v)", fonts, err)
+		t.Fatalf("expected bundled Inter for the interface and 14px JetBrains Mono for code: %v (%v)", fonts, err)
 	}
 	if _, err := page.Playwright().WaitForFunction(`() => {
 		const diff = document.querySelector('[aria-label="File diff"]');

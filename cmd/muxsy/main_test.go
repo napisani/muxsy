@@ -9,12 +9,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/napisani/muxsy/api/apiclient"
 	"github.com/napisani/muxsy/internal/command"
+	"github.com/napisani/muxsy/internal/host"
 )
 
 // paneRow is one pane a fakeTmux reports.
@@ -197,23 +198,18 @@ func TestCommandsSitUnderTheNounTheyActOn(t *testing.T) {
 	}
 }
 
-// ssh names its control sockets far longer than the daemon's own, so a
-// runtime directory can fit one and not the other.
-func TestTheSSHSocketDirectoryMustFitSSHsSocketNames(t *testing.T) {
-	short, err := os.MkdirTemp("/tmp", "mxs")
+func TestHostWindowDetectsASilentDisconnectWithoutReusingAnSSHMaster(t *testing.T) {
+	hosts := func() []host.Config {
+		return []host.Config{{Name: "peer", Target: "peer.tailnet"}}
+	}
+	build := windowCommand(hosts, slog.New(slog.DiscardHandler))
+	argv, err := build("peer", "peer.tailnet", "laptop.ttys003")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(short) })
-	t.Setenv("MUXSY_RUNTIME_DIR", short)
-	if dir, err := privateControlDir(); err != nil || dir != short {
-		t.Fatalf("dir=%q err=%v", dir, err)
-	}
-	// Room for daemon.sock, not for ssh's names.
-	long := filepath.Join(short, strings.Repeat("d", apiclient.MaxSocketPath-len(sshSocketName)-len(short)))
-	t.Setenv("MUXSY_RUNTIME_DIR", long)
-	var tooLong *apiclient.PathTooLongError
-	if _, err := privateControlDir(); !errors.As(err, &tooLong) {
-		t.Fatalf("err=%v", err)
+	for _, option := range []string{"ControlMaster=no", "ControlPath=none", "ServerAliveInterval=5", "ServerAliveCountMax=3"} {
+		if !slices.Contains(argv, option) {
+			t.Errorf("missing %s in host window command %q", option, argv)
+		}
 	}
 }

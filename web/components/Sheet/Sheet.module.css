@@ -21,6 +21,8 @@
   animation: rise 240ms var(--ease-out);
 }
 
+.sheet:has(> [data-sheet]) { --feedback-space: var(--touch); }
+
 .sheet:focus-visible {
   outline: none;
 }

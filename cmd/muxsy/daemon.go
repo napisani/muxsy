@@ -274,6 +274,7 @@ func newServer(ctx context.Context, runner command.Runner, configPath string, db
 		Windows:         daemon.NewWindows(backend, self, windowCommand(configuredHosts, logger)),
 		CheckoutState:   local.CheckoutState,
 		Reviews:         git.LocalReviews{},
+		Files:           git.LocalReviews{},
 		ReviewForge:     pullRequests,
 		Enrichers:       enrichers,
 		Deliverer:       deliverer,
@@ -561,10 +562,6 @@ func windowCommand(hosts func() []host.Config, logger *slog.Logger) func(host.Na
 		if !slices.Contains(config.Destinations(), destination) {
 			return nil, fmt.Errorf("%s's SSH destinations changed; try again once the link reconnects", peer)
 		}
-		controlDir, err := privateControlDir()
-		if err != nil {
-			return nil, err
-		}
 		self, err := os.Executable()
 		if err != nil {
 			return nil, err
@@ -573,7 +570,7 @@ func windowCommand(hosts func() []host.Config, logger *slog.Logger) func(host.Na
 		if remote == "" {
 			remote = "muxsy"
 		}
-		ssh := command.NewSSH(destination, controlDir)
+		ssh := command.SSH{Target: destination}
 		var connector host.Connector = host.SSHConnector{SSH: ssh}
 		if config.Attach == host.AttachMosh {
 			if _, err := command.Find("mosh"); err == nil {

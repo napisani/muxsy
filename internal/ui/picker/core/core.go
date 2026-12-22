@@ -43,6 +43,9 @@ type Daemon interface {
 	Fork(ctx context.Context, params api.ForkParams) (api.Spawned, error)
 	RecoverPane(ctx context.Context, params api.RecoverParams) (api.Recovered, error)
 	RestartAgent(ctx context.Context, params api.RestartParams) (api.Restarted, error)
+	// Stopped lists a Host's agents with no run; Resume starts one again.
+	Stopped(ctx context.Context, on string) (api.Stopped, error)
+	Resume(ctx context.Context, params api.ResumeParams) (api.Spawned, error)
 	// Repos lists the repos a Host offers.
 	Repos(ctx context.Context, on string) ([]api.Repo, error)
 	// Agents lists the agents a Host can start, and its default.
@@ -106,6 +109,7 @@ const (
 	operationCreating
 	operationRestarting
 	operationRecovering
+	operationResuming
 )
 
 // operation is the one switch, category move or create that may be in flight.
@@ -313,6 +317,11 @@ func (c *Core) Apply(event Event) bool {
 		c.operation = operation{}
 	case RestartFinished:
 		if c.operation.kind != operationRestarting {
+			return false
+		}
+		c.operation = operation{}
+	case ResumeFinished:
+		if c.operation.kind != operationResuming {
 			return false
 		}
 		c.operation = operation{}

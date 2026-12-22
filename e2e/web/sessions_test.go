@@ -2,6 +2,7 @@ package web_test
 
 import (
 	"context"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -198,6 +199,38 @@ func TestAWindowRowOpensThatWindow(t *testing.T) {
 	page.ExpectIn(page.Role(playwright.AriaRoleRegion, "beta · logs's terminal"), "in-the-logs-window", "the logs window's terminal")
 }
 
+// A split window lists its panes, and one beside the agent opens without
+// changing the pane tmux shows.
+func TestAPaneBesideAnAgentOpensFromTheSessionsPanel(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	spawn(t, s, "review", "look around")
+	lastReply(t, s, "review", "ok: look around")
+	agentPane := s.Tmux("display-message", "-p", "-t", "=review:", "#{pane_id}")
+	shell := s.Tmux("split-window", "-d", "-P", "-F", "#{pane_id}", "-t", "=review:", "sh -c 'echo in-the-shell-pane; exec sleep 600'")
+	page := browser.Open(t, s, browser.Desktop, sessionRoute(t, s, "review"))
+	panes := page.Role(playwright.AriaRoleNavigation, "Panes")
+	page.ExpectIn(panes, "claude", "the agent's pane")
+	if err := playwright.NewPlaywrightAssertions(10000).Locator(panes.GetByRole(*playwright.AriaRoleLink, playwright.LocatorGetByRoleOptions{Name: "claude"})).ToHaveAttribute("aria-current", "true"); err != nil {
+		t.Fatal(err)
+	}
+	if err := panes.GetByRole(*playwright.AriaRoleLink, playwright.LocatorGetByRoleOptions{Name: "sleep"}).Click(); err != nil {
+		t.Fatal(err)
+	}
+	page.ExpectRoute(strings.TrimSuffix(sessionRoute(t, s, "review"), "/") + "/")
+	if !strings.HasSuffix(page.Route(), "/"+url.PathEscape(shell)) {
+		t.Fatalf("the address does not keep the pane: %s", page.Route())
+	}
+	page.Expect("in-the-shell-pane")
+	if active := s.Tmux("display-message", "-p", "-t", "=review:", "#{pane_id}"); active != agentPane {
+		t.Fatalf("tmux shows %s, not the agent's %s", active, agentPane)
+	}
+	if err := panes.GetByRole(*playwright.AriaRoleLink, playwright.LocatorGetByRoleOptions{Name: "claude"}).Click(); err != nil {
+		t.Fatal(err)
+	}
+	page.ExpectVisible(page.Role(playwright.AriaRoleGroup, "View"), "the agent's view switch")
+}
+
 // The live terminal types into a session's pane, which takes the page's size
 // while typing and gives it back after.
 func TestTheLiveTerminalTypesIntoAPaneAndFitsIt(t *testing.T) {
@@ -209,11 +242,11 @@ func TestTheLiveTerminalTypesIntoAPaneAndFitsIt(t *testing.T) {
 	page.Expect("Live · select Type to use the pane")
 	if _, err := page.Playwright().WaitForFunction(`() => {
 		const rows = document.querySelector('.xterm-rows');
-		const family = '"Muxsy DejaVu Sans Mono"';
+		const family = '"Muxsy JetBrains Mono"';
 		return rows && getComputedStyle(rows).fontFamily.startsWith(family) &&
 			document.fonts.check('400 14px ' + family);
 	}`, nil, playwright.PageWaitForFunctionOptions{Timeout: playwright.Float(5000)}); err != nil {
-		t.Fatalf("the live terminal did not switch to loaded DejaVu Sans Mono: %v", err)
+		t.Fatalf("the live terminal did not switch to loaded JetBrains Mono: %v", err)
 	}
 	if err := terminal.Click(); err != nil {
 		t.Fatal(err)

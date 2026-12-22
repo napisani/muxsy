@@ -141,7 +141,7 @@ holds; each says which.
 
 The state directory is `MUXSY_STATE_DIR`, else `~/Library/Application
 Support/muxsy` on macOS or `~/.local/state/muxsy`. The runtime directory,
-holding the socket, locks, log and ssh control sockets, is
+holding the daemon socket, locks, log and peer tunnel sockets, is
 `MUXSY_RUNTIME_DIR`, else `~/Library/Caches/muxsy` on macOS or
 `~/.cache/muxsy`. It derives from `HOME` alone, so a shell, a popup and a
 login service all find the same daemon (`apiclient.DefaultPaths`).

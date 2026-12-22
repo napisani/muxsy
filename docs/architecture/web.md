@@ -7,11 +7,12 @@ daemon serves on its network listener. Its conventions are in
 [`web/AGENTS.md`](../../web/AGENTS.md); its look is in `PRODUCT.md` and the
 surface brief under `.impeccable/`.
 
-Code, diffs and terminal output use bundled DejaVu Sans Mono WOFF2 fonts.
-Menus, labels and prose keep their system sans-serif font. An installed
-Meslo Nerd Font can supply missing terminal icons without being bundled.
-The live terminal starts in the fallback font and measures its cells again
-when DejaVu loads, without reconnecting its pane stream.
+The browser bundles Inter for menus, labels and prose and JetBrains Mono
+for code, diffs and terminal output. Both ship as Latin WOFF2 subsets;
+system fonts cover other scripts and an installed Meslo Nerd Font can
+supply terminal icons. The live terminal starts in the fallback font and
+measures its cells again when JetBrains Mono loads, without reconnecting
+its pane stream.
 
 ## Reaching the daemon
 
@@ -50,7 +51,9 @@ sequenceDiagram
   and other view requests to the selected resource, interrupting obsolete
   work instead of accepting late results.
 - A reconnect to a daemon of another version reloads the page: the page is
-  built into the daemon, so an upgraded daemon serves a newer one.
+  built into the daemon, so an upgraded daemon serves a newer one. An open
+  feedback editor defers that reload until Save or Cancel. The socket
+  reconnects normally so the report can still be submitted.
 - A refused ticket forgets the token and shows the pairing page. A socket that
   does not open, or a call not answered, within its deadline closes the
   socket. The client also probes the open socket every 30 seconds with a
@@ -226,6 +229,27 @@ The input receipt survives a switch to the message composer. If typing or
 Enter fails, keep the text for review. Never retry it automatically or
 convert it to an `agent.send` when the agent stops waiting.
 
+## Developer feedback
+
+On connect the bundled page checks `hello.dev_feedback`. The button is in the
+header, or inside a compact detail or sheet when the header is unavailable.
+Views contribute explicit diagnostics to the active report, including the
+actual selected agent even when it is an implicit preview. The button freezes
+them and the viewport before opening the editor. The editor stays above a
+new detail sheet when the viewport narrows. Retries reuse the same ID for
+the same trimmed message and selected element. Inbox, Changes and Files use the
+50rem × 32rem and 75rem × 32rem queries; the other views use the shell's
+768px split for tablet. The optional picker intercepts selection without
+activating the underlying control.
+
+`ui.feedback` checks the browser pairing and live Lua opt-in on every write.
+The serving daemon publishes a complete note by linking a temporary file in
+its private feedback directory. It checks for an identical report before
+enforcing the rate and inbox limits. The receipt records the receiving
+daemon's build separately from the build seen when the report was opened.
+It never forwards a report to a selected
+peer, sends it to an agent or serves inbox contents to the browser.
+
 ## Changes
 
 An agent or pane's **Changes** link opens a web-only review at
@@ -258,14 +282,39 @@ on the owning daemon. Large reviews keep their file lists and load deferred
 patches when selected. The diff folds unchanged lines inline. Expanding
 past a preview boundary requests full context for that file on the same
 handle. The browser checks the blob identities, paths and changed lines
-before revealing more text. Viewed marks and hunk navigation still use the
-original patch. Changed token and Hide viewed only check patches
+before revealing more text. `useFileReading` owns that whole read for one
+file: the deferred patch, the full-context request (also made when an
+Annotation jump's lines are outside the excerpt), the match check, and the
+loading and problem notes; `Patch` only draws what it returns. Viewed marks
+and hunk navigation still use the original patch. Changed token and Hide viewed only check patches
 already included in the list response; they don't scan deferred diffs.
 Checked filter options include their files. The diff colors supported file
-formats with Shiki's Kanagawa Dragon theme, loaded only in Changes. Each
+formats with Shiki's Kanagawa Dragon theme, loaded only when reading source. Each
 hunk is colored separately on both sides so a change in one side's syntax
 does not affect the other. Unsupported or oversized patches stay readable
 as plain text; highlighting never changes annotation line numbers or text.
+
+## Files
+
+**Files** is a sibling of **Changes**, under `#/files/<session>/<pane>`.
+The optional agent, return comparison, encoded relative path and line live
+in the fragment. The comparison only selects where to return: Files always
+reads the live worktree. React Activity keeps visited sibling views mounted
+but stops their effects while hidden. The tree fetches immediate children
+on expansion, retains loaded pages until refresh and mounts just the visible
+rows plus an overscan margin. Both the picker and the path filter query the
+owning host, including unopened directories. File kind filters are shared by
+the tree, picker and search. Opening Filters requests whole-worktree totals
+once per refresh; path classification shares a fixture with the Go daemon.
+Content queries are debounced;
+stopping, replacing or leaving a running search interrupts its Effect and
+sends the search ID back to the owning daemon for cancellation.
+
+Both views share file rows, the resizable split, code markup, Shiki,
+find controls and gutter interactions. Files uses one numbered sequence,
+without patch parsing, diff folds or viewed marks. It renders 2,000 lines
+at a time and searches the full returned text. Find reports when navigation
+is limited to the first 2,000 matches.
 
 ## Annotations
 
@@ -282,13 +331,18 @@ the published head for unchanged lines. A range stays on one side of one diff
 hunk. On narrow screens the editor is a bottom sheet and the draft opens
 above the composer. With room, the draft sits beside the source.
 
-Text and diff annotations and the message compose one draft per agent in the
+Text, file and diff annotations and the message compose one draft per agent in the
 current browser tab. The draft survives navigation and Text/Terminal
 switches and re-pairing in the same tab, but not reloads. Terminal has no
 annotation UI. A source link
 shows the selected text or diff lines again if they still match. Diff links
 and note counts also require the same comparison key, even if identical
 lines occur in a new comparison. The draft keeps the original excerpt.
+
+File source links re-read the selected path and highlight a range only
+when the checkout, content fingerprint and excerpt still agree. The draft
+retains the original excerpt even when the path is gone. The outgoing
+message names the path and live worktree range, not the checkout identity.
 
 Diff annotations retain the original before/after range and use the old
 path for the before side of a rename. Send includes the range and PR

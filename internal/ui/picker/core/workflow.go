@@ -87,9 +87,9 @@ func (c *Core) OpenCreateForm(host, project string) []Task {
 	return tasks
 }
 
-// FormModels starts listing the models the open form's model field needs
+// formModels starts listing the models the open form's model field needs
 // and nobody has asked for yet; nil when it needs none.
-func (c *Core) FormModels() Task {
+func (c *Core) formModels() Task {
 	if c.form == nil {
 		return nil
 	}
@@ -123,7 +123,9 @@ func (c *Core) CreateForm() (CreateForm, bool) {
 // FormInput applies one key to the open form: action, or text typed when
 // action is empty. Once the form asks nothing more it starts the create,
 // returning its Task and request; an error is the form's refusal, to show.
-// Back on the list closes the form. Input waits while a create runs.
+// Any other change returns the Task loading what the form now needs, such
+// as a newly chosen agent's models. Back on the list closes the form. Input
+// waits while a create runs.
 func (c *Core) FormInput(action Action, text string) (Task, CreateRequest, error) {
 	if c.form == nil || c.Busy() {
 		return nil, CreateRequest{}, nil
@@ -155,15 +157,18 @@ func (c *Core) FormInput(action Action, text string) (Task, CreateRequest, error
 		return c.Create(request), request, nil
 	}
 	c.form = &form
-	return nil, CreateRequest{}, nil
+	return c.formModels(), CreateRequest{}, nil
 }
 
-// FormPaste adds pasted text to the new-Session form's focused text field.
-func (c *Core) FormPaste(text string) {
-	if c.form != nil && !c.Busy() {
-		form := c.form.Paste(text)
-		c.form = &form
+// FormPaste adds pasted text to the new-Session form's focused text field
+// and returns the Task loading what the form now needs, as FormInput does.
+func (c *Core) FormPaste(text string) Task {
+	if c.form == nil || c.Busy() {
+		return nil
 	}
+	form := c.form.Paste(text)
+	c.form = &form
+	return c.formModels()
 }
 
 // Create makes the requested session and switches to it unless there are

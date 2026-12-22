@@ -1,10 +1,11 @@
 // Package mcp serves muxsy's agent commands to coding agents as MCP tools,
-// each one call to the local daemon. The daemon tells which agent is calling
-// from the process tree, so the server says nothing about who it serves.
+// with a separate best-effort RPC for optional intent. The daemon identifies
+// the calling agent from the process tree.
 package mcp
 
 import (
 	"context"
+	"sync/atomic"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -20,7 +21,7 @@ type Connect func(context.Context) (*apiclient.Client, error)
 // starts an agent when the call names no directory; caller is the terminal
 // the server runs in, which a session removal moves off the session first.
 // The returned updater applies effective policy changes; call it serially.
-func Server(connect Connect, version, dir string, caller api.Caller, initial api.MCPMode) (*sdk.Server, func(api.MCPMode)) {
+func Server(ctx context.Context, connect Connect, version, dir string, caller api.Caller, initial api.Capabilities) (*sdk.Server, func(api.Capabilities)) {
 	server := sdk.NewServer(&sdk.Implementation{Name: "muxsy", Version: version}, &sdk.ServerOptions{
 		Instructions: Instructions,
 		Capabilities: &sdk.ServerCapabilities{
@@ -34,27 +35,31 @@ func Server(connect Connect, version, dir string, caller api.Caller, initial api
 	addAgentTools(&defs, t)
 	addWorktreeTools(&defs, t)
 	addAutomationTools(&defs, t)
-	var mode api.MCPMode
-	setMode := func(next api.MCPMode) {
-		if next == mode {
+	addFeedbackTool(&defs, t)
+	var collect atomic.Bool
+	server.AddReceivingMiddleware(intentMiddleware(ctx, connect, &collect))
+	var current api.Capabilities
+	setPolicy := func(next api.Capabilities) {
+		if next.MCP == current.MCP && next.FeedbackCollection == current.FeedbackCollection {
 			return
 		}
+		collect.Store(next.FeedbackCollection)
 		var revoked []string
 		for _, def := range defs {
-			if mode.Allows(def.method) && !next.Allows(def.method) {
+			if def.allowed(current) && !def.allowed(next) {
 				revoked = append(revoked, def.name)
 			}
 		}
 		server.RemoveTools(revoked...)
 		for _, def := range defs {
-			if next.Allows(def.method) && !mode.Allows(def.method) {
+			if def.allowed(next) && !def.allowed(current) {
 				def.register(server)
 			}
 		}
-		mode = next
+		current = next
 	}
-	setMode(initial)
-	return server, setMode
+	setPolicy(initial)
+	return server, setPolicy
 }
 
 // tools are the handlers of every tool, grouped by noun as the CLI's
@@ -68,6 +73,10 @@ type tools struct {
 type toolRegistration struct {
 	method, name string
 	register     func(*sdk.Server)
+}
+
+func (d toolRegistration) allowed(policy api.Capabilities) bool {
+	return policy.MCP.Allows(d.method) && (d.method != api.MethodFeedbackSubmit || policy.FeedbackCollection)
 }
 
 func addTool[In, Out any](defs *[]toolRegistration, method string, tool *sdk.Tool, handler sdk.ToolHandlerFor[In, Out]) {

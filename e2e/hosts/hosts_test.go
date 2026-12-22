@@ -223,6 +223,22 @@ func TestAWindowWhoseConnectionDropsReconnects(t *testing.T) {
 	term.Expect("BACK-42")
 }
 
+func TestHostWindowReconnectsWhenSSHStopsResponding(t *testing.T) {
+	t.Parallel()
+	s, host := linked(t)
+	term := switchToRemote(t, s, host)
+	// Freeze only the viewer's sshd so the socket stays open and the
+	// relay and new SSH connections still work.
+	host.Run(`client=$(tmux -L default list-clients -F '#{client_pid}')
+		parent=$(ps -o ppid= -p "$client" | tr -d ' ')
+		test "$(ps -o comm= -p "$parent")" = sshd && kill -STOP "$parent"`)
+	host.Run(`tmux -L default send-keys -t db: 'echo RESUMED-$((6 * 7))' Enter`)
+	s.Eventually(40*time.Second, func() (bool, string) {
+		screen := term.Screen()
+		return strings.Contains(screen, "RESUMED-42"), screen
+	})
+}
+
 // TestAnotherHostsReposAndWorktreesAreItsDaemons lists, trusts and opens a
 // repo on remote from here: remote's daemon reads its own repos setting,
 // home directory and trust.

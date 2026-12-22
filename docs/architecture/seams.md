@@ -157,6 +157,12 @@ modes and sizes before reading bounded batches of after-side text, without
 using checkout files, changing branches or fetching missing objects.
 Neither `vcs.VCS` nor the agent interfaces require review support.
 
+`git.LocalReviews` also supplies `vcs.FileSource` for live browsing. It
+streams Git candidates (tracked and non-ignored untracked) for search.
+Directory and fuzzy pages reject missing files, links and non-regular files. It opens bounded text beneath
+the checkout root without following symlinks. Files uses no comparison
+handle or user-supplied revision.
+
 ### Store
 
 `internal/store` declares one small repository interface per aggregate
@@ -246,7 +252,7 @@ chooses the comparison endpoints.
   `InputRunner` can also pass stdin without putting it in argv.
   A `Converser` holds a conversation with a long-running command, writing
   its stdin while reading its lines, as a tmux control-mode client needs.
-  `command.Local` runs it here, `command.SSH` through a shared ssh control
+  `command.Local` runs it here, `command.SSH` through a fresh SSH
   connection, and `host.CommandHost` on a named host. Only `internal/command`
   imports `os/exec`.
 - **`host.Connector`** builds the command that gives another host's program

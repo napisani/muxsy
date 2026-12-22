@@ -158,7 +158,10 @@ sequenceDiagram
   none is live. It runs `muxsy internal host-window <peer> -- <attach>`, where
   the attach is ssh, or mosh when the host entry asks and mosh is installed,
   running `muxsy internal attach-client` there over the live relay's SSH
-  destination. The window keeps its destination in a tmux session option,
+  destination. Each SSH attach uses a fresh connection, including the
+  fallback from mosh. After three unanswered five-second keepalives, SSH
+  exits so the window retries even if TCP never reported a disconnect.
+  The window keeps its destination in a tmux session option,
   so it can be reused after a daemon restart. On the next switch, a window
   on a different destination is replaced. A live terminal does not migrate
   as soon as a relay changes route.

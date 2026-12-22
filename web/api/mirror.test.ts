@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import fixture from "../../api/apiclient/testdata/mirror.json";
 import { agent, list, session } from "../model/fixtures.ts";
 import { eventSchema, sessionListSchema } from "./contracts.ts";
-import { Mirror } from "./mirror.ts";
+import { Mirror, synchronizeMirror } from "./mirror.ts";
 
 describe("Mirror", () => {
   it("folds the fixture's events as apiclient.Mirror does", () => {
@@ -52,6 +52,39 @@ describe("Mirror", () => {
     mirror.apply({ seq: 3, type: "host.removed", list: list({ host_states: [down] }) });
     expect(mirror.list.all).toEqual([]);
     expect(mirror.list.agents).toEqual([]);
+  });
+
+  it("does not replay across daemon generations and drops stale events after a replacement snapshot", () => {
+    const row = session("local-row");
+    const remote = session("peer-row", { host: "peer" });
+    const initial = new Mirror(list({ all: [row, remote] }), 3);
+    const added = { seq: 2, type: "session.added", session: remote };
+
+    expect(synchronizeMirror(initial, "old", { generation: "new", seq: 2, events: [added] })).toBeUndefined();
+
+    const replacement = synchronizeMirror(initial, "old", {
+      generation: "new", seq: 2, list: list({ all: [row] }), events: [added],
+    });
+
+    expect(replacement?.seq).toBe(2);
+    expect(replacement?.list.all).toEqual([row]);
+    expect(initial.list.all).toEqual([row, remote]);
+
+    const removal = { seq: 4, type: "host.removed", list: list({ host_states: [{ name: "peer", freshness: 0, scanned_at: "" }] }) };
+
+    expect(synchronizeMirror(replacement, "new", {
+      generation: "new", seq: 4, events: [{ ...added, seq: 3 }, removal, { ...added, seq: 3 }],
+    })?.list.all).toEqual([row]);
+  });
+
+  it("rejects a gapped replay without applying even its valid prefix", () => {
+    const initial = new Mirror(list({ all: [session("current")] }), 1);
+    const event = { seq: 2, type: "session.added", session: session("next") };
+    expect(synchronizeMirror(initial, "same", {
+      generation: "same", seq: 4, events: [event, { ...event, seq: 4 }],
+    })).toBeUndefined();
+    expect(initial.seq).toBe(1);
+    expect(initial.list.all.map((row) => row.name)).toEqual(["current"]);
   });
 
   it("never changes a list it handed out", () => {

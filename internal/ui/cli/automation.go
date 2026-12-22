@@ -102,6 +102,7 @@ func bindAutomationAdd(set *flag.FlagSet) handler {
 	kind := set.String("kind", "", "the recipe's agent kind; the host's default otherwise")
 	worktree := set.String("worktree", "", "the recipe's worktree line template, such as chore/deps-{date}")
 	profile := set.String("profile", "", "the recipe worktree's profile")
+	continued := set.Bool("continue-conversation", false, "with --session, keep one agent across runs, resumed when it has stopped")
 	model, effort := addTuningFlags(set)
 	missed := set.String("missed", "", "what an occurrence missed while the host was down does: skip or once")
 	limit := set.Int("cap", 0, "runs allowed in an hour before it pauses")
@@ -122,7 +123,7 @@ func bindAutomationAdd(set *flag.FlagSet) handler {
 		if *event != "" || *fromSession != "" || *fromKind != "" || *outcome != "" {
 			spec.Event = &api.EventSpec{On: *event, Session: *fromSession, Kind: *fromKind, Outcome: *outcome}
 		}
-		target := api.AutomationTarget{Session: *session, New: *newSession, Dir: *dir, Kind: *kind, Worktree: *worktree, Profile: *profile, AgentTuning: api.AgentTuning{Model: *model, Effort: *effort}}
+		target := api.AutomationTarget{Session: *session, New: *newSession, Dir: *dir, Kind: *kind, Worktree: *worktree, Profile: *profile, AgentTuning: api.AgentTuning{Model: *model, Effort: *effort}, ContinueConversation: *continued}
 		if target != (api.AutomationTarget{}) {
 			spec.Target = &target
 		}

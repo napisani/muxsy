@@ -63,10 +63,10 @@ type Backend interface {
 	// View is the pane's visible screen row for row as drawn, wrapped lines
 	// not joined, and its cursor, read together.
 	View(ctx context.Context, pane PaneID) (View, error)
-	// Preview names the active pane of window, or of the window session
-	// shows when window is empty, and returns its visible screen with colors
-	// as escape sequences.
-	Preview(ctx context.Context, session SessionID, window WindowID) (PaneID, string, error)
+	// Preview names pane, else the active pane of window, or of the window
+	// session shows when window is empty, and returns its visible screen with
+	// colors as escape sequences. The caller checks pane belongs to session.
+	Preview(ctx context.Context, session SessionID, window WindowID, pane PaneID) (PaneID, string, error)
 	// Process is the pid of the program the pane runs, the root of every
 	// process started in it.
 	Process(ctx context.Context, pane PaneID) (int, error)

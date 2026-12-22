@@ -393,6 +393,10 @@ func TestAPreviewIsReadOnTheSessionsHost(t *testing.T) {
 	if _, err := call(old, api.MethodSessionPreview, api.SessionPreviewParams{Host: "supermicro", Session: "s1"}); !errors.As(err, &rpcErr) || rpcErr.Code != api.CodeUnsupported || len(*oldSent) != 0 {
 		t.Fatalf("a 3.3 peer: err=%v sent=%v", err, *oldSent)
 	}
+	before, _, _, beforeSent := linked(api.Protocol{Major: 3, Minor: 36})
+	if _, err := call(before, api.MethodSessionPreview, api.SessionPreviewParams{Host: "supermicro", Session: "s1", Pane: "%2"}); !errors.As(err, &rpcErr) || rpcErr.Code != api.CodeUnsupported || len(*beforeSent) != 0 {
+		t.Fatalf("a 3.36 peer would show its active pane instead: err=%v sent=%v", err, *beforeSent)
+	}
 	here, peer, _, sent := linked(api.Current)
 	backend := muxtest.New(muxtest.Session("$7", "db"))
 	backend.SetScreen("%$7", "db> ", 4, 0)

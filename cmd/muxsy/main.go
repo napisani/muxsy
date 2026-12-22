@@ -9,7 +9,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/napisani/muxsy/api/apiclient"
 	"github.com/napisani/muxsy/internal/command"
 	"github.com/napisani/muxsy/internal/host"
 	"github.com/napisani/muxsy/internal/ui/cli"
@@ -79,28 +78,6 @@ func defaultConfigPath() string {
 	return filepath.Join(dir, "muxsy", "init.lua")
 }
 
-// privateControlDir holds ssh's control sockets: the daemon's runtime
-// directory, private to this user, which MUXSY_RUNTIME_DIR moves when a
-// socket's path would be too long for the OS.
-func privateControlDir() (string, error) {
-	paths, err := apiclient.DefaultPaths()
-	if err == nil {
-		err = paths.Prepare()
-	}
-	if err != nil {
-		return "", fmt.Errorf("no private directory for ssh sockets: %w", err)
-	}
-	if longest := paths.Dir + sshSocketName; len(longest) > apiclient.MaxSocketPath {
-		return "", &apiclient.PathTooLongError{Path: longest}
-	}
-	return paths.Dir, nil
-}
-
-// sshSocketName is the longest name ssh gives a control socket here:
-// "/ssh-", the 40 hex digits %C expands to, and the 17-byte suffix of the
-// temporary name it binds first.
-const sshSocketName = "/ssh-" + "0123456789012345678901234567890123456789" + ".0123456789abcdef"
-
 // runWith dispatches public commands and private hook, tmux and SSH helpers.
 func runWith(args []string, env environment) int {
 	if len(args) == 0 {
@@ -115,7 +92,7 @@ func runWith(args []string, env environment) int {
 		return runDaemon(rest, env)
 	case "config":
 		return runConfig(env, rest)
-	case "doctor", "restore", "web":
+	case "doctor", "feedback", "restore", "web":
 		return runCLI(env, "", args)
 	case "session", "host", "repo", "automation":
 		return runCLI(env, args[0], rest)

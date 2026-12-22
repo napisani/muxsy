@@ -217,6 +217,9 @@ const (
 // Agent is a coding agent running in a pane.
 type Agent struct {
 	ID string `json:"id"`
+	// Identity is the durable agent this run belongs to, such as g3, which
+	// outlives the run and resumes with agent.resume (3.38).
+	Identity string `json:"identity,omitempty"`
 	// Host is the host the agent runs on, set on agents relayed from another
 	// host's daemon.
 	Host    string       `json:"host,omitempty"`

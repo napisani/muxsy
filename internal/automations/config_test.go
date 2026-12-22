@@ -19,7 +19,7 @@ func TestTheSettingReadsShorthandAndProgramAutomations(t *testing.T) {
 		"deps-report": table{
 			"host":     "supermicro",
 			"schedule": table{"daily": "09:00", "weekdays": []hook.Value{"mon", "fri"}},
-			"target":   table{"session": "deps", "dir": "~/code/loancrate", "kind": "claude"},
+			"target":   table{"session": "deps", "dir": "~/code/loancrate", "kind": "claude", "continue_conversation": true},
 			"prompt":   "List outdated dependencies.",
 		},
 		"review-impl": table{
@@ -33,7 +33,7 @@ func TestTheSettingReadsShorthandAndProgramAutomations(t *testing.T) {
 		t.Fatal(err)
 	}
 	deps, review := listed[0], listed[1]
-	if deps.Name != "deps-report" || deps.Schedule.String() != "daily 09:00 mon,fri" || deps.Target.Recipe.Dir != "~/code/loancrate" ||
+	if deps.Name != "deps-report" || deps.Schedule.String() != "daily 09:00 mon,fri" || deps.Target.Recipe.Dir != "~/code/loancrate" || !deps.Target.ContinueConversation ||
 		deps.Missed != automations.SkipMissed || deps.Cap != automations.DefaultCap || deps.Timeout != time.Minute || deps.Source != automations.Config {
 		t.Fatalf("deps=%+v", deps)
 	}
@@ -57,6 +57,7 @@ func TestTheSettingNamesTheKeyAMistakeIsAt(t *testing.T) {
 		"run not a fn":   {table{"host": "h", "schedule": table{"every": "1h"}, "run": "print(1)"}, "x.run"},
 		"prompt nowhere": {table{"host": "h", "schedule": table{"every": "1h"}, "prompt": "p"}, "x"},
 		"unknown event":  {table{"host": "h", "event": table{"on": "agent.thinking"}, "prompt": "p", "target": table{"session": "s"}}, "x.event.on"},
+		"continue new":   {table{"host": "h", "schedule": table{"every": "1h"}, "prompt": "p", "target": table{"new": "s-{date}", "continue_conversation": true}}, "x"},
 	}
 	for name, c := range cases {
 		_, err := automations.Setting.Decode(table{"x": c.entry})

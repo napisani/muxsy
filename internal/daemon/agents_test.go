@@ -122,7 +122,7 @@ func TestAnAgentEntryOutlivesItsRun(t *testing.T) {
 
 	report(t, paths, `{"v":1,"agent":"pi","session":"original","pane":"%$1","event":"session_start","transcript":"/tmp/original.jsonl","dir":"/tmp/project"}`)
 	first, ok, err := entries.Find(ctx, pi.Kind, "original")
-	if err != nil || !ok || first.Dir != "/tmp/project" || first.Conversation.Transcript != "/tmp/original.jsonl" {
+	if err != nil || !ok || first.Dir != "/tmp/project" || first.Conversation.Transcript != "/tmp/original.jsonl" || first.SessionName != "alpha" || first.Short == "" {
 		t.Fatalf("first entry=%+v found=%t err=%v", first, ok, err)
 	}
 	run, ok := deps.Agents.OnPane("%$1")
@@ -140,8 +140,8 @@ func TestAnAgentEntryOutlivesItsRun(t *testing.T) {
 	}
 	report(t, paths, `{"v":1,"agent":"pi","session":"original","pane":"%$2","event":"session_start"}`)
 	again, ok, err := entries.Find(ctx, pi.Kind, "original")
-	if err != nil || !ok || again != first {
-		t.Fatalf("resumed entry=%+v found=%t err=%v, want %+v", again, ok, err, first)
+	if err != nil || !ok || again.ID != first.ID || again.Short != first.Short || again.Conversation != first.Conversation || again.SessionName != "beta" {
+		t.Fatalf("resumed entry=%+v found=%t err=%v, want %+v in beta", again, ok, err, first)
 	}
 	if next, ok := deps.Agents.OnPane("%$2"); !ok || next.ID == run.ID {
 		t.Fatalf("resumed conversation did not get a new run: %+v", next)

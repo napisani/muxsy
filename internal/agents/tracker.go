@@ -211,6 +211,27 @@ func (t *Tracker) Get(id string) (Agent, bool) {
 	return Agent{}, false
 }
 
+// Identify gives the run on pane its durable agent, when that run is still
+// of kind on conversation, and reports whether the run changed. A run new
+// to its agent takes the agent's pin.
+func (t *Tracker) Identify(pane mux.PaneID, kind Kind, conversation, identity string, pinned bool) (string, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	agent := t.onPane(pane)
+	if agent == nil || agent.Kind != kind || agent.Session != conversation {
+		return "", false
+	}
+	if agent.Identity == identity {
+		return agent.ID, false
+	}
+	agent.Identity = identity
+	if pinned {
+		agent.Pinned = true
+	}
+	t.version++
+	return agent.ID, true
+}
+
 // copyAgent is agent without slices shared with the tracker.
 func copyAgent(agent *Agent) Agent {
 	copied := *agent

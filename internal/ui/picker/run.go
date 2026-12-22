@@ -184,6 +184,14 @@ func (d *daemonAPI) RecoverPane(ctx context.Context, p api.RecoverParams) (api.R
 	return d.client.RecoverPane(ctx, p)
 }
 
+func (d *daemonAPI) Stopped(ctx context.Context, on string) (api.Stopped, error) {
+	return d.client.Stopped(ctx, api.StoppedParams{Host: on})
+}
+
+func (d *daemonAPI) Resume(ctx context.Context, params api.ResumeParams) (api.Spawned, error) {
+	return d.client.Resume(ctx, params)
+}
+
 func (d *daemonAPI) RestartAgent(ctx context.Context, params api.RestartParams) (api.Restarted, error) {
 	return d.client.RestartAgent(ctx, params)
 }

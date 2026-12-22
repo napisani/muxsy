@@ -32,16 +32,16 @@ func runMCP(env environment, args []string) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	mode, err := localMCPMode(ctx)
+	policy, err := localMCPPolicy(ctx)
 	if err != nil {
 		_, _ = fmt.Fprintln(env.stderr, err)
 		return 1
 	}
-	server, setMode := mcp.Server(connectMCP, Version, dir, api.CallerFrom(os.Getenv), mode)
+	server, setPolicy := mcp.Server(ctx, connectMCP, Version, dir, api.CallerFrom(os.Getenv), policy)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		watchMCPMode(ctx, setMode)
+		watchMCPPolicy(ctx, setPolicy)
 	}()
 	defer func() {
 		stop()
@@ -54,27 +54,27 @@ func runMCP(env environment, args []string) int {
 	return 0
 }
 
-func localMCPMode(ctx context.Context) (api.MCPMode, error) {
+func localMCPPolicy(ctx context.Context) (api.Capabilities, error) {
 	client, err := connectDaemon(ctx)
 	if err != nil {
-		return "", err
+		return api.Capabilities{}, err
 	}
 	defer client.Close()
-	return readMCPMode(ctx)
+	return readMCPPolicy(ctx)
 }
 
-func readMCPMode(ctx context.Context) (api.MCPMode, error) {
+func readMCPPolicy(ctx context.Context) (api.Capabilities, error) {
 	hello, err := daemonHello(ctx)
 	if err != nil {
-		return "", err
+		return api.Capabilities{}, err
 	}
 	if hello.Capabilities == nil {
-		return "", errors.New("the daemon did not report its MCP policy")
+		return api.Capabilities{}, errors.New("the daemon did not report its MCP policy")
 	}
-	return hello.Capabilities.MCP, nil
+	return *hello.Capabilities, nil
 }
 
-func watchMCPMode(ctx context.Context, setMode func(api.MCPMode)) {
+func watchMCPPolicy(ctx context.Context, setPolicy func(api.Capabilities)) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
@@ -83,11 +83,11 @@ func watchMCPMode(ctx context.Context, setMode func(api.MCPMode)) {
 			return
 		case <-ticker.C:
 			probe, cancel := context.WithTimeout(ctx, time.Second)
-			mode, err := readMCPMode(probe)
+			policy, err := readMCPPolicy(probe)
 			cancel()
 			// Keep the last inventory through a restart without starting the daemon.
 			if err == nil {
-				setMode(mode)
+				setPolicy(policy)
 			}
 		}
 	}

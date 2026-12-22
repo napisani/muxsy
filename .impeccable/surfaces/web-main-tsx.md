@@ -15,7 +15,7 @@ Constraints: Gen Surface's Kanagawa Dragon palette as lineage, no shared code; n
 
 THESIS: The picker's own list, in its order and with its names, read at a glance through one column of lamps down its left edge. It refuses the dashboard of cards and pills.
 
-OWN-WORLD: Sumi ground #12120f, panel #1a1916, hairline rules #2a2925, ink #c8c9c2, muted #8f8d84. Lamps carry the andon palette: amber #e6c384 lit means needs you, red #e46876 failed, a teal #7aa89f ring means working, dark means idle or done. Amber is also the one primary-action color. One sans family; mono only inside a terminal screen. Hierarchy by weight and size, no boxes, no pills.
+OWN-WORLD: Sumi ground #12120f, panel #1a1916, hairline rules #2a2925, ink #c8c9c2, muted #8f8d84. Lamps carry the andon palette: amber #e6c384 lit means needs you, red #e46876 failed, a teal #7aa89f ring means working, dark means idle or done. Amber is also the one primary-action color. Inter for controls and prose, JetBrains Mono for code, paths and terminal output. Body and source text 14px, small controls 13px. Hierarchy by weight and size, no boxes, no pills.
 
 STORY: The visitor sees which agents wait on them, opens the selected agent, reads its reply or terminal, answers, then opens the next waiting agent or returns to the Inbox.
 

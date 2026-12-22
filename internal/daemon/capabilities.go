@@ -35,6 +35,15 @@ func (s *Server) permitsMCP(ctx context.Context, method string) bool {
 	return mode.Allows(method)
 }
 
+func (s *Server) feedbackCapabilities(enabled bool) *api.Capabilities {
+	if s.deps.Capabilities == nil {
+		return nil
+	}
+	policy := *s.deps.Capabilities
+	policy.FeedbackCollection = enabled
+	return &policy
+}
+
 func (s *Server) canSend() bool {
 	return s.deps.Capabilities == nil || s.deps.Capabilities.AgentSend
 }

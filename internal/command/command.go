@@ -100,23 +100,8 @@ func (local Local) RunBounded(ctx context.Context, limit int, name string, args 
 }
 
 func (Local) run(ctx context.Context, input []byte, limit int, name string, args ...string) ([]byte, error) {
-	if _, ok := ctx.Deadline(); !ok {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, DefaultTimeout)
-		defer cancel()
-	}
-	cmd := exec.CommandContext(ctx, name, args...)
-	// Hook scripts and repos' teardowns spawn children that would outlive a
-	// killed parent and hold its output pipes open.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error {
-		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		if errors.Is(err, syscall.ESRCH) {
-			return os.ErrProcessDone
-		}
-		return err
-	}
-	cmd.WaitDelay = processExitGrace
+	ctx, cmd, cancel := localCommand(ctx, name, args...)
+	defer cancel()
 	if input != nil {
 		cmd.Stdin = bytes.NewReader(input)
 	}
@@ -147,6 +132,76 @@ func (Local) run(ctx context.Context, input []byte, limit int, name string, args
 		return output, &ExitError{Command: commandLine, Code: exitErr.ExitCode(), Stderr: strings.TrimSpace(stderr.String()), Err: err}
 	}
 	return output, fmt.Errorf("%s: %w", commandLine, err)
+}
+
+func localCommand(ctx context.Context, name string, args ...string) (context.Context, *exec.Cmd, context.CancelFunc) {
+	cancel := func() {}
+	if _, ok := ctx.Deadline(); !ok {
+		ctx, cancel = context.WithTimeout(ctx, DefaultTimeout)
+	}
+	cmd := exec.CommandContext(ctx, name, args...)
+	// Hook scripts and repos' teardowns spawn children that would outlive a
+	// killed parent and hold its output pipes open.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		if errors.Is(err, syscall.ESRCH) {
+			return os.ErrProcessDone
+		}
+		return err
+	}
+	cmd.WaitDelay = processExitGrace
+	return ctx, cmd, cancel
+}
+
+// ScanNUL streams records with backpressure so a caller can stop a large listing early.
+func (Local) ScanNUL(ctx context.Context, visit func(string) error, name string, args ...string) error {
+	ctx, cmd, cancel := localCommand(ctx, name, args...)
+	defer cancel()
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	var stderr boundedBuffer
+	cmd.Stderr = &stderr
+	if err = cmd.Start(); err != nil {
+		return err
+	}
+	scan := bufio.NewScanner(stdout)
+	scan.Split(func(data []byte, eof bool) (int, []byte, error) {
+		if i := bytes.IndexByte(data, 0); i >= 0 {
+			return i + 1, data[:i], nil
+		}
+		if eof && len(data) > 0 {
+			return 0, nil, io.ErrUnexpectedEOF
+		}
+		return 0, nil, nil
+	})
+	for scan.Scan() {
+		if err = ctx.Err(); err != nil {
+			break
+		}
+		if err = visit(scan.Text()); err != nil {
+			break
+		}
+	}
+	if err == nil {
+		err = scan.Err()
+	}
+	if err != nil {
+		_ = cmd.Cancel()
+	}
+	waitErr := cmd.Wait()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
+		return err
+	}
+	if waitErr != nil {
+		return fmt.Errorf("%s: %w: %s", name, waitErr, strings.TrimSpace(stderr.String()))
+	}
+	return nil
 }
 
 // Line renders a command for diagnostics and for a POSIX shell to run.

@@ -1,6 +1,7 @@
 package picker
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -324,8 +325,7 @@ func (m Model) update(message tea.Msg) (Model, tea.Cmd) {
 		}
 		switch m.core.Mode() {
 		case core.ModeCreateForm:
-			m.core.FormPaste(msg.Content)
-			return m, run(m.core.FormModels())
+			return m, run(m.core.FormPaste(msg.Content))
 		case core.ModeForkForm:
 			m.core.ForkPaste(msg.Content)
 		case core.ModeReply:
@@ -519,6 +519,21 @@ func (m Model) handleEvent(event core.Event) (Model, tea.Cmd) {
 	case core.RecoveryFinished:
 		m.recoveryResult(msg)
 		return m, nil
+	case core.StoppedRead:
+		if entry, ok := m.selectedEntry(); ok && entry.Session.Ref() == msg.Entry.Session.Ref() {
+			m.openRecovery(entry, msg.Agents)
+		}
+		return m, nil
+	case core.ResumeFinished:
+		switch {
+		case msg.Err != nil:
+			m.say(failure("resume the agent", msg.Err), footerError)
+		case len(msg.Result.Warnings) > 0:
+			m.say("Agent resumed with warning: "+strings.Join(msg.Result.Warnings, "; "), footerWarning)
+		default:
+			m.say("Agent resumed in "+cmp.Or(msg.Result.SessionName, msg.In), footerSuccess)
+		}
+		return m, nil
 	case core.RestartFinished:
 		switch {
 		case msg.Err != nil:
@@ -608,7 +623,7 @@ func (m Model) updateKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m.openFork()
 	case core.SessionRecover:
 		if entry, ok := m.selectedEntry(); ok {
-			m.openRecovery(entry)
+			return m, run(m.core.StoppedOf(entry))
 		}
 		return m, nil
 	case core.AgentRestart:

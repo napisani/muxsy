@@ -228,7 +228,7 @@ func (c *Core) FollowUp(event Event) Task {
 	switch ev := event.(type) {
 	case ChoicesLoaded:
 		// The host's agents arriving can show the model field.
-		return c.FormModels()
+		return c.formModels()
 	case AnswerRead, AnswerSent:
 		return c.NextAnswer()
 	case AutomationsChanged:

@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { useState, type FormEvent } from "react";
 import { ErrorCode, Method, RpcError, WORKTREE_TIMEOUT_MS, madeSchema } from "../../api/contracts.ts";
+import { FeedbackDetails } from "../../app/Feedback/Feedback.tsx";
 import { href } from "../../app/route.ts";
 import form from "../../components/Form/Form.module.css";
 import { Field } from "../../components/Form/Field.tsx";
@@ -59,6 +60,7 @@ export function ForkPage({ address }: { address?: string }) {
 
   return (
     <div className={form.page}>
+      <FeedbackDetails host={host} session={session?.id} pane={agent.pane} agent={agent.id} here={here} />
       <h1>Fork {agent.kind} in {sessionName}</h1>
       <p className={form.lead}>Copy the conversation to a new {agent.kind}. The original keeps running. {here ? "Both sessions share uncommitted changes." : "Uncommitted changes stay behind."}</p>
       <form className={form.form} onSubmit={(event) => void submit(event)}>

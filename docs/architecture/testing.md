@@ -61,6 +61,28 @@ The [pilot batch](../future-test-coverage.md#first-pilot-batch) lists runnable
 examples. Run `make test-mutations` from muxsy for the opt-in
 [mutation suite](../../verification/README.md#mutation-tests).
 
+## Web model checks
+
+From the monorepo root, run `make test-tla FILTER=muxsy-web`. The
+[web models](../../web/tla/) call the actual fuzzy file filter and diff
+anchor builder. They cover case and repeated letters, selection direction,
+side, and hunk boundaries in a small diff. The terminal model checks the
+real parser's semicolon and colon RGB colors, style attributes, and reset.
+The [event mirror model](../../web/tla/event-mirror.tla.ts) runs the actual
+mirror and reconnect batch fold for two daemon generations and two hosts.
+It checks sequence deduplication, host removal, snapshot replacement, and
+replay gaps. [Route fragments](../../web/tla/route-fragment.tla.ts) retain empty
+positional slots, and [diff reads](../../web/tla/diff-reads.tla.ts) check view and
+context selection. Vitest exercises reconnect from the last good cursor,
+settings writes with repeated values, forms, marks, and the shared Go fixture.
+The bounded checks also exercise create requests, attention marks, session search,
+annotation quoting, reconnect delays, and reply-slot correlation. Neither the
+models nor the fake socket cover a real browser restart. [Send delivery](../../web/tla/send-delivery.tla.ts)
+checks that busy drafts cannot start another send and unconfirmed sends are
+not polled or automatically retried. [Setting writes](../../web/tla/settings-writes.tla.ts)
+checks latest-wins admission and independent keys; the fake socket tests also
+hold a write in flight. The Go/TLC suite stays separate.
+
 ## The harness
 
 The suite is its own Go module, `pub/muxsy/e2e`, on the same Go version as
@@ -223,13 +245,13 @@ container gets a Linux build of muxsy and the test's ssh key. A Linux host
 also stands for supermicro. The sandbox's daemon links to it over real ssh;
 `e2e/hosts` covers pairing, the merged list, changing and creating sessions
 there, a host whose daemon stops, a host window over ssh and over mosh, and a
-window reconnecting after its connection drops.
+window reconnecting after its connection closes or its SSH server stops
+responding without closing the socket.
 
 OpenSSH reads `~/.ssh/config` from the user database, not from `$HOME`, so
 `Sandbox.AddSSHHost` puts an `ssh` shim first on `PATH` that adds
 `-F <sandbox config>` (host alias, port, key, known hosts) and passes
-everything else to the real ssh. muxsy keeps its ssh connections open for
-reuse in its runtime directory; the sandbox closes them when it closes.
+everything else to the real ssh.
 Tests that need a container skip when no Docker is running (Docker Desktop,
 OrbStack or colima locally; GitHub's ubuntu runners have one), and the mosh
 test skips without `mosh` here (`nix shell nixpkgs#mosh -c make e2e`). The

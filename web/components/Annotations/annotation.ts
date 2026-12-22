@@ -10,11 +10,17 @@ export type DiffRange = Pick<SessionChanges["review"], "before" | "after" | "pul
 
 export type DiffAnchor = Reference & { kind: "diff"; reviewKey: string; root: string; path: string; previousPath?: string; range: DiffRange; side: DiffSide; start: number; end: number };
 
-export type Anchor = TextAnchor | DiffAnchor;
+export type FileAnchor = Reference & { kind: "file"; checkout: string; fingerprint: string; path: string; start: number; end: number };
+
+export type Anchor = TextAnchor | DiffAnchor | FileAnchor;
 
 export type Annotation = { id: number; anchor: Anchor; body: string };
 
-export function sideName(range: DiffRange, side: DiffSide): string {
+export function sideName(range: DiffRange | undefined, side: DiffSide): string {
+  if (!range) {
+    return "worktree";
+  }
+
   if (side === "before") {
     return range.pull ? "merge base" : "HEAD";
   }
@@ -22,12 +28,17 @@ export function sideName(range: DiffRange, side: DiffSide): string {
   return range.after ? "published head" : "worktree";
 }
 
-function sourcePath(anchor: DiffAnchor): string {
-  return anchor.side === "before" ? anchor.previousPath ?? anchor.path : anchor.path;
+function sourcePath(anchor: DiffAnchor | FileAnchor): string {
+  return anchor.kind === "diff" && anchor.side === "before" ? anchor.previousPath ?? anchor.path : anchor.path;
 }
 
-function diffLocation(anchor: DiffAnchor): string {
+function codeLocation(anchor: DiffAnchor | FileAnchor): string {
   const lines = anchor.start === anchor.end ? anchor.start : `${anchor.start}–${anchor.end}`;
+
+  if (anchor.kind === "file") {
+    return `${lines} · live worktree`;
+  }
+
   const pr = anchor.range.pull;
   const scope = pr ? ` · PR #${pr.number}${anchor.range.after ? "" : " + local"}` : "";
 
@@ -35,7 +46,7 @@ function diffLocation(anchor: DiffAnchor): string {
 }
 
 export function anchorLabel(anchor: Anchor): string {
-  return anchor.kind === "text" ? "Last reply" : `${sourcePath(anchor)}:${diffLocation(anchor)}`;
+  return anchor.kind === "text" ? "Last reply" : `${sourcePath(anchor)}:${codeLocation(anchor)}`;
 }
 
 function messageLabel(anchor: Anchor): string {
@@ -44,14 +55,19 @@ function messageLabel(anchor: Anchor): string {
   }
 
   const path = JSON.stringify(sourcePath(anchor)).replace(/[\u0085\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
+
+  if (anchor.kind === "file") {
+    return `${path}:${codeLocation(anchor)}`;
+  }
+
   const { before, after, pull } = anchor.range;
   const published = pull ? ` · ${pull.repository}#${pull.number} · base ${pull.base} · head ${pull.head_repository}@${pull.head}` : "";
 
-  return `${path}:${diffLocation(anchor)}\nComparison: ${before} → ${after ?? "live worktree"}${published}`;
+  return `${path}:${codeLocation(anchor)}\nComparison: ${before} → ${after ?? "live worktree"}${published}`;
 }
 
 function quote(text: string): string {
-  return text.split(/\r\n?|\n|[\u0085\u2028\u2029]/).map((line) => `> ${line}`).join("\n");
+  return text.split(/\r\n?|[\n\v\f\u0085\u2028\u2029]/).map((line) => `> ${line}`).join("\n");
 }
 
 export function annotatedMessage(text: string, annotations: readonly Annotation[]): string {

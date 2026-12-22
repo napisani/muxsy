@@ -1,4 +1,5 @@
 import { Deferred, Effect, Option, Queue, Schema, Stream, type StandardSchema } from "effect";
+import { ReplySlots } from "./reply-slots.ts";
 import { Method, RpcError, eventSchema, type DaemonEvent } from "./contracts.ts";
 import { daemonSocket, socketProblem } from "./socket.ts";
 
@@ -44,8 +45,7 @@ const closedMessage = "the connection to the daemon closed";
 
 /** One socket and the replies that are still being waited on. */
 export class RpcSocket {
-  #next = 1;
-  #pending = new Map<number, Deferred.Deferred<Message>>();
+  #pending = new ReplySlots<Deferred.Deferred<Message>>();
   #closed = Deferred.makeUnsafe<ConnectionProblem>();
   readonly events;
 
@@ -132,7 +132,7 @@ export class RpcSocket {
       return yield* Effect.flatMap(stopped.value, Effect.fail);
     }
 
-    const id = this.#next++;
+    const id = this.#pending.nextId();
 
     const request = yield* Schema.encodeEffect(requestJson)({ jsonrpc: "2.0", id, method, params }).pipe(
       Effect.mapError(() => new MalformedReply({ message: `${method} could not encode its request` })),
@@ -141,11 +141,11 @@ export class RpcSocket {
     const reply = yield* Deferred.make<Message>();
 
     const waiting = Effect.gen({ self: this }, function*() {
-      this.#pending.set(id, reply);
+      this.#pending.wait(id, reply);
       yield* this.write(request);
 
       return yield* Deferred.await(reply);
-    }).pipe(Effect.ensuring(Effect.sync(() => this.#pending.delete(id))));
+    }).pipe(Effect.ensuring(Effect.sync(() => this.#pending.take(id))));
 
     const message = yield* Effect.raceFirst(waiting, this.closed().pipe(Effect.flatMap(Effect.fail))).pipe(
       Effect.timeoutOrElse({
@@ -190,12 +190,10 @@ export class RpcSocket {
       return;
     }
 
-    if (message.id !== null && message.id !== undefined) {
-      const pending = this.#pending.get(message.id);
+    const pending = this.#pending.take(message.id);
 
-      if (pending) {
-        Deferred.doneUnsafe(pending, Effect.succeed(message));
-      }
+    if (pending) {
+      Deferred.doneUnsafe(pending, Effect.succeed(message));
     }
   }
 }

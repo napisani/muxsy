@@ -41,6 +41,9 @@ func (r *AuditLog) Append(ctx context.Context, entry audit.Entry) error {
 func (r *AuditLog) Query(ctx context.Context, filter audit.Filter) ([]audit.Entry, error) {
 	var where []string
 	var args []any
+	if filter.ExcludeFeedback {
+		where = append(where, "action NOT LIKE 'feedback.%'")
+	}
 	if filter.Agent != "" {
 		where, args = append(where, "agent = ?"), append(args, filter.Agent)
 	}

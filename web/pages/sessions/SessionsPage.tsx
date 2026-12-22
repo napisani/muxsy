@@ -7,6 +7,7 @@ import { ListFilter } from "../../components/ListFilter/ListFilter.tsx";
 import { Split } from "../../components/Split/Split.tsx";
 import { useRunEffect } from "../../hooks/effectTasks.ts";
 import { useDaemon, useDaemonStore } from "../../hooks/useDaemon.ts";
+import { FeedbackDetails } from "../../app/Feedback/Feedback.tsx";
 import { useWide } from "../../hooks/useWide.ts";
 import { displayName, sessionKey } from "../../model/present.ts";
 import { SessionPanel } from "./SessionPanel/SessionPanel.tsx";
@@ -57,7 +58,7 @@ function ListBar({ count, foldable, allUnfolded, onFoldAll, sort, onSort }: {
   );
 }
 
-export function SessionsPage({ selected, window, checkoutNotices }: { selected?: string; window?: string; checkoutNotices?: readonly string[] }) {
+export function SessionsPage({ selected, window, pane, checkoutNotices }: { selected?: string; window?: string; pane?: string; checkoutNotices?: readonly string[] }) {
   const store = useDaemonStore();
   const run = useRunEffect();
   const { list, settings } = useDaemon();
@@ -93,7 +94,8 @@ export function SessionsPage({ selected, window, checkoutNotices }: { selected?:
   let detail = null;
 
   if (current) {
-    detail = <SessionPanel key={`${sessionKey(current)} ${window ?? ""}`} session={current} opened={Boolean(asked)} window={asked ? window : undefined} agents={list.agents} checkoutNotices={checkoutNotices} />;
+    detail = <SessionPanel key={[sessionKey(current), window, pane].join(" ")} session={current} opened={Boolean(asked)}
+      {...(asked ? { window, pane } : {})} agents={list.agents} checkoutNotices={checkoutNotices} />;
   } else if (selected || wide) {
     detail = <p className={styles.empty}>{selected ? "That session is gone." : "No sessions here."}</p>;
   }
@@ -105,6 +107,7 @@ export function SessionsPage({ selected, window, checkoutNotices }: { selected?:
 
   const listing = (
     <>
+      <FeedbackDetails filtering={Boolean(deferredQuery)} rows={rows.length} unfolded={unfolded.size} />
       <h1 className="visually-hidden">Sessions</h1>
       <div className={styles.toolbar}>
       {tabs.length > 1

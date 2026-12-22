@@ -105,6 +105,8 @@ type Request struct {
 	Worktree *Target
 	// Unique makes Name the first free one for a new session.
 	Unique bool
+	// Resume starts the agent on a conversation it had, in place of a new one.
+	Resume *agents.Conversation
 }
 
 // Target is the worktree an agent works in: one to create, whose session
@@ -200,7 +202,7 @@ func (s Spawner) Spawn(ctx context.Context, request Request) (Result, error) {
 		}
 		defer release()
 	}
-	start := worktrees.AgentStart{AgentRequest: request.AgentRequest, Session: session, Dir: result.Dir}
+	start := worktrees.AgentStart{AgentRequest: request.AgentRequest, Session: session, Dir: result.Dir, Resume: request.Resume}
 	started, warnings, err := s.Start([]worktrees.AgentStart{start}, func(launches []worktrees.Launch) ([]mux.PaneID, error) {
 		launch := launches[0]
 		if request.In != "" {

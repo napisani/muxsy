@@ -1,7 +1,7 @@
 import { Effect, Result } from "effect";
 import { useDeferredValue, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Method, markResultSchema, type SessionList } from "../../api/contracts.ts";
-import { href } from "../../app/route.ts";
+import { close, href } from "../../app/route.ts";
 import { AgentPanel, type Next } from "../../components/AgentPanel/AgentPanel.tsx";
 import { AgentViewSwitch } from "../../components/AgentPanel/AgentViewSwitch.tsx";
 import { useAgentView } from "../../components/AgentPanel/useAgentView.ts";
@@ -10,12 +10,16 @@ import { ListFilter } from "../../components/ListFilter/ListFilter.tsx";
 import { mountEffect, useRunEffect } from "../../hooks/effectTasks.ts";
 import { useDaemon, useDaemonStore } from "../../hooks/useDaemon.ts";
 import { useSeenOnOpen } from "../../hooks/useSeenOnOpen.ts";
+import { FeedbackButton, FeedbackDetails } from "../../app/Feedback/Feedback.tsx";
 import { usePageKeys } from "../../hooks/usePageKeys.ts";
 import { useNow } from "../../hooks/useNow.ts";
 import { Attention } from "../../model/lamp.ts";
 import { hostOf, place, sessionKey } from "../../model/present.ts";
 import { bulkMarks, filterInbox, folded, inbox, inboxCategoryIndex, inboxCategoryName, inboxRowName, sectionTitle, type InboxRow as Row } from "./inbox.ts";
+import { SessionActions } from "../sessions/SessionPanel/SessionActions.tsx";
+import { SessionFacts } from "../sessions/SessionPanel/SessionPanel.tsx";
 import { InboxRow } from "./InboxRow/InboxRow.tsx";
+import { InboxStopped } from "./InboxStopped.tsx";
 import { useInboxSplit } from "./useInboxSplit.ts";
 import styles from "./InboxPage.module.css";
 
@@ -153,7 +157,9 @@ function inboxDetail(current: Row | undefined, selected: string | undefined, spl
   if (current) {
     const session = place(list.all)(current.agent);
     const changes = session ? href("changes", sessionKey(session), current.agent.pane, current.address) : undefined;
-    detail = <AgentPanel key={current.address} surface="inbox" agent={current.agent} address={current.address} name={inboxRowName(current)} next={nextWaiting(all, current)} fork={href("fork", current.address)} changes={changes} />;
+    detail = <AgentPanel key={current.address} surface="inbox" agent={current.agent} address={current.address} name={inboxRowName(current)} next={nextWaiting(all, current)} fork={href("fork", current.address)} changes={changes}
+      details={session ? <SessionFacts session={session} /> : undefined}
+      actions={session ? <SessionActions session={session} onRemoved={() => close("inbox")} /> : undefined} />;
   } else if (selected || split) {
     detail = <p className={styles.empty}>{selected ? "That agent is gone." : "No agent selected."}</p>;
   }
@@ -236,10 +242,12 @@ export function InboxPage({ selected }: { selected?: string }) {
 
   return (
     <div className={styles.layout}>
+      <FeedbackDetails grouped={grouped} filtering={Boolean(deferredQuery)} showFolded={showFolded} rows={rows.length} />
       <header className={styles.toolbar}>
         {focused ? (
           <>
             <a className={styles.back} href={href("inbox")} aria-label="Back to Inbox">← Inbox</a>
+            <FeedbackButton />
             <AgentViewSwitch {...view} compact />
           </>
         ) : (
@@ -270,6 +278,7 @@ export function InboxPage({ selected }: { selected?: string }) {
             </button>
           )
           : null}
+        {focused ? null : <InboxStopped />}
       </section>
       {detail
         ? (

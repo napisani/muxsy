@@ -468,6 +468,18 @@ func (c *Client) Spawn(ctx context.Context, params api.SpawnParams) (api.Spawned
 }
 
 // Fork is agent.fork.
+func (c *Client) Stopped(ctx context.Context, params api.StoppedParams) (api.Stopped, error) {
+	var result api.Stopped
+	err := c.Call(ctx, api.MethodStopped, params, &result)
+	return result, err
+}
+
+func (c *Client) Resume(ctx context.Context, params api.ResumeParams) (api.Spawned, error) {
+	var result api.Spawned
+	err := c.Call(ctx, api.MethodResume, params, &result)
+	return result, err
+}
+
 func (c *Client) Fork(ctx context.Context, params api.ForkParams) (api.Spawned, error) {
 	var result api.Spawned
 	err := c.Call(ctx, api.MethodFork, params, &result)
@@ -478,6 +490,16 @@ func (c *Client) RestartAgent(ctx context.Context, params api.RestartParams) (ap
 	var result api.Restarted
 	err := c.Call(ctx, api.MethodRestart, params, &result)
 	return result, err
+}
+
+// SubmitFeedback records feedback locally if the host has opted in.
+func (c *Client) SubmitFeedback(ctx context.Context, p api.FeedbackParams) error {
+	return c.Call(ctx, api.MethodFeedbackSubmit, p, nil)
+}
+
+// RecordToolIntent stores an MCP tool call's purpose and outcome locally.
+func (c *Client) RecordToolIntent(ctx context.Context, p api.ToolIntentParams) error {
+	return c.Call(ctx, api.MethodFeedbackIntent, p, nil)
 }
 
 // AuditQuery is audit.query.

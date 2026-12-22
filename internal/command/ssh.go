@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 )
 
@@ -15,32 +14,20 @@ var ErrUnreachable = errors.New("host unreachable")
 // sshTransportFailure is the status ssh reserves for its own errors.
 const sshTransportFailure = 255
 
-// SSH runs commands on Target without prompting. A nonempty ControlDir
-// allows commands to share a connection.
+// SSH runs commands on Target using a fresh connection for each attempt.
 type SSH struct {
-	Target     string
-	ControlDir string
-	local      Runner
+	Target string
+	local  Runner
 }
 
-// NewSSH returns an SSH runner. An empty controlDir forces fresh connections.
-func NewSSH(target, controlDir string) SSH {
-	return SSH{Target: target, ControlDir: controlDir, local: Local{}}
-}
-
-func (s SSH) connectionArgs() []string {
-	args := []string{"-o", "ConnectTimeout=3"}
-	if s.ControlDir == "" {
-		return append(args, "-o", "ControlMaster=no", "-o", "ControlPath=none",
-			"-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3")
+func connectionArgs() []string {
+	// A shared master can outlive its route. Keepalives let the host window
+	// retry even if the old TCP connection never gets an error.
+	return []string{
+		"-o", "ConnectTimeout=3",
+		"-o", "ControlMaster=no", "-o", "ControlPath=none",
+		"-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3",
 	}
-	// %C keeps the connection socket path under the Unix socket limit.
-	return append(args, "-o", "ControlMaster=auto", "-o", "ControlPath="+filepath.Join(s.ControlDir, "ssh-%C"), "-o", "ControlPersist=10m")
-}
-
-// BatchArgs are the ssh options for non-interactive commands.
-func (s SSH) BatchArgs() []string {
-	return append([]string{"-o", "BatchMode=yes"}, s.connectionArgs()...)
 }
 
 // Run executes name with args on the remote host's login shell. Network
@@ -55,7 +42,8 @@ func (s SSH) RunInput(ctx context.Context, input []byte, name string, args ...st
 }
 
 func (s SSH) run(ctx context.Context, input []byte, name string, args ...string) ([]byte, error) {
-	argv := append(s.BatchArgs(), s.Target, "--", loginShellLine(Line(name, args...)))
+	argv := append([]string{"-o", "BatchMode=yes"}, connectionArgs()...)
+	argv = append(argv, s.Target, "--", loginShellLine(Line(name, args...)))
 	local := s.local
 	if local == nil {
 		local = Local{}
@@ -135,15 +123,14 @@ func fromSSH(message string) bool {
 // remote host's login shell in a terminal. It allows prompts, so a first
 // connection can ask for a host key or password.
 func (s SSH) Interactive(name string, args ...string) []string {
-	argv := append([]string{"ssh", "-t"}, s.connectionArgs()...)
+	argv := append([]string{"ssh", "-t"}, connectionArgs()...)
 	return append(argv, s.Target, "--", loginShellLine(Line(name, args...)))
 }
 
 // Mosh is the program and arguments that run name with args on the remote
-// host's login shell over mosh, which opens its session through this
-// host's shared ssh connection.
+// host's login shell over mosh, which starts its session over SSH.
 func (s SSH) Mosh(name string, args ...string) []string {
-	return []string{"mosh", "--ssh=" + Line("ssh", s.connectionArgs()...), s.Target, "--", "sh", "-c", loginShellLine(Line(name, args...))}
+	return []string{"mosh", "--ssh=" + Line("ssh", connectionArgs()...), s.Target, "--", "sh", "-c", loginShellLine(Line(name, args...))}
 }
 
 // loginShellLine runs line in the remote user's login shell. sshd runs commands

@@ -6,7 +6,7 @@
 }
 
 @media (width < 768px) {
-  .toolbar { margin-inline-end: var(--touch); }
+  .toolbar { margin-inline-end: calc(var(--touch) + var(--feedback-space, 0px)); }
 }
 
 .manage > button {

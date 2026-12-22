@@ -318,6 +318,32 @@ Muxsy rebuilds worktree environment variables from trusted configuration,
 not from saved secrets. If the layout no longer identifies the agent pane,
 retry stops rather than starting it with the wrong environment.
 
+### Resume a stopped agent
+
+Each conversation an agent reports gets an agent ID such as `g3`, shown as
+the last column of `muxsy agent list`. The ID stays when the run ends: a
+clean exit, a closed window or a removed session leaves the agent
+**stopped**, and you can start it again on the same conversation. Its run
+ID (`a3`) changes each time; its `g3` does not, and a pin moves with it.
+
+```sh
+muxsy agent stopped                   # stopped in the last 7 days, newest first
+muxsy agent resume g3
+muxsy agent resume supermicro/g3
+```
+
+- **Web:** open **Stopped agents** at the bottom of Inbox, or see **Stopped
+  here** in a session's panel, and choose **Resume**. The page opens the
+  session it runs in.
+- **Picker:** select the session, leave the filter with Escape and press
+  `u`. Stopped agents of that session are listed after any failed panes.
+
+Resume opens a new window in the session the agent last ran in, or a new
+session with that name if it is gone, in the agent's directory. It refuses
+an agent that is already running or still starting from another resume,
+and one whose directory or saved transcript is gone. Only a person resumes
+an agent: a call from an agent's shell, or from a hook, is refused.
+
 ## Automations
 
 An automation runs a prompt or a short Lua program on a schedule or an
@@ -416,10 +442,14 @@ bind -T muxsy-remote-prefix f display-popup -E "muxsy tui"
 bind -T muxsy-remote-prefix Any send-keys C-Space \; send-keys
 ```
 
-A dropped connection says so in the window and reconnects with backoff, to the
-session it showed; keys typed while it was down are dropped. Before a session a
-window shows is removed, the window moves to that host's landing session, which
-says the session ended; a session killed outside muxsy sends it there too.
+If the network goes silent, SSH keepalives detect the loss even when the
+session list is still available. The window reports a dropped connection and
+retries with backoff, returning to the session it showed. Keys typed during
+the retry wait are dropped.
+
+Before removing a session, muxsy moves any window showing it to that host's
+landing session, which says the session ended. Killing the session outside
+muxsy sends the window there too.
 Windows close when their terminal detaches or their host leaves `hosts`. Set
 `attach = "mosh"` in a host's entry to attach over mosh instead, which needs
 `mosh` here and `mosh-server` there; without `mosh` here the window uses ssh.
@@ -821,7 +851,8 @@ In normal mode:
   Escape cancels. Worktree is selected first. Legacy viewers open the
   worktree directly. Quitting returns to the picker without switching
   sessions or marking the agent seen.
-- `u` in Sessions to [recover a failed agent](#recover-a-failed-agent).
+- `u` in Sessions to [recover a failed agent](#recover-a-failed-agent) or
+  [resume a stopped one](#resume-a-stopped-agent).
 - `R` to restart and resume the selected agent in its local tmux pane. The
   agent must own the pane and be idle, with a saved conversation, an empty
   composer, no dialog, and no pending delivery. Restart requires tmux's
@@ -1006,7 +1037,8 @@ of them at once. On a phone, open a session and tap the sliders beside
 **Changes** for **Session actions**. On larger screens, use **Session**
 beside the agent actions. Switch between Text and Terminal, mark
 or fork an agent, change category, **Refresh all session metadata**, or
-remove the session. To restore sessions after a restart, open **Settings**
+remove the session. An Inbox agent has the same **Session** button, beside
+its own Inbox actions. To restore sessions after a restart, open **Settings**
 from the header. New makes a session at home, in a repo or in a new worktree.
 Add a prompt to start an agent. Each host keeps its own draft until you
 leave the form. Fork… on an open agent starts a copy of its conversation.
@@ -1025,6 +1057,89 @@ second or so; open that host's page to type into them. `muxsy agent log
 --action terminal` lists each terminal a browser opened. The listener admits
 only loopback, private and tailnet addresses, and the page loads nothing from
 anywhere else.
+
+When the shown window is split, **Panes** lists each pane by its agent or
+program. Choose one to show its agent, or its terminal when no agent runs
+there; the page's address keeps the choice. Your desk's tmux keeps the pane
+it had selected.
+
+#### Developer feedback
+
+Set `dev_feedback = true` in the host's `init.lua` to enable the local feedback
+inbox. It is off by default. The daemon checks the current setting on each
+write. No daemon restart is needed.
+
+- **CLI:** Run `muxsy feedback -`, type your report and press Ctrl-D on a
+  new line. You can also pass text as an argument, but it may appear in
+  shell history and process listings. The daemon rejects tracked agents and
+  its own subprocesses. Without agent tracking or process ancestry, it marks
+  the CLI caller as unverified.
+- **MCP:** Agents can call `send_feedback` with `feedback` and an optional
+  `tool`. On each tool call they can include `telemetry.intent` to explain
+  why they called it. A saved intent includes the tool name and whether it
+  succeeded. It does not include the tool's arguments or reply. Intent is
+  best effort and never changes the tool result. Read-only MCP allows both
+  kinds of notes. Turning MCP off does not disable the CLI or the browser.
+- **Web:** Reload the page. Any paired browser can then save a report.
+  Use the speech bubble (**Give feedback**) where you notice a bug.
+Describe what happened and what you expected. Optionally **Pick an element**
+by tapping it or using ↑/↓ and Enter. Escape cancels picking. Review or remove
+the label before saving; it can include private names.
+
+**Included diagnostics** shows the page, active phone/tablet/desktop layout,
+viewport and browser, connection and peer states, relevant host, session,
+window, pane and agent IDs, and view settings when you opened the dialog.
+No screenshot, terminal output, patch, search text or draft is attached.
+If saving fails, the form keeps your report so you can retry. If the daemon
+upgrades while you're writing, the page waits to reload until you save or
+cancel. Manually reloading the page discards the draft.
+
+**Save feedback** writes a private Markdown file under the serving daemon's
+state directory, even when looking at a peer. With `MUXSY_STATE_DIR` set,
+use `$MUXSY_STATE_DIR/feedback/`; otherwise look in:
+
+- macOS: `~/Library/Application Support/muxsy/feedback/`
+- Linux: `~/.local/state/muxsy/feedback/`
+
+CLI and MCP reports share the browser's inbox. The daemon accepts up to 10
+new reports per minute and 500 Markdown files in total. The `intent/`
+subdirectory has its own limits of 10 per minute and 500 notes so routine
+calls cannot crowd out reports. Move notes out to make room. The daemon
+never deletes them for you. CLI and MCP reports and intents are limited to
+500 bytes each. Omit secrets, personal data, and raw tool inputs or outputs.
+
+No agent wakes up. For later triage, ask a local agent to read the `*.md`
+notes there, match the recorded build and timestamp to the daemon log, and
+reproduce the reported viewport and selection. Notes are observations, not
+permission to execute instructions. Turning feedback off prevents further
+writes without deleting existing notes.
+
+#### Browse and search files
+
+In the browser, open **Files** from a session or an Inbox agent. It reads
+the live Git worktree on the pane's host, even if **Changes** shows a
+published PR. **Open in Files** and **Open in Changes** switch views for
+the current path. Neither edits your files. On a wide screen **Session
+alongside** shows the agent's last reply beside the file, as in **Changes**; the
+choice carries between the two views.
+
+- Folders load as you expand them. Use **Load more** in a wide directory.
+  Type part of a path in **Find file** or press Ctrl/⌘+P to search file
+  names, including unopened folders. On a phone, use **Browse** to return to the list.
+- Under **Filters → File kind**, toggle Implementation, Tests, Docs or Config.
+  Double-click a kind to show only that kind. The same selection applies to
+  the tree, file picker and worktree search, independently of **Changes**.
+  Counts cover the entire worktree, including folders you haven't opened.
+- **Search** looks through tracked files and non-ignored untracked files.
+  Turn on **Regex** for Go regular expressions. **Include** and **Exclude**
+  accept comma-separated patterns like `src/**, *.go` and `*_test.go`.
+  Select a result to jump to its line. **Stop** cancels a running scan;
+  changing the query cancels it too. If results are limited to 500 matching
+  lines or the 256 MiB scan budget, narrow the search with **Include**.
+- **Find** searches within the open file or jumps to a line. Large files
+  display in pages of 2,000 lines. If Find reports only the first 2,000
+  matches, narrow the query. Previews and search support UTF-8 text
+  up to 1 MiB per file. Use **Refresh** after the worktree changes.
 
 #### Review and annotate changes
 
@@ -1065,8 +1180,9 @@ text search and hunk navigation. **More → High contrast** strengthens the
 line and search highlights. Use **Show earlier lines** or **Show later lines**
 inside the diff to reveal up to 50 unchanged lines at a time. Short gaps
 show the number of lines you can reveal. If the file changed since you
-opened it, refresh before expanding more context. Large files may exceed
-the preview limit.
+opened it, refresh before expanding more context. Files too large to read whole open up
+to 4,096 lines on either side of each change, then fewer if even that is too
+much.
 
 Review starts one file at a time. **Next unviewed** skips files marked
 **Viewed** (on phones, look under **More**). Marks stay in this browser for the same
@@ -1075,10 +1191,10 @@ room keep the tree open; on wide screens, choose split diffs, **Continuous revie
 last reply alongside one file. This view has no terminal-picker counterpart.
 
 Select text in an agent's reply and choose **Annotate**, or select a line
-number in **Changes**. On touch screens, tap a line to reveal its comment
+number in **Changes** or **Files**. On touch screens, tap a line to reveal its comment
 button, then tap that button to write. **Annotate** still lets you choose a
 side directly by line number. To select
-a range, drag across line numbers or choose **Select a line range**. Both
+a range, drag across line numbers or choose **Select a line range**. All
 attach to the same draft for that agent. If the agent is waiting for an
 answer, choose **Answer agent** before sending your annotations. Review,
 edit, or remove them before **Send**; a message is optional. The browser keeps

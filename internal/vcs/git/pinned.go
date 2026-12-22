@@ -134,7 +134,7 @@ func matchBlobs(ctx context.Context, runner command.Local, prefix []string, batc
 		if !ok || string(header) != b.id+" blob "+strconv.Itoa(b.size) || len(body) <= b.size || body[b.size] != '\n' {
 			return fmt.Errorf("Git returned incomplete contents for %q", b.file.Path)
 		}
-		text, problem := previewText(body[:b.size])
+		text, problem := previewText(body[:b.size], fileBytes)
 		data = body[b.size+1:]
 		if problem != "" {
 			result.Unsearched++

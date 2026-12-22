@@ -21,4 +21,6 @@ Worktrees: a worktree is another working copy of a repo, on a line (branch) of i
 
 Automations: add one with automation_add only when asked for something recurring or conditional. It keeps running after your turn, and you are recorded as its creator. A prompt it sends never triggers it again; it pauses after 20 acting runs in an hour or 3 failures in a row. automation_runs shows what each run did; automation_pause and automation_remove stop it.
 
+When send_feedback is listed, report confusing Muxsy behavior, missing capabilities and workarounds, even when you complete the task. If a tool offers telemetry.intent, give a brief reason for the call. These records stay in the user's local feedback inbox. Do not include secrets, personal data or raw tool inputs or outputs.
+
 Without these tools, the same operations are muxsy agent, muxsy worktree and muxsy automation commands in a shell.`

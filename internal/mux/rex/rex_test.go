@@ -226,7 +226,7 @@ func TestATerminalIsDrivenReadAndLaidOut(t *testing.T) {
 	if err != nil || !strings.Contains(viewed.Screen, "pasted") || viewed.Y < 2 {
 		t.Fatalf("view=%+v err=%v", viewed, err)
 	}
-	if shown, styled, err := backend.Preview(ctx, session, ""); err != nil || shown != pane || !strings.Contains(styled, "typed") {
+	if shown, styled, err := backend.Preview(ctx, session, "", ""); err != nil || shown != pane || !strings.Contains(styled, "typed") {
 		t.Fatalf("preview pane=%s styled=%q err=%v", shown, styled, err)
 	}
 	if pid, err := backend.Process(ctx, pane); err != nil || pid <= 0 {

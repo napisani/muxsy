@@ -28,13 +28,13 @@ func TestAgentRowsNameAnotherHostsAgentAndSessionWithItsHost(t *testing.T) {
 			{Host: "supermicro", Name: "homelab", Windows: []api.Window{{Panes: []api.Pane{{ID: "%3"}}}}},
 		},
 		Agents: []api.Agent{
-			{ID: "a1", Kind: "pi", Pane: "%3", State: api.AgentWorking, Source: "hook"},
+			{ID: "a1", Identity: "g2", Kind: "pi", Pane: "%3", State: api.AgentWorking, Source: "hook"},
 			{ID: "a1", Host: "supermicro", Kind: "claude", Pane: "%3", State: api.AgentSettled, Outcome: api.OutcomeOK, Source: "hook"},
 		},
 	})
 	want := []string{
-		"a1\tpi\tweb\t%3\tworking\thook",
-		"supermicro/a1\tclaude\tsupermicro/homelab\t%3\tsettled/ok\thook",
+		"a1\tpi\tweb\t%3\tworking\thook\tg2",
+		"supermicro/a1\tclaude\tsupermicro/homelab\t%3\tsettled/ok\thook\t",
 	}
 	if !reflect.DeepEqual(lines, want) {
 		t.Fatalf("lines = %#v, want %#v", lines, want)

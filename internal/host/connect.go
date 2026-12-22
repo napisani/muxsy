@@ -21,9 +21,8 @@ func (c SSHConnector) Command(argv ...string) []string {
 	return c.SSH.Interactive(argv[0], argv[1:]...)
 }
 
-// MoshConnector connects over mosh, which survives a changing network,
-// through ssh's control connection, and over ssh when mosh cannot start
-// there, as on a host with no mosh-server.
+// MoshConnector uses mosh to survive network changes and falls back to
+// SSH when the remote host cannot start mosh-server.
 type MoshConnector struct{ SSH command.SSH }
 
 func (c MoshConnector) Command(argv ...string) []string {

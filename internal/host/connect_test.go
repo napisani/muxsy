@@ -8,7 +8,7 @@ import (
 )
 
 func TestAConnectorRunsTheCommandOnTheOtherHost(t *testing.T) {
-	ssh := command.NewSSH("nick@supermicro", "/cache")
+	ssh := command.SSH{Target: "nick@supermicro"}
 	argv := []string{"muxsy", "internal", "attach-client", "--id", "mbp.ttys004"}
 	plain := SSHConnector{SSH: ssh}.Command(argv...)
 	if !slices.Equal(plain, ssh.Interactive(argv[0], argv[1:]...)) {

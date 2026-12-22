@@ -90,7 +90,7 @@ function basicColor(code: number): Partial<Style> | undefined {
   return undefined;
 }
 
-function applySGR(style: Style, params: number[]): Style {
+function applySGR(style: Style, params: string[]): Style {
   if (params.length === 0) {
     return {};
   }
@@ -98,12 +98,44 @@ function applySGR(style: Style, params: number[]): Style {
   let next: Style = { ...style };
 
   for (let index = 0; index < params.length; index++) {
-    const code = params[index] ?? 0;
+    const field = params[index] ?? "";
+    const [head, ...subparams] = field.split(":");
+    const code = Number(head);
 
-    if (code === 0) {
+    if (subparams.length > 0) {
+      if (code === 38 || code === 48) {
+        // Colon RGB can carry a color-space field before the three channels.
+        const [mode, space, ...channels] = subparams;
+        let values = subparams;
+
+        if (mode === "2" && subparams.length === 5) {
+          if (space !== "" && space !== "0") {
+            continue;
+          }
+
+          values = [mode, ...channels];
+        }
+
+        const [color] = extended(values.map(Number), 0);
+
+        if (color !== undefined) {
+          next = code === 38 ? { ...next, fg: color } : { ...next, bg: color };
+        }
+      }
+    } else if (code === 0) {
       next = {};
     } else if (code === 38 || code === 48) {
-      const [color, used] = extended(params, index + 1);
+      const nextParams: number[] = [];
+
+      for (const value of params.slice(index + 1, index + 5)) {
+        if (value.includes(":")) {
+          break;
+        }
+
+        nextParams.push(Number(value));
+      }
+
+      const [color, used] = extended(nextParams, 0);
       next = code === 38 ? { ...next, fg: color } : { ...next, bg: color };
       index += used;
     } else {
@@ -116,7 +148,7 @@ function applySGR(style: Style, params: number[]): Style {
 
 // escapeEnd is where the escape sequence at start ends, and its SGR
 // parameters when it is one.
-function escapeEnd(text: string, start: number): [number, number[] | undefined] {
+function escapeEnd(text: string, start: number): [number, string[] | undefined] {
   const kind = text[start + 1];
 
   if (kind === "[") {
@@ -134,7 +166,7 @@ function escapeEnd(text: string, start: number): [number, number[] | undefined] 
     const params = text.slice(start + 2, index);
 
     if (final === "m" && /^[0-9;:]*$/.test(params)) {
-      return [index + 1, params === "" ? [] : params.split(/[;:]/).map((part) => Number.parseInt(part || "0", 10))];
+      return [index + 1, params === "" ? [] : params.split(";")];
     }
 
     return [index + 1, undefined];

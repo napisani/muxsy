@@ -9,9 +9,12 @@ import (
 	"github.com/napisani/muxsy/internal/ui/picker/core"
 )
 
+// recoveryOption recovers a failed pane, or, with resume set, starts that
+// stopped agent again.
 type recoveryOption struct {
 	label  string
 	params api.RecoverParams
+	resume string
 }
 
 type recoveryMenu struct {
@@ -27,7 +30,9 @@ func failureLabel(pane api.Pane) string {
 	return pane.Failure.Kind + " exited"
 }
 
-func (m *Model) openRecovery(entry core.Entry) {
+// openRecovery offers what can bring the entry's session back to work: each
+// failed pane's recoveries, then each stopped agent of the session.
+func (m *Model) openRecovery(entry core.Entry, stopped []api.StoppedAgent) {
 	session := entry.Session
 	menu := recoveryMenu{name: session.Name}
 	last := len(session.Windows) == 1 && len(session.Windows[0].Panes) == 1
@@ -38,7 +43,7 @@ func (m *Model) openRecovery(entry core.Entry) {
 				Host: session.Host, Session: session.ShortID, Pane: pane.ID, Run: f.Run,
 				Action: action, Resend: resend, Last: action == "dismiss" && last,
 			}
-			menu.choices = append(menu.choices, recoveryOption{pane.ID + " · " + f.Kind + " · " + label, params})
+			menu.choices = append(menu.choices, recoveryOption{label: pane.ID + " · " + f.Kind + " · " + label, params: params})
 		}
 		if f.Retry {
 			add("Retry launch without sending", "retry", false)
@@ -53,10 +58,23 @@ func (m *Model) openRecovery(entry core.Entry) {
 			add("Dismiss this pane", "dismiss", false)
 		}
 	}
-	if len(menu.choices) > 0 {
-		m.recovery = &menu
-		m.say("", footerNormal)
+	for _, agent := range stopped {
+		address := agent.ID
+		if session.Ref().Remote() {
+			address = session.Host + "/" + agent.ID
+		}
+		label := "resume " + agent.Kind + " " + agent.ID
+		if seen := agent.Seen; !seen.IsZero() {
+			label += " · stopped " + seen.Local().Format("Jan 2 15:04")
+		}
+		menu.choices = append(menu.choices, recoveryOption{label: label, resume: address})
 	}
+	if len(menu.choices) == 0 {
+		m.say("No failed pane or stopped agent in "+session.Name, footerNormal)
+		return
+	}
+	m.recovery = &menu
+	m.say("", footerNormal)
 }
 
 func (m Model) recoveryView(width int) tea.View {
@@ -88,6 +106,10 @@ func (m Model) updateRecovery(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		menu.index = min(len(menu.choices)-1, menu.index+1)
 	case core.SessionRecover:
 		m.recovery = nil
+		if chosen := menu.choices[menu.index]; chosen.resume != "" {
+			m.say("Resuming the agent…", footerProgress)
+			return m, run(m.core.Resume(chosen.resume, menu.name))
+		}
 		m.say("Recovering pane…", footerProgress)
 		return m, run(m.core.Recover(menu.choices[menu.index].params))
 	}

@@ -18,9 +18,6 @@ The decision is separate from the grade: a low-fit idea can still be worth explo
 | Card | Fit | What to pursue |
 |---|---:|---|
 | A02 | 3 | **Support more named agent programs.** Choose one adapter at a time. Tracking a program need not imply it is safe to send to it or resume its conversations. |
-| A08 | 3 | **[Reopen a stopped Agent by identity](#resume-an-agent-on-its-conversation).** Resume the exact saved conversation on its owning host; refuse a duplicate live run. |
-| I05 | 4 | **Triage the Inbox by project.** Group or filter agents by project and offer “send and advance” to the next agent without changing delivery semantics. |
-| T10 | 4 | **Make Changes easier to navigate and read.** Add next/previous search match and configurable diff contrast. If whitespace filtering follows, keep annotations on their original lines. |
 
 ### Explore, not yet committed
 
@@ -28,8 +25,6 @@ The decision is separate from the grade: a low-fit idea can still be worth explo
 |---|---:|---|
 | A11 | 3 | **Show delegated runs together.** Can Muxsy record the parent at explicit delegation time so the person can jump straight to the child asking for help? |
 | A14 | 4 | **Try one prompt with several models.** Would a client command that opens an isolated worktree per attempt and reports each launch result be enough? |
-| G14 | 1 | **Edit workspace files in the browser.** Which tasks require writing rather than a read-only file jump or opening the existing editor? Editing needs explicit write authority and protection against overwriting concurrent edits. |
-| J02 | 4 | **[Create scheduled tasks from the TUI](#add-automations-from-the-picker) or web UI.** A prompt-automation form can use the existing add operation; editing a live definition in place is a separate decision. |
 
 ### Pass and undecided
 
@@ -51,49 +46,20 @@ verified execution sequence and private before/after snapshots. If a turn is
 missing, explain the gap instead of showing a shorter range. See the
 [Last N turns tech spec](specs/last-n-turns.md). Recording is deferred.
 
-### One agent across runs
-
-The [store already remembers resumable conversations](architecture/agents.md#durable-agent-entries).
-The rest of the lifecycle model adds an optional current **Run** to the view of an **Agent**. An Agent
-has a stable, host-owned ID and a current conversation reference. A Run is
-one execution in a pane. Names and pins belong to the Agent; sends, waits,
-pending approvals, and unread state belong to the Run. Existing `a…` IDs
-keep identifying runs so a delayed action cannot land on a replacement.
-
-Reassociate a run only when its adapter identifies the same conversation; a reused pane
-or working directory is not enough. An agent is stopped when its host
-knows there is no run, and unreachable when that host cannot be contacted.
-A stopped agent can outlive its pane without keeping its worktree alive.
-
-The local tmux picker can already restart a running agent on the same
-conversation. Resume after a run or pane is gone, keeping pins on the
-Agent, and exposing the durable identity to clients remain open. Start
-fresh keeps the Agent and changes its conversation only after the new run
-reports; Fork creates a separate Agent. The agent program still owns the
-transcript.
-
-### Resume an agent on its conversation
-
-`muxsy agent resume` starts an agent again on the conversation it had:
-`claude --resume <id>`, `codex resume <id>`, or Pi on its session file.
-`muxsy restore` already resumes agents this way, through `agents.Resumer`
-([restore.md](architecture/restore.md)), from the conversation each agent's
-hooks last reported, so this is the command and the picker key for one agent
-that exited or was stopped. The next two entries depend on it. From
-agent-deck (restart) and agent-manager (`v`).
-
 ### Restart on an empty context
 
 Same session, directory, worktree and agent kind, but a new conversation, for
 an agent that has piled up context you are done with. Asks first when the
-agent is working. Needs resume, to know which conversation to retire. From
+agent is working. An agent identity is one conversation (ADR 0036), so the
+fresh run is a new identity; the old one stays stopped and resumable. From
 agent-deck (`T`) and agent-manager (`R`).
 
 ### Stop an agent but keep its row
 
-Ends the agent's process to free memory and leaves it in the picker, marked
-stopped, until it is resumed. The store needs a record for an agent with no
-pane. From agent-deck (`D`) and agent-manager (`x`/`X`).
+Ends a running agent's process to free memory, gracefully as restart quits
+it, leaving its identity stopped and resumable. Stopped agents are already
+listed and resumed (`agent.stopped`, `agent.resume`); this is the stop
+action. From agent-deck (`D`) and agent-manager (`x`/`X`).
 
 ### Agents name their own sessions
 
@@ -101,35 +67,32 @@ A `session_rename` MCP tool and `muxsy session rename`. A session spawned
 without a name gets a placeholder, and its first prompt asks the agent to
 rename it after the feature it is working on. From agent-manager.
 
-## Inbox concept
-
-The picker as an inbox once many agents run: what needs you, what is working,
-what is parked, what is done. Mostly from t3code's thread sidebar.
-
-- **Settle, snooze and pin.** Settling moves finished work out of the active
-  list without ending it; snoozing hides a session until a time; pinning keeps
-  one on top. State per session in the store, with undo. From t3code
-  (settle, auto-settle, snooze) and agent-deck (archive, undo).
-- **Attention filter and unread.** Show only sessions that need you (asked,
-  settled with an unread reply, failed), and mark one unread again. Built on
-  the agent states muxsy already has. From agent-deck (`! @ #`, `u`) and
-  agent-manager (`w`, `.`).
-- **Notifications.** A notice when an agent asks or settles. Possible today as
-  an automation on `agent.asked` that calls `muxsy.run_command`; this would make
-  it a setting or a shipped example. From agent-deck, agent-manager and t3code.
-- **Cleanup when work settles.** Settling a session in a worktree runs a repo
-  script there (`cargo clean`, say) and stops its dev-server panes. From t3code
-  (`runOnSettle`, `stopOnSettle`).
-
 ## Talking to agents
 
 ### Read what a dialog asks
 
-An agent's question, its options and the action an approval is for, read
-from its hooks where they carry them (Claude's and Codex's tool input, Pi's
-`ui_prompt_start` kind and title), shown above its screen in the picker's
-answer mode and in `agent.asked` hooks. Answering stays keys on the screen
-(ADR 0020); this only names what is asked.
+Carry what the agent's screen showed when it started waiting, not a parsed
+dialog. ADR 0020 already treats the screen as the source of truth, and
+`blocked` detects waits for agents that report nothing, so this works for any
+agent, plugin or dialog without per-adapter parsing.
+
+- **When:** once an agent enters an asking state (`awaiting_approval`,
+  `awaiting_input` or `blocked`), wait for its screen to stand still, as an
+  input already does, then read it through the multiplexer seam.
+- **What:** plain text with colors removed and trailing blank rows dropped,
+  the last 20 to 30 rows, size-capped. No options, buttons or titles are
+  extracted.
+- **Where:** `screen` and `screen_hash` on `agent.asked` hooks and
+  automation events, so a notification or log shows what was asked and a
+  client can answer against that exact screen.
+- **Later, optional:** a label from an agent that reports one (a Pi prompt's
+  kind and title, a Claude tool name), shown above the screen, never required.
+
+Trade-offs: the excerpt may include output above the dialog, and hooks then
+receive terminal text, which a forwarding hook (a push service, say) could
+leak; document it and consider an opt-in. The web Text view and the picker's
+answer mode already show the screen, so this mostly serves hooks, automations
+and notifications.
 
 ### Copy the last reply or a code block
 
@@ -139,13 +102,6 @@ it, to the clipboard. From agent-deck and agent-manager (`y`).
 ## Clients
 
 The [client parity checklist](client-parity.md) tracks the bundled clients. See the [user guide](user-guide.md) for `muxsy tui [VIEW]`.
-
-### Add automations from the picker
-
-The picker's automations screen (`a`) lists, pauses, resumes, runs and
-removes automations; adding one is still `muxsy automation add` or MCP. A
-Tab-through form like the create form would add prompt automations: host,
-name, trigger, target session, agent and prompt.
 
 ### Keybindings in init.lua, the way Rex does them
 
@@ -173,28 +129,9 @@ how that trust renews without manual certificate copying. Pairing and revocation
 still control access; encryption must not enable a listener, require a public
 relay, or silently fall back to plaintext when trust fails.
 
-### Restore on its own after a restart
-
-A setting that has the daemon run `restore.run` when it sees a new boot id and
-the server holds no session of the user's, so a reboot needs no command. Off by
-default: ADR 0022 keeps restore a command so a restart cannot add sessions to a
-server in use, and the setting must keep that. Needs only the daemon start-up
-and boot-change code, which already pins the layout.
-
 ### Link restored sessions to their worktrees
 
 A session restore makes for a worktree's session is not linked to the
 worktree's record (`worktrees.Manager.Link`), so removing that session does not
 release the worktree as it would have before the restart. Restore would link a
 session whose panes sit in a worktree muxsy tracks.
-
-### Environment profiles per spawn
-
-`--env NAME` on `agent spawn` and the create form, and as an agent kind's
-default, from named environment profiles: variables set in the agent's pane
-before it starts, such as a second `CLAUDE_CONFIG_DIR` for a work account, or
-`AWS_PROFILE` and `KUBECONFIG` for its tools. Plain values could live in
-init.lua; secrets must not, since init.lua is in dotfiles, so a profile could
-name a wrapper command (such as `secret_inject`) that fetches them at start.
-Model and effort per spawn already exist. From agent-manager (`env`) and
-agent-deck (per-group accounts).

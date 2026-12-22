@@ -33,6 +33,6 @@ export function anchorDiff(checkout: Checkout, lines: readonly Line[], first: Li
   return { kind: "diff", ...checkout, side: first.side, start, end, excerpt: excerpt.join("\n") };
 }
 
-export function includesLine(anchor: DiffAnchor | undefined, side: DiffSide, number: number): boolean {
+export function includesLine(anchor: Pick<DiffAnchor, "side" | "start" | "end"> | undefined, side: DiffSide, number: number): boolean {
   return anchor?.side === side && number >= anchor.start && number <= anchor.end;
 }

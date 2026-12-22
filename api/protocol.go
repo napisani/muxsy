@@ -16,7 +16,7 @@ import (
 
 // Current is the protocol this build speaks. Minor versions only add methods
 // and fields; a new major version is refused by peers on another major.
-var Current = Protocol{Major: 3, Minor: 31}
+var Current = Protocol{Major: 3, Minor: 38}
 
 const (
 	// ProtocolHeader carries the caller's protocol, as "major.minor", on every
@@ -97,6 +97,7 @@ type Hello struct {
 	Terminals    bool          `json:"terminals,omitempty"`
 	Capabilities *Capabilities `json:"capabilities,omitempty"`
 	WebApps      []WebApp      `json:"web_apps,omitempty"`
+	DevFeedback  bool          `json:"dev_feedback,omitempty"`
 }
 
 // WebApp names a hosted browser build and its origin-relative entry URL.

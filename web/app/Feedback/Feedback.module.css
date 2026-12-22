@@ -1,0 +1,76 @@
+.trigger {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--field-height);
+  height: var(--field-height);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  background: none;
+}
+.trigger:hover { color: var(--color-primary); background: var(--color-raised); }
+.trigger[data-sheet] { position: absolute; top: 4px; right: calc(4px + var(--touch)); z-index: 1; }
+@media (min-width: 50rem) and (min-height: 32rem) {
+  .trigger[data-compact-only] { display: none; }
+}
+
+.dialog, .guide, .saved {
+  background: var(--color-panel);
+  color: var(--color-text);
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-lg);
+  padding: 14px;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.dialog { width: min(28rem, 100% - 20px); max-height: calc(100dvh - 24px); overflow: auto; overscroll-behavior: contain; }
+.dialog::backdrop { background: var(--color-scrim); }
+.dialog form { display: grid; gap: 10px; }
+.dialog h2 { color: var(--color-text-strong); font-size: var(--text-lg); }
+.dialog p, .row span { color: var(--color-text-muted); }
+.dialog [role="alert"] { color: var(--color-danger); }
+.dialog textarea, .dialog pre {
+  display: block;
+  margin-top: 6px;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-well);
+  color: var(--color-text-strong);
+  font-size: 1rem;
+  resize: vertical;
+}
+.dialog pre { max-height: 24dvh; overflow: auto; white-space: pre-wrap; font-size: var(--text-xs); }
+.dialog summary { cursor: pointer; min-height: var(--control-height); align-content: center; }
+.row, .actions, .guide { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.actions { justify-content: end; }
+.dialog button, .guide button {
+  min-height: var(--control-height);
+  padding: 4px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-rule-strong);
+  background: var(--color-raised);
+  color: var(--color-text-strong);
+}
+.dialog button[type="submit"] { background: var(--color-primary); color: var(--color-ground); }
+.dialog button:disabled { opacity: 0.55; }
+.picker, .shield { position: fixed; inset: 0; width: 100%; height: 100%; }
+.picker { z-index: 100; }
+.shield { border: 0; background: transparent; cursor: crosshair; }
+.highlight { position: fixed; pointer-events: none; outline: 2px solid var(--color-primary); outline-offset: -2px; }
+.guide, .saved {
+  position: fixed;
+  z-index: 101;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 16px);
+  padding: 8px 12px;
+  pointer-events: none;
+}
+.guide button { pointer-events: auto; }
+.saved { border-color: var(--color-primary); }

@@ -62,8 +62,9 @@ func runAgents(env Env, args []string) int {
 }
 
 // formatAgentRows is one tab-separated line per agent: its id, kind, the
-// session showing its pane, the pane, its state and where the state came
-// from. Another host's agent and session are named with that host.
+// session showing its pane, the pane, its state, where the state came from
+// and the durable agent it is a run of. Another host's agent and session
+// are named with that host.
 func formatAgentRows(list api.SessionList) []string {
 	placement := present.Place(list.All)
 	lines := make([]string, 0, len(list.Agents))
@@ -80,7 +81,11 @@ func formatAgentRows(list api.SessionList) []string {
 			session = present.Qualified(shown.Host, shown.Name)
 		}
 		id := present.Qualified(present.AgentHost(agent), agent.ID)
-		lines = append(lines, strings.Join([]string{id, agent.Kind, session, agent.Pane, state, agent.Source}, "\t"))
+		var identity string
+		if agent.Identity != "" {
+			identity = present.Qualified(present.AgentHost(agent), agent.Identity)
+		}
+		lines = append(lines, strings.Join([]string{id, agent.Kind, session, agent.Pane, state, agent.Source, identity}, "\t"))
 	}
 	return lines
 }
@@ -380,6 +385,9 @@ func describeEntry(entry api.AuditEntry) string {
 	who := entry.Agent + " (" + entry.Kind + ")"
 	if entry.Agent == "" {
 		who = "a person"
+		if entry.Action == api.AuditFeedbackAgent || entry.Action == api.AuditToolIntent {
+			who = "an agent"
+		}
 	}
 	line := fmt.Sprintf("%s %s %s", entry.Time.Local().Format("2006-01-02 15:04:05"), who, entry.Action)
 	if entry.Target != "" {
@@ -501,6 +509,80 @@ func bindSpawn(set *flag.FlagSet) handler {
 			line += "; first prompt " + present.Printable(started.Send) + ", sent once it is ready"
 		}
 		_, _ = fmt.Fprintln(env.Stdout, line)
+		return 0
+	}
+}
+
+// bindStopped lists a host's agents that have no run: `muxsy agent stopped
+// [--host HOST] [--json]`.
+func bindStopped(set *flag.FlagSet) handler {
+	on := hostFlag(set)
+	asJSON := set.Bool("json", false, "print the agents as JSON")
+	return func(env Env, args []string) int {
+		if set.Parse(args) != nil || set.NArg() != 0 {
+			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent stopped [--host HOST] [--json]")
+			return 2
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
+		defer cancel()
+		client, err := env.Connect(ctx)
+		if err != nil {
+			return fail(env, err)
+		}
+		defer client.Close()
+		stopped, err := client.Stopped(ctx, api.StoppedParams{Host: *on})
+		if err != nil {
+			return fail(env, err)
+		}
+		if *asJSON {
+			printJSON(env, stopped.Agents)
+			return 0
+		}
+		for _, agent := range stopped.Agents {
+			session := agent.SessionName
+			if session != "" {
+				session = present.Qualified(agent.Host, session)
+			}
+			fields := []string{present.Qualified(agent.Host, agent.ID), agent.Kind, session, agent.Dir, agent.Seen.Local().Format(time.DateTime)}
+			for index, field := range fields {
+				fields[index] = present.Printable(field)
+			}
+			_, _ = fmt.Fprintln(env.Stdout, strings.Join(fields, "\t"))
+		}
+		return 0
+	}
+}
+
+// bindResume starts a stopped agent again on its conversation: `muxsy agent
+// resume [--json] AGENT`, where AGENT is its durable id, such as g3.
+func bindResume(set *flag.FlagSet) handler {
+	asJSON := set.Bool("json", false, "print what started as JSON")
+	return func(env Env, args []string) int {
+		if set.Parse(args) != nil || set.NArg() != 1 {
+			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent resume [--json] AGENT")
+			return 2
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), api.WorktreeTimeout)
+		defer cancel()
+		client, err := env.Connect(ctx)
+		if err != nil {
+			return fail(env, err)
+		}
+		defer client.Close()
+		started, err := client.Resume(ctx, api.ResumeParams{Agent: set.Arg(0)})
+		warn(env, started.Warnings)
+		if err != nil {
+			return fail(env, err)
+		}
+		if *asJSON {
+			printJSON(env, started)
+			return 0
+		}
+		where := present.Printable(started.SessionName)
+		if where == "" {
+			where = "its session"
+		}
+		_, _ = fmt.Fprintf(env.Stdout, "%s resumed as %s in %s\n", present.Printable(set.Arg(0)), present.Printable(started.Agent), where)
 		return 0
 	}
 }

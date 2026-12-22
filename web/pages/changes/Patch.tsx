@@ -1,98 +1,15 @@
-import { Effect } from "effect";
-import { mountEffect, useRunEffect } from "../../hooks/effectTasks.ts";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
-import { Icon } from "../../components/Icon/Icon.tsx";
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCodeMarkup, useLineSelection } from "./useCodeLines.tsx";
+import { Row, type Gutters, type Markup } from "./CodeLines.tsx";
 import { useAnnotationTools } from "../../components/Annotations/annotationTools.ts";
-import { sideName, type DiffAnchor, type DiffRange, type DiffSide } from "../../components/Annotations/annotation.ts";
+import { sideName, type DiffAnchor } from "../../components/Annotations/annotation.ts";
 import type { FileChange, Hunk, Line } from "./changeModel.ts";
+import type { FileReading } from "./useFileReading.ts";
 import styles from "./ChangesPage.module.css";
 import { anchorDiff, includesLine, lineNumber, type Checkout, type LinePoint } from "./diffAnchor.ts";
-import type { PatchSyntax } from "./diffSyntax.ts";
-import { DiffMarkup } from "./DiffMarkup.tsx";
-import { contextGap, findMatches, hunkStops, wordEdits, type Match, type Span } from "./diffRead.ts";
+import { contextGap, hunkStops, wordEdits, type Span } from "./diffRead.ts";
 
 const visibleLineLimit = 4000;
-const marks = { added: "+", deleted: "−", same: "", note: "" } satisfies Record<Line["kind"], string>;
-
-type Picking = { first: LinePoint; body: string };
-
-type Gutters = { range: DiffRange; enabled: boolean; revealed?: LinePoint; picking?: Picking; target?: DiffAnchor; drag?: { first: LinePoint; last: LinePoint }; pick: (point: LinePoint, button: HTMLElement) => void };
-
-type Markup = { syntax?: PatchSyntax; words: ReadonlyMap<Line, readonly Span[]>; matches: ReadonlyMap<Line, readonly Match[]>; active: number };
-
-function ReadingGutter({ number, side, hunk, gutters }: { number?: number; side: DiffSide; hunk: number; gutters: Gutters }) {
-  const reveal = number !== undefined && gutters.revealed?.hunk === hunk && gutters.revealed.side === side && gutters.revealed.number === number;
-
-  return <span data-line={number} data-side={side} data-hunk={hunk} tabIndex={number === undefined ? undefined : -1}
-    data-anchor={number !== undefined && includesLine(gutters.target, side, number)}>
-    {number}
-    {reveal ? <button type="button" className={styles.comment} aria-label={`Comment on ${sideName(gutters.range, side)} line ${number}`}
-      onClick={(event) => gutters.pick({ hunk, side, number }, event.currentTarget)}><Icon name="message" /></button> : null}
-  </span>;
-}
-
-function Gutter({ line, side, hunk, gutters }: { line?: Line; side: DiffSide; hunk: number; gutters: Gutters }) {
-  const number = line && lineNumber(line, side);
-
-  if (number === undefined || !gutters.enabled) {
-    return <ReadingGutter number={number} side={side} hunk={hunk} gutters={gutters} />;
-  }
-
-  const first = gutters.picking?.first;
-  const eligible = !first || (first.side === side && first.hunk === hunk);
-  const drag = gutters.drag;
-
-  const dragging = drag?.first.side === side && drag.first.hunk === hunk
-    && number >= Math.min(drag.first.number, drag.last.number) && number <= Math.max(drag.first.number, drag.last.number);
-
-  const mark = dragging || (first ? eligible && first.number === number : includesLine(gutters.target, side, number));
-  const label = `${first ? "End range at" : "Annotate"} ${sideName(gutters.range, side)} line ${number}`;
-
-  return <button type="button" className={styles.gutter} aria-label={label} disabled={!eligible}
-    title={label} data-line={number} data-side={side} data-hunk={hunk} data-anchor={mark}
-    onClick={(event) => gutters.pick({ hunk, side, number }, event.currentTarget)}>{number}</button>;
-}
-
-function Row({ line, side, hunk, gutters, markup }: {
-  line?: Line; side: "before" | "after" | "unified"; hunk: number; gutters: Gutters; markup: Markup;
-}) {
-  const mark = line ? marks[line.kind] : "";
-  const source = side === "before" || (side === "unified" && line?.kind === "deleted") ? "before" : "after";
-  const tokens = line ? markup.syntax?.[source].get(line) : undefined;
-
-  return <div className={styles.line} data-kind={line?.kind ?? "empty"} data-unified={side === "unified"}>
-    {side !== "after" ? <Gutter line={line} side="before" hunk={hunk} gutters={gutters} /> : null}
-    {side !== "before" ? <Gutter line={line} side="after" hunk={hunk} gutters={gutters} /> : null}
-    <span>{mark}</span>
-    <DiffMarkup text={line?.text ?? ""} tokens={tokens} words={line ? markup.words.get(line) : undefined}
-      matches={line ? markup.matches.get(line) : undefined} active={markup.active} />
-  </div>;
-}
-
-function annotateRow(event: MouseEvent<HTMLDivElement>, reveal?: (point?: LinePoint) => void) {
-  const { target, currentTarget } = event;
-
-  if (!(target instanceof Element) || target.closest("button") || currentTarget.ownerDocument.getSelection()?.isCollapsed === false) {
-    return;
-  }
-
-  const row = target.closest(`.${styles.line}`);
-
-  if (reveal) {
-    const gutter = row?.querySelector<HTMLElement>('[data-side="after"][data-line]') ?? row?.querySelector<HTMLElement>('[data-side="before"][data-line]');
-    const side = gutter?.dataset.side;
-
-    reveal(gutter && (side === "after" || side === "before") ? { hunk: Number(gutter.dataset.hunk), side, number: Number(gutter.dataset.line) } : undefined);
-
-    return;
-  }
-
-  // Unified context exists on both sides; the enabled gutter also limits range selection.
-  const gutter = row?.querySelector<HTMLButtonElement>('button[data-side="after"]:enabled')
-    ?? row?.querySelector<HTMLButtonElement>('button[data-side="before"]:enabled');
-
-  gutter?.click();
-}
 
 type Block = { at: number; kind: "same" | "changes" | "note"; lines: Line[] };
 
@@ -205,18 +122,6 @@ function wordMarks(view: ReturnType<typeof patchView>): ReadonlyMap<Line, readon
   return result;
 }
 
-function RangePrompt({ picking, cancel, range }: { range: DiffRange; picking: Picking; cancel: () => void }) {
-  const button = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => {
-    button.current?.focus({ preventScroll: true });
-  }, []);
-
-  return <div className={styles.rangePrompt}>
-    <span role="status">Choose another {sideName(range, picking.first.side)} line in this part of the diff.</span>
-    <button ref={button} type="button" onClick={cancel}>Cancel range</button>
-  </div>;
-}
-
 function matchingAnchor(jump: DiffAnchor | undefined, checkout: Checkout, view: ReturnType<typeof patchView>) {
   if (!jump) {
     return undefined;
@@ -232,7 +137,7 @@ function matchingAnchor(jump: DiffAnchor | undefined, checkout: Checkout, view: 
 export type EdgeJump = { edge: "first" | "last"; serial: number };
 
 type Props = {
-  file: FileChange; canonical: FileChange; loadContext: () => void; loading: boolean; split: boolean; wrap: boolean; embedded: boolean;
+  reading: FileReading; split: boolean; wrap: boolean; embedded: boolean;
   showTools: boolean; annotating: boolean;
   positions: Map<string, number>; checkout: Checkout; edge?: EdgeJump; onHunkBoundary: (direction: 1 | -1) => void;
   onMoveFile: (direction: 1 | -1) => void;
@@ -240,17 +145,6 @@ type Props = {
 
 function lineElement(region: HTMLElement | null, point: LinePoint) {
   return region?.querySelector<HTMLElement>(`[data-side="${point.side}"][data-line="${point.number}"]`);
-}
-
-function pointerLine(element: EventTarget | null) {
-  const button = element instanceof Element ? element.closest<HTMLButtonElement>("button[data-hunk]:enabled") : undefined;
-  const side = button?.dataset.side;
-
-  if (!button || (side !== "before" && side !== "after")) {
-    return undefined;
-  }
-
-  return { button, point: { hunk: Number(button.dataset.hunk), side, number: Number(button.dataset.line) } satisfies LinePoint };
 }
 
 function contextLine(rows: HTMLElement | null, line: number) {
@@ -308,9 +202,9 @@ function useExpansion(complete: boolean, loading: boolean, loadContext: () => vo
 }
 
 function PatchRows({ view, hunks, file, complete, loadContext, loading, gutters, markup, wrap, split, limit, showMore }: {
-  view: ReturnType<typeof patchView>; hunks: readonly Hunk[]; file: FileChange; complete: boolean;
+  view: ReturnType<typeof patchView>; hunks: readonly Hunk[]; file: FileChange; complete: boolean; loadContext: () => void; loading: boolean;
   gutters: Gutters; markup: Markup; wrap: boolean; split: boolean; limit: number; showMore: () => void;
-} & Pick<Props, "loadContext" | "loading">) {
+}) {
   const { rows, expansion } = useExpansion(complete, loading, loadContext);
   let width: string | undefined;
 
@@ -354,81 +248,34 @@ function PatchRows({ view, hunks, file, complete, loadContext, loading, gutters,
   return content;
 }
 
-function DiffTools({ query, onQuery, matchIndex, count, setActive, moveHunk }: {
-  query: string; onQuery: (value: string) => void; matchIndex: number; count: number; setActive: (index: number) => void;
-  moveHunk: (direction: 1 | -1) => void;
-}) {
-  const input = useRef<HTMLInputElement>(null);
-  useLayoutEffect(() => { input.current?.focus({ preventScroll: true }); }, []);
-
-  return <div className={styles.diffTools}>
-    <input type="search" ref={input} aria-label="Find in file" placeholder="Find in file" value={query} onChange={(event) => onQuery(event.target.value)} />
-    {query.trim() ? <span role="status">{count ? `${matchIndex + 1} of ${count} matches` : "No matches"}</span> : null}
-    {count > 1 ? <>
-      <button type="button" aria-label="Previous match" onClick={() => setActive((matchIndex + count - 1) % count)}>Prev</button>
-      <button type="button" aria-label="Next match" onClick={() => setActive((matchIndex + 1) % count)}>Next</button>
-    </> : null}
-    <button type="button" aria-label="Previous hunk" onClick={() => moveHunk(-1)}>Prev hunk</button>
-    <button type="button" onClick={() => moveHunk(1)}>Next hunk</button>
-  </div>;
-}
-
-export function Patch({ showTools, annotating, file, canonical, loadContext, loading, split, wrap, embedded, positions, checkout, edge, onHunkBoundary, onMoveFile }: Props) {
+export function Patch({ showTools, annotating, reading, split, wrap, embedded, positions, checkout, edge, onHunkBoundary, onMoveFile }: Props) {
+  const { shown: file, canonical, complete, loading, expand } = reading;
   const scroll = useRef<HTMLDivElement>(null);
-  const startButton = useRef<HTMLElement>(null);
-  const [picking, setPicking] = useState<Picking>();
-  const [revealed, setRevealed] = useState<LinePoint>();
   const tools = useAnnotationTools();
   const [limit, setLimit] = useState(visibleLineLimit);
-  const [search, setSearch] = useState("");
-  const query = showTools ? search : "";
-  const [active, setActive] = useState(0);
-  const [drag, setDrag] = useState<Gutters["drag"]>();
-  const pressing = useRef<{ pointer: number; point: LinePoint; x: number; y: number } | undefined>(undefined);
-  const suppressClick = useRef(false);
   const prefix = useRef<"[" | "]" | undefined>(undefined);
   const lastHunk = useRef<HTMLElement | null>(null);
   const hunks = file.hunks;
-  const complete = file !== canonical;
   const shown = complete ? Number.POSITIVE_INFINITY : limit;
   const view = useMemo(() => patchView(hunks, shown), [hunks, shown]);
-  const matches = useMemo(() => query.trim() ? findMatches(view.flatMap((hunk) => hunk.lines), query) : [], [view, query]);
-  const matchIndex = Math.min(active, matches.length - 1);
+  const { find, matches, matchIndex, markup } = useCodeMarkup(file.path, view, showTools, moveHunk);
   const stops = useMemo(() => hunkStops(canonical.hunks), [canonical.hunks]);
-  const [syntax, setSyntax] = useState<PatchSyntax>();
   const path = file.path;
   const words = useMemo(() => wordMarks(view), [view]);
 
-  const matchesByLine = useMemo(() => {
-    const indexed = new Map<Line, Match[]>();
-
-    for (const match of matches) {
-      const lineMatches = indexed.get(match.line);
-
-      if (lineMatches) {
-        lineMatches.push(match);
-      } else {
-        indexed.set(match.line, [match]);
-      }
-    }
-
-    return indexed;
-  }, [matches]);
-
-  const markup: Markup = { syntax, words, matches: matchesByLine, active: matchIndex };
-  useEffect(() => {
-    if (!view.length) {
-      return;
-    }
-
-    return mountEffect(Effect.tryPromise(() => import("./diffSyntax.ts")).pipe(
-      Effect.flatMap(({ highlightPatch }) => highlightPatch(path, view)),
-      Effect.orElseSucceed(() => undefined),
-      Effect.map(setSyntax),
-    ));
-  }, [path, view]);
   const jump = tools?.jump?.kind === "diff" && tools.jump.reviewKey === checkout.reviewKey && tools.jump.path === checkout.path ? tools.jump : undefined;
-  const target = picking ? undefined : matchingAnchor(jump, checkout, view);
+
+  const { gutters, events, cancel, prompt } = useLineSelection({
+    scroll, annotating, range: checkout.range, target: matchingAnchor(jump, checkout, view),
+    makeAnchor: (first, last) => anchorDiff(checkout, view[first.hunk]?.lines ?? [], first, last),
+    canExtend: (first) => Boolean(view[first.hunk]?.lines.some((line) => {
+      const number = lineNumber(line, first.side);
+
+      return number !== undefined && number !== first.number;
+    })),
+  });
+
+  const { picking, target } = gutters;
 
   useLayoutEffect(() => {
     if (scroll.current && !embedded) {
@@ -456,36 +303,6 @@ export function Patch({ showTools, annotating, file, canonical, loadContext, loa
       line?.scrollIntoView({ block: "start", inline: "nearest" });
     }
   }, [edge, stops]);
-
-  function open(first: LinePoint, last: LinePoint, focus?: HTMLElement | null, body?: string) {
-    const lines = view[first.hunk]?.lines ?? [];
-    const anchor = anchorDiff(checkout, lines, first, last);
-
-    if (!anchor) {
-      return;
-    }
-
-    const canRange = first.number === last.number && lines.some((line) => {
-      const number = lineNumber(line, first.side);
-
-      return number !== undefined && number !== first.number;
-    });
-
-    setPicking(undefined);
-    tools?.open({
-      anchor, body,
-      selectRange: canRange ? (text) => {
-        startButton.current = focus ?? null;
-        setPicking({ first, body: text });
-      } : undefined,
-    }, focus ?? scroll.current);
-  }
-
-  const gutters: Gutters = {
-    range: checkout.range, enabled: Boolean(tools?.enabled && (annotating || picking)), picking, target, drag,
-    revealed: tools?.enabled ? revealed : undefined,
-    pick: (point, button) => open(picking?.first ?? point, point, button, picking?.body),
-  };
 
   function moveHunk(direction: 1 | -1) {
     const region = scroll.current;
@@ -525,11 +342,7 @@ export function Patch({ showTools, annotating, file, canonical, loadContext, loa
   function keys(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === "Escape") {
       prefix.current = undefined;
-      setRevealed(undefined);
-
-      if (picking) {
-        open(picking.first, picking.first, startButton.current, picking.body);
-      }
+      cancel();
 
       return;
     }
@@ -562,71 +375,16 @@ export function Patch({ showTools, annotating, file, canonical, loadContext, loa
     }
   }
 
-  function pointerDown(event: PointerEvent<HTMLDivElement>) {
-    const start = pointerLine(event.target);
-
-    if (start && event.button === 0 && event.pointerType !== "touch" && !picking) {
-      pressing.current = { pointer: event.pointerId, point: start.point, x: event.clientX, y: event.clientY };
-    }
-  }
-
-  function dragEnd(event: PointerEvent<HTMLDivElement>) {
-    const press = pressing.current;
-
-    if (!press || event.pointerId !== press.pointer) {
-      return undefined;
-    }
-
-    const target = pointerLine(event.target);
-
-    return target?.point.hunk === press.point.hunk && target.point.side === press.point.side ? { first: press.point, last: target.point, button: target.button } : undefined;
-  }
-
-  function pointerMove(event: PointerEvent<HTMLDivElement>) {
-    const range = dragEnd(event);
-
-    if (event.buttons === 1 && range && range.first.number !== range.last.number) {
-      setDrag({ first: range.first, last: range.last });
-    } else if (drag) {
-      setDrag(undefined);
-    }
-  }
-
-  function stopDrag() {
-    pressing.current = undefined;
-    setDrag(undefined);
-  }
-
-  const run = useRunEffect();
-
-  function pointerUp(event: PointerEvent<HTMLDivElement>) {
-    const press = pressing.current;
-    const range = dragEnd(event);
-    stopDrag();
-
-    if (press && event.pointerId === press.pointer && Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 5) {
-      suppressClick.current = true;
-      run(Effect.sleep(1).pipe(Effect.andThen(Effect.sync(() => { suppressClick.current = false; }))));
-
-      if (range && range.first.number !== range.last.number) {
-        open(range.first, range.last, range.button);
-      }
-    }
-  }
-
   return <>
-    {showTools ? <DiffTools query={query} matchIndex={matchIndex} count={matches.length} moveHunk={moveHunk}
-      onQuery={(value) => { setSearch(value); setActive(0); }} setActive={setActive} /> : null}
+    {find}
     <div ref={scroll} tabIndex={0} role="region" aria-label="File diff" className={styles.patchScroll} data-embedded={embedded} data-selecting={gutters.enabled}
       onScroll={(event) => { if (!embedded) { positions.set(path, event.currentTarget.scrollTop); } }}
       onWheel={() => { lastHunk.current = null; }} onTouchStart={() => { lastHunk.current = null; }}
-      onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={stopDrag} onPointerLeave={stopDrag}
-      onClickCapture={(event) => { if (suppressClick.current) { suppressClick.current = false; event.stopPropagation(); } }}
-      onClick={(event) => annotateRow(event, tools?.enabled && !gutters.enabled ? setRevealed : undefined)} onKeyDown={keys}>
-      {picking ? <RangePrompt picking={picking} range={checkout.range} cancel={() => open(picking.first, picking.first, startButton.current, picking.body)} /> : null}
+      {...events} onKeyDown={keys}>
+      {prompt}
       {jump && !picking && !target ? <p className={styles.note} role="status">These lines changed. The original excerpt is in your draft.</p> : null}
-      <PatchRows view={view} hunks={hunks} file={file} complete={complete} gutters={gutters} markup={markup}
-        loadContext={loadContext} loading={loading} wrap={wrap} split={split} limit={shown} showMore={() => setLimit(shown + visibleLineLimit)} />
+      <PatchRows view={view} hunks={hunks} file={file} complete={complete} gutters={gutters} markup={{ ...markup, words }}
+        loadContext={expand} loading={loading} wrap={wrap} split={split} limit={shown} showMore={() => setLimit(shown + visibleLineLimit)} />
     </div>
   </>;
 }

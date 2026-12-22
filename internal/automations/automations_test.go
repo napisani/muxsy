@@ -1,6 +1,7 @@
 package automations_test
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -24,16 +25,36 @@ func onSettled(name, session string) automations.Automation {
 	return automation
 }
 
-// waiting are the sends a test holds back from their agents.
-type waiting map[string]bool
+// host is the actor a test's runs act on: held are the sends still on
+// their way; each run queues queue and ends with outcome. asking runs while
+// Begin asks whether the previous sends wait, as another run might.
+type host struct {
+	t       *testing.T
+	held    map[string]bool
+	queue   []string
+	outcome automations.Outcome
+	asking  func()
+}
 
-func (w waiting) any(sends []string) bool {
+func (h *host) Pending(sends []string) bool {
+	if h.asking != nil {
+		h.asking()
+	}
 	for _, send := range sends {
-		if w[send] {
+		if h.held[send] {
 			return true
 		}
 	}
 	return false
+}
+
+func (h *host) Act(_ context.Context, _ automations.Automation, _ automations.Run, record func(string) error) (automations.Outcome, string, []automations.Call) {
+	for _, send := range h.queue {
+		if err := record(send); err != nil {
+			h.t.Fatal(err)
+		}
+	}
+	return h.outcome, "", nil
 }
 
 func newEngine(t *testing.T, config ...automations.Automation) (*automations.Engine, *automations.Saved) {
@@ -46,34 +67,53 @@ func newEngine(t *testing.T, config ...automations.Automation) (*automations.Eng
 	return engine, &saved
 }
 
-// due takes the occurrences due at now and begins each, with held as the
-// sends still waiting.
-func due(t *testing.T, engine *automations.Engine, now time.Time, held ...waiting) []automations.Run {
+// begun is a run as it began, and what carries it on when it acts.
+type begun struct {
+	automations.Run
+	carry automations.Carry
+	host  *host
+}
+
+// begin begins one occurrence at now, acting on h.
+func begin(t *testing.T, engine *automations.Engine, occurrence automations.Occurrence, now time.Time, h *host) begun {
+	t.Helper()
+	if h == nil {
+		h = &host{}
+	}
+	h.t = t
+	run, carry, err := engine.Begin(occurrence, h, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Acted != (carry != nil) {
+		t.Fatalf("run %+v acted=%t with carry=%t", run, run.Acted, carry != nil)
+	}
+	return begun{Run: run, carry: carry, host: h}
+}
+
+// due begins each occurrence due at now, acting on h.
+func due(t *testing.T, engine *automations.Engine, now time.Time, h *host) []begun {
 	t.Helper()
 	occurrences, err := engine.Due(now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	runs := make([]automations.Run, 0, len(occurrences))
+	runs := make([]begun, 0, len(occurrences))
 	for _, occurrence := range occurrences {
-		checked := engine.Sends(occurrence.Automation)
-		pending := len(held) > 0 && held[0].any(checked)
-		_, run, err := engine.Begin(occurrence, checked, pending, now)
-		if err != nil {
-			t.Fatal(err)
-		}
-		runs = append(runs, run)
+		runs = append(runs, begin(t, engine, occurrence, now, h))
 	}
 	return runs
 }
 
-func finish(t *testing.T, engine *automations.Engine, name string, run automations.Run, outcome automations.Outcome, calls ...automations.Call) automations.Pause {
+// finish carries the run on: it queues sends and ends with outcome.
+func finish(t *testing.T, run begun, outcome automations.Outcome, sends ...string) automations.Pause {
 	t.Helper()
-	paused, err := engine.Finish(name, run.ID, outcome, "", calls, run.Started)
-	if err != nil {
-		t.Fatal(err)
+	run.host.outcome, run.host.queue = outcome, sends
+	ending := run.carry(context.Background())
+	if ending.Err != nil || ending.Stopped || ending.Run.Outcome != outcome {
+		t.Fatalf("ending=%+v", ending)
 	}
-	return paused
+	return ending.Pause
 }
 
 func TestOnlyThisHostsConfigAutomationsAreDue(t *testing.T) {
@@ -83,10 +123,10 @@ func TestOnlyThisHostsConfigAutomationsAreDue(t *testing.T) {
 	if list := engine.List(); len(list) != 1 || list[0].Name != "ci" {
 		t.Fatalf("list=%+v", list)
 	}
-	if runs := due(t, engine, start.Add(59*time.Minute)); len(runs) != 0 {
+	if runs := due(t, engine, start.Add(59*time.Minute), nil); len(runs) != 0 {
 		t.Fatalf("early: %+v", runs)
 	}
-	runs := due(t, engine, start.Add(time.Hour))
+	runs := due(t, engine, start.Add(time.Hour), nil)
 	if len(runs) != 1 || !runs[0].Acted || runs[0].Occurrence.Automation != "ci" {
 		t.Fatalf("runs=%+v", runs)
 	}
@@ -103,18 +143,18 @@ func TestReenablingSkipsMissedSchedulesWithoutDroppingHistory(t *testing.T) {
 	oneOff.Missed = automations.RunMissedOnce
 
 	first, saved := newEngine(t, regular, oneOff)
-	runs := due(t, first, start.Add(time.Hour))
+	runs := due(t, first, start.Add(time.Hour), nil)
 	if len(runs) != 1 || !runs[0].Acted {
 		t.Fatalf("initial runs=%+v", runs)
 	}
-	finish(t, first, regular.Name, runs[0], automations.Done)
+	finish(t, runs[0], automations.Done)
 	resume := start.Add(3*time.Hour + 15*time.Minute)
 	saved.DisabledAt = start.Add(90 * time.Minute)
 	engine := automations.New("box", *saved, func(s automations.Saved) error { *saved = s; return nil }, resume)
 	if _, err := engine.Configure([]automations.Automation{regular, oneOff}, resume); err != nil {
 		t.Fatal(err)
 	}
-	if got := due(t, engine, resume); len(got) != 0 {
+	if got := due(t, engine, resume, nil); len(got) != 0 {
 		t.Fatalf("caught up runs while disabled: %+v", got)
 	}
 	next, ok := engine.Next()
@@ -130,7 +170,7 @@ func TestReenablingSkipsMissedSchedulesWithoutDroppingHistory(t *testing.T) {
 	if _, err := engine.Configure([]automations.Automation{regular, oneOff}, restart); err != nil {
 		t.Fatal(err)
 	}
-	if got := due(t, engine, restart); len(got) != 1 || !got[0].Acted || !got[0].Occurrence.Late {
+	if got := due(t, engine, restart, nil); len(got) != 1 || !got[0].Acted || !got[0].Occurrence.Late {
 		t.Fatalf("ordinary downtime did not honor the missed-run policy: %+v", got)
 	}
 }
@@ -150,7 +190,7 @@ func TestReenablingHonorsAMissedOccurrenceFromBeforeSuspension(t *testing.T) {
 	if _, err := engine.Configure([]automations.Automation{offline, atSuspension}, resumedAt); err != nil {
 		t.Fatal(err)
 	}
-	runs := due(t, engine, resumedAt)
+	runs := due(t, engine, resumedAt, nil)
 	if len(runs) != 1 || runs[0].Occurrence.Automation != offline.Name || !runs[0].Occurrence.Due.Equal(start.Add(time.Hour)) ||
 		!runs[0].Occurrence.Late || !runs[0].Acted {
 		t.Fatalf("expected only the occurrence missed before suspension: %+v", runs)
@@ -162,7 +202,7 @@ func TestReenablingHonorsAMissedOccurrenceFromBeforeSuspension(t *testing.T) {
 
 func TestARunIsWrittenBeforeItsProgramRuns(t *testing.T) {
 	engine, saved := newEngine(t, every("ci", time.Hour))
-	runs := due(t, engine, start.Add(time.Hour))
+	runs := due(t, engine, start.Add(time.Hour), nil)
 	written := saved.States["config/ci"].Runs
 	if len(written) != 1 || written[0].ID != runs[0].ID || !written[0].Ended.IsZero() {
 		t.Fatalf("written=%+v", written)
@@ -170,19 +210,16 @@ func TestARunIsWrittenBeforeItsProgramRuns(t *testing.T) {
 }
 
 func TestAnOccurrenceWhileThePreviousPromptWaitsIsSkipped(t *testing.T) {
-	held := waiting{"m1": true}
+	h := &host{held: map[string]bool{"m1": true}}
 	engine, _ := newEngine(t, every("ci", time.Hour))
-	first := due(t, engine, start.Add(time.Hour), held)[0]
-	if err := engine.Sent("ci", first.ID, "m1"); err != nil {
-		t.Fatal(err)
-	}
-	finish(t, engine, "ci", first, automations.Done)
-	second := due(t, engine, start.Add(2*time.Hour), held)[0]
+	first := due(t, engine, start.Add(time.Hour), h)[0]
+	finish(t, first, automations.Done, "m1")
+	second := due(t, engine, start.Add(2*time.Hour), h)[0]
 	if second.Acted || second.Outcome != automations.Skipped || second.Reason == "" {
 		t.Fatalf("second=%+v", second)
 	}
-	held["m1"] = false
-	if third := due(t, engine, start.Add(3*time.Hour), held)[0]; !third.Acted {
+	h.held["m1"] = false
+	if third := due(t, engine, start.Add(3*time.Hour), h)[0]; !third.Acted {
 		t.Fatalf("third=%+v", third)
 	}
 }
@@ -191,37 +228,36 @@ func TestAnOccurrenceCannotActOnAnOutdatedSendCheck(t *testing.T) {
 	engine, _ := newEngine(t, onSettled("review", "impl"))
 	ev := automations.Event{Name: "agent.settled", Session: "impl", Outcome: "ok", At: start}
 	occurrence := engine.OnEvent(ev)[0]
-	_, first, err := engine.Begin(occurrence, nil, false, start)
-	if err != nil || !first.Acted {
-		t.Fatalf("first=%+v err=%v", first, err)
+	first := begin(t, engine, occurrence, start, nil)
+	if !first.Acted {
+		t.Fatalf("first=%+v", first)
 	}
-	held := waiting{"m1": true}
-	checked := engine.Sends(occurrence.Automation)
-	pending := held.any(checked)
-	if err := engine.Sent(occurrence.Automation, first.ID, "m1"); err != nil {
-		t.Fatal(err)
-	}
-	finish(t, engine, occurrence.Automation, first, automations.Done)
-	_, second, err := engine.Begin(occurrence, checked, pending, start)
-	if err != nil || second.Acted || second.Outcome != automations.Skipped {
-		t.Fatalf("second=%+v err=%v, want skipped while its predecessor's Send waits", second, err)
+	// While the next occurrence asks about the sends it saw (none), the first
+	// run queues one and finishes; that answer no longer describes them.
+	h := &host{held: map[string]bool{"m1": true}}
+	h.asking = func() { finish(t, first, automations.Done, "m1") }
+	second := begin(t, engine, occurrence, start, h)
+	if second.Acted || second.Outcome != automations.Skipped || second.Reason != "the previous occurrence's sends changed during the delivery check" {
+		t.Fatalf("second=%+v, want skipped while its predecessor's Send waits", second)
 	}
 }
 
 func TestAWaitingPromptOutlastsManySkipsAndARestart(t *testing.T) {
-	held := waiting{"m1": true}
+	h := &host{held: map[string]bool{"m1": true}, queue: []string{"m1"}}
 	engine, saved := newEngine(t, every("ci", time.Minute))
-	first := due(t, engine, start.Add(time.Minute), held)[0]
-	if err := engine.Sent("ci", first.ID, "m1"); err != nil {
-		t.Fatal(err)
+	first := due(t, engine, start.Add(time.Minute), h)[0]
+	// The daemon stops while the run acts, after it queued m1.
+	stopping, stop := context.WithCancel(context.Background())
+	stop()
+	if ending := first.carry(stopping); !ending.Stopped {
+		t.Fatalf("a run cut off was finished: %+v", ending)
 	}
-	// The daemon stops before the run finishes.
 	restarted := automations.New("box", *saved, nil, start.Add(2*time.Minute))
 	if _, err := restarted.Configure([]automations.Automation{every("ci", time.Minute)}, start.Add(2*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	for minute := 2; minute <= 30; minute++ {
-		if run := due(t, restarted, start.Add(time.Duration(minute)*time.Minute), held)[0]; run.Acted {
+		if run := due(t, restarted, start.Add(time.Duration(minute)*time.Minute), h)[0]; run.Acted {
 			t.Fatalf("minute %d acted while m1 waits: %+v", minute, run)
 		}
 	}
@@ -230,27 +266,27 @@ func TestAWaitingPromptOutlastsManySkipsAndARestart(t *testing.T) {
 func TestARunStillRunningHoldsBackTheNext(t *testing.T) {
 	engine, _ := newEngine(t, onSettled("review", "impl"))
 	ev := automations.Event{Name: "agent.settled", Session: "impl", Outcome: "ok", At: start}
-	_, first, _ := engine.Begin(engine.OnEvent(ev)[0], nil, false, start)
-	_, second, _ := engine.Begin(engine.OnEvent(ev)[0], nil, false, start)
+	first := begin(t, engine, engine.OnEvent(ev)[0], start, nil)
+	second := begin(t, engine, engine.OnEvent(ev)[0], start, nil)
 	if !first.Acted || second.Acted || second.Reason != "the previous run "+first.ID+" is still running" {
 		t.Fatalf("first=%+v second=%+v", first, second)
 	}
-	finish(t, engine, "review", first, automations.Done)
-	if _, third, _ := engine.Begin(engine.OnEvent(ev)[0], nil, false, start); !third.Acted {
+	finish(t, first, automations.Done)
+	if third := begin(t, engine, engine.OnEvent(ev)[0], start, nil); !third.Acted {
 		t.Fatalf("third=%+v", third)
 	}
 }
 
 func TestAStillRunningProgramCanFinishAfterItsHistoryFillsWithSkips(t *testing.T) {
 	engine, _ := newEngine(t, every("ci", time.Minute))
-	first := due(t, engine, start.Add(time.Minute))[0]
+	first := due(t, engine, start.Add(time.Minute), nil)[0]
 	for minute := 2; minute <= 32; minute++ {
-		if run := due(t, engine, start.Add(time.Duration(minute)*time.Minute))[0]; run.Acted {
+		if run := due(t, engine, start.Add(time.Duration(minute)*time.Minute), nil)[0]; run.Acted {
 			t.Fatalf("acted during first run: %+v", run)
 		}
 	}
-	finish(t, engine, "ci", first, automations.Done)
-	if next := due(t, engine, start.Add(33*time.Minute))[0]; !next.Acted {
+	finish(t, first, automations.Done)
+	if next := due(t, engine, start.Add(33*time.Minute), nil)[0]; !next.Acted {
 		t.Fatalf("could not act after completion: %+v", next)
 	}
 }
@@ -260,13 +296,13 @@ func TestTheCapPausesAnAutomationThatRunsTooOften(t *testing.T) {
 	ev := automations.Event{Name: "agent.settled", Session: "impl", Outcome: "ok", At: start}
 	for index := range automations.DefaultCap {
 		occurrences := engine.OnEvent(ev)
-		_, run, _ := engine.Begin(occurrences[0], nil, false, start.Add(time.Duration(index)*time.Minute))
+		run := begin(t, engine, occurrences[0], start.Add(time.Duration(index)*time.Minute), nil)
 		if !run.Acted {
 			t.Fatalf("run %d skipped: %s", index+1, run.Reason)
 		}
-		finish(t, engine, "review", run, automations.Done)
+		finish(t, run, automations.Done)
 	}
-	_, run, _ := engine.Begin(engine.OnEvent(ev)[0], nil, false, start.Add(30*time.Minute))
+	run := begin(t, engine, engine.OnEvent(ev)[0], start.Add(30*time.Minute), nil)
 	if run.Acted || engine.List()[0].Paused() != automations.PausedAtCap {
 		t.Fatalf("run=%+v list=%+v", run, engine.List())
 	}
@@ -300,7 +336,7 @@ func TestAnOccurrenceMissedWhileTheHostWasDown(t *testing.T) {
 	skip, once := every("skip", time.Hour), every("once", time.Hour)
 	once.Missed = automations.RunMissedOnce
 	engine, _ := newEngine(t, skip, once)
-	runs := due(t, engine, start.Add(5*time.Hour+30*time.Minute))
+	runs := due(t, engine, start.Add(5*time.Hour+30*time.Minute), nil)
 	if len(runs) != 2 || !runs[0].Acted || runs[1].Acted || runs[1].Reason != "missed while the host was down" {
 		t.Fatalf("runs=%+v", runs)
 	}
@@ -319,7 +355,7 @@ func TestAConfigNameShadowsARuntimeAutomation(t *testing.T) {
 	if len(warnings) != 1 || len(list) != 2 || list[0].Source != automations.Config || list[1].Paused() != automations.Shadowed || list[0].Paused() != "" {
 		t.Fatalf("warnings=%v list=%+v", warnings, list)
 	}
-	runs := due(t, engine, start.Add(2*time.Hour))
+	runs := due(t, engine, start.Add(2*time.Hour), nil)
 	if len(runs) != 1 || runs[0].Occurrence.Due != start.Add(2*time.Hour) {
 		t.Fatalf("the shadowed one ran: %+v", runs)
 	}
@@ -351,7 +387,7 @@ func TestAPauseOutlastsAShadow(t *testing.T) {
 
 func TestARunTheDaemonStoppedDuringIsInterrupted(t *testing.T) {
 	engine, saved := newEngine(t, every("ci", time.Hour))
-	due(t, engine, start.Add(time.Hour))
+	due(t, engine, start.Add(time.Hour), nil)
 	restarted := automations.New("box", *saved, nil, start.Add(time.Hour+time.Minute))
 	if _, err := restarted.Configure([]automations.Automation{every("ci", time.Hour)}, start.Add(time.Hour+time.Minute)); err != nil {
 		t.Fatal(err)
@@ -369,8 +405,8 @@ func TestThreeFailuresInARowPauseAndASuccessResetsTheCount(t *testing.T) {
 	engine, _ := newEngine(t, every("ci", time.Hour))
 	outcomes := []automations.Outcome{automations.Failed, automations.Failed, automations.Done, automations.Failed, automations.Failed, automations.Failed}
 	for index, outcome := range outcomes {
-		run := due(t, engine, start.Add(time.Duration(index+1)*time.Hour))[0]
-		paused := finish(t, engine, "ci", run, outcome)
+		run := due(t, engine, start.Add(time.Duration(index+1)*time.Hour), nil)[0]
+		paused := finish(t, run, outcome)
 		if want := index == len(outcomes)-1; (paused == automations.Failing) != want {
 			t.Fatalf("run %d paused=%q", index+1, paused)
 		}
@@ -382,7 +418,7 @@ func TestThreeFailuresInARowPauseAndASuccessResetsTheCount(t *testing.T) {
 
 func TestBeginRefusesAnAutomationThatIsGone(t *testing.T) {
 	engine, _ := newEngine(t)
-	if _, _, err := engine.Begin(automations.Occurrence{Automation: "gone"}, nil, false, start); !errors.Is(err, automations.ErrNoAutomation) {
+	if _, _, err := engine.Begin(automations.Occurrence{Automation: "gone"}, &host{t: t}, func() time.Time { return start }); !errors.Is(err, automations.ErrNoAutomation) {
 		t.Fatalf("err=%v", err)
 	}
 }

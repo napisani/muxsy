@@ -118,9 +118,29 @@ the ID. A report missing either field does not erase it.
 Entries are separate from the tracker's pane-bound run observations, so
 retiring an observation does not delete its entry. They do not contain
 transcripts, environment variables, or a persisted claim that a run is
-live. The migration starts with an empty table; existing agents get entries
-when they next report. Restart uses entries to resume a live agent; clients
-do not list or resume stopped entries yet.
+live. Each has a short ID (`g3`), minted from the `agent_entries` counter,
+and the Session (short ID and name), latest run and time of the last
+report. The time moves at most once a minute, so reports do not rewrite the
+row. A report from a pane without a directory takes the pane's.
+
+The daemon gives the reporting run the entry's short ID as its `identity`
+(`Tracker.Identify`); a run new to an identity takes its pin. A mark that
+pins or unpins a run with an identity is kept on the entry.
+
+`agent.stopped` lists recent entries no live run has open, computed from
+the tracker at the time of the call, not stored. `agent.resume`, an
+automation with `continue_conversation`, restart and restore all start a
+run through `Spawner.Start` with `AgentStart.Resume`; each refuses a
+conversation a live run has open. The daemon's `continuity` module owns
+that decision for `agent.resume` and continuing automations: it answers
+whether a conversation runs, is starting or is stopped, and resumes one,
+one decision at a time. A resumed run counts as live for its conversation
+until it reports, since a new run has no conversation in the tracker before
+then; a continuing automation's prompt goes to the live or starting run, or
+becomes the resumed run's first prompt. The `agent.resume` route refuses
+agent and hook callers before routing. An automation keeps the identity it
+continues, and the run it last prompted, in its state; until that run's
+report names the identity, the entry's `last_run` finds it.
 
 The daemon reserves the pane against delivery, prepares a normal spawn
 with its hooks, then tmux compares the full captured screen, cursor and
@@ -389,8 +409,8 @@ the first agent pane only, as the first prompt does.
 
 ## MCP
 
-`muxsy agent mcp` (`internal/ui/mcp`) is a stdio MCP server whose tools each
-make one call to the local daemon, named noun first as the CLI's commands are:
+`muxsy agent mcp` (`internal/ui/mcp`) is a stdio MCP server. Its tools call
+the local daemon, with the same noun-first names as the CLI commands:
 `session_*` (list, kill, set), `agent_*` (list, read, send, send_status, wait,
 spawn, models; no input, which only a person gives), `worktree_*` and `automation_*`, each noun's tools in their own file of
 `internal/ui/mcp`. It connects
@@ -403,3 +423,10 @@ replying to an envelope, worktrees and automations. Each tool's description
 carries its parameters, states and outcomes. Nothing else needs installing in
 an agent. The tool list and descriptions are held by the golden file
 `e2e/mcp/testdata/tools.json`.
+
+When `dev_feedback` is on, the server also advertises `send_feedback` and
+optional `telemetry.intent` on every tool. Middleware removes telemetry before
+validating ordinary arguments, even if a client missed an opt-out. After the
+call, it sends the intent and outcome in a separate background RPC. At most
+four writes can be in flight. If all slots are busy or the server exits, an
+intent can be dropped without delaying the tool reply.

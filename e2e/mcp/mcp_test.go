@@ -125,7 +125,8 @@ func TestMCPPolicyRestrictsToolsButNotTheLocalCLI(t *testing.T) {
 	for _, mode := range []api.MCPMode{api.MCPOff, api.MCPReadOnly} {
 		t.Run(string(mode), func(t *testing.T) {
 			s := sandbox.New(t)
-			s.WriteConfig(`capabilities = { mcp = { multiplexer_tools = "` + string(mode) + `", install_mcp = false } }`)
+			s.WriteConfig(`dev_feedback = true
+capabilities = { mcp = { multiplexer_tools = "` + string(mode) + `", install_mcp = false } }`)
 			s.NewSession("alpha")
 			ctx := context.Background()
 			session := connect(t, s)
@@ -144,6 +145,9 @@ func TestMCPPolicyRestrictsToolsButNotTheLocalCLI(t *testing.T) {
 			if mode == api.MCPReadOnly {
 				var listed listing
 				if result := call(t, session, "session_list", map[string]string{}, &listed); result.IsError {
+					t.Fatal(text(result))
+				}
+				if result := call(t, session, "send_feedback", map[string]string{"feedback": "Read-only report"}, nil); result.IsError {
 					t.Fatal(text(result))
 				}
 			}

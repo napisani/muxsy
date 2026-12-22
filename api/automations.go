@@ -63,6 +63,9 @@ type AutomationTarget struct {
 	Profile  string `json:"profile,omitempty"`
 	// AgentTuning tunes the agent the recipe starts.
 	AgentTuning
+	// ContinueConversation keeps one agent across runs, resumed when it has
+	// stopped; it needs Session (3.38).
+	ContinueConversation bool `json:"continue_conversation,omitempty"`
 }
 
 // AutomationAddParams adds Automation on Host; empty is the daemon's own.

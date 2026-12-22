@@ -87,16 +87,16 @@ func (r *recordingRunner) Run(_ context.Context, name string, args ...string) ([
 	return r.out, r.err
 }
 
-func TestSSHRunBuildsSharedConnectionCommand(t *testing.T) {
+func TestSSHRunBuildsStandaloneCommand(t *testing.T) {
 	local := &recordingRunner{out: []byte("ok")}
-	ssh := SSH{Target: "nick@10.0.0.2", ControlDir: "/cache/muxsy", local: local}
+	ssh := SSH{Target: "nick@10.0.0.2", local: local}
 	output, err := ssh.Run(context.Background(), "tmux", "list-windows", "-a", "-F", "#{session_id}\t#{session_name}")
 	if err != nil || string(output) != "ok" {
 		t.Fatalf("output=%q err=%v", output, err)
 	}
 	want := []string{
-		"-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "ControlMaster=auto",
-		"-o", "ControlPath=/cache/muxsy/ssh-%C", "-o", "ControlPersist=10m",
+		"-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "ControlMaster=no",
+		"-o", "ControlPath=none", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3",
 		"nick@10.0.0.2", "--", `exec "$SHELL" -lc 'tmux list-windows -a -F '\''#{session_id}	#{session_name}'\'''`,
 	}
 	if local.name != "ssh" || !reflect.DeepEqual(local.args, want) {
@@ -258,7 +258,7 @@ func TestRunInputRefusesARunnerWithoutInput(t *testing.T) {
 }
 
 func TestSSHInteractiveAllowsPromptsAndQuotesTheCommand(t *testing.T) {
-	words := NewSSH("nick@10.0.0.2", "/cache").Interactive("muxsy", "internal", "attach-client", "--id", "mbp.ttys004")
+	words := SSH{Target: "nick@10.0.0.2"}.Interactive("muxsy", "internal", "attach-client", "--id", "mbp.ttys004")
 	if strings.Contains(strings.Join(words, " "), "BatchMode") || words[0] != "ssh" || words[1] != "-t" {
 		t.Fatalf("words=%#v", words)
 	}
@@ -268,9 +268,9 @@ func TestSSHInteractiveAllowsPromptsAndQuotesTheCommand(t *testing.T) {
 	}
 }
 
-func TestMoshOpensThroughTheSharedConnection(t *testing.T) {
-	words := NewSSH("nick@10.0.0.2", "/cache").Mosh("muxsy", "internal", "attach-client", "--id", "mbp.ttys004")
-	if words[0] != "mosh" || !strings.Contains(words[1], "ControlPath=/cache/ssh-%C") || words[2] != "nick@10.0.0.2" {
+func TestMoshOpensThroughAFreshConnection(t *testing.T) {
+	words := SSH{Target: "nick@10.0.0.2"}.Mosh("muxsy", "internal", "attach-client", "--id", "mbp.ttys004")
+	if words[0] != "mosh" || !strings.Contains(words[1], "ControlPath=none") || words[2] != "nick@10.0.0.2" {
 		t.Fatalf("words=%#v", words)
 	}
 	if words[len(words)-1] != `exec "$SHELL" -lc 'muxsy internal attach-client --id mbp.ttys004'` {

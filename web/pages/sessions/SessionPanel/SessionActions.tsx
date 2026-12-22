@@ -1,3 +1,4 @@
+import { SourceLinks } from "../../../components/SourceLinks.tsx";
 import { type ReactNode, useId, useState } from "react";
 import { Effect, Schema } from "effect";
 import { LIFECYCLE_TIMEOUT_MS, Method, removedSchema, type Session } from "../../../api/contracts.ts";
@@ -27,7 +28,7 @@ function SessionMenu({ changes, view, marks, onClose, children, compact }: MenuP
 
   return (
     <div className={compact ? styles.toolbar : styles.manage}>
-      {changes ? <a href={changes}>Changes</a> : null}
+      <SourceLinks changes={changes} />
       <button type="button" aria-label="Session actions" title="Session actions" popoverTarget={id}>
         <Icon name="sliders" />{compact ? null : "Session"}
       </button>
@@ -45,7 +46,7 @@ function SessionMenu({ changes, view, marks, onClose, children, compact }: MenuP
   );
 }
 
-export function SessionActions({ session, compact }: { session: Session; compact?: MenuProps }) {
+export function SessionActions({ session, compact, onRemoved = () => close("sessions") }: { session: Session; compact?: MenuProps; onRemoved?: () => void }) {
   const store = useDaemonStore();
   const { list } = useDaemon();
   const [outcome, setOutcome] = useState<Outcome>({ state: "idle" });
@@ -75,7 +76,7 @@ export function SessionActions({ session, compact }: { session: Session; compact
         return yield* new RemovalProblem({ message: removed.failure });
       }
 
-      close("sessions");
+      onRemoved();
 
       return [`Removed ${name}.`, ...removed.warnings].join(" ");
     }));

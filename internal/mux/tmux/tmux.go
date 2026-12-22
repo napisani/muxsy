@@ -3,6 +3,7 @@
 package tmux
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -523,11 +524,8 @@ func (b *Backend) View(ctx context.Context, pane mux.PaneID) (mux.View, error) {
 	return view, nil
 }
 
-func (b *Backend) Preview(ctx context.Context, session mux.SessionID, window mux.WindowID) (mux.PaneID, string, error) {
-	target := string(session)
-	if window != "" {
-		target = string(window)
-	}
+func (b *Backend) Preview(ctx context.Context, session mux.SessionID, window mux.WindowID, pane mux.PaneID) (mux.PaneID, string, error) {
+	target := cmp.Or(string(pane), string(window), string(session))
 	// tmux scrolls the first diagnostic off the screen to show its exit banner.
 	output, err := b.run(ctx, "capture-pane", "-p", "-e", "-S", "#{?pane_dead,-100,0}", "-t", target, ";", "display-message", "-p", "-t", target, "#{pane_id}")
 	if err != nil {
@@ -535,11 +533,11 @@ func (b *Backend) Preview(ctx context.Context, session mux.SessionID, window mux
 	}
 	text := strings.TrimSuffix(string(output), "\n")
 	cut := strings.LastIndex(text, "\n")
-	pane := mux.PaneID(text[cut+1:])
-	if !strings.HasPrefix(string(pane), "%") {
-		return "", "", fmt.Errorf("read the active pane of %s: got %q", target, pane)
+	shown := mux.PaneID(text[cut+1:])
+	if !strings.HasPrefix(string(shown), "%") {
+		return "", "", fmt.Errorf("read the active pane of %s: got %q", target, shown)
 	}
-	return pane, text[:max(cut, 0)], nil
+	return shown, text[:max(cut, 0)], nil
 }
 
 func (b *Backend) Capture(ctx context.Context, pane mux.PaneID, history int) (string, error) {

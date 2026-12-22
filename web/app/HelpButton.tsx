@@ -37,7 +37,7 @@ export function HelpDialog() {
       <dl>
         <dt>Shift+N</dt><dd>Next waiting agent in Inbox</dd>
         <dt>Shift+R</dt><dd>Focus the Inbox reply in Text</dd>
-        <dt>Ctrl/⌘+P</dt><dd>Find a file in Changes</dd>
+        <dt>Ctrl/⌘+P</dt><dd>Find a file in Changes or Files</dd>
         <dt>?</dt><dd>Open help</dd>
         <dt>Esc</dt><dd>Close the active menu or dialog</dd>
       </dl>

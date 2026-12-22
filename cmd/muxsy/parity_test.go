@@ -42,9 +42,14 @@ var parity = []struct {
 	{api.MethodRefreshMetadata, omit("interactive metadata refresh"), omit("interactive metadata refresh")},
 	{api.MethodSessionRecover, omit("Sessions offers interactive recovery"), omit("only a person recovers failed launches")},
 	{api.MethodSessionPreview, omit("the picker's preview; agent read shows an agent's screen"), omit("agent_read shows an agent's screen")},
+	{api.MethodSessionFiles, omit("browser file explorer"), omit("browser file explorer")},
+	{api.MethodSessionFile, omit("browser file explorer"), omit("browser file explorer")},
+	{api.MethodSessionSearch, omit("browser file explorer"), omit("browser file explorer")},
+	{api.MethodSessionCancelSearch, omit("browser file explorer"), omit("browser file explorer")},
 	{api.MethodSessionChanges, omit("browser renders patch data"), omit("browser renders patch data")},
 	{api.MethodSessionDiff, omit("the local picker opens the configured viewer"), omit("only the person's local picker needs the live conversation")},
 	{api.MethodSubscribe, omit("a stream for long-lived clients: the picker and other hosts' daemons"), omit("a stream for long-lived clients")},
+	{api.MethodUIFeedback, omit("developer feedback from paired browsers only"), omit("developer feedback from paired browsers only")},
 	{api.MethodUIConfig, omit("read directly by UI clients"), omit("read directly by UI clients")},
 	{api.MethodUIGet, omit("a client's own settings, kept for it"), omit("a client's own settings, kept for it")},
 	{api.MethodUISet, omit("a client's own settings, kept for it"), omit("a client's own settings, kept for it")},
@@ -63,11 +68,15 @@ var parity = []struct {
 	{api.MethodMark, on("agent mark"), omit("a person's triage of their inbox: an agent never marks its user's agents (ADR 0027)")},
 	{api.MethodSpawn, on("agent spawn"), on("agent_spawn")},
 	{api.MethodFork, on("agent fork"), on("agent_fork")},
+	{api.MethodStopped, on("agent stopped"), omit("a person resumes stopped agents; agents see running ones with agent_list")},
+	{api.MethodResume, on("agent resume"), omit("a person brings a stopped agent back; agents start new ones with agent_spawn")},
 	{api.MethodRestart, omit("the local picker restarts an agent in its pane"), omit("only a person can restart a running agent")},
 	{api.MethodAgentKinds, omit("agent spawn takes the kind; the picker offers the list"), omit("agent_spawn takes the kind and its description lists them")},
 	{api.MethodAgentModels, on("agent models"), on("agent_models")},
 	{api.MethodAgentSkills, omit("catalog for prompt completion"), omit("an agent discovers its own skills")},
 	{api.MethodAuditQuery, on("agent log"), omit("the audit log is a person's record of what agents did")},
+	{api.MethodFeedbackSubmit, on("feedback"), on("send_feedback")},
+	{api.MethodFeedbackIntent, omit("intent is agent-supplied MCP telemetry"), omit("the adapter records optional intent for every tool, not a standalone tool")},
 	{api.MethodRepoList, on("repo list"), omit("an agent names a repo by its directory")},
 	{api.MethodRepoStatus, on("repo status"), omit("reviewing a repo's .muxsy.lua is a person's job")},
 	{api.MethodRepoTrust, on("repo trust"), omit("trusting a repo's code is a person's decision")},
@@ -164,7 +173,7 @@ func mcpTools(t *testing.T) map[string]bool {
 	connect := func(context.Context) (*apiclient.Client, error) { return nil, context.Canceled }
 	serverEnd, clientEnd := sdk.NewInMemoryTransports()
 	ctx := context.Background()
-	server, _ := mcp.Server(connect, "test", t.TempDir(), api.Caller{}, api.MCPControl)
+	server, _ := mcp.Server(t.Context(), connect, "test", t.TempDir(), api.Caller{}, api.Capabilities{MCP: api.MCPControl, FeedbackCollection: true})
 	if _, err := server.Connect(ctx, serverEnd, nil); err != nil {
 		t.Fatal(err)
 	}

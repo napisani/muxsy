@@ -85,6 +85,8 @@ type TargetSpec struct {
 	Profile  string `lua:"profile,optional"`
 	Model    string `lua:"model,optional"`
 	Effort   string `lua:"effort,optional"`
+	// ContinueConversation keeps one agent across runs; it needs Session.
+	ContinueConversation bool `lua:"continue_conversation,optional"`
 }
 
 func (s ScheduleSpec) written() bool {
@@ -150,7 +152,7 @@ func (e EventSpec) Filter() (*EventFilter, error) {
 
 // Target is the target and its recipe.
 func (t TargetSpec) Target() Target {
-	return Target{Session: t.Session, New: t.New, Recipe: Recipe{
+	return Target{Session: t.Session, New: t.New, ContinueConversation: t.ContinueConversation, Recipe: Recipe{
 		Dir: t.Dir, Kind: t.Kind, Worktree: t.Worktree, Profile: t.Profile, Tuning: agents.Tuning{Model: t.Model, Effort: agents.Effort(t.Effort)},
 	}}
 }

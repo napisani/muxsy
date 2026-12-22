@@ -1,5 +1,12 @@
 import { expect, it } from "vitest";
-import { describeFile, emptyFilters, matchingFiles } from "./changeModel.ts";
+import kinds from "../../../internal/vcs/testdata/filekinds.json";
+import { describeFile, emptyFilters, fileKind, matchingFiles } from "./changeModel.ts";
+
+it("classifies the same paths as worktree search", () => {
+  for (const [path, expected] of Object.entries(kinds)) {
+    expect(fileKind(path), path).toBe(expected);
+  }
+});
 
 const main = describeFile({ path: "src/form.ts", status: "modified", patch: "@@ -8,2 +8,2 @@\n const context = 0;\n-return oldTarget;\n+return target;\n" });
 const test = describeFile({ path: "src/form.test.ts", status: "untracked", patch: "@@ -0,0 +1 @@\n+expect(targetName).toBeDefined();\n" });
@@ -18,6 +25,16 @@ it("intersects path, change kind and token filters without matching a larger ide
   expect(filter({ ...emptyFilters, globs: "src", token: "target", changes: ["Modified"] })).toEqual([main.path]);
   expect(filter({ ...emptyFilters, token: "context" })).toEqual([]);
   expect(filter({ ...emptyFilters, token: "oldTarget" })).toEqual([main.path]);
+});
+
+it("normalizes directory globs, matches bracket classes and rejects malformed input", () => {
+  const byGlob = (globs: string) => matchingFiles(files, { ...emptyFilters, globs }, new Map());
+
+  expect(byGlob("src/")).toEqual([main, test]);
+  expect(byGlob("./src")).toEqual([main, test]);
+  expect(byGlob("src/[!x]orm.ts")).toEqual([main]);
+  expect(byGlob("src/[q-z]orm.ts")).toEqual([]);
+  expect(byGlob("docs, src/[")).toEqual([]);
 });
 
 it("only hides files that are still at the viewed patch", () => {

@@ -15,6 +15,7 @@
 }
 
 .head h2 {
+  margin-inline-end: calc(2 * var(--feedback-space, 0px));
   overflow-wrap: anywhere;
   color: var(--color-text-strong);
   font-size: var(--text-lg);

@@ -583,6 +583,45 @@ func TestAReopenedFormGetsOnlyItsOwnLoad(t *testing.T) {
 	}
 }
 
+// Typing or pasting the prompt shows the model field, and that change itself
+// returns the load of the agent's models; nothing else has to ask for them.
+func TestAFormChangeLoadsTheModelsItNowNeeds(t *testing.T) {
+	for name, change := range map[string]func(c *core.Core) core.Task{
+		"typed": func(c *core.Core) core.Task {
+			task, request, err := c.FormInput("", "f")
+			if err != nil || request.Host != "" {
+				t.Fatalf("a keystroke created: request=%+v err=%v", request, err)
+			}
+			return task
+		},
+		"pasted": func(c *core.Core) core.Task { return c.FormPaste("fix it") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := &coretest.Fake{
+				HostAgents: map[string]api.AgentKinds{api.LocalHost: {Default: "pi", Installed: []string{"pi"}}},
+				KindModels: map[string][]api.AgentModel{"pi": {{ID: "anthropic/claude-e2e"}}},
+			}
+			c := linkedTo(fake)
+			for _, task := range c.OpenCreateForm(api.LocalHost, "") {
+				c.Apply(task())
+			}
+			load := change(c)
+			if load == nil {
+				t.Fatal("the change asked for no models")
+			}
+			if !c.Apply(load()) {
+				t.Fatal("the models' answer was refused")
+			}
+			if form, _ := c.CreateForm(); !form.Models().Loaded || len(form.Models().Models) != 1 {
+				t.Fatalf("models=%+v", form.Models())
+			}
+			if again, _, _ := c.FormInput("", "x"); again != nil {
+				t.Fatal("the models were asked for twice")
+			}
+		})
+	}
+}
+
 func TestFormInputRunsTheFormToItsCreate(t *testing.T) {
 	fake := &coretest.Fake{
 		HostRepos:  map[string][]api.Repo{api.LocalHost: {{Name: "monorepo", Root: "/m"}}},

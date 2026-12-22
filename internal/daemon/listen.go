@@ -66,6 +66,9 @@ func (s *Server) serveHello(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	hello := s.hello
 	s.mu.Unlock()
+	enabled := s.feedbackEnabled()
+	hello.DevFeedback = enabled && s.admitsPairing(api.PairBrowser)
+	hello.Capabilities = s.feedbackCapabilities(enabled)
 	_ = json.NewEncoder(w).Encode(hello)
 }
 

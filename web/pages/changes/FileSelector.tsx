@@ -1,6 +1,8 @@
-import { useMemo, useState, type KeyboardEvent } from "react";
+import { useMemo, useState } from "react";
 import { Icon, type IconName } from "../../components/Icon/Icon.tsx";
 import { changeKinds, emptyFilters, fileKinds, fileTree, isViewed, type FileChange, type FileKind, type Filters, type Folder, type Viewed } from "./changeModel.ts";
+import { fileKeys } from "./fileNavigation.ts";
+import { parseGlobs } from "./pathGlob.ts";
 import styles from "./ChangesPage.module.css";
 
 export function Delta({ adds, deletes }: { adds: number; deletes: number }) {
@@ -10,30 +12,43 @@ export function Delta({ adds, deletes }: { adds: number; deletes: number }) {
 const changeMarks = { modified: "~", added: "+", deleted: "−", untracked: "?" } satisfies Record<FileChange["status"], string>;
 const kindIcons = { Implementation: "code", Tests: "flask", Docs: "document", Config: "sliders" } satisfies Record<FileKind, IconName>;
 
-function FileRow({ file, active, viewed, notes, onPick, flat }: { flat?: boolean; file: FileChange; active: boolean; viewed: boolean; notes: number; onPick: (path: string) => void }) {
+type Entry = Pick<FileChange, "path" | "kind"> | FileChange;
+
+function changeDetails(file?: FileChange) {
+  if (!file) {
+    return { counts: "" };
+  }
+
   const change = file.status === "untracked" ? "Untracked" : file.change;
   const status = file.previous_path ? `Renamed from ${file.previous_path}` : change;
   const counts = file.deferred ? "" : `, ${file.adds} added, ${file.deletes} removed`;
+
+  return { status, counts, mark: file.previous_path ? "→" : changeMarks[file.status] };
+}
+
+export function FileRow({ file, active, viewed, notes, onPick, flat }: { flat?: boolean; file: Entry; active: boolean; viewed: boolean; notes: number; onPick: (path: string) => void }) {
+  const diff = "status" in file ? file : undefined;
+  const { status, counts, mark } = changeDetails(diff);
   const noteLabel = `${notes} draft annotation${notes === 1 ? "" : "s"}`;
-  const label = `${file.path}, ${status}, ${file.kind}${viewed ? ", Viewed" : ""}${counts}${notes ? `, ${noteLabel}` : ""}`;
+  const label = `${file.path}, ${status ? `${status}, ` : ""}${file.kind}${viewed ? ", Viewed" : ""}${counts}${notes ? `, ${noteLabel}` : ""}`;
 
   return <button type="button" className={styles.file} title={file.path} aria-label={label}
     aria-current={active ? "true" : undefined} onClick={() => onPick(file.path)}>
-    <span className={styles.fileMark} data-status={file.status} title={status} aria-hidden="true">{file.previous_path ? "→" : changeMarks[file.status]}</span>
+    <span className={styles.fileMark} data-status={diff?.status} title={status} aria-hidden="true">{mark}</span>
     <span className={styles.fileKind} title={file.kind} aria-hidden="true"><Icon name={kindIcons[file.kind]} size="sm" /></span>
     <span className={styles.fileLabel}>
-      <strong className={styles.fileName}>{file.path.split("/").at(-1)}</strong>
+      <span className={styles.fileName}>{file.path.split("/").at(-1)}</span>
       {flat && file.path.includes("/") ? <small>{file.path.slice(0, file.path.lastIndexOf("/"))}</small> : null}
     </span>
     <span className={styles.fileExtras} aria-hidden="true">
       {notes ? <span className={styles.fileNotes} title={noteLabel}>{notes}</span> : null}
       {viewed ? <span className={styles.fileViewed} title="Viewed"><Icon name="check" size="sm" /></span> : null}
-      {file.deferred ? null : <Delta adds={file.adds} deletes={file.deletes} />}
+      {diff && !diff.deferred ? <Delta adds={diff.adds} deletes={diff.deletes} /> : null}
     </span>
   </button>;
 }
 
-function Tree({ folder, closed, onToggle, onPick, active, viewed, notes, flat }: { flat?: boolean; folder: Pick<Folder, "path" | "folders"> & { files: readonly FileChange[] }; closed: ReadonlySet<string>; onToggle: (path: string) => void; onPick: (path: string) => void; active?: string; viewed: Viewed; notes: ReadonlyMap<string, number> }) {
+function Tree({ folder, isOpen, onToggle, onPick, active, viewed, notes, flat }: { flat?: boolean; folder: Folder; isOpen: (path: string) => boolean; onToggle: (path: string) => void; onPick: (path: string) => void; active?: string; viewed: Viewed; notes: ReadonlyMap<string, number> }) {
   return <ul className={styles.tree}>
     {folder.folders.map((entry) => {
       let child = entry;
@@ -42,11 +57,11 @@ function Tree({ folder, closed, onToggle, onPick, active, viewed, notes, flat }:
         child = child.folders[0];
       }
 
-      const open = !closed.has(child.path);
+      const open = isOpen(child.path);
 
       return <li key={child.path}>
         <button type="button" className={styles.directory} title={child.path} aria-expanded={open} onClick={() => onToggle(child.path)}><span aria-hidden="true">{open ? "▾" : "▸"}</span> {child.path.slice(folder.path ? folder.path.length + 1 : 0)}</button>
-        {open ? <Tree folder={child} closed={closed} onToggle={onToggle} onPick={onPick} active={active} viewed={viewed} notes={notes} /> : null}
+        {open ? <Tree folder={child} isOpen={isOpen} onToggle={onToggle} onPick={onPick} active={active} viewed={viewed} notes={notes} /> : null}
       </li>;
     })}
     {folder.files.map((file) => (
@@ -61,11 +76,11 @@ function filterValues<T>(values: readonly T[], item: T): readonly T[] {
   return values.includes(item) ? values.filter((value) => value !== item) : [...values, item];
 }
 
-function FilterGroup<T extends string>({ title, options, selected, count, onChange }: {
+export function FilterGroup<T extends string>({ title, options, selected, count, onChange }: {
   title: string;
   options: readonly T[];
   selected: readonly T[];
-  count: (item: T) => number;
+  count: (item: T) => number | string;
   onChange: (selection: readonly T[]) => void;
 }) {
   return <fieldset><legend>{title}</legend>{options.map((item) => {
@@ -83,29 +98,13 @@ export function FileSelector({ compact, files, total, active, filters, viewed, n
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
   const [tree, setTree] = useState(false);
   const flat = compact && !tree;
-  const folder = useMemo(() => flat ? { name: "", path: "", files, folders: [] } : fileTree(files), [files, flat]);
+  const folder = useMemo(() => flat ? { name: "", path: "", files: [...files], folders: [] } : fileTree(files), [files, flat]);
   const count = [filters.globs, filters.contains, filters.token, filters.kinds.length !== fileKinds.length, filters.changes.length !== changeKinds.length, filters.hideViewed, filters.withAnnotations].filter(Boolean).length;
   const viewedCount = total.filter((file) => isViewed(file, viewed)).length;
+  const globProblem = parseGlobs(filters.globs).error;
 
   function toggle(path: string) {
     setClosed((dirs) => dirs.has(path) ? new Set([...dirs].filter((dir) => dir !== path)) : new Set([...dirs, path]));
-  }
-
-  function fileKeys(event: KeyboardEvent<HTMLDivElement>) {
-    const down = event.key === "ArrowDown" || event.key === "j";
-    const up = event.key === "ArrowUp" || event.key === "k";
-
-    if (!down && !up) {
-      return;
-    }
-
-    const rows = [...event.currentTarget.querySelectorAll("button")];
-    const next = rows[rows.findIndex((row) => row === document.activeElement) + (down ? 1 : -1)];
-
-    if (next) {
-      event.preventDefault();
-      next.focus();
-    }
   }
 
   return <aside className={styles.files} aria-label="Changed files" id="changes-files">
@@ -116,7 +115,8 @@ export function FileSelector({ compact, files, total, active, filters, viewed, n
     <details className={styles.filters}>
       <summary>Filters {count ? <small>({count} active)</small> : null}</summary>
       <div className={styles.filterBody}>
-        <label className={styles.search}>Path globs<input value={filters.globs} placeholder="src/**, *.md" onChange={(event) => onFilter({ ...filters, globs: event.target.value })} /></label>
+        <label className={styles.search}>Path globs<input value={filters.globs} placeholder="src/**, *.md" aria-invalid={globProblem !== undefined} onChange={(event) => onFilter({ ...filters, globs: event.target.value })} /></label>
+        {globProblem ? <p className={styles.problem} role="status">{globProblem}</p> : null}
         <label className={styles.search}>Contains (regex, smart case)<input value={filters.contains} aria-invalid={searchProblem !== undefined} onChange={(event) => onFilter({ ...filters, contains: event.target.value })} /></label>
         {searchProblem ? <p className={styles.problem} role="status">{searchProblem}</p> : null}
         {unsearched > 0 ? <p className={styles.note}>{unsearched} files could not be searched as text.</p> : null}
@@ -131,7 +131,7 @@ export function FileSelector({ compact, files, total, active, filters, viewed, n
       </div>
     </details>
     <div className={styles.treeBox} onKeyDown={fileKeys}>
-      {files.length ? <Tree flat={flat} folder={folder} closed={closed} onToggle={toggle} onPick={onPick} active={active} viewed={viewed} notes={notes} /> : <p className={styles.note}>No matching files.</p>}
+      {files.length ? <Tree flat={flat} folder={folder} isOpen={(path) => !closed.has(path)} onToggle={toggle} onPick={onPick} active={active} viewed={viewed} notes={notes} /> : <p className={styles.note}>No matching files.</p>}
     </div>
   </aside>;
 }

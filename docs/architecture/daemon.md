@@ -152,9 +152,19 @@ in the `audit` table (`internal/audit` declares the log; `store/sqlite` keeps
 it). An entry holds the agent, the method, the target and a detail: a
 message's text, a setting, an automation and what an add defines. Appending
 prunes to the newest 50000 entries of the last 90 days; `audit.query`
-(`muxsy agent log`) reads it. Everything else goes to
+(`muxsy agent log`) reads it. Network clients and local agent or daemon-run
+commands do not see legacy feedback entries in audit queries. Other logs go to
 `daemon.log` as structured lines named for their subsystem (`rpc`,
 `agent.settled`, `automation.run`, `relay.*`, …).
+
+## Developer feedback
+
+`dev_feedback` is a live setting. The daemon checks it on every write.
+`feedback.submit` accepts local CLI and MCP reports and `ui.feedback` accepts
+paired browsers only. All use the [same private Markdown inbox](web.md#developer-feedback).
+`feedback.intent` accepts only MCP calls. It uses the same writer in the
+`intent/` subdirectory with independent limits. Failure to save intent does
+not change the tool outcome. No feedback method forwards to a peer.
 
 ## Other per-request work
 
@@ -181,6 +191,20 @@ prunes to the newest 50000 entries of the last 90 days; `audit.query`
   selections. A live PR review also checks the local branch and revision.
   The local-person-only `session.diff_context` uses the same resolver
   for editor handoff (3.29) but does not allocate a browser read handle.
+- **Files** (`files.go`): the owning host resolves the live pane and checks
+  a digest of host, multiplexer, session, pane, checkout path and directory
+  identity on follow-up requests. Each call pins its checkout directory.
+  Up to six page requests run at once. Git streams candidate names; directory pages validate only
+  immediate files and the first eligible descendant of each folder. Fuzzy
+  matching filters names before checking live entries. Every read checks
+  eligibility again. Up to three live searches use bounded parallel reads
+  (at most six workers each), merge matches in Git order and report limits
+  at 500 matching lines or a 256 MiB budget, including rejected binary reads.
+  The owning daemon remembers up to 256 early stops for 15 seconds so Stop
+  can arrive before its matching search ID registers. Listings, reads and searches have a 15-second
+  deadline. Paging and cancellable search require protocol 3.33 on a relay.
+  Kind filtering and counts require 3.34. The owner filters before pagination
+  or content reads and counts eligible files separately, without reading text.
 - **Preview** (`preview.go`): `session.preview` captures a session's or
   window's active pane, with colors.
 - **Checks** (`doctor.go`): `host.check` reports this host's setup, from the

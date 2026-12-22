@@ -1,28 +1,16 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import type { FileChange } from "./changeModel.ts";
+import { useFindPaths, type Checkout } from "./useFiles.ts";
+import { fuzzy } from "./fileNavigation.ts";
 import styles from "./ChangesPage.module.css";
 
-function fuzzy(path: string, query: string): boolean {
-  let at = 0;
-  const name = path.toLowerCase();
-
-  for (const char of query.toLowerCase()) {
-    at = name.indexOf(char, at);
-
-    if (at === -1) {
-      return false;
-    }
-
-    at++;
-  }
-
-  return true;
-}
-
-export function FilePicker({ files, pick, close }: { files: readonly FileChange[]; pick: (file: string) => void; close: () => void }) {
+export function FilePicker({ files = [], source, pick, close, label = "Changed file" }: { source?: Checkout; label?: string; files?: readonly { path: string }[]; pick: (file: string) => void; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
-  const shown = files.filter((file) => fuzzy(file.path, query.trim()));
+  const filter = query.trim();
+  const result = useFindPaths(source, filter, true);
+  const page = result && "data" in result ? result.data : undefined;
+  const paths = source ? page?.paths : files.filter((file) => !filter || fuzzy(file.path, filter)).map((file) => file.path);
+  const first = paths?.[0];
   useLayoutEffect(() => {
     const element = dialog.current;
     element?.showModal();
@@ -30,18 +18,21 @@ export function FilePicker({ files, pick, close }: { files: readonly FileChange[
     return () => element?.close();
   }, []);
 
-  return <dialog ref={dialog} className={styles.filePicker} aria-label="Changed file picker" onCancel={close}>
-    <div className={styles.pickerHead}><label>Find changed file <input type="search" value={query} onChange={(event) => setQuery(event.target.value)}
+  return <dialog ref={dialog} className={styles.filePicker} aria-label={`${label} picker`} onCancel={close}>
+    <div className={styles.pickerHead}><label>Find {label.toLowerCase()} <input type="search" value={query} onChange={(event) => setQuery(event.target.value)}
       onKeyDown={(event) => {
-        if (event.key === "Enter" && shown[0]) {
+        if (event.key === "Enter" && first) {
           event.preventDefault();
-          pick(shown[0].path);
+          pick(first);
         }
       }} /></label>
     <button type="button" onClick={close}>Close</button></div>
-    {!shown.length ? <p role="status">No matching files.</p> : null}
+    {result && "problem" in result ? <p role="status">{result.problem}</p> : null}
+    {source && !result ? <p role="status">Finding files…</p> : null}
+    {paths?.length === 0 ? <p role="status">No matching files.</p> : null}
     <ul>
-      {shown.map((file) => <li key={file.path}><button type="button" onClick={() => pick(file.path)}>{file.path}</button></li>)}
+      {paths?.slice(0, 200).map((path) => <li key={path}><button type="button" onClick={() => pick(path)}>{path}</button></li>)}
     </ul>
+    {page?.next || (paths && paths.length > 200) ? <p role="status">First 200 matches. Refine your search.</p> : null}
   </dialog>;
 }

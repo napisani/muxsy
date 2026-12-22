@@ -1,7 +1,8 @@
 // How every muxsy client shows the daemon's facts, as internal/ui/present
 // does for the picker: an agent's state in words, a name across hosts, the
 // session that shows an agent's pane, and the order of recent sessions.
-import { LOCAL_HOST, type Agent, type Pane, type Session, type Window } from "../api/contracts.ts";
+import type { Agent, Pane, Session, Window } from "../api/contracts.ts";
+import { LOCAL_HOST } from "../api/rpc-methods.ts";
 
 // A daemon leaves its own agents' host empty and lists its own sessions as
 // local; pane ids repeat from host to host, so a pane is named with its host.
@@ -202,11 +203,7 @@ export function stateWord(agent: Agent): string {
   return agent.restored ? "unconfirmed" : stateText(agent);
 }
 
-// compareText orders two strings by their code units, as Go's < does.
-export function compareText(a: string, b: string): number {
-  return Number(a > b) - Number(a < b);
-}
-
+export { compareText } from "./compare-text.ts";
 
 // byRecency orders sessions most recently attached first, never-attached last.
 export function byRecency(sessions: readonly Session[]): Session[] {

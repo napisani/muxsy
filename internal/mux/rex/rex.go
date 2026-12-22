@@ -401,8 +401,9 @@ func (b *Backend) View(ctx context.Context, pane mux.PaneID) (mux.View, error) {
 	return mux.ParseView(styled, x, y), nil
 }
 
-// Preview reads the active pane of window, or of the window session shows.
-func (b *Backend) Preview(ctx context.Context, session mux.SessionID, window mux.WindowID) (mux.PaneID, string, error) {
+// Preview reads pane, else the active pane of window, or of the window
+// session shows.
+func (b *Backend) Preview(ctx context.Context, session mux.SessionID, window mux.WindowID, pane mux.PaneID) (mux.PaneID, string, error) {
 	var current view
 	if err := b.call(ctx, false, string(session), "session.view", map[string]any{"session_id": session}, &current); err != nil {
 		if notFound(err) {
@@ -413,11 +414,14 @@ func (b *Backend) Preview(ctx context.Context, session mux.SessionID, window mux
 	if window == "" {
 		window = mux.WindowID(current.ActiveWindowID)
 	}
+	if pane != "" {
+		styled, _, _, err := b.screen(ctx, pane, 0)
+		return pane, styled, err
+	}
 	for _, w := range current.Windows {
 		if shown := w.shown(); w.WindowID == string(window) && shown != "" {
-			pane := mux.PaneID(shown)
-			styled, _, _, err := b.screen(ctx, pane, 0)
-			return pane, styled, err
+			styled, _, _, err := b.screen(ctx, mux.PaneID(shown), 0)
+			return mux.PaneID(shown), styled, err
 		}
 	}
 	return "", "", fmt.Errorf("%s %s: %w", session, window, mux.ErrSessionGone)

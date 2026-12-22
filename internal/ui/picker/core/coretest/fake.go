@@ -66,11 +66,14 @@ type Fake struct {
 	// either with " kind: prompt" when it starts an agent.
 	Created []string
 	// Worktrees, Spawns and Forks are those calls' params, whole.
-	Worktrees  []api.WorktreeCreateParams
-	Spawns     []api.SpawnParams
-	Forks      []api.ForkParams
-	Restarts   []api.RestartParams
-	Recoveries []api.RecoverParams
+	Worktrees []api.WorktreeCreateParams
+	Spawns    []api.SpawnParams
+	Forks     []api.ForkParams
+	Restarts  []api.RestartParams
+	// StoppedAgents is what Stopped lists, and Resumes the agents resumed.
+	StoppedAgents []api.StoppedAgent
+	Resumes       []api.ResumeParams
+	Recoveries    []api.RecoverParams
 	// Switched are the Sessions switched to, and Windows the window each
 	// switch named.
 	Switched []api.SessionRef
@@ -279,6 +282,15 @@ func (f *Fake) Spawn(_ context.Context, params api.SpawnParams) (api.Spawned, er
 func (f *Fake) RecoverPane(_ context.Context, p api.RecoverParams) (api.Recovered, error) {
 	f.Recoveries = append(f.Recoveries, p)
 	return api.Recovered{}, nil
+}
+
+func (f *Fake) Stopped(_ context.Context, _ string) (api.Stopped, error) {
+	return api.Stopped{Agents: f.StoppedAgents}, nil
+}
+
+func (f *Fake) Resume(_ context.Context, params api.ResumeParams) (api.Spawned, error) {
+	f.Resumes = append(f.Resumes, params)
+	return api.Spawned{Agent: "a998"}, nil
 }
 
 func (f *Fake) RestartAgent(_ context.Context, params api.RestartParams) (api.Restarted, error) {

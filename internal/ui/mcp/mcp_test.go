@@ -28,7 +28,7 @@ func session(t *testing.T) (*sdk.ClientSession, *muxtest.Backend) {
 	daemontest.Serve(t, paths, daemontest.Deps(t, backend, nil))
 	report(t, paths, `{"v":1,"agent":"claude","session":"s1","pane":"%$1","event":"SessionStart","detail":"startup"}`)
 	connect := func(ctx context.Context) (*apiclient.Client, error) { return apiclient.Dial(ctx, paths.Socket()) }
-	server, _ := mcp.Server(connect, "test", t.TempDir(), api.Caller{}, api.MCPControl)
+	server, _ := mcp.Server(t.Context(), connect, "test", t.TempDir(), api.Caller{}, api.Capabilities{MCP: api.MCPControl})
 	serverEnd, clientEnd := sdk.NewInMemoryTransports()
 	ctx := context.Background()
 	if _, err := server.Connect(ctx, serverEnd, nil); err != nil {
@@ -180,7 +180,7 @@ func TestADaemonOnAnotherMajorVersionIsAToolErrorThatSaysSo(t *testing.T) {
 	connect := func(context.Context) (*apiclient.Client, error) { return nil, mismatch }
 	serverEnd, clientEnd := sdk.NewInMemoryTransports()
 	ctx := context.Background()
-	server, _ := mcp.Server(connect, "test", t.TempDir(), api.Caller{}, api.MCPControl)
+	server, _ := mcp.Server(t.Context(), connect, "test", t.TempDir(), api.Caller{}, api.Capabilities{MCP: api.MCPControl})
 	if _, err := server.Connect(ctx, serverEnd, nil); err != nil {
 		t.Fatal(err)
 	}

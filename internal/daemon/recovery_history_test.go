@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"path/filepath"
@@ -17,6 +18,27 @@ import (
 	"github.com/napisani/muxsy/internal/store/sqlite"
 	"pgregory.net/rapid"
 )
+
+// queuesOnce is a run that types one prompt, m1, whose submission is left
+// uncertain, and records it on the run.
+type queuesOnce struct{ book *StoreBook }
+
+func (queuesOnce) Pending([]string) bool { return false }
+
+func (q queuesOnce) Act(_ context.Context, _ automations.Automation, _ automations.Run, record func(string) error) (automations.Outcome, string, []automations.Call) {
+	now := time.Now()
+	if err := q.book.Update(func(l *delivery.Ledger) error {
+		l.Next = 1
+		l.Sends["m1"] = delivery.Send{ID: "m1", Agent: "a1", Kind: "claude", Pane: "%1", State: delivery.Submitting, Cause: "review", Text: "only once", Created: now, Updated: now}
+		return nil
+	}); err != nil {
+		return automations.Failed, err.Error(), nil
+	}
+	if err := record("m1"); err != nil {
+		return automations.Failed, err.Error(), nil
+	}
+	return automations.Done, "", nil
+}
 
 func TestAnInterruptedAutomationNeverRetypesOrConfirmsItsUncertainSend(outer *testing.T) {
 	rapid.Check(outer, func(t *rapid.T) {
@@ -65,20 +87,15 @@ func TestAnInterruptedAutomationNeverRetypesOrConfirmsItsUncertainSend(outer *te
 			s.deps.Agents.Observe(agents.Event{Agent: "claude", Session: "same", Pane: "%1", Event: event, Turn: turn, Detail: "startup"})
 		}
 		report("SessionStart", "")
-		_, run, err := s.beginOccurrence(automations.Occurrence{Automation: "review"})
-		if err != nil || !run.Acted {
+		run, carry, err := s.automations.engine.Begin(automations.Occurrence{Automation: "review"}, queuesOnce{book: book}, time.Now)
+		if err != nil || carry == nil {
 			t.Fatalf("first run: %+v %v", run, err)
 		}
-		now := time.Now()
-		if err := book.Update(func(l *delivery.Ledger) error {
-			l.Next = 1
-			l.Sends["m1"] = delivery.Send{ID: "m1", Agent: "a1", Kind: "claude", Pane: "%1", State: delivery.Submitting, Cause: "review", Text: "only once", Created: now, Updated: now}
-			return nil
-		}); err != nil {
-			t.Fatal(err)
-		}
-		if err := s.automations.engine.Sent("review", run.ID, "m1"); err != nil {
-			t.Fatal(err)
+		// The daemon stops while the run acts, after it queued m1.
+		stopping, stop := context.WithCancel(ctx)
+		stop()
+		if ending := carry(stopping); !ending.Stopped {
+			t.Fatalf("the cut-off run finished: %+v", ending)
 		}
 		waiting, err := s.wait(ctx, api.WaitParams{Send: "m1"})
 		if err != nil || waiting.Result != api.WaitPending {

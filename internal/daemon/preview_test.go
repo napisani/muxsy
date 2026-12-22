@@ -15,13 +15,17 @@ import (
 // twoWindows is session $1 with a shell window and, shown, a window running
 // Claude; and $2, whose one window runs a Claude with no session file yet.
 func twoWindows() *muxtest.Backend {
-	window := func(id mux.WindowID, index int, active bool, pane mux.PaneID) mux.Window {
-		return mux.Window{ID: id, Index: index, Active: active, Panes: []mux.Pane{{ID: pane}}}
+	window := func(id mux.WindowID, index int, active bool, panes ...mux.Pane) mux.Window {
+		return mux.Window{ID: id, Index: index, Active: active, Panes: panes}
 	}
-	alpha := mux.Session{ID: "$1", Name: "alpha", Windows: []mux.Window{window("@1", 0, false, "%1"), window("@2", 1, true, "%2")}}
+	alpha := mux.Session{ID: "$1", Name: "alpha", Windows: []mux.Window{
+		window("@1", 0, false, mux.Pane{ID: "%1"}),
+		window("@2", 1, true, mux.Pane{ID: "%2", Active: true}, mux.Pane{ID: "%3"}),
+	}}
 	backend := muxtest.New(alpha, muxtest.Session("$2", "beta"))
 	backend.SetScreen("%1", "$ ls\x1b[31mred\x1b[0m\n", 0, 1)
 	backend.SetScreen("%2", "⏺ Done.\n"+idleComposer, 2, 2)
+	backend.SetScreen("%3", "$ tail -f log\n", 0, 1)
 	backend.SetScreen("%$2", idleComposer, 2, 1)
 	return backend
 }
@@ -42,7 +46,20 @@ func TestAPreviewReadsTheShownPaneOrAWindows(t *testing.T) {
 		t.Fatalf("another window: %+v err=%v", shell, err)
 	}
 
+	beside, err := client.PreviewSession(ctx, api.SessionPreviewParams{Session: "$1", Pane: "%3"})
+	if err != nil || beside.Pane != "%3" || beside.Screen != "$ tail -f log\n" {
+		t.Fatalf("a pane beside the active one: %+v err=%v", beside, err)
+	}
+
 	var rpcErr *api.Error
+	for _, outside := range []api.SessionPreviewParams{
+		{Session: "$1", Window: "@1", Pane: "%3"},
+		{Session: "$2", Pane: "%3"},
+	} {
+		if _, err := client.PreviewSession(ctx, outside); !errors.As(err, &rpcErr) || rpcErr.Code != api.CodeInvalidParams {
+			t.Fatalf("%+v must be refused: %v", outside, err)
+		}
+	}
 	if _, err := client.PreviewSession(ctx, api.SessionPreviewParams{Session: "$1", Window: "@9"}); !errors.As(err, &rpcErr) || rpcErr.Code != api.CodeInvalidParams {
 		t.Fatalf("another session's window: %v", err)
 	}

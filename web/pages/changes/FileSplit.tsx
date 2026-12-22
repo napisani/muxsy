@@ -1,7 +1,9 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import styles from "./ChangesPage.module.css";
 
-export function FileSplit({ active, wide, files, children }: {
+export function FileSplit({ active, wide, files, children, label = "Changed files", controls = "changes-files" }: {
+  controls?: string;
+  label?: string;
   active: boolean;
   wide: boolean;
   files: ReactNode;
@@ -44,7 +46,7 @@ export function FileSplit({ active, wide, files, children }: {
   return <div ref={container} className={styles.fileSplit} style={{ gridTemplateColumns: columns }}>
     {files}
     {active ? <div className={styles.divider} role="separator" tabIndex={0}
-      aria-label="Changed files width" aria-controls="changes-files" aria-orientation="vertical"
+      aria-label={`${label} width`} aria-controls={controls} aria-orientation="vertical"
       aria-valuemin={limits.min} aria-valuemax={limits.max} aria-valuenow={width} aria-valuetext={`${width} pixels`}
       title="Drag or use ← and → to resize. Double-click to reset."
       onPointerDown={(event) => {

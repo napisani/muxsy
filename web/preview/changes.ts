@@ -66,6 +66,20 @@ const checkout: ChangedFile[] = [
   },
 ];
 
+export const previewFiles = new Map<string, string>();
+
+for (const file of checkout) {
+  if (file.status === "deleted") {
+    continue;
+  }
+
+  const lines = fixtureContext(file).patch.split("\n").filter((line) => /^[ +]/.test(line));
+
+  previewFiles.set(file.path, lines.map((line) => line.slice(1)).join("\n"));
+}
+
+previewFiles.set("src/checkout/useCheckout.ts", "export function useCheckout() {\n  return useStore(CheckoutContext);\n}\n");
+
 function fixtureContext(file: ChangedFile): ChangedFile {
   const hunk = /^@@ -(\d+),(\d+) \+\d+,(\d+) @@[^\n]*\n/.exec(file.patch);
 

@@ -128,8 +128,11 @@ func TestFailedAgentSurvivesInEveryPaneShape(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 		}
 	}
-	if _, screen, err := b.Preview(ctx, id, ""); err != nil || !strings.Contains(screen, "startup failed") {
+	if _, screen, err := b.Preview(ctx, id, "", ""); err != nil || !strings.Contains(screen, "startup failed") {
 		t.Fatalf("lost diagnostic %q: %v", screen, err)
+	}
+	if shown, screen, err := b.Preview(ctx, id, "", second); err != nil || shown != second || !strings.Contains(screen, "startup failed") {
+		t.Fatalf("preview of the inactive pane %s: %s %q %v", second, shown, screen, err)
 	}
 	target := mux.FailedPane{Session: id, Pane: third, Run: "a5"}
 	if err := b.DismissPane(ctx, target); err != nil {

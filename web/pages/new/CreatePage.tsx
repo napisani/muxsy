@@ -2,6 +2,7 @@ import { Effect } from "effect";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { ErrorCode, LOCAL_HOST, RpcError, madeSchema, type AgentModel } from "../../api/contracts.ts";
 import { href } from "../../app/route.ts";
+import { FeedbackDetails } from "../../app/Feedback/Feedback.tsx";
 import { hostCapabilities, hostOffline } from "../../model/capabilities.ts";
 import { useDaemon, useDaemonStore } from "../../hooks/useDaemon.ts";
 import { useRunEffect } from "../../hooks/effectTasks.ts";
@@ -254,6 +255,7 @@ function CreateForm({ entered, select, cancelHref, onCheckout, save }: {
 
   return (
     <div className={form.page}>
+      <FeedbackDetails host={answers.host} offline={offline} submitting={submitting.state} />
       <h1>New session</h1>
       <p className={form.lead}>{canPrompt ? "Add a prompt to start an agent." : "This host does not accept a first prompt."}</p>
       <form className={form.form} onSubmit={(event) => void submit(event)}>

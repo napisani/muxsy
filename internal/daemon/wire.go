@@ -115,7 +115,7 @@ func wireAgents(tracked []agents.Agent, now time.Time) []api.Agent {
 	for _, agent := range tracked {
 		attention := agent.Attention(now)
 		wired = append(wired, api.Agent{
-			ID: agent.ID, Host: string(agent.Host), Kind: string(agent.Kind), Session: agent.Session, Pane: string(agent.Pane), PID: agent.PID,
+			ID: agent.ID, Identity: agent.Identity, Host: string(agent.Host), Kind: string(agent.Kind), Session: agent.Session, Pane: string(agent.Pane), PID: agent.PID,
 			State: api.AgentState(agent.State), Outcome: api.AgentOutcome(agent.Outcome), Source: string(agent.Source), Since: agent.Since, Restored: agent.Restored,
 			Attention: &api.Attention{
 				Status: api.AttentionStatus(attention.Status), Reason: api.AttentionReason(attention.Reason), ReturnedAt: attention.ReturnedAt,
@@ -488,7 +488,7 @@ func entryOf(spec api.AutomationSpec, self host.Name) automations.Entry {
 	if target := spec.Target; target != nil {
 		entry.Target = automations.TargetSpec{
 			Session: target.Session, New: target.New, Dir: target.Dir, Kind: target.Kind, Worktree: target.Worktree, Profile: target.Profile,
-			Model: target.Model, Effort: target.Effort,
+			Model: target.Model, Effort: target.Effort, ContinueConversation: target.ContinueConversation,
 		}
 	}
 	return entry
@@ -520,7 +520,7 @@ func wireAutomation(self host.Name, view automations.View) api.Automation {
 		wired.Target = &api.AutomationTarget{
 			Session: target.Session, New: target.New, Dir: target.Recipe.Dir, Kind: target.Recipe.Kind,
 			Worktree: target.Recipe.Worktree, Profile: target.Recipe.Profile,
-			AgentTuning: wireTuning(target.Recipe.Tuning),
+			AgentTuning: wireTuning(target.Recipe.Tuning), ContinueConversation: target.ContinueConversation,
 		}
 	}
 	if len(view.Runs) > 0 {
@@ -600,4 +600,16 @@ func wireLayout(layout mux.Layout) *api.Layout {
 		return &api.Layout{Pane: string(layout.Pane)}
 	}
 	return nil
+}
+
+func wireFiles(checkout string, page vcs.FilePage) api.SessionFiles {
+	return api.SessionFiles{Checkout: checkout, Paths: page.Paths, Directories: page.Directories, Next: page.Next, KindCounts: page.KindCounts}
+}
+
+func wireSearch(result searchResult) api.SessionSearch {
+	matches := make([]api.FileMatch, len(result.matches))
+	for i, hit := range result.matches {
+		matches[i] = api.FileMatch{Path: hit.path, Line: hit.line, Text: hit.text}
+	}
+	return api.SessionSearch{Matches: matches, Skipped: result.skipped, Truncated: result.truncated}
 }

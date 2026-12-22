@@ -124,6 +124,9 @@ type Agent struct {
 	Launch string      `json:"launch,omitempty"`
 	Plan   *LaunchPlan `json:"plan,omitempty"`
 	ID     string      `json:"id"`
+	// Identity is the durable agent this run belongs to, such as g3, once
+	// its conversation is remembered.
+	Identity string `json:"identity,omitempty"`
 	// Host is the host the agent runs on, set on agents relayed from
 	// another host's daemon.
 	Host    host.Name  `json:"host,omitempty"`

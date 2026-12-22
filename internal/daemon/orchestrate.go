@@ -296,6 +296,8 @@ func (s *Server) auditQuery(ctx context.Context, filter audit.Filter) ([]api.Aud
 	if s.deps.Audit == nil {
 		return nil, nil
 	}
+	_, agent := s.callerAgent(ctx)
+	filter.ExcludeFeedback = ctx.Value(pairingKey{}) != nil || agent || s.ranByDaemon(ctx)
 	entries, err := s.deps.Audit.Query(ctx, filter)
 	return wireAudit(entries), err
 }

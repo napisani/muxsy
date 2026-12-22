@@ -80,9 +80,54 @@ var routes = routeTable(
 	}.route(),
 	Method[api.SessionPreviewParams, api.SessionPreview]{
 		Name: api.MethodSessionPreview, Audited: true,
-		Local:    (*Server).previewSession,
-		Target:   onHost(func(p *api.SessionPreviewParams) *string { return &p.Host }),
-		Requires: func(api.SessionPreviewParams) api.Protocol { return api.Protocol{Major: 3, Minor: 4} },
+		Local:  (*Server).previewSession,
+		Target: onHost(func(p *api.SessionPreviewParams) *string { return &p.Host }),
+		Requires: func(p api.SessionPreviewParams) api.Protocol {
+			if p.Pane != "" {
+				return api.Protocol{Major: 3, Minor: 37}
+			}
+			return api.Protocol{Major: 3, Minor: 4}
+		},
+	}.route(),
+	Method[api.SessionFilesParams, api.SessionFiles]{
+		Name: api.MethodSessionFiles, Audited: true, Timeout: 15 * time.Second,
+		Local:  (*Server).sessionFiles,
+		Target: onHost(func(p *api.SessionFilesParams) *string { return &p.Host }),
+		Requires: func(p api.SessionFilesParams) api.Protocol {
+			if p.Kinds != nil || p.CountKinds {
+				return api.Protocol{Major: 3, Minor: 34}
+			}
+			if p.Directory != nil || p.Find != nil || p.Expected != "" || p.Offset != 0 {
+				return api.Protocol{Major: 3, Minor: 33}
+			}
+			return api.Protocol{Major: 3, Minor: 32}
+		},
+	}.route(),
+	Method[api.SessionFileParams, api.SessionFile]{
+		Name: api.MethodSessionFile, Audited: true, Timeout: 15 * time.Second,
+		Local:    (*Server).sessionFile,
+		Target:   onHost(func(p *api.SessionFileParams) *string { return &p.Host }),
+		Requires: func(api.SessionFileParams) api.Protocol { return api.Protocol{Major: 3, Minor: 32} },
+	}.route(),
+	Method[api.SessionSearchParams, api.SessionSearch]{
+		Name: api.MethodSessionSearch, Audited: true, Timeout: 15 * time.Second,
+		Local:  (*Server).sessionSearch,
+		Target: onHost(func(p *api.SessionSearchParams) *string { return &p.Host }),
+		Requires: func(p api.SessionSearchParams) api.Protocol {
+			if p.Kinds != nil {
+				return api.Protocol{Major: 3, Minor: 34}
+			}
+			if p.SearchID != "" {
+				return api.Protocol{Major: 3, Minor: 33}
+			}
+			return api.Protocol{Major: 3, Minor: 32}
+		},
+	}.route(),
+	Method[api.SessionCancelSearchParams, struct{}]{
+		Name: api.MethodSessionCancelSearch, Audited: true,
+		Local:    (*Server).cancelSearch,
+		Target:   onHost(func(p *api.SessionCancelSearchParams) *string { return &p.Host }),
+		Requires: func(api.SessionCancelSearchParams) api.Protocol { return api.Protocol{Major: 3, Minor: 33} },
 	}.route(),
 	Method[api.SessionChangesParams, api.SessionChanges]{
 		Name: api.MethodSessionChanges, Audited: true, Timeout: 15 * time.Second,
@@ -93,6 +138,10 @@ var routes = routeTable(
 	Method[api.SessionDiffParams, api.SessionDiffContext]{
 		Name: api.MethodSessionDiff, Timeout: 15 * time.Second,
 		Local: (*Server).sessionDiffContext,
+	}.route(),
+	Method[api.UIFeedbackParams, struct{}]{
+		Name:  api.MethodUIFeedback,
+		Local: done((*Server).uiFeedback),
 	}.route(),
 	Method[api.UIGetParams, json.RawMessage]{
 		Name:  api.MethodUIConfig,
@@ -212,6 +261,27 @@ var routes = routeTable(
 		Name: api.MethodRestart, Timeout: api.RestartTimeout, Changes: true, Audited: true, AuditPeople: true,
 		Local: (*Server).restartAgent,
 	}.route(),
+	Method[api.StoppedParams, api.Stopped]{
+		Name:     api.MethodStopped,
+		Local:    (*Server).stoppedAgents,
+		Target:   onHost(func(p *api.StoppedParams) *string { return &p.Host }),
+		Requires: func(api.StoppedParams) api.Protocol { return api.Protocol{Major: 3, Minor: 38} },
+		FromPeer: func(peer host.Name, r *api.Stopped) {
+			for index := range r.Agents {
+				r.Agents[index].Host = string(peer)
+			}
+		},
+	}.route(),
+	Method[api.ResumeParams, api.Spawned]{
+		Name: api.MethodResume, Timeout: api.WorktreeTimeout, Changes: true, Audited: true,
+		Local:    (*Server).resumeAgent,
+		Prepare:  (*Server).prepareResume,
+		Target:   atAddress(func(p *api.ResumeParams) *string { return &p.Agent }),
+		Requires: func(api.ResumeParams) api.Protocol { return api.Protocol{Major: 3, Minor: 38} },
+		FromPeer: func(peer host.Name, r *api.Spawned) {
+			r.Agent, r.Send = qualify(peer, r.Agent), qualify(peer, r.Send)
+		},
+	}.route(),
 	Method[api.AgentKindsParams, api.AgentKinds]{
 		Name: api.MethodAgentKinds, Optional: true,
 		Local:    (*Server).agentKinds,
@@ -234,6 +304,14 @@ var routes = routeTable(
 		Local: func(s *Server, ctx context.Context, filter api.AuditFilter) ([]api.AuditEntry, error) {
 			return s.auditQuery(ctx, filterOf(filter))
 		},
+	}.route(),
+	Method[api.FeedbackParams, struct{}]{
+		Name:  api.MethodFeedbackSubmit,
+		Local: done((*Server).submitFeedback),
+	}.route(),
+	Method[api.ToolIntentParams, struct{}]{
+		Name:  api.MethodFeedbackIntent,
+		Local: done((*Server).recordToolIntent),
 	}.route(),
 	Method[api.RepoListParams, api.Repos]{
 		Name: api.MethodRepoList, Optional: true,
@@ -314,11 +392,16 @@ var routes = routeTable(
 	}.route(),
 	Method[api.AutomationAddParams, api.Automation]{
 		Name: api.MethodAutomationAdd, Audited: true,
-		Local:    (*Server).addAutomation,
-		Prepare:  (*Server).prepareAutomationAdd,
-		Target:   onHost(func(p *api.AutomationAddParams) *string { return &p.Host }),
-		ToPeer:   (*Server).automationToPeer,
-		Requires: automationRoute[api.AutomationAddParams],
+		Local:   (*Server).addAutomation,
+		Prepare: (*Server).prepareAutomationAdd,
+		Target:  onHost(func(p *api.AutomationAddParams) *string { return &p.Host }),
+		ToPeer:  (*Server).automationToPeer,
+		Requires: func(p api.AutomationAddParams) api.Protocol {
+			if target := p.Automation.Target; target != nil && target.ContinueConversation {
+				return api.Protocol{Major: 3, Minor: 38}
+			}
+			return api.AutomationProtocol
+		},
 	}.route(),
 	Method[api.AutomationParams, struct{}]{
 		Name: api.MethodAutomationRemove, Audited: true,

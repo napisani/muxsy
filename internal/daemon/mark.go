@@ -26,7 +26,7 @@ func (s *Server) prepareMark(ctx context.Context, params *api.MarkParams) error 
 	return nil
 }
 
-func (s *Server) mark(_ context.Context, params api.MarkParams) (api.MarkResult, error) {
+func (s *Server) mark(ctx context.Context, params api.MarkParams) (api.MarkResult, error) {
 	agent, err := s.agent(params.Agent)
 	if err != nil {
 		return api.MarkResult{}, invalidParams(err)
@@ -36,6 +36,11 @@ func (s *Server) mark(_ context.Context, params api.MarkParams) (api.MarkResult,
 		return api.MarkResult{}, invalidParams(err)
 	}
 	s.deps.Logger.Info("agent.mark", "agent", agent.ID, "action", string(params.Action), "until", params.Until.Format(time.RFC3339))
+	if pin := params.Action == api.MarkPin; (pin || params.Action == api.MarkUnpin) && marked.Identity != "" && s.deps.AgentEntries != nil {
+		if err := s.deps.AgentEntries.Pin(ctx, marked.Identity, pin); err != nil {
+			s.deps.Logger.Warn("agent.pin", "agent", marked.Identity, "err", err.Error())
+		}
+	}
 	return api.MarkResult{Agent: wireAgents([]agents.Agent{marked}, time.Now())[0]}, nil
 }
 

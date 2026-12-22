@@ -225,6 +225,41 @@ describe("DaemonStore", () => {
     store.stop();
   });
 
+  it("keeps the last good cursor across a live gap and starts fresh after a gapped replay", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const store = new DaemonStore();
+
+    try {
+      store.start();
+      await live(store);
+      const answer = FakeSocket.answer;
+
+      FakeSocket.answer = (socket, call) => {
+        if (call.method === "events.subscribe" && call.params.after !== undefined) {
+          socket.reply(call.id, { seq: 6, generation: "g1", events: [{ seq: 6, type: "session.added", session: session("incomplete") }] });
+        } else if (call.method === "events.subscribe") {
+          socket.reply(call.id, { seq: 6, generation: "g1", list: list({ all: [session("fresh")] }) });
+        } else {
+          answer(socket, call);
+        }
+      };
+
+      FakeSocket.all[0]?.notify({ seq: 6, type: "session.added", session: session("gap") });
+      await vi.waitFor(() => expect(store.snapshot().connection.state).toBe("offline"));
+      expect(store.snapshot().list?.all.map((row) => row.name)).toEqual(["web"]);
+      await vi.advanceTimersByTimeAsync(1000);
+      await vi.waitFor(() => expect(FakeSocket.all[1]?.sent.find((call) => call.method === "events.subscribe")?.params).toEqual({ after: 4, generation: "g1" }));
+      await vi.waitFor(() => expect(store.snapshot().connection).toMatchObject({ state: "offline", problem: expect.stringContaining("complete session list") }));
+      expect(store.snapshot().list?.all.map((row) => row.name)).toEqual(["web"]);
+      await vi.advanceTimersByTimeAsync(2000);
+      await live(store);
+      expect(FakeSocket.all[2]?.sent.find((call) => call.method === "events.subscribe")?.params).toEqual({});
+      expect(store.snapshot().list?.all.map((row) => row.name)).toEqual(["fresh"]);
+    } finally {
+      await Effect.runPromise(store.dispose());
+    }
+  });
+
   it("reconnects and resumes when an idle socket stops answering without closing", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const store = new DaemonStore();
@@ -299,6 +334,27 @@ describe("DaemonStore", () => {
     store.stop();
   });
 
+  it("keeps RPC live through an upgrade until the feedback editor closes", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const reload = vi.fn();
+    const store = new DaemonStore(reload);
+    store.start();
+    await live(store);
+    const release = store.deferReload();
+
+    FakeSocket.all[0]?.close();
+    version = "v2";
+    await vi.advanceTimersByTimeAsync(2000);
+    await live(store);
+    expect(FakeSocket.all).toHaveLength(2);
+    expect(reload).not.toHaveBeenCalled();
+    await Effect.runPromise(store.call("ui.feedback", {}, Schema.Unknown));
+    expect(FakeSocket.all[1]?.sent.at(-1)?.method).toBe("ui.feedback");
+    release();
+    expect(reload).toHaveBeenCalledOnce();
+    store.stop();
+  });
+
   it("forgets a pairing the daemon refuses and asks to pair again", async () => {
     ticketStatus = 401;
     const store = new DaemonStore();
@@ -313,17 +369,25 @@ describe("DaemonStore", () => {
     await live(store);
     const socket = FakeSocket.all[0];
     const held: Call[] = [];
-    FakeSocket.answer = (_socket, call) => held.push(call);
+    FakeSocket.answer = (wire, call) => {
+      held.push(call);
+
+      if (call.params.value !== "a") {
+        queueMicrotask(() => wire.reply(call.id, null));
+      }
+    };
+
     const first = Effect.runPromise(store.setSetting("sort", "a"));
+
     await vi.waitFor(() => expect(held).toHaveLength(1));
-    // b and c arrive while a is still being written: b is never sent.
-    const later = ["b", "c"].map((value) => Effect.runPromise(store.setSetting("sort", value)));
+    const later = ["c", "b", "c"].map((value) => Effect.runPromise(store.setSetting("sort", value)));
+
+    await Effect.runPromise(store.setSetting("view", "wide"));
+    expect(held.map((call) => call.params.value)).toEqual(["a", "wide"]);
     socket?.reply(held[0]?.id ?? 0, null);
-    await vi.waitFor(() => expect(held).toHaveLength(2));
-    socket?.reply(held[1]?.id ?? 0, null);
     await Promise.all([first, ...later]);
-    expect(held.map((call) => call.params.value)).toEqual(["a", "c"]);
-    expect(store.snapshot().settings.sort).toBe("c");
+    expect(held.map((call) => call.params.value)).toEqual(["a", "wide", "c"]);
+    expect(store.snapshot().settings).toMatchObject({ sort: "c", view: "wide" });
     store.stop();
   });
 

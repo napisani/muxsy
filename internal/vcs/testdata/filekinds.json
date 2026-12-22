@@ -1,0 +1,20 @@
+{
+  "src/main.go": "Implementation",
+  "src/client_test.go": "Tests",
+  "src/lib/Checkout.spec.TSX": "Tests",
+  "docs/__tests__/settings.yaml": "Tests",
+  "docs/TESTDATA/overview.md": "Tests",
+  "tests/api.json": "Tests",
+  "doc/config.yml": "Docs",
+  "pages/user.MDX": "Docs",
+  "README.adoc": "Docs",
+  "docs2/script.sh": "Implementation",
+  "src/spec.ts": "Implementation",
+  "extension/test_example.py": "Implementation",
+  "app/Makefile": "Config",
+  ".eslintrc": "Config",
+  "env/.npmrc": "Config",
+  "build/app.lock": "Config",
+  "scripts/Dockerfile": "Config",
+  "src/a.test_b": "Tests"
+}

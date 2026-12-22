@@ -1,7 +1,45 @@
 // A SessionList kept current by a subscription's events, as
 // api/apiclient/mirror.go keeps it for the Go clients.
-import { compareText } from "../model/present.ts";
-import { Event, type DaemonEvent, type SessionList } from "./contracts.ts";
+import { compareText } from "../model/compare-text.ts";
+import type { DaemonEvent, SessionList, subscribeResultSchema } from "./contracts.ts";
+import { Event } from "./event-names.ts";
+
+export function eventOrder(cursor: number, next: number): "stale" | "next" | "gap" {
+  if (next <= cursor) {
+    return "stale";
+  }
+
+  return next === cursor + 1 ? "next" : "gap";
+}
+
+/** Install a snapshot or resume the same daemon's existing mirror, then fold its batch. */
+export function synchronizeMirror(previous: Mirror | undefined, generation: string | undefined, subscribed: typeof subscribeResultSchema.Type): Mirror | undefined {
+  const mirror = subscribed.list ? new Mirror(subscribed.list, subscribed.seq) : previous;
+
+  if (!mirror || (!subscribed.list && subscribed.generation !== generation)) {
+    return undefined;
+  }
+
+  let cursor = mirror.seq;
+
+  for (const event of subscribed.events) {
+    if (eventOrder(cursor, event.seq) === "gap") {
+      return undefined;
+    }
+
+    cursor = Math.max(cursor, event.seq);
+  }
+
+  if (cursor < subscribed.seq) {
+    return undefined;
+  }
+
+  for (const event of subscribed.events) {
+    mirror.apply(event);
+  }
+
+  return mirror;
+}
 
 export class Mirror {
   #list: SessionList;

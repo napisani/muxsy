@@ -21,7 +21,7 @@ flowchart TB
   api["automation.add / remove / set / run"] --> eng
   clock["runAutomations loop<br/>(rechecks at least every minute)"] --> |Due| eng
   moments["agent moments"] --> |OnEvent| eng
-  eng --> |"an occurrence the policy admits"| run["daemon: finishOccurrence"]
+  eng --> |"Begin: a run the policy admits, and its Carry"| run["Carry → daemon automationActor.Act"]
   run --> |shorthand| prompt["automationPrompt / spawnRecipe"]
   run --> |program| prog["program.Run<br/>muxsy.* allow-list"]
   prog --> fns["daemon.programFunctions"]
@@ -80,10 +80,8 @@ with nothing due, which is kept in memory until the next write.
 | `Configure` | takes init.lua's automations and settles states: due times for new or changed schedules, shadowing |
 | `Due(now)` | scheduled occurrences due, marking those more than 2 min late; moves each schedule to its next time after now |
 | `OnEvent(ev)` | occurrences for every automation whose filter matches, except one whose own prompt started the turn, or one set up after the event |
-| `Sends(name)` | the latest acting run's sends, for the caller to check without the engine's lock |
-| `Begin(occ, checkedSends, pending, now)` | the policy below; records the run before any program runs |
-| `Sent(name, run, send)` | records a send the moment the run queues it |
-| `Finish` | records the outcome and calls; counts failures and may pause |
+| `Begin(occ, actor, now)` | the whole life of one occurrence: asks `actor.Pending` about the latest acting run's sends outside the engine's lock, applies the policy below, and records the run before anything acts. A run that acts comes with its `Carry` |
+| `Carry(ctx)` | acts through `actor.Act` within the automation's timeout, recording each send the moment the run queues it, then records the outcome and calls, counts failures and may pause. A run whose context ends while it acts is left unfinished (`Ending.Stopped`) |
 | `Add`, `Remove`, `SetPaused`, `List`, `Get`, `Paused` | the API's operations |
 
 `Begin` skips an occurrence, recording why, when the automation is paused;
@@ -95,7 +93,11 @@ which also pauses it. Otherwise the run acts.
 
 ## Running
 
-`daemon.finishOccurrence` runs an acting occurrence within its timeout:
+The daemon's `automationActor` is the `Actor`: `Pending` asks the
+deliveries, on any host, whether a send still waits, and `Act` runs the
+automation. `finishOccurrence` runs the `Carry` and logs the ending; a manual
+run (`automation.run`) answers with the run as it began and carries it on in
+the background.
 
 - **Shorthand.** `automationPrompt` delivers the prompt to the target
   session's agent, tagged with `Cause`, the automation's name. With no agent
@@ -108,8 +110,8 @@ which also pauses it. Otherwise the run acts.
   automation is not paused.
 - **Placeholders.** `{date}`, `{time}` and `{name}`, and for events `{session}`
   and `{agent}`, fill the prompt, the session template and the worktree line.
-- **Sends** are recorded with `Engine.Sent` as they are queued, so a run cut
-  off still holds back the next occurrence.
+- **Sends** are recorded through `Act`'s `record` as they are queued, so a
+  run cut off still holds back the next occurrence.
 - **Envelopes.** An automation an agent added prompts other agents wrapped in
   that agent's envelope.
 

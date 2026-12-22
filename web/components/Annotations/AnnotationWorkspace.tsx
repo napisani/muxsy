@@ -51,7 +51,7 @@ function AnnotationEditor({ editor, onSave, onClose }: { editor: Editor; onSave:
       <h2 id={id}>{editor.id === undefined ? "New annotation" : "Edit annotation"}</h2>
       <div className={styles.preview}>
         <p>{anchorLabel(editor.anchor)}</p>
-        {editor.anchor.kind === "diff" ? <pre>{editor.anchor.excerpt}</pre> : <blockquote>{editor.anchor.excerpt}</blockquote>}
+        {editor.anchor.kind !== "text" ? <pre>{editor.anchor.excerpt}</pre> : <blockquote>{editor.anchor.excerpt}</blockquote>}
       </div>
       {editor.selectRange ? <button type="button" className={styles.range} onClick={() => {
         onClose(false);

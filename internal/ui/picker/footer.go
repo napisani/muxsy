@@ -199,7 +199,7 @@ func (m Model) applies(mode core.Mode, action core.Action) bool {
 	case core.WindowsToggle:
 		return ok && core.Folds(entry.Session)
 	case core.SessionRecover:
-		return ok && len(core.FailedPanes(entry)) > 0
+		return ok
 	case core.SessionRemove:
 		return ok && entry.Window == nil
 	case core.PROpen:

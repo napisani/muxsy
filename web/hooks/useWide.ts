@@ -2,7 +2,9 @@ import { useMemo, useSyncExternalStore } from "react";
 
 // WIDE is where the list and what is open sit side by side; it matches the
 // stylesheets' breakpoint.
-const WIDE = "(min-width: 768px)";
+export const WIDE = "(min-width: 768px)";
+export const TABLET = "(min-width: 50rem) and (min-height: 32rem)";
+export const DESKTOP = "(min-width: 75rem) and (min-height: 32rem)";
 
 export function useMediaQuery(condition: string): boolean {
   const media = useMemo(() => matchMedia(condition), [condition]);

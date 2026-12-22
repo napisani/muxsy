@@ -56,6 +56,25 @@ func (h *hub) publish(list api.SessionList, events []api.Event) {
 	h.append(events)
 }
 
+// holding is the local session last published that shows pane, and that pane.
+func (h *hub) holding(pane string) (api.Session, api.Pane, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, session := range h.current.All {
+		if session.Host != api.LocalHost {
+			continue
+		}
+		for _, window := range session.Windows {
+			for _, held := range window.Panes {
+				if held.ID == pane {
+					return session, held, true
+				}
+			}
+		}
+	}
+	return api.Session{}, api.Pane{}, false
+}
+
 // append numbers events, keeps them for resuming and sends them; the caller
 // holds mu.
 func (h *hub) append(events []api.Event) {

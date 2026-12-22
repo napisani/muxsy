@@ -256,7 +256,7 @@ var hintLayouts = map[Mode][]hintEntry{
 		{label: "every session's windows", group: GroupMove, actions: []Action{WindowsToggleAll}},
 		{label: "move to a category", group: GroupSession, actions: []Action{SessionReassignCategory}},
 		{label: "restore sessions after a restart", group: GroupSession, actions: []Action{SessionRestore}},
-		{label: "recover", group: GroupAgent, actions: []Action{SessionRecover}, footer: true},
+		{label: "recover/resume", group: GroupAgent, actions: []Action{SessionRecover}, footer: true},
 		{label: "restart and resume agent", group: GroupAgent, actions: []Action{AgentRestart}},
 		{label: "refresh project and PR", group: GroupSession, actions: []Action{MetadataRefresh}},
 		{label: "sort", group: GroupPicker, actions: []Action{SortCycle}},

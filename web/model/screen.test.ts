@@ -16,6 +16,13 @@ describe("parseScreen", () => {
     ]);
   });
 
+  it("keeps colon-delimited RGB colors and following style parameters separate", () => {
+    expect(parseScreen("\u001b[1;38:2::240:64:32;48:2:7:8:9mX\u001b[0mY")).toEqual([[
+      { text: "X", style: { bold: true, fg: "rgb(240, 64, 32)", bg: "rgb(7, 8, 9)" } },
+      { text: "Y", style: {} },
+    ]]);
+  });
+
   it("maps the sixteen basic colors to the theme", () => {
     expect(parseScreen("\u001b[31ma\u001b[92mb\u001b[44mc")[0]).toEqual([
       { text: "a", style: { fg: "var(--ansi-1)" } },

@@ -1,20 +1,9 @@
-import type { FileChange, Hunk, Line } from "./changeModel.ts";
+import type { Hunk, Line } from "./changeModel.ts";
 import { lineNumber, type LinePoint } from "./diffAnchor.ts";
 
 export type Span = { start: number; end: number };
 
 export type Match = Span & { line: Line; at: number };
-
-function patchIdentity(file: FileChange): string {
-  const headers = file.patch.match(/^(?:index |old mode |new mode |new file mode |deleted file mode |similarity index ).*$/gm);
-  const changed = file.hunks.flatMap(({ lines }) => lines.filter(({ kind }) => kind !== "same").map(({ kind, before, after, text }) => [kind, before, after, text]));
-
-  return JSON.stringify([file.path, file.previous_path, file.status, headers, changed]);
-}
-
-export function sameComparison(preview: FileChange, complete: FileChange): boolean {
-  return !complete.deferred && !complete.problem && patchIdentity(preview) === patchIdentity(complete);
-}
 
 // The preview ends after twelve context lines. Only a complete read can
 // distinguish that boundary from the end of the file.
@@ -32,8 +21,8 @@ export function contextGap(lines: readonly Line[], location: "leading" | "middle
   const later = location === "trailing";
   const load = !complete && ((earlier && down > 1) || (later && lines.length >= previewContext));
   // A full read can join two hunks. The unchanged lines next to the edits stay put.
-  const head = earlier ? 0 : 3 + (shown.get(down) ?? 0);
-  const tail = later ? 0 : 3 + (shown.get(up) ?? 0);
+  const head = earlier ? 0 : Math.min(lines.length, 3 + (shown.get(down) ?? 0));
+  const tail = later ? 0 : Math.min(lines.length - head, 3 + (shown.get(up) ?? 0));
   const hidden = lines.length - head - tail;
 
   if (!load && hidden <= 2) {
@@ -58,16 +47,17 @@ export function hunkStops(hunks: readonly Hunk[]): LinePoint[] {
   });
 }
 
-export function findMatches(lines: readonly Line[], input: string): Match[] {
+export function findMatches(lines: readonly Line[], input: string) {
   const query = input.trim().slice(0, 256);
 
+  const matches: Match[] = [];
+
   if (!query) {
-    return [];
+    return { matches, truncated: false };
   }
 
   const escaped = query.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
   const pattern = new RegExp(escaped, query === query.toLowerCase() ? "giu" : "gu");
-  const matches: Match[] = [];
 
   for (const line of lines) {
     if (line.kind === "note") {
@@ -75,15 +65,15 @@ export function findMatches(lines: readonly Line[], input: string): Match[] {
     }
 
     for (const match of line.text.matchAll(pattern)) {
-      matches.push({ line, start: match.index, end: match.index + match[0].length, at: matches.length });
-
       if (matches.length >= 2000) {
-        return matches;
+        return { matches, truncated: true };
       }
+
+      matches.push({ line, start: match.index, end: match.index + match[0].length, at: matches.length });
     }
   }
 
-  return matches;
+  return { matches, truncated: false };
 }
 
 const word = /[\p{L}\p{N}_$]+|\s+|[^\s]/gu;

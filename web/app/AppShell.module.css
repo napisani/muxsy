@@ -233,7 +233,7 @@
 }
 
 @media (width < 50rem), (height < 32rem) {
-  .shell[data-view="changes"] :is(.top, .summary, .bottomNav) {
+  .shell:is([data-view="changes"], [data-view="files"]) :is(.top, .summary, .bottomNav) {
     display: none;
   }
 

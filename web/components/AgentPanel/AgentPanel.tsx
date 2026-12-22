@@ -1,3 +1,4 @@
+import { SourceLinks } from "../SourceLinks.tsx";
 import type { ReactNode } from "react";
 import { LOCAL_HOST, type Agent } from "../../api/contracts.ts";
 import { useAgentScreen } from "../../hooks/useAgentScreen.ts";
@@ -15,6 +16,7 @@ import styles from "./AgentPanel.module.css";
 import { AgentViewSwitch } from "./AgentViewSwitch.tsx";
 import { LastReply } from "./LastReply.tsx";
 import { Reply } from "./Reply.tsx";
+import { FeedbackDetails } from "../../app/Feedback/Feedback.tsx";
 import { useAgentView, type AgentViewSurface } from "./useAgentView.ts";
 import { useLastReply } from "./useLastReply.ts";
 
@@ -26,7 +28,7 @@ export type Choice = { agent: Agent; label: string };
 // AgentPanel is one agent, in a terminal view and a text view. details are
 // what the page holding it adds under its name, such as its session's facts;
 // actions are the controls the page adds beside the agent's own.
-export function AgentPanel({ agent, address, name, surface, next, details, actions, sessionMenu, choices = [], onPick, fork, changes }: {
+export function AgentPanel({ agent, address, name, surface, next, details, actions, sessionMenu, choices = [], onPick, fork, changes, panes }: {
   agent: Agent;
   address: string;
   name: string;
@@ -39,6 +41,8 @@ export function AgentPanel({ agent, address, name, surface, next, details, actio
   onPick?: (id: string) => void;
   fork?: string;
   changes?: string;
+  /** Switches to the other panes of the agent's window. */
+  panes?: ReactNode;
 }) {
   const { terminals, list } = useDaemon();
   const now = useNow();
@@ -57,6 +61,8 @@ export function AgentPanel({ agent, address, name, surface, next, details, actio
 
   return (
     <div className={surface === "inbox" ? `${styles.panel} ${styles.inbox}` : styles.panel}>
+      <FeedbackDetails host={host} agent={agent.id} pane={agent.pane} mode={mode} agentState={agent.state}
+        agentKind={agent.kind} liveTerminal={mode === "terminal" && live} />
       <header className={sessionMenu ? styles.compactHead : styles.head}>
         <StateIcon agent={agent} />
         <div className={styles.title}>
@@ -69,7 +75,7 @@ export function AgentPanel({ agent, address, name, surface, next, details, actio
             {surface === "sessions" ? <AgentViewSwitch {...view} className={styles.modes} /> : null}
             <div className={styles.actions}>
               <div className={styles.marks}>
-                {changes ? <a className={styles.fork} href={changes}>Changes</a> : null}
+                <SourceLinks changes={changes} className={styles.fork} />
                 {next ? (
                   <a className={styles.fork} href={next.href} aria-label={`Next waiting: ${next.name} · ${next.kind}`}>
                     Next waiting <Icon name="chevron" />
@@ -82,6 +88,7 @@ export function AgentPanel({ agent, address, name, surface, next, details, actio
           </>
         )}
       </header>
+      {panes}
       {choices.length > 1
         ? (
           <div className={styles.switcher} role="group" aria-label="Agents here">

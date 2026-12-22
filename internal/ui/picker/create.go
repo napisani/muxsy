@@ -50,10 +50,10 @@ func (m Model) updateCreateForm(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	switch {
 	case err != nil:
 		m.say(sentence(err.Error()), footerError)
-	case task != nil:
+	case request.Host != "":
 		m.say(creating(request), footerProgress)
 	}
-	return m, tea.Batch(run(task), run(m.core.FormModels()))
+	return m, run(task)
 }
 
 func (m Model) updateCreateNotice(msg tea.KeyPressMsg) (Model, tea.Cmd) {

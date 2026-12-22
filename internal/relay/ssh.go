@@ -12,8 +12,7 @@ import (
 	"github.com/napisani/muxsy/internal/host"
 )
 
-// SSH checks peer reachability over fresh connections, independent of any
-// SSH master left by an attached terminal on a previous network.
+// SSH reaches the peer's daemon independently of its terminal viewers.
 type SSH struct {
 	config host.Config
 	ssh    command.SSH
@@ -22,7 +21,7 @@ type SSH struct {
 }
 
 func NewSSH(config host.Config, tunnelDir string) *SSH {
-	return &SSH{config: config, ssh: command.NewSSH(config.Target, ""), tunnelDir: tunnelDir}
+	return &SSH{config: config, ssh: command.SSH{Target: config.Target}, tunnelDir: tunnelDir}
 }
 
 func (t *SSH) muxsy() string {

@@ -8,7 +8,10 @@ import type { WebDaemon } from "../hooks/useDaemon.ts";
 import { Attention } from "../model/lamp.ts";
 import { AgentState, asking, qualified } from "../model/present.ts";
 import { previewAutomations } from "./automations.ts";
-import { previewChanges } from "./changes.ts";
+import { previewChanges, previewFiles } from "./changes.ts";
+import { fuzzy } from "../pages/changes/fileNavigation.ts";
+import { escapeRegex, fileKind, fileKinds } from "../pages/changes/changeModel.ts";
+import { globsMatcher, parseGlobs } from "../pages/changes/pathGlob.ts";
 import { longReply, previewList, previewScreen } from "./data.ts";
 
 function markedStatus(agent: Agent, marks: NonNullable<Agent["attention"]>, now: number) {
@@ -64,6 +67,78 @@ const changeParams = Schema.Struct({
   contains: Schema.optional(Schema.String), path: Schema.optional(Schema.String), full_context: Schema.optional(Schema.Boolean),
 });
 
+const previewSource = Effect.fnUntraced(function*(method: string, params: JsonValue) {
+  if (method === Method.cancelSearch) {
+    return {};
+  }
+
+  if (method === Method.files) {
+    const { directory, find, kinds, count_kinds } = yield* Schema.decodeUnknownEffect(Schema.Struct({
+      kinds: Schema.optional(Schema.Array(Schema.String)), count_kinds: Schema.optional(Schema.Boolean),
+      directory: Schema.optional(Schema.String), find: Schema.optional(Schema.String),
+    }))(params);
+
+    const paths = [...previewFiles.keys()].filter((path) => !kinds || kinds.includes(fileKind(path)));
+
+    if (count_kinds) {
+      const counts = Object.fromEntries(fileKinds.map((kind) => [kind, paths.filter((path) => fileKind(path) === kind).length]));
+
+      return { checkout: "preview", paths: [], kind_counts: counts };
+    }
+
+    if (find !== undefined) {
+      return { checkout: "preview", paths: paths.filter((path) => fuzzy(path, find)) };
+    }
+
+    const prefix = directory ? directory + "/" : "";
+    const entries = paths.filter((path) => path.startsWith(prefix));
+    const folders = entries.map((path) => path.indexOf("/", prefix.length) < 0 ? "" : path.slice(0, path.indexOf("/", prefix.length)));
+
+    return { checkout: "preview", directories: [...new Set(folders.filter(Boolean))], paths: entries.filter((_, index) => !folders[index]) };
+  }
+
+  if (method === Method.file) {
+    const { path } = yield* Schema.decodeUnknownEffect(Schema.Struct({ path: Schema.String }))(params);
+    const text = previewFiles.get(path);
+
+    if (text === undefined) {
+      return yield* new RpcError({ code: ErrorCode.invalidParams, message: "File unavailable." });
+    }
+
+    return { fingerprint: path, text };
+  }
+
+  const search = yield* Schema.decodeUnknownEffect(Schema.Struct({
+    kinds: Schema.optional(Schema.Array(Schema.String)),
+    query: Schema.String, include: Schema.String, exclude: Schema.String, regex: Schema.Boolean, case_sensitive: Schema.Boolean,
+  }))(params);
+
+  const pattern = yield* Effect.try({
+    try: () => new RegExp(search.regex ? search.query : escapeRegex(search.query), search.case_sensitive ? "" : "i"),
+    catch: () => new RpcError({ code: ErrorCode.invalidParams, message: "Invalid search expression." }),
+  });
+
+  const include = parseGlobs(search.include);
+  const exclude = parseGlobs(search.exclude);
+
+  if (!include.globs || !exclude.globs) {
+    return yield* new RpcError({ code: ErrorCode.invalidParams, message: include.error ?? exclude.error ?? "Invalid path glob." });
+  }
+
+  const included = globsMatcher(include.globs);
+  const excluded = exclude.globs.length ? globsMatcher(exclude.globs) : undefined;
+
+  const matches = [...previewFiles].flatMap(([path, file]) => {
+    if ((search.kinds && !search.kinds.includes(fileKind(path))) || !included(path) || excluded?.(path)) {
+      return [];
+    }
+
+    return file.split("\n").flatMap((text, index) => pattern.test(text) ? [{ path, line: index + 1, text }] : []);
+  });
+
+  return { matches, skipped: 0, truncated: false };
+});
+
 export class MockDaemon implements WebDaemon {
   #state: AtomRef.AtomRef<DaemonSnapshot & { list: SessionList }>;
   #automations;
@@ -89,7 +164,10 @@ export class MockDaemon implements WebDaemon {
   }
 
   call<T>(method: string, params: JsonValue, schema: Schema.ConstraintDecoder<T>): Effect.Effect<T, CallProblem> {
-    return this.#result(method, params).pipe(
+    const request = method === Method.cancelSearch || method === Method.files || method === Method.file || method === Method.search
+      ? previewSource(method, params) : this.#result(method, params);
+
+    return request.pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(schema)),
       Effect.catchTag("SchemaError", () => Effect.fail(new MalformedReply({ message: `${method}: invalid preview data` }))),
     );

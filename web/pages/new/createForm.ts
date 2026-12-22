@@ -1,7 +1,8 @@
 // The new-session form's rules, as the picker's create form has them
 // (core.CreateForm): which fields show once earlier answers need them, and
 // which call the answers make.
-import { LOCAL_HOST, Method, WORKTREE_TIMEOUT_MS, LIFECYCLE_TIMEOUT_MS, type AgentKinds, type AgentModel, type Repo } from "../../api/contracts.ts";
+import type { AgentKinds, AgentModel, Repo } from "../../api/contracts.ts";
+import { LIFECYCLE_TIMEOUT_MS, LOCAL_HOST, Method, WORKTREE_TIMEOUT_MS } from "../../api/rpc-methods.ts";
 import type { JsonValue } from "../../api/rpc.ts";
 
 // HostChoices are what one host offers the form, each list once it arrived.

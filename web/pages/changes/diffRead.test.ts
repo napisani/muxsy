@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { describeFile } from "./changeModel.ts";
-import { contextGap, findMatches, hunkStops, sameComparison, wordEdits } from "./diffRead.ts";
+import { contextGap, findMatches, hunkStops, wordEdits } from "./diffRead.ts";
 
 const file = { path: "new.ts", previous_path: "old.ts", status: "modified" as const };
 const index = "index ffffffffff..aaaaaaaaaa 100644\n";
@@ -8,11 +8,7 @@ const diff = describeFile({ ...file, patch: `${index}@@ -2 +2 @@\n-const value =
 const context = describeFile({ ...file, patch: `${index}@@ -1,3 +1,3 @@\n // beginning\n-const value = 'old';\n+const value = 'new';\n // end\n` });
 
 describe("reading a comparison", () => {
-  it("checks the blob identities and changed coordinates, not the context width", () => {
-    expect(sameComparison(diff, context)).toBe(true);
-    expect(sameComparison(diff, describeFile({ ...context, patch: context.patch.replace("aaaaaaaaaa", "bbbbbbbbbb") }))).toBe(false);
-    expect(sameComparison(diff, describeFile({ ...context, patch: context.patch.replace("+1,3", "+2,3") }))).toBe(false);
-    expect(sameComparison(diff, { ...context, previous_path: "another.ts" })).toBe(false);
+  it("stops at each hunk's first change", () => {
     expect(hunkStops(diff.hunks)).toEqual([{ hunk: 0, side: "before", number: 2 }]);
   });
 
@@ -36,10 +32,16 @@ describe("reading a comparison", () => {
 
   it("finds literal occurrences, including punctuation and case-sensitive input", () => {
     const lines = context.hunks.flatMap((hunk) => hunk.lines);
-    expect(findMatches(lines, "';").map(({ at, start, end }) => ({ at, start, end }))).toEqual([
+    expect(findMatches(lines, "';").matches.map(({ at, start, end }) => ({ at, start, end }))).toEqual([
       { at: 0, start: 18, end: 20 }, { at: 1, start: 18, end: 20 },
     ]);
-    expect(findMatches(lines, "VALUE")).toEqual([]);
+    expect(findMatches(lines, "VALUE").matches).toEqual([]);
+  });
+
+  it("only flags a partial result when a further match exists", () => {
+    const line = { kind: "same" as const, text: "x".repeat(2000) };
+    expect(findMatches([line], "x").truncated).toBe(false);
+    expect(findMatches([line, line], "x").truncated).toBe(true);
   });
 
   it("marks changed words without changing the surrounding syntax or text", () => {

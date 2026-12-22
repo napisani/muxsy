@@ -11,6 +11,7 @@ import { CreatePage } from "../pages/new/CreatePage.tsx";
 import { PairPage } from "../pages/pair/PairPage.tsx";
 import { SessionsPage } from "../pages/sessions/SessionsPage.tsx";
 import { SettingsPage } from "../pages/settings/SettingsPage.tsx";
+import { Feedback } from "./Feedback/Feedback.tsx";
 import { AppShell } from "./AppShell.tsx";
 import { useRoute, type Route } from "./route.ts";
 
@@ -21,9 +22,10 @@ type CheckoutNotice = { session: Made; messages: string[] };
 function Page({ route, notices, onCheckout }: { route: Route; notices?: string[]; onCheckout: (session: Made, messages: string[]) => void }) {
   switch (route.view) {
     case "sessions":
-      return <SessionsPage selected={route.selected} window={route.window} checkoutNotices={notices} />;
+      return <SessionsPage selected={route.selected} window={route.window} pane={route.pane} checkoutNotices={notices} />;
+    case "files":
     case "changes":
-      return <Suspense fallback={<p role="status">Loading Changes…</p>}><ChangesPage selected={route.selected} pane={route.window} fromAgent={route.fromAgent} comparison={route.comparison} /></Suspense>;
+      return <Suspense fallback={<p role="status">Loading {route.view}…</p>}><ChangesPage route={route} /></Suspense>;
     case "automations":
       return <AutomationsPage selected={route.selected} />;
     case "settings":
@@ -48,9 +50,11 @@ export function App() {
   return (
     <AnnotationDrafts>
       {connection.state === "unpaired" ? <PairPage /> : (
-        <AppShell view={route.view} inboxDetail={route.view === "inbox" && route.selected !== undefined}>
-          <Page route={route} notices={messages} onCheckout={(session, messages) => setNotice({ session, messages })} />
-        </AppShell>
+        <Feedback route={route}>
+          <AppShell view={route.view} inboxDetail={route.view === "inbox" && route.selected !== undefined}>
+            <Page route={route} notices={messages} onCheckout={(session, messages) => setNotice({ session, messages })} />
+          </AppShell>
+        </Feedback>
       )}
     </AnnotationDrafts>
   );

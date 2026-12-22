@@ -1,4 +1,5 @@
 import type { ChangedFile } from "../../api/contracts.ts";
+import { globsMatcher, parseGlobs } from "./pathGlob.ts";
 
 export const fileKinds = ["Implementation", "Tests", "Docs", "Config"] as const;
 export const changeKinds = ["Modified", "Added", "Deleted"] as const;
@@ -52,7 +53,7 @@ function hunksOf(patch: string): Hunk[] {
   return hunks;
 }
 
-function fileKind(path: string): FileKind {
+export function fileKind(path: string): FileKind {
   const lower = path.toLowerCase();
 
   if (/(^|\/)(?:tests?|__tests__|testdata)\/|[._](test|spec)[._]/.test(lower)) {
@@ -89,22 +90,8 @@ export const emptyFilters: Filters = { name: "", globs: "", contains: "", token:
 
 export type Viewed = ReadonlyMap<string, string>;
 
-function escapeRegex(text: string): string {
+export function escapeRegex(text: string): string {
   return text.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
-}
-
-function glob(pattern: string): RegExp {
-  const source = pattern.split(/(\*\*\/|\*\*|\*|\?)/).map((piece) => {
-    switch (piece) {
-      case "**/": return "(?:.*/)?";
-      case "**": return ".*";
-      case "*": return "[^/]*";
-      case "?": return "[^/]";
-      default: return escapeRegex(piece);
-    }
-  }).join("");
-
-  return new RegExp(`${pattern.includes("/") ? "^" : "(?:^|/)"}${source}(?:/|$)`);
 }
 
 export function isViewed(file: FileChange, viewed: Viewed): boolean {
@@ -113,13 +100,19 @@ export function isViewed(file: FileChange, viewed: Viewed): boolean {
 
 export function matchingFiles(files: readonly FileChange[], filters: Filters, viewed: Viewed, notes?: ReadonlyMap<string, number>): FileChange[] {
   const name = filters.name.trim().toLowerCase();
-  const globs = filters.globs.split(/[,\s]+/).filter(Boolean).map(glob);
+  const parsed = parseGlobs(filters.globs);
+
+  if (!parsed.globs) {
+    return [];
+  }
+
+  const inPaths = globsMatcher(parsed.globs);
   const token = filters.token.trim();
   const changed = token ? new RegExp(`(?:^|[^\\w$])${escapeRegex(token)}(?=$|[^\\w$])`) : undefined;
 
   return files.filter((file) => filters.kinds.includes(file.kind) && filters.changes.includes(file.change)
     && (file.path.toLowerCase().includes(name) || file.previous_path?.toLowerCase().includes(name))
-    && (!globs.length || globs.some((test) => test.test(file.path) || (file.previous_path && test.test(file.previous_path))))
+    && (inPaths(file.path) || (file.previous_path && inPaths(file.previous_path)))
     && (!changed || file.hunks.some((hunk) => hunk.lines.some((line) => (line.kind === "added" || line.kind === "deleted") && changed.test(line.text))))
     && (!filters.hideViewed || !isViewed(file, viewed))
     && (!filters.withAnnotations || notes?.has(file.path)));

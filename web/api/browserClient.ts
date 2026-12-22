@@ -1,8 +1,9 @@
 import { Cause, Effect, Equal, Exit, Fiber, FiberHandle, Layer, Option, Schema, Scope, Stream } from "effect";
 import { Method, subscribeResultSchema, uiSettingsSchema, type DaemonEvent, type Hello, type SessionList } from "./contracts.ts";
-import { Mirror } from "./mirror.ts";
+import { eventOrder, type Mirror, synchronizeMirror } from "./mirror.ts";
 import { Refused, browserHttp, buyTicket, forgetPairing, pair, readHello, savePairing, storedPairing, type HttpProblem } from "./pairing.ts";
 import { ConnectionProblem, RpcSocket, type BrowserDecoder, type CallProblem, type JsonValue } from "./rpc.ts";
+import { FIRST_RETRY_MS, nextRetryDelay } from "./reconnect-policy.ts";
 
 export type BrowserUpdate =
   | { kind: "unpaired"; refused: boolean }
@@ -27,8 +28,6 @@ export type BrowserClientOptions = {
 
 type Prepare = (connection: Connection) => Effect.Effect<void, CallProblem | PageReplaced>;
 
-const FIRST_RETRY_MS = 1000;
-const MAX_RETRY_MS = 15_000;
 const KEEPALIVE_INTERVAL_MS = 30_000;
 const KEEPALIVE_TIMEOUT_MS = 5_000;
 
@@ -161,9 +160,15 @@ export class BrowserClient {
         delay = FIRST_RETRY_MS;
         update({ kind: "connected", hello, list: mirror.list });
 
-        const apply = rpc.events.pipe(Stream.runForEach((event) => Effect.sync(() => {
-          if (event.seq <= mirror.seq) {
+        const apply = rpc.events.pipe(Stream.runForEach((event) => Effect.gen({ self: this }, function*() {
+          const order = eventOrder(mirror.seq, event.seq);
+
+          if (order === "stale") {
             return;
+          }
+
+          if (order === "gap") {
+            return yield* new ConnectionProblem({ message: "Missing session events; reconnecting to resynchronize." });
           }
 
           if (mirror.apply(event)) {
@@ -197,7 +202,7 @@ export class BrowserClient {
 
       update({ kind: "offline", problem: failure.message });
       yield* Effect.sleep(delay);
-      delay = Math.min(delay * 2, MAX_RETRY_MS);
+      delay = nextRetryDelay(delay);
     }
   });
 
@@ -219,14 +224,13 @@ export class BrowserClient {
   #subscribe = Effect.fnUntraced(function*(this: BrowserClient, socket: RpcSocket) {
     const resume = this.#mirror && this.#generation ? { after: this.#mirror.seq, generation: this.#generation } : {};
     const subscribed = yield* socket.callEffect(Method.subscribe, resume, subscribeResultSchema);
-    const mirror = subscribed.list ? new Mirror(subscribed.list, subscribed.seq) : this.#mirror;
+    const mirror = synchronizeMirror(this.#mirror, this.#generation, subscribed);
 
-    if (!mirror || (!subscribed.list && subscribed.generation !== this.#generation)) {
-      return yield* new ConnectionProblem({ message: "the daemon did not send an initial session list" });
-    }
+    if (!mirror) {
+      this.#mirror = undefined;
+      this.#generation = undefined;
 
-    for (const event of subscribed.events) {
-      mirror.apply(event);
+      return yield* new ConnectionProblem({ message: "The daemon did not send a complete session list or event replay." });
     }
 
     this.#mirror = mirror;

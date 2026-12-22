@@ -18,6 +18,7 @@ import (
 	"github.com/napisani/muxsy/internal/mux"
 	"github.com/napisani/muxsy/internal/snapshot"
 	"github.com/napisani/muxsy/internal/spawn"
+	"github.com/napisani/muxsy/internal/store"
 	"github.com/napisani/muxsy/internal/worktrees"
 )
 
@@ -126,66 +127,69 @@ func (s *Server) runAutomations(ctx context.Context) {
 	}
 }
 
-// running is a run that acts: the automation, and the run its sends are
-// recorded under as it queues them.
+// running is a run that acts: the automation, its run, the placeholders
+// its text fills in, and where it records each send as it queues it.
 type running struct {
 	automation automations.Automation
 	run        string
 	values     map[string]string
+	record     func(send string) error
+}
+
+// automationActor is the daemon acting for its automations' runs.
+type automationActor struct{ s *Server }
+
+func (a automationActor) Pending(sends []string) bool { return a.s.pendingSends(sends) }
+
+func (a automationActor) Act(ctx context.Context, automation automations.Automation, run automations.Run, record func(string) error) (automations.Outcome, string, []automations.Call) {
+	r := running{automation: automation, run: run.ID, values: placeholders(automation, run.Occurrence, time.Now()), record: record}
+	return a.s.act(ctx, r, run.Occurrence)
 }
 
 // runOccurrence passes an occurrence through the policy and, when it acts,
 // runs the automation and records how it went.
 func (s *Server) runOccurrence(ctx context.Context, occurrence automations.Occurrence) automations.Run {
-	automation, run, err := s.beginOccurrence(occurrence)
-	if err != nil || !run.Acted {
+	run, carry, _ := s.beginOccurrence(occurrence)
+	if carry == nil {
 		return run
 	}
-	return s.finishOccurrence(ctx, automation, run)
+	return s.finishOccurrence(ctx, carry)
 }
 
-// beginOccurrence records the occurrence's run, which acts when the policy
-// lets it. Whether the last run's sends still wait is asked first, as it
-// may take a call to another host.
-func (s *Server) beginOccurrence(occurrence automations.Occurrence) (automations.Automation, automations.Run, error) {
-	engine := s.automations.engine
-	checkedSends := engine.Sends(occurrence.Automation)
-	pending := s.pendingSends(checkedSends)
-	automation, run, err := engine.Begin(occurrence, checkedSends, pending, time.Now())
+// beginOccurrence records the occurrence's run, and the Carry that acts on
+// it when the policy lets it.
+func (s *Server) beginOccurrence(occurrence automations.Occurrence) (automations.Run, automations.Carry, error) {
+	run, carry, err := s.automations.engine.Begin(occurrence, automationActor{s}, time.Now)
 	switch {
 	case err != nil:
 		s.deps.Logger.Warn("automation.begin", "automation", occurrence.Automation, "err", err.Error())
-	case !run.Acted:
-		s.deps.Logger.Info("automation.skip", "automation", automation.Name, "run", run.ID, "reason", run.Reason)
+	case carry == nil:
+		s.deps.Logger.Info("automation.skip", "automation", occurrence.Automation, "run", run.ID, "reason", run.Reason)
 	default:
-		s.deps.Logger.Info("automation.run", "automation", automation.Name, "run", run.ID, "trigger", string(occurrence.Trigger))
+		s.deps.Logger.Info("automation.run", "automation", occurrence.Automation, "run", run.ID, "trigger", string(occurrence.Trigger))
 	}
-	return automation, run, err
+	return run, carry, err
 }
 
-// finishOccurrence runs a run that acts and records how it ended. A run
-// the daemon's stopping cut off is left unfinished, which the next start
+// finishOccurrence carries a run that acts and logs how it ended. A run the
+// daemon's stopping cut off is left unfinished, which the next start
 // records as interrupted.
-func (s *Server) finishOccurrence(ctx context.Context, automation automations.Automation, run automations.Run) automations.Run {
-	runCtx, cancel := context.WithTimeout(ctx, automation.Timeout)
-	r := running{automation: automation, run: run.ID, values: placeholders(automation, run.Occurrence, time.Now())}
-	outcome, reason, calls := s.act(runCtx, r, run.Occurrence)
-	cancel()
-	if ctx.Err() != nil {
+func (s *Server) finishOccurrence(ctx context.Context, carry automations.Carry) automations.Run {
+	ending := carry(ctx)
+	run, name := ending.Run, ending.Run.Occurrence.Automation
+	if ending.Stopped {
 		return run
 	}
-	paused, err := s.automations.engine.Finish(automation.Name, run.ID, outcome, reason, calls, time.Now())
-	if err != nil {
-		s.deps.Logger.Warn("automation.finish", "automation", automation.Name, "run", run.ID, "err", err.Error())
+	if ending.Err != nil {
+		s.deps.Logger.Warn("automation.finish", "automation", name, "run", run.ID, "err", ending.Err.Error())
 	}
-	run.Outcome, run.Reason, run.Calls = outcome, reason, calls
-	if outcome == automations.Failed {
-		s.deps.Logger.Warn("automation.fail", "automation", automation.Name, "run", run.ID, "reason", reason)
+	if run.Outcome == automations.Failed {
+		s.deps.Logger.Warn("automation.fail", "automation", name, "run", run.ID, "reason", run.Reason)
 	} else {
-		s.deps.Logger.Info("automation.done", "automation", automation.Name, "run", run.ID, "outcome", string(outcome))
+		s.deps.Logger.Info("automation.done", "automation", name, "run", run.ID, "outcome", string(run.Outcome))
 	}
-	if paused != "" {
-		s.deps.Logger.Warn("automation.pause", "automation", automation.Name, "reason", string(paused))
+	if ending.Pause != "" {
+		s.deps.Logger.Warn("automation.pause", "automation", name, "reason", string(ending.Pause))
 	}
 	return run
 }
@@ -204,6 +208,8 @@ func (s *Server) act(ctx context.Context, r running, occurrence automations.Occu
 		name := expand(target.New, r.values)
 		call.Fn, call.Target = "spawn", name
 		call.Send, err = s.spawnRecipe(ctx, r, target.Recipe, name, "", text)
+	} else if target.ContinueConversation {
+		call.Send, err = s.continuedPrompt(ctx, r, target.Session, text)
 	} else {
 		call.Send, err = s.automationPrompt(ctx, r, target.Session, text)
 	}
@@ -219,46 +225,127 @@ func (s *Server) act(ctx context.Context, r running, occurrence automations.Occu
 // this host with no agent is started from the automation's target recipe,
 // when the target is that session.
 func (s *Server) automationPrompt(ctx context.Context, r running, address, text string) (string, error) {
+	send, _, err := s.promptSession(ctx, r, address, text)
+	return send, err
+}
+
+// promptSession is automationPrompt, also returning the run the prompt went
+// to on this host.
+func (s *Server) promptSession(ctx context.Context, r running, address, text string) (string, string, error) {
 	if peer, _ := s.split(address); peer != "" {
 		// The cause stays on this host: another host's automations are not
 		// this one's, though they may share a name.
 		sent, err := callRoute[api.Send](s, ctx, api.MethodSend, api.SendParams{Agent: address, Text: s.fromCreator(r, peer, "", text)})
-		return s.queued(r, sent.ID), err
+		return s.queued(r, sent.ID), "", err
 	}
 	if !s.canSend() {
-		return "", api.Disabled("agent messaging")
+		return "", "", api.Disabled("agent messaging")
 	}
 	if s.deps.Deliverer == nil {
-		return "", errors.New("this daemon delivers no messages")
+		return "", "", errors.New("this daemon delivers no messages")
 	}
 	agent, err := s.agent(address)
 	if err == nil {
-		sent, err := s.deps.Deliverer.Enqueue(delivery.Send{
-			Agent: agent.ID, Pane: agent.Pane, Kind: agent.Kind, Text: s.fromCreator(r, "", agent.ID, text), Cause: r.automation.Name,
-		})
-		return s.queued(r, sent.ID), err
+		return s.promptRun(r, agent, text)
 	}
 	if address != r.automation.Target.Session || r.automation.Target.Recipe.Dir == "" {
-		return "", err
+		return "", "", err
 	}
 	in := ""
 	var noAgent *api.Error
 	if errors.As(err, &noAgent) && noAgent.Code == api.CodeNoAgent {
 		in = address
 	}
-	return s.spawnRecipe(ctx, r, r.automation.Target.Recipe, address, in, text)
+	result, err := s.spawnRecipeRun(ctx, r, r.automation.Target.Recipe, address, in, text)
+	return result.Send, result.Agent, err
+}
+
+// promptRun queues text for the run agent, from the automation, and
+// records the send on the automation's run.
+func (s *Server) promptRun(r running, agent agents.Agent, text string) (string, string, error) {
+	sent, err := s.enqueueFor(r, agent, text)
+	return s.queued(r, sent), agent.ID, err
+}
+
+// enqueueFor queues text for the run agent, from the automation.
+func (s *Server) enqueueFor(r running, agent agents.Agent, text string) (string, error) {
+	sent, err := s.deps.Deliverer.Enqueue(delivery.Send{
+		Agent: agent.ID, Pane: agent.Pane, Kind: agent.Kind, Text: s.fromCreator(r, "", agent.ID, text), Cause: r.automation.Name,
+	})
+	return sent.ID, err
+}
+
+// continuedPrompt sends text to the one agent an automation with
+// continue_conversation keeps across its runs: to its live run, else to it
+// resumed in the target session. Until the automation has one, it prompts
+// the session as any session target does and keeps the run it reached,
+// whose agent is known once that run reports its conversation.
+func (s *Server) continuedPrompt(ctx context.Context, r running, address, text string) (string, error) {
+	if peer, _ := s.split(address); peer != "" {
+		return "", errors.New("continue_conversation continues an agent on this host; target a session of this host")
+	}
+	name := r.automation.Name
+	identity, last := s.automations.engine.Continued(name)
+	if identity == "" && last != "" && s.deps.AgentEntries != nil {
+		// A failed lookup must not send the prompt to another conversation.
+		entry, found, err := s.deps.AgentEntries.ForRun(ctx, last)
+		if err != nil {
+			return "", fmt.Errorf("find the agent of %s: %w", last, err)
+		}
+		if found {
+			identity = entry.Short
+		}
+	}
+	var entry store.AgentEntry
+	found := false
+	if identity != "" && s.deps.AgentEntries != nil {
+		var err error
+		if entry, found, err = s.deps.AgentEntries.Named(ctx, identity); err != nil {
+			return "", err
+		}
+	}
+	var send, run string
+	var err error
+	switch {
+	case !found:
+		identity = ""
+		send, run, err = s.promptSession(ctx, r, address, text)
+	case !s.canSend():
+		return "", api.Disabled("agent messaging")
+	default:
+		start := resumeStart{In: address, Name: address, Prompt: s.fromCreator(r, "", "", text), Cause: name}
+		send, run, err = s.continuity.reach(ctx, entry, start, func(agent agents.Agent) (string, error) {
+			return s.enqueueFor(r, agent, text)
+		})
+		s.queued(r, send)
+	}
+	if err == nil && run != "" {
+		if current, ok := s.deps.Agents.Get(run); ok && identity == "" {
+			identity = current.Identity
+		}
+		if keepErr := s.automations.engine.Continue(name, identity, run); keepErr != nil {
+			s.deps.Logger.Warn("automation.continue", "automation", name, "run", run, "err", keepErr.Error())
+		}
+	}
+	return send, err
 }
 
 // spawnRecipe starts recipe's agent on this host with text as its first
 // prompt, in a new session named name or in the existing session in, and
 // returns that prompt's send id.
 func (s *Server) spawnRecipe(ctx context.Context, r running, recipe automations.Recipe, name, in, text string) (string, error) {
+	result, err := s.spawnRecipeRun(ctx, r, recipe, name, in, text)
+	return result.Send, err
+}
+
+// spawnRecipeRun is spawnRecipe, returning what it started.
+func (s *Server) spawnRecipeRun(ctx context.Context, r running, recipe automations.Recipe, name, in, text string) (spawn.Result, error) {
 	if s.deps.Spawner == nil {
-		return "", errors.New("this daemon starts no agents")
+		return spawn.Result{}, errors.New("this daemon starts no agents")
 	}
 	dir, err := host.Path(recipe.Dir)
 	if err != nil {
-		return "", err
+		return spawn.Result{}, err
 	}
 	kind := agents.Kind(recipe.Kind)
 	if kind == "" {
@@ -276,13 +363,13 @@ func (s *Server) spawnRecipe(ctx context.Context, r running, recipe automations.
 			session, err = s.deps.Sessions.Resolve(in, current, s.deps.Self)
 		}
 		if err != nil {
-			return "", err
+			return spawn.Result{}, err
 		}
 		request.In = mux.SessionID(session.ID)
 	} else if worktree := worktreeOf(recipe, r.values); worktree != nil {
 		target, err := targetOf(*worktree)
 		if err != nil {
-			return "", err
+			return spawn.Result{}, err
 		}
 		request.Worktree = &target
 	}
@@ -290,7 +377,8 @@ func (s *Server) spawnRecipe(ctx context.Context, r running, recipe automations.
 	if err == nil {
 		s.Refresh()
 	}
-	return s.queued(r, result.Send), err
+	s.queued(r, result.Send)
+	return result, err
 }
 
 // queued records a send the run queued, at once, so the next occurrence
@@ -299,7 +387,7 @@ func (s *Server) queued(r running, send string) string {
 	if send == "" {
 		return ""
 	}
-	if err := s.automations.engine.Sent(r.automation.Name, r.run, send); err != nil {
+	if err := r.record(send); err != nil {
 		s.deps.Logger.Warn("automation.sent", "automation", r.automation.Name, "run", r.run, "send", send, "err", err.Error())
 	}
 	return send
@@ -509,12 +597,12 @@ func (s *Server) runAutomation(_ context.Context, params api.AutomationParams) (
 		return api.AutomationRun{}, err
 	}
 	occurrence := automations.Occurrence{Automation: s.automationName(params.Automation), Host: s.deps.Self, Trigger: automations.ByHand, Due: time.Now()}
-	automation, run, err := s.beginOccurrence(occurrence)
+	run, carry, err := s.beginOccurrence(occurrence)
 	if err != nil {
 		return api.AutomationRun{}, automationError(err)
 	}
-	if run.Acted {
-		s.automations.runs.Go(func() { s.finishOccurrence(s.automations.ctx, automation, run) })
+	if carry != nil {
+		s.automations.runs.Go(func() { s.finishOccurrence(s.automations.ctx, carry) })
 	}
 	return wireRun(run), nil
 }
