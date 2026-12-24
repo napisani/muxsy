@@ -1,12 +1,12 @@
 package daemon
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -14,7 +14,6 @@ import (
 
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/agents"
-	"github.com/napisani/muxsy/internal/agents/delivery"
 	"github.com/napisani/muxsy/internal/agents/kinds"
 	"github.com/napisani/muxsy/internal/automations"
 	"github.com/napisani/muxsy/internal/hook"
@@ -230,13 +229,27 @@ func TestSettleThroughIsNotForwardedAsAnUnconditionalSettle(t *testing.T) {
 func TestEveryRoutedCallIsRefusedByAPeerTooOldForIt(t *testing.T) {
 	here, _, made, sent := linked(api.Protocol{Major: 3, Minor: 0})
 	for method, params := range map[string]any{
-		api.MethodSessionCreate:  api.SessionCreateParams{Host: "supermicro", Name: "app", Dir: "~/code/app"},
-		api.MethodSessionRecover: api.RecoverParams{Host: "supermicro", Session: "s1", Pane: "%1", Run: "a1", Action: "retry"},
-		api.MethodSpawn:          api.SpawnParams{Host: "supermicro", Kind: "claude"},
-		api.MethodMark:           api.MarkParams{Agent: "supermicro/a1", Action: api.MarkPin},
-		api.MethodRepoList:       api.RepoListParams{Host: "supermicro"},
-		api.MethodRepoStatus:     api.RepoParams{Host: "supermicro", Dir: "~/app"},
-		api.MethodRepoTrust:      api.RepoTrustParams{Host: "supermicro", Dir: "~/app", Hash: "h"},
+		api.MethodSessionCreate: api.SessionCreateParams{
+			Host: "supermicro",
+			Name: "app",
+			Dir:  "~/code/app",
+		},
+		api.MethodSessionRecover: api.RecoverParams{
+			Host:    "supermicro",
+			Session: "s1",
+			Pane:    "%1",
+			Run:     "a1",
+			Action:  "retry",
+		},
+		api.MethodSpawn:      api.SpawnParams{Host: "supermicro", Kind: "claude"},
+		api.MethodMark:       api.MarkParams{Agent: "supermicro/a1", Action: api.MarkPin},
+		api.MethodRepoList:   api.RepoListParams{Host: "supermicro"},
+		api.MethodRepoStatus: api.RepoParams{Host: "supermicro", Dir: "~/app"},
+		api.MethodRepoTrust: api.RepoTrustParams{
+			Host: "supermicro",
+			Dir:  "~/app",
+			Hash: "h",
+		},
 		api.MethodWorktreeList:   api.WorktreeListParams{Host: "supermicro"},
 		api.MethodWorktreeCreate: api.WorktreeCreateParams{Host: "supermicro", Dir: "~/app"},
 		api.MethodWorktreeRemove: api.WorktreeRemoveParams{Host: "supermicro", Worktree: "app/feat"},
@@ -270,7 +283,7 @@ func TestAForwardedRemovalIsCarriedOutByThePeerAndNamedForIt(t *testing.T) {
 	if err != nil || !ok || removed.Ref != (api.SessionRef{Host: "supermicro", ID: "$7"}) || removed.Failure != "" {
 		t.Fatalf("removed=%+v err=%v", answer, err)
 	}
-	if !slices.Equal(made.clients, []mux.ClientID{lifecycle.NoClient}) {
+	if !slices.Equal(made.clients, []mux.ClientID{mux.NoClient}) {
 		t.Fatalf("the peer moved clients %v", made.clients)
 	}
 	if len(*sent) != 1 || strings.Contains((*sent)[0], "supermicro") || strings.Contains((*sent)[0], "%3") {
@@ -286,28 +299,26 @@ func TestAPeersRefusalComesBackAsItsCode(t *testing.T) {
 	}
 }
 
-func TestAForwardedCallNamesTheAgentOfThisHostBehindIt(t *testing.T) {
-	s := &Server{deps: Deps{Self: "mbp"}}
+// A forwarded call names the agent of this host behind it, and never a
+// sender the call itself carried: only the connection says who called.
+func TestAForwardedCallNamesOnlyTheAgentOfThisHostBehindIt(t *testing.T) {
 	params, _ := json.Marshal(api.WorktreeRemoveParams{Worktree: "app/feat", Force: true})
-	sent := s.withOrigin(params, &delivery.Sender{ID: "a3", Kind: "claude", Host: "mbp"})
+	sent := withOrigin(params, &api.Sender{ID: "mbp/a3", Kind: "claude", Host: "mbp"})
 	var got struct {
-		Worktree string     `json:"worktree"`
-		From     api.Sender `json:"from"`
+		Worktree string      `json:"worktree"`
+		From     *api.Sender `json:"from"`
 	}
-	if err := json.Unmarshal(sent, &got); err != nil || got.Worktree != "app/feat" || got.From.ID != "mbp/a3" || got.From.Kind != "claude" {
+	if err := json.Unmarshal(sent, &got); err != nil || got.Worktree != "app/feat" || got.From == nil || got.From.ID != "mbp/a3" || got.From.Kind != "claude" {
 		t.Fatalf("sent %s", sent)
 	}
-	named, _ := json.Marshal(api.SendParams{Agent: "a1", From: &api.Sender{ID: "mbp/a3"}})
-	for _, unchanged := range []struct {
-		params json.RawMessage
-		sender *delivery.Sender
-	}{
-		{params, nil},
-		{params, &delivery.Sender{ID: "a9", Host: "elsewhere"}},
-		{named, &delivery.Sender{ID: "a4", Host: "mbp"}},
-	} {
-		if got := s.withOrigin(unchanged.params, unchanged.sender); !bytes.Equal(got, unchanged.params) {
-			t.Errorf("%s from %+v was sent as %s", unchanged.params, unchanged.sender, got)
+	forged, _ := json.Marshal(api.SpawnParams{Kind: "pi", From: &api.Sender{ID: "mbp/a9", Identity: "mbp/g9"}})
+	for _, from := range []*api.Sender{nil, {ID: "mbp/a3", Host: "mbp"}} {
+		var spawn api.SpawnParams
+		if err := json.Unmarshal(withOrigin(forged, from), &spawn); err != nil || spawn.Kind != "pi" {
+			t.Fatalf("spawn=%+v err=%v", spawn, err)
+		}
+		if from == nil && spawn.From != nil || from != nil && (spawn.From == nil || spawn.From.ID != from.ID) {
+			t.Errorf("a call carrying %+v, from %+v, was sent from %+v", "mbp/a9", from, spawn.From)
 		}
 	}
 }
@@ -316,7 +327,12 @@ func TestAForwardedCallNamesTheAgentOfThisHostBehindIt(t *testing.T) {
 func TestAPeerBefore33RefusesUniqueSpawnsAndAgentKinds(t *testing.T) {
 	here, _, _, sent := linked(api.Protocol{Major: 3, Minor: 2})
 	for method, params := range map[string]any{
-		api.MethodSpawn:      api.SpawnParams{Host: "supermicro", Kind: "pi", Name: "app", Unique: true},
+		api.MethodSpawn: api.SpawnParams{
+			Host:   "supermicro",
+			Kind:   "pi",
+			Name:   "app",
+			Unique: true,
+		},
 		api.MethodAgentKinds: api.AgentKindsParams{Host: "supermicro"},
 	} {
 		var rpcErr *api.Error
@@ -407,5 +423,27 @@ func TestAPreviewIsReadOnTheSessionsHost(t *testing.T) {
 	}
 	if len(*sent) != 1 || strings.Contains((*sent)[0], "supermicro") {
 		t.Fatalf("sent %v", *sent)
+	}
+}
+
+// A selector naming another host's agents as this host shows them reaches
+// that host with the names it uses for its own agents.
+func TestAForwardedStoppedListSelectsWithThePeersOwnNames(t *testing.T) {
+	here, peer, _, sent := linked(api.Current)
+	peer.continuity = peer.newContinuity()
+	selector := api.Selector{Agents: []string{"supermicro/g1", "mbp/g2"}, Initiator: "supermicro/g4", Labels: map[string]string{"job": "x"}}
+	if _, err := call(here, api.MethodStopped, api.StoppedParams{Host: "supermicro", Select: &selector}); err != nil {
+		t.Fatal(err)
+	}
+	if len(*sent) != 1 {
+		t.Fatalf("sent %v", *sent)
+	}
+	var forwarded api.StoppedParams
+	if err := json.Unmarshal([]byte(strings.TrimPrefix((*sent)[0], api.MethodStopped+" ")), &forwarded); err != nil {
+		t.Fatal(err)
+	}
+	want := api.Selector{Agents: []string{"g1", "mbp/g2"}, Initiator: "g4", Labels: map[string]string{"job": "x"}}
+	if forwarded.Select == nil || !reflect.DeepEqual(*forwarded.Select, want) {
+		t.Fatalf("forwarded %+v, want %+v", forwarded.Select, want)
 	}
 }

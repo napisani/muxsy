@@ -286,9 +286,9 @@ func (s *Server) continuedPrompt(ctx context.Context, r running, address, text s
 	}
 	name := r.automation.Name
 	identity, last := s.automations.engine.Continued(name)
-	if identity == "" && last != "" && s.deps.AgentEntries != nil {
+	if identity == "" && last != "" {
 		// A failed lookup must not send the prompt to another conversation.
-		entry, found, err := s.deps.AgentEntries.ForRun(ctx, last)
+		entry, found, err := s.continuity.ofRun(ctx, last)
 		if err != nil {
 			return "", fmt.Errorf("find the agent of %s: %w", last, err)
 		}
@@ -298,9 +298,9 @@ func (s *Server) continuedPrompt(ctx context.Context, r running, address, text s
 	}
 	var entry store.AgentEntry
 	found := false
-	if identity != "" && s.deps.AgentEntries != nil {
+	if identity != "" {
 		var err error
-		if entry, found, err = s.deps.AgentEntries.Named(ctx, identity); err != nil {
+		if entry, found, err = s.continuity.find(ctx, identity); err != nil {
 			return "", err
 		}
 	}
@@ -314,7 +314,7 @@ func (s *Server) continuedPrompt(ctx context.Context, r running, address, text s
 		return "", api.Disabled("agent messaging")
 	default:
 		start := resumeStart{In: address, Name: address, Prompt: s.fromCreator(r, "", "", text), Cause: name}
-		send, run, err = s.continuity.reach(ctx, entry, start, func(agent agents.Agent) (string, error) {
+		send, run, err = s.continuity.reach(ctx, entry, start, true, func(agent agents.Agent) (string, error) {
 			return s.enqueueFor(r, agent, text)
 		})
 		s.queued(r, send)
@@ -352,8 +352,11 @@ func (s *Server) spawnRecipeRun(ctx context.Context, r running, recipe automatio
 		_, kind = s.deps.Spawner.Kinds()
 	}
 	request := spawn.Request{
-		AgentRequest: worktrees.AgentRequest{Kind: kind, Tuning: recipe.Tuning, Prompt: s.fromCreator(r, "", "", text), Cause: r.automation.Name},
-		Name:         name, Dir: dir, Unique: in == "",
+		AgentRequest: worktrees.AgentRequest{
+			Kind: kind, Tuning: recipe.Tuning, Prompt: s.fromCreator(r, "", "", text), Cause: r.automation.Name,
+			Initiator: s.automationInitiator(r.automation.Name),
+		},
+		Name: name, Dir: dir, Unique: in == "",
 	}
 	if in != "" {
 		request.Name = ""
@@ -525,10 +528,11 @@ func automationError(err error) error {
 // prepareAutomationAdd names the agent adding an automation as only this
 // host can: the calling agent, else the one a peer's daemon names.
 func (s *Server) prepareAutomationAdd(ctx context.Context, params *api.AutomationAddParams) error {
-	if from := peerSender(ctx, senderOf(params.From)); from != nil && host.Name(from.Host) == s.deps.Self {
+	c := s.callerOf(ctx, senderOf(params.From))
+	if c.agentInPeerOf(s.deps.Self) {
 		return &api.Error{Code: api.CodeInvalidParams, Message: "another host cannot add an automation as one of this host's agents"}
 	}
-	params.From = wireSender(s.sender(ctx, senderOf(params.From)))
+	params.From = wireSender(c.sender())
 	return nil
 }
 

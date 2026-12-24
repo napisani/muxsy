@@ -5,6 +5,7 @@ package pi
 import (
 	"cmp"
 	_ "embed"
+	"regexp"
 	"slices"
 
 	"github.com/napisani/muxsy/internal/agents"
@@ -72,10 +73,17 @@ func (Program) Report(a *agents.Agent, event agents.Event) {
 	}
 }
 
-// Composer reads Pi's editor, the rows between two rules. Its extension
-// reports Pi's questions, so no dialog is read from the screen.
+func (Program) ReportsDialogs() {}
+
+// Extension menus may replace the editor without emitting ui_prompt_start.
+var menu = regexp.MustCompile(`(?m)^ *→ +[0-9]+\. `)
+
 func (Program) Composer(view mux.View) agents.Composer {
-	return agents.RuledComposer(view, nil)
+	editor := agents.RuledComposer(view, nil)
+	if !editor.Found {
+		editor.Dialog = menu.MatchString(view.Screen)
+	}
+	return editor
 }
 
 func (Program) LastReply(path string) (string, error) {

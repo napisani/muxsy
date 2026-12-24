@@ -31,20 +31,22 @@ func read(program agentsapi.Program, view mux.View) reading {
 	}
 	if watcher, ok := program.(agentsapi.ScreenWatcher); ok {
 		r.Screen = watcher.ReadScreen(view.Screen)
-		// The text typed differs from the recording's; that there is some
-		// does not.
-		if r.Screen.Composer != "" {
-			r.Screen.Composer = "text"
+		// The text typed and answered differs from the recording's; that
+		// there is some does not.
+		for _, text := range []*string{&r.Screen.Composer, &r.Screen.Turn, &r.Screen.Reply} {
+			if *text != "" {
+				*text = "text"
+			}
 		}
 	}
 	return r
 }
 
-// recorded is the screen the real program showed, kept in muxsy's own
-// package for it.
-func recorded(t *testing.T, program, name string) mux.View {
+// recorded is the screen the real program showed, kept in the agent's
+// Recordings.
+func recorded(t *testing.T, agent agents.Agent, name string) mux.View {
 	t.Helper()
-	dir := filepath.Join(sandbox.ModuleRoot(), "internal", "agents", program, "testdata")
+	dir := filepath.Join(sandbox.ModuleRoot(), agent.Recordings())
 	screen, err := os.ReadFile(filepath.Join(dir, name+".txt"))
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +81,7 @@ func TestEachFakeReadsAsTheRealProgram(t *testing.T) {
 		t.Run(program, func(t *testing.T) {
 			t.Parallel()
 			s := sandbox.New(t)
-			s.Tmux("new-session", "-d", "-s", "fake", "-x", "120", "-y", "40", program)
+			s.Tmux(append([]string{"new-session", "-d", "-s", "fake", "-x", "120", "-y", "40"}, fakes.Command(agent)...)...)
 			parser := kinds.All()[agentsapi.Kind(program)]
 			for _, step := range append(slices.Clone(agents.CommonFidelity), agent.Fidelity()...) {
 				if step.Text != "" {
@@ -92,7 +94,7 @@ func TestEachFakeReadsAsTheRealProgram(t *testing.T) {
 				if step.State == "" {
 					continue
 				}
-				want := read(parser, recorded(t, program, step.State))
+				want := read(parser, recorded(t, agent, step.State))
 				s.Eventually(5*time.Second, func() (bool, string) {
 					view := live(t, s)
 					got := read(parser, view)
@@ -100,7 +102,7 @@ func TestEachFakeReadsAsTheRealProgram(t *testing.T) {
 				})
 			}
 			if hooks, ok := parser.(agentsapi.Hooks); ok {
-				compareHooks(t, s, program, hooks)
+				compareHooks(t, s, agent, hooks)
 			}
 		})
 	}
@@ -140,13 +142,13 @@ func readHooks(t *testing.T, hooks agentsapi.Hooks, path string) map[string][]ho
 // compareHooks checks muxsy reads each hook the fake ran as it reads the
 // same hook in the real program's recording. Hooks the recording lacks
 // cannot be compared, but some must be.
-func compareHooks(t *testing.T, s *sandbox.Sandbox, program string, hooks agentsapi.Hooks) {
+func compareHooks(t *testing.T, s *sandbox.Sandbox, agent agents.Agent, hooks agentsapi.Hooks) {
 	t.Helper()
-	logs, _ := filepath.Glob(filepath.Join(s.Agents(), program+".*.hooks.jsonl"))
+	logs, _ := filepath.Glob(filepath.Join(s.Agents(), fakes.Command(agent)[0]+".*.hooks.jsonl"))
 	if len(logs) != 1 {
 		t.Fatalf("the fake kept %d hook logs", len(logs))
 	}
-	real := readHooks(t, hooks, filepath.Join(sandbox.ModuleRoot(), "internal", "agents", program, "testdata", "hooks.jsonl"))
+	real := readHooks(t, hooks, filepath.Join(sandbox.ModuleRoot(), agent.Recordings(), "hooks.jsonl"))
 	compared := 0
 	for event, readings := range readHooks(t, hooks, logs[0]) {
 		recorded, ok := real[event]

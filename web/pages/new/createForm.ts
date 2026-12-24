@@ -39,14 +39,14 @@ export function agentKindOf(answers: CreateAnswers, choices: HostChoices): strin
 
 // Tuning is what a host's init.lua sets for an agent kind, and the efforts
 // the kind takes.
-export type Tuning = { model: string; effort: string; efforts: readonly string[] };
+export type Tuning = { fixed: boolean; model: string; effort: string; efforts: readonly string[] };
 
 // tuningOf is what the host's init.lua sets for the chosen agent.
 export function tuningOf(answers: CreateAnswers, choices: HostChoices): Tuning {
   const kind = agentKindOf(answers, choices);
   const options = choices.agents?.options.find((option) => option.kind === kind);
 
-  return { model: options?.model ?? "", effort: options?.effort ?? "", efforts: options?.efforts ?? [] };
+  return { fixed: options?.fixed_model ?? false, model: options?.model ?? "", effort: options?.effort ?? "", efforts: options?.efforts ?? [] };
 }
 
 // effortsOf are what the model the agent starts on takes, the chosen one or
@@ -78,7 +78,7 @@ export function fieldsOf(answers: CreateAnswers, choices: HostChoices, models: r
     fields.push("agent");
   }
 
-  if (prompted && agentKindOf(answers, choices)) {
+  if (prompted && agentKindOf(answers, choices) && !tuningOf(answers, choices).fixed) {
     fields.push("model");
 
     if (effortsOf(answers, choices, models).length > 0) {
@@ -137,7 +137,7 @@ function startOf(answers: CreateAnswers, choices: HostChoices, prompt: string): 
   return {
     host: answers.host === LOCAL_HOST ? undefined : answers.host,
     kind: agentKindOf(answers, choices),
-    agent: prompt ? { prompt, model: answers.model || undefined, effort: answers.effort || undefined } : {},
+    agent: prompt ? { prompt, ...(!tuningOf(answers, choices).fixed && { model: answers.model || undefined, effort: answers.effort || undefined }) } : {},
   };
 }
 

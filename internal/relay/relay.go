@@ -379,10 +379,7 @@ func (l *link) connect(ctx context.Context, route host.Config, failures []string
 	if err != nil {
 		return fmt.Errorf("subscribe: %w", err)
 	}
-	multiplexer := reach.Multiplexer
-	if multiplexer == "" {
-		multiplexer = "tmux"
-	}
+	multiplexer := api.WatchedMultiplexer(reach.Multiplexer)
 	l.peerHost, l.lastDestination = reach.Host, route.Target
 	l.synchronized(Connection{
 		Client: client, Protocol: theirs, Caps: reach.Caps, Multiplexer: multiplexer, Capabilities: reach.Capabilities,
@@ -602,6 +599,18 @@ func (l *link) agent(agent api.Agent) api.Agent {
 	agent.State = api.AgentState(snapshot.Printable(string(agent.State)))
 	agent.Outcome = api.AgentOutcome(snapshot.Printable(string(agent.Outcome)))
 	agent.Attention = linkedAttention(agent.Attention)
+	agent.Identity = snapshot.Printable(agent.Identity)
+	if agent.Initiator != nil {
+		printable := api.Initiator{Kind: snapshot.Printable(agent.Initiator.Kind), ID: snapshot.Printable(agent.Initiator.ID)}
+		agent.Initiator = printable.RelayedFrom(string(l.config.Name))
+	}
+	if len(agent.Labels) > 0 {
+		labels := make(map[string]string, len(agent.Labels))
+		for key, value := range agent.Labels {
+			labels[snapshot.Printable(key)] = snapshot.Printable(value)
+		}
+		agent.Labels = labels
+	}
 	return agent
 }
 

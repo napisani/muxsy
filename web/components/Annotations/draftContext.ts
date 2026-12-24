@@ -1,9 +1,11 @@
 import { createContext, use, useCallback } from "react";
-import type { Delivery } from "../../model/delivery.ts";
+import type { Send } from "../../api/contracts.ts";
+import type { Delivery } from "../../model/delivery-state.ts";
+import type { MessageQueue, SentFrom } from "../../model/messageQueue.ts";
 import type { useAnswers } from "../AgentPanel/useAnswer.ts";
 import type { Anchor, Annotation } from "./annotation.ts";
 
-export type Draft = { text: string; annotations: readonly Annotation[]; delivery: Delivery };
+export type Draft = { text: string; annotations: readonly Annotation[]; delivery: Delivery; from?: SentFrom };
 
 export const emptyDraft: Draft = { text: "", annotations: [], delivery: { state: "idle" } };
 
@@ -19,7 +21,14 @@ export type Drafts = {
   editText: (address: string, text: string) => void;
   save: (address: string, edit: Edit) => void;
   remove: (address: string, id: number) => void;
+  /** Queues the draft. */
   send: (address: string) => void;
+  /** Queues text without touching the draft; done gets the problem, if any. */
+  post: (address: string, text: string, from?: SentFrom, done?: (problem?: string) => void) => void;
+  queue: MessageQueue;
+  unsend: (address: string, id: string) => void;
+  /** Takes a queued message back into the draft. */
+  reopen: (address: string, send: Send) => void;
 };
 
 export const DraftContext = createContext<Drafts | null>(null);

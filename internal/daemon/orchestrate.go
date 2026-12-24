@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -16,7 +15,6 @@ import (
 	"github.com/napisani/muxsy/internal/audit"
 	"github.com/napisani/muxsy/internal/host"
 	"github.com/napisani/muxsy/internal/mux"
-	"github.com/napisani/muxsy/internal/snapshot"
 	"github.com/napisani/muxsy/internal/store"
 )
 
@@ -123,77 +121,21 @@ func (s *Server) agent(target string) (agents.Agent, error) {
 	return agents.Agent{}, fmt.Errorf("session %s has %d agents (%s); name one", session.Name, len(found), strings.Join(ids, ", "))
 }
 
-// callerAgent is the agent a call on the unix socket comes from: the nearest
-// agent among the ancestors of the process that connected. The process, not
-// anything the call says, decides, so an agent can neither pass for a person
-// nor for another agent.
-func (s *Server) callerAgent(ctx context.Context) (agents.Agent, bool) {
-	ancestry, ok := ctx.Value(peerKey{}).([]int)
-	if !ok || s.deps.Agents == nil {
-		return agents.Agent{}, false
-	}
-	byPID := make(map[int]agents.Agent)
-	for _, agent := range s.deps.Agents.Agents() {
-		if agent.PID != 0 && agent.State != agents.Exited {
-			byPID[agent.PID] = agent
-		}
-	}
-	for _, pid := range ancestry {
-		if agent, ok := byPID[pid]; ok {
-			return agent, true
-		}
-	}
-	return agents.Agent{}, false
-}
-
-// peerSender is the agent another host's daemon names as a call's sender; only
-// a paired host's connection may name one.
-func peerSender(ctx context.Context, from *delivery.Sender) *delivery.Sender {
-	if ctx.Value(pairingKindKey{}) != api.PairPeer {
-		return nil
-	}
-	return from
-}
-
-// sender is how a message's envelope names the agent behind a call, or nil
-// for a person.
-func (s *Server) sender(ctx context.Context, from *delivery.Sender) *delivery.Sender {
-	agent, ok := s.callerAgent(ctx)
-	if !ok {
-		return peerSender(ctx, from)
-	}
-	sender := &delivery.Sender{ID: agent.ID, Kind: string(agent.Kind), Host: string(s.deps.Self)}
-	if current, err := s.deps.Snapshots.Load(); err == nil {
-		for _, session := range current.All {
-			for _, window := range session.Windows {
-				if slices.ContainsFunc(window.Panes, func(pane snapshot.Pane) bool { return mux.PaneID(pane.ID) == agent.Pane }) {
-					sender.Session = session.Name
-				}
-			}
-		}
-	}
-	return sender
-}
-
 // prepareSend refuses an empty message, and names its sender as only this
 // host can: the calling agent, else the sender a peer's daemon names.
 func (s *Server) prepareSend(ctx context.Context, params *api.SendParams) error {
 	if strings.TrimSpace(params.Text) == "" {
 		return &api.Error{Code: api.CodeInvalidParams, Message: "the message is empty"}
 	}
-	params.From = wireSender(s.sender(ctx, senderOf(params.From)))
-	return nil
-}
-
-// sendToPeer names an agent of this host as the sender, qualified as the
-// peer sees it; a sender this daemon learned from another host is not passed
-// on.
-func (s *Server) sendToPeer(_ host.Name, params *api.SendParams) {
-	if params.From == nil || params.From.Host != string(s.deps.Self) {
-		params.From = nil
-		return
+	if len(params.Via) > 120 {
+		return &api.Error{Code: api.CodeInvalidParams, Message: "via is a short name, up to 120 bytes"}
 	}
-	params.From.ID = string(s.deps.Self) + "/" + params.From.ID
+	params.From = wireSender(s.callerOf(ctx, senderOf(params.From)).sender())
+	if params.From != nil {
+		// Both say what a person used; an agent's message names the agent.
+		params.Widget, params.Via = "", ""
+	}
+	return nil
 }
 
 func (s *Server) send(ctx context.Context, params api.SendParams) (api.Send, error) {
@@ -204,22 +146,79 @@ func (s *Server) send(ctx context.Context, params api.SendParams) (api.Send, err
 	if s.deps.Deliverer == nil {
 		return api.Send{}, &api.Error{Code: api.CodeUnsupported, Message: "this daemon delivers no messages"}
 	}
+	if isIdentity(params.Agent) {
+		entry, found, err := s.continuity.find(ctx, s.local(params.Agent))
+		if err != nil {
+			return api.Send{}, err
+		}
+		if found {
+			return s.sendToIdentity(ctx, entry, params, sender)
+		}
+	}
 	agent, err := s.agent(params.Agent)
 	if err != nil {
 		return api.Send{}, invalidParams(err)
 	}
-	text, from := params.Text, ""
-	if sender != nil {
-		if sender.ID == agent.ID {
-			return api.Send{}, &api.Error{Code: api.CodeInvalidParams, Message: "an agent cannot send to itself"}
-		}
-		text, from = delivery.Envelope(*sender, text, time.Now()), sender.ID
+	sent, err := s.enqueue(ctx, agent, params, sender)
+	return wireSend(sent), err
+}
+
+// sendToIdentity sends to the run that has entry's conversation open, or,
+// with Wake, resumes the conversation with the message as its first prompt.
+func (s *Server) sendToIdentity(ctx context.Context, entry store.AgentEntry, params api.SendParams, sender *delivery.Sender) (api.Send, error) {
+	if sender != nil && sender.Identity == entry.Short {
+		return api.Send{}, &api.Error{Code: api.CodeInvalidParams, Message: "an agent cannot send to itself"}
 	}
-	sent, err := s.deps.Deliverer.Enqueue(delivery.Send{Agent: agent.ID, Pane: agent.Pane, Kind: agent.Kind, Text: text, From: from})
-	if err == nil && s.byPerson(ctx, sender) {
+	prompt := params.Text
+	if sender != nil {
+		prompt = delivery.Envelope(*sender, prompt, time.Now())
+	}
+	id, _, err := s.continuity.reach(ctx, entry, resumeStart{Prompt: prompt}, params.Wake, func(agent agents.Agent) (string, error) {
+		sent, err := s.enqueue(ctx, agent, params, sender)
+		return sent.ID, err
+	})
+	if err != nil {
+		return api.Send{}, err
+	}
+	sent, ok := s.deps.Deliverer.Get(id)
+	if !ok {
+		return api.Send{}, fmt.Errorf("%s resumed, but its first message %s is gone", entry.Short, id)
+	}
+	return wireSend(sent), nil
+}
+
+// enqueue queues params' text for agent, in an envelope naming sender when
+// an agent sends it, or with the widget a person sent it from.
+func (s *Server) enqueue(ctx context.Context, agent agents.Agent, params api.SendParams, sender *delivery.Sender) (delivery.Send, error) {
+	send := delivery.Send{Agent: agent.ID, Pane: agent.Pane, Kind: agent.Kind, Text: params.Text, Via: params.Via, Widget: params.Widget}
+	switch {
+	case sender != nil:
+		if sender.ID == agent.ID {
+			return delivery.Send{}, &api.Error{Code: api.CodeInvalidParams, Message: "an agent cannot send to itself"}
+		}
+		send.Text, send.Message, send.From = delivery.Envelope(*sender, params.Text, time.Now()), params.Text, sender.ID
+	case params.Widget != "":
+		title, err := s.widgetTitle(params.Widget, string(agent.Pane))
+		if err != nil {
+			return delivery.Send{}, err
+		}
+		send.Text, send.Message, send.Via = fmt.Sprintf(
+			"%s\n\n(Sent from the widget “%s”, id %s. Show new results in that widget instead of opening another.)", params.Text, title, params.Widget,
+		), params.Text, title
+	}
+	sent, err := s.deps.Deliverer.Enqueue(send)
+	if err == nil && s.callerOf(ctx, sender).person() {
 		s.seenAgent(agent.ID, time.Time{})
 	}
-	return wireSend(sent), err
+	return sent, err
+}
+
+// local is address without this host's name in front.
+func (s *Server) local(address string) string {
+	if prefix, rest, ok := strings.Cut(address, "/"); ok && (host.Name(prefix) == host.Local || host.Name(prefix) == s.deps.Self) {
+		return rest
+	}
+	return address
 }
 
 func (s *Server) sendStatus(_ context.Context, params api.SendStatusParams) (api.Send, error) {
@@ -229,6 +228,50 @@ func (s *Server) sendStatus(_ context.Context, params api.SendStatusParams) (api
 	sent, ok := s.deps.Deliverer.Get(params.Send)
 	if !ok {
 		return api.Send{}, &api.Error{Code: api.CodeInvalidParams, Message: fmt.Sprintf("no send %q", params.Send)}
+	}
+	return wireSend(sent), nil
+}
+
+func (s *Server) queue(_ context.Context, params api.QueueParams) (api.Queue, error) {
+	if s.deps.Deliverer == nil {
+		return api.Queue{}, &api.Error{Code: api.CodeUnsupported, Message: "this daemon delivers no messages"}
+	}
+	id := params.Agent
+	agent, err := s.agent(id)
+	if err == nil {
+		id = agent.ID
+	}
+	sends := []api.Send{}
+	for _, send := range s.deps.Deliverer.Queue(id) {
+		sends = append(sends, wireSend(send))
+	}
+	// An agent that is gone still has the messages it never took.
+	if err != nil && len(sends) == 0 {
+		return api.Queue{}, invalidParams(err)
+	}
+	return api.Queue{Sends: sends}, nil
+}
+
+// prepareUnsend refuses anyone but a person, where the call arrives, before
+// it is forwarded: an agent must not cancel what its user asked of another.
+func (s *Server) prepareUnsend(ctx context.Context, params *api.UnsendParams) error {
+	c := s.callerOf(ctx, senderOf(params.From))
+	if c.sender() != nil || c.byDaemon {
+		return &api.Error{Code: api.CodeAgentCaller, Message: "only a person removes a queued message"}
+	}
+	return nil
+}
+
+func (s *Server) unsend(_ context.Context, params api.UnsendParams) (api.Send, error) {
+	if !s.canSend() {
+		return api.Send{}, api.Disabled("agent messaging")
+	}
+	if s.deps.Deliverer == nil {
+		return api.Send{}, &api.Error{Code: api.CodeUnsupported, Message: "this daemon delivers no messages"}
+	}
+	sent, err := s.deps.Deliverer.Remove(params.Send)
+	if err != nil {
+		return api.Send{}, invalidParams(err)
 	}
 	return wireSend(sent), nil
 }
@@ -296,8 +339,8 @@ func (s *Server) auditQuery(ctx context.Context, filter audit.Filter) ([]api.Aud
 	if s.deps.Audit == nil {
 		return nil, nil
 	}
-	_, agent := s.callerAgent(ctx)
-	filter.ExcludeFeedback = ctx.Value(pairingKey{}) != nil || agent || s.ranByDaemon(ctx)
+	c := s.callerOf(ctx, nil)
+	filter.ExcludeFeedback = c.paired || c.isAgent || c.byDaemon
 	entries, err := s.deps.Audit.Query(ctx, filter)
 	return wireAudit(entries), err
 }
@@ -357,9 +400,9 @@ func (s *Server) audit(ctx context.Context, method string, call route, params js
 	var fields auditFields
 	_ = json.Unmarshal(params, &fields)
 	entry := audit.Entry{Time: time.Now(), Action: method}
-	if agent, ok := s.callerAgent(ctx); ok {
-		entry.Agent, entry.Kind, entry.Pane = agent.ID, string(agent.Kind), string(agent.Pane)
-	} else if from := peerSender(ctx, senderOf(fields.From)); from != nil {
+	if c := s.callerOf(ctx, senderOf(fields.From)); c.isAgent {
+		entry.Agent, entry.Kind, entry.Pane = c.agent.ID, string(c.agent.Kind), string(c.agent.Pane)
+	} else if from := c.named; from != nil {
 		entry.Agent, entry.Kind = from.ID, from.Kind
 	} else if !call.auditPeople {
 		return

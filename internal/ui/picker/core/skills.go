@@ -41,7 +41,7 @@ func (c *Core) prompt() (Prompt, promptScope, bool) {
 	scope := promptScope{mode: mode}
 	switch mode {
 	case ModeCreateForm:
-		form := c.form
+		form := c.creating.form
 		kind := form.agentKind()
 		if form.Focus() != FieldPrompt || kind == "" || c.Busy() {
 			break
@@ -166,7 +166,7 @@ func (c *Core) HandleSkillKey(key string) bool {
 		prompt.text = prompt.text[:start] + matches[selected].Insert + " "
 		switch scope.mode {
 		case ModeCreateForm:
-			c.form.prompt = prompt
+			c.creating.form.prompt = prompt
 		case ModeForkForm:
 			c.forking.prompt = prompt
 		case ModeReply:

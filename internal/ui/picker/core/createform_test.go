@@ -10,6 +10,7 @@ import (
 
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/ui/picker/core"
+	"github.com/napisani/muxsy/internal/ui/picker/core/coretest"
 )
 
 var (
@@ -274,6 +275,16 @@ func TestAHostsAgentsArriveWithoutItsRepos(t *testing.T) {
 	}
 }
 
+func TestFixedModelNeedsNoModelFieldOrLookup(t *testing.T) {
+	choices := localChoices
+	choices.Agents.Options = []api.AgentOptions{{Kind: "pi", FixedModel: true}}
+	form := core.NewCreateForm([]string{api.LocalHost}, api.LocalHost, "").WithChoices(choices)
+	form = focused(t, form, core.FieldPrompt).Type("hello")
+	if _, wanted := form.WantsModels(); wanted || slices.Contains(form.Fields(), core.FieldModel) {
+		t.Fatalf("fixed model offered tuning: %v", form.Fields())
+	}
+}
+
 // With a prompt, the form offers the agent's listed models to filter and
 // choose, and the efforts the chosen one takes, else the agent's own.
 func TestAPromptsAgentCanChooseAModelAndEffort(t *testing.T) {
@@ -319,5 +330,39 @@ func TestAPromptsAgentCanChooseAModelAndEffort(t *testing.T) {
 	form = focused(t, form, core.FieldAgent).Choose(-1)
 	if request, _ := form.Request(); request.Kind != "claude" || request.Model != "" || slices.Contains(form.Fields(), core.FieldEffort) {
 		t.Fatalf("after changing the agent: %+v fields=%v", request, form.Fields())
+	}
+}
+
+// Answers to a form reopened since arrive late and change nothing; the
+// reopened form takes its own, and a closed form takes none.
+func TestTheCreateFlowTakesOnlyTheOpenFormsAnswers(t *testing.T) {
+	fake := &coretest.Fake{
+		HostRepos:  map[string][]api.Repo{api.LocalHost: {{Name: "monorepo", Root: "/code/monorepo"}}},
+		HostAgents: map[string]api.AgentKinds{api.LocalHost: {Default: "pi", Installed: []string{"pi"}}},
+	}
+	c := open(fake)
+	stale := c.OpenCreateForm(api.LocalHost, "")
+	current := c.OpenCreateForm(api.LocalHost, "")
+	for _, task := range stale {
+		if c.Apply(task()) {
+			t.Fatal("the first form's answer changed the reopened form")
+		}
+	}
+	if form, _ := c.CreateForm(); len(form.Fields()) == 0 {
+		t.Fatal("no form open")
+	}
+	for _, task := range current {
+		if !c.Apply(task()) {
+			t.Fatal("the open form refused its own answer")
+		}
+	}
+	late := c.OpenCreateForm(api.LocalHost, "")
+	if _, _, err := c.FormInput(core.FormCancel, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, task := range late {
+		if c.Apply(task()) {
+			t.Fatal("a closed form took an answer")
+		}
 	}
 }

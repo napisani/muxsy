@@ -1,12 +1,15 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,40 +34,86 @@ const maxMessage = api.MaxMessageBytes / 2
 // orchestrateTimeout bounds one call to the daemon from these commands.
 const orchestrateTimeout = 30 * time.Second
 
-// runAgents lists the coding agents the daemon knows: one line each, or the
-// daemon's records with --json.
-func runAgents(env Env, args []string) int {
-	asJSON := len(args) == 1 && args[0] == "--json"
-	if len(args) > 1 || (len(args) == 1 && !asJSON) {
-		env.Usage()
-		return 2
+// labelFlag collects repeated KEY=VALUE options into labels.
+type labelFlag map[string]string
+
+func (l labelFlag) String() string { return formatLabels(l) }
+
+func (l labelFlag) Set(value string) error {
+	key, label, ok := strings.Cut(value, "=")
+	if !ok || key == "" {
+		return fmt.Errorf("a label is KEY=VALUE, not %q", value)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
-	defer cancel()
-	client, err := env.Connect(ctx)
-	var list api.SessionList
-	if err == nil {
-		defer func() { _ = client.Close() }()
-		list, err = client.ListSessions(ctx)
+	l[key] = label
+	return nil
+}
+
+// addLabelFlag adds a repeatable --label KEY=VALUE.
+func addLabelFlag(set *flag.FlagSet, usage string) labelFlag {
+	labels := labelFlag{}
+	set.Var(labels, "label", usage)
+	return labels
+}
+
+// formatLabels is labels as KEY=VALUE pairs in key order, joined by commas.
+func formatLabels(labels map[string]string) string {
+	pairs := make([]string, 0, len(labels))
+	for _, key := range slices.Sorted(maps.Keys(labels)) {
+		pairs = append(pairs, key+"="+labels[key])
 	}
-	if err != nil {
-		_, _ = fmt.Fprintln(env.Stderr, err)
-		return 1
+	return strings.Join(pairs, ",")
+}
+
+// formatInitiator is who started an agent, as its id, else its kind.
+func formatInitiator(initiator *api.Initiator) string {
+	if initiator == nil {
+		return ""
 	}
-	if asJSON {
-		_ = json.NewEncoder(env.Stdout).Encode(append([]api.Agent{}, list.Agents...))
+	return cmp.Or(initiator.ID, initiator.Kind)
+}
+
+// bindAgentList lists the coding agents the daemon knows: one line each, or
+// the daemon's records with --json, keeping only those --label and
+// --initiator name.
+func bindAgentList(set *flag.FlagSet) handler {
+	asJSON := set.Bool("json", false, "print the agents as JSON")
+	labels := addLabelFlag(set, "keep only agents with this `KEY=VALUE` label; repeat to require several")
+	initiator := set.String("initiator", "", "keep only agents this `ID` started: an agent's identity such as g4, an automation such as mac/nightly, or person")
+	return func(env Env, args []string) int {
+		if set.Parse(args) != nil || set.NArg() != 0 {
+			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent list [--label KEY=VALUE]... [--initiator ID] [--json]")
+			return 2
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
+		defer cancel()
+		client, err := env.Connect(ctx)
+		var list api.SessionList
+		if err == nil {
+			defer func() { _ = client.Close() }()
+			list, err = client.ListSessions(ctx)
+		}
+		if err != nil {
+			return fail(env, err)
+		}
+		selector := api.Selector{Labels: labels, Initiator: *initiator}
+		if !selector.Empty() {
+			list.Agents = present.Selected(list.Agents, selector)
+		}
+		if *asJSON {
+			_ = json.NewEncoder(env.Stdout).Encode(append([]api.Agent{}, list.Agents...))
+			return 0
+		}
+		for _, line := range formatAgentRows(list) {
+			_, _ = fmt.Fprintln(env.Stdout, line)
+		}
 		return 0
 	}
-	for _, line := range formatAgentRows(list) {
-		_, _ = fmt.Fprintln(env.Stdout, line)
-	}
-	return 0
 }
 
 // formatAgentRows is one tab-separated line per agent: its id, kind, the
-// session showing its pane, the pane, its state, where the state came from
-// and the durable agent it is a run of. Another host's agent and session
-// are named with that host.
+// session showing its pane, the pane, its state, where the state came from,
+// the durable agent it is a run of, who started it and its labels. Another
+// host's agent and session are named with that host.
 func formatAgentRows(list api.SessionList) []string {
 	placement := present.Place(list.All)
 	lines := make([]string, 0, len(list.Agents))
@@ -85,7 +134,10 @@ func formatAgentRows(list api.SessionList) []string {
 		if agent.Identity != "" {
 			identity = present.Qualified(present.AgentHost(agent), agent.Identity)
 		}
-		lines = append(lines, strings.Join([]string{id, agent.Kind, session, agent.Pane, state, agent.Source, identity}, "\t"))
+		lines = append(lines, strings.Join([]string{
+			id, agent.Kind, session, agent.Pane, state, agent.Source, identity,
+			present.Printable(formatInitiator(agent.Initiator)), present.Printable(formatLabels(agent.Labels)),
+		}, "\t"))
 	}
 	return lines
 }
@@ -94,23 +146,28 @@ func formatAgentRows(list api.SessionList) []string {
 // where TEXT "-" is read from stdin. It prints the send's id and state.
 func bindSend(set *flag.FlagSet) handler {
 	asJSON := set.Bool("json", false, "print the send as JSON")
+	wake := set.Bool("wake", false, "when AGENT is a stopped identity such as g3, resume it with this message as its first prompt")
 	return func(env Env, args []string) int {
 		if set.Parse(args) != nil || set.NArg() < 2 {
-			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent send [--json] AGENT TEXT|-")
+			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent send [--wake] [--json] AGENT TEXT|-")
 			return 2
 		}
 		text, err := messageText(env, set.Args()[1:])
 		if err != nil {
 			return fail(env, err)
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), orchestrateTimeout)
+		timeout := orchestrateTimeout
+		if *wake {
+			timeout = api.WorktreeTimeout
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		client, err := env.Connect(ctx)
 		if err != nil {
 			return fail(env, err)
 		}
 		defer client.Close()
-		sent, err := client.Send(ctx, api.SendParams{Agent: set.Arg(0), Text: text})
+		sent, err := client.Send(ctx, api.SendParams{Agent: set.Arg(0), Text: text, Wake: *wake})
 		if err != nil {
 			return fail(env, err)
 		}
@@ -148,6 +205,62 @@ func describeSend(sent api.Send) string {
 		line += ": " + sent.Reason
 	}
 	return line
+}
+
+// bindQueue lists what an agent has yet to take, oldest first.
+func bindQueue(set *flag.FlagSet) handler {
+	asJSON := set.Bool("json", false, "print the queue as JSON")
+	return func(env Env, args []string) int {
+		if set.Parse(args) != nil || set.NArg() != 1 {
+			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent queue [--json] AGENT")
+			return 2
+		}
+		return withClient(env, orchestrateTimeout, func(ctx context.Context, client *apiclient.Client) error {
+			queue, err := client.Queue(ctx, api.QueueParams{Agent: set.Arg(0)})
+			if err != nil {
+				return err
+			}
+			if *asJSON {
+				printJSON(env, queue)
+				return nil
+			}
+			for _, send := range queue.Sends {
+				text, _, _ := strings.Cut(strings.TrimSpace(send.Message), "\n")
+				_, _ = fmt.Fprintf(env.Stdout, "%s  %s  %s\n", describeSend(send), sentBy(send), text)
+			}
+			return nil
+		})
+	}
+}
+
+// sentBy names who queued a message, and through what.
+func sentBy(send api.Send) string {
+	switch {
+	case send.From != "":
+		return "from " + send.From
+	case send.Automation != "":
+		return "from automation " + send.Automation
+	case send.Via != "":
+		return "from you, in " + send.Via
+	}
+	return "from you"
+}
+
+// bindUnsend takes a message off its agent's queue before it is typed.
+func bindUnsend(set *flag.FlagSet) handler {
+	return func(env Env, args []string) int {
+		if set.Parse(args) != nil || set.NArg() != 1 {
+			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent unsend SEND")
+			return 2
+		}
+		return withClient(env, orchestrateTimeout, func(ctx context.Context, client *apiclient.Client) error {
+			send, err := client.Unsend(ctx, api.UnsendParams{Send: set.Arg(0)})
+			if err == nil {
+				_, _ = fmt.Fprintln(env.Stdout, describeSend(send))
+			}
+			return err
+		})
+	}
 }
 
 // runWait waits for the turn a send started, or an agent's turn by its own
@@ -453,14 +566,15 @@ func bindSpawn(set *flag.FlagSet) handler {
 	worktree := set.String("worktree", "", "start in a new worktree on this line, of the directory's repo")
 	model, effort := addTuningFlags(set)
 	start := addStartFlags(set)
+	labels := addLabelFlag(set, "give the agent this `KEY=VALUE` label, which it keeps across runs; repeat for several. An agent that spawns another passes its own labels on")
 	asJSON := set.Bool("json", false, "print what started as JSON")
-	const spawnUsage = "usage: muxsy agent spawn [--host HOST] [--name NAME | --in SESSION] [--dir DIR] [--model MODEL] [--effort LEVEL] [--worktree NAME [--base REV | --existing | --remote REMOTE | --pr N] [--profile P] [--open-if-exists] [--no-files] [--no-setup]] [--json] KIND [PROMPT|-]"
+	const spawnUsage = "usage: muxsy agent spawn [--host HOST] [--name NAME | --in SESSION] [--dir DIR] [--model MODEL] [--effort LEVEL] [--label KEY=VALUE]... [--worktree NAME [--base REV | --existing | --remote REMOTE | --pr N] [--profile P] [--open-if-exists] [--no-files] [--no-setup]] [--json] KIND [PROMPT|-]"
 	return func(env Env, args []string) int {
 		if set.Parse(args) != nil || set.NArg() < 1 || (*name != "" && *in != "") {
 			_, _ = fmt.Fprintln(env.Stderr, spawnUsage)
 			return 2
 		}
-		params := api.SpawnParams{Host: *on, Kind: set.Arg(0), AgentTuning: api.AgentTuning{Model: *model, Effort: *effort}, Name: *name, In: *in}
+		params := api.SpawnParams{Host: *on, Kind: set.Arg(0), AgentTuning: api.AgentTuning{Model: *model, Effort: *effort}, Name: *name, In: *in, Labels: labels}
 		if *worktree != "" || *start.pr > 0 {
 			create, err := start.create(*worktree)
 			if err != nil {
@@ -514,14 +628,20 @@ func bindSpawn(set *flag.FlagSet) handler {
 }
 
 // bindStopped lists a host's agents that have no run: `muxsy agent stopped
-// [--host HOST] [--json]`.
+// [--host HOST] [--label KEY=VALUE]... [--initiator ID] [--json]`.
 func bindStopped(set *flag.FlagSet) handler {
 	on := hostFlag(set)
+	labels := addLabelFlag(set, "keep only agents with this `KEY=VALUE` label; repeat to require several")
+	initiator := set.String("initiator", "", "keep only agents this `ID` started: an agent's identity such as g4, an automation such as mac/nightly, or person")
 	asJSON := set.Bool("json", false, "print the agents as JSON")
 	return func(env Env, args []string) int {
 		if set.Parse(args) != nil || set.NArg() != 0 {
-			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent stopped [--host HOST] [--json]")
+			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent stopped [--host HOST] [--label KEY=VALUE]... [--initiator ID] [--json]")
 			return 2
+		}
+		params := api.StoppedParams{Host: *on}
+		if selector := (api.Selector{Labels: labels, Initiator: *initiator}); !selector.Empty() {
+			params.Select = &selector
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
 		defer cancel()
@@ -530,7 +650,7 @@ func bindStopped(set *flag.FlagSet) handler {
 			return fail(env, err)
 		}
 		defer client.Close()
-		stopped, err := client.Stopped(ctx, api.StoppedParams{Host: *on})
+		stopped, err := client.Stopped(ctx, params)
 		if err != nil {
 			return fail(env, err)
 		}
@@ -543,7 +663,10 @@ func bindStopped(set *flag.FlagSet) handler {
 			if session != "" {
 				session = present.Qualified(agent.Host, session)
 			}
-			fields := []string{present.Qualified(agent.Host, agent.ID), agent.Kind, session, agent.Dir, agent.Seen.Local().Format(time.DateTime)}
+			fields := []string{
+				present.Qualified(agent.Host, agent.ID), agent.Kind, session, agent.Dir, agent.Seen.Local().Format(time.DateTime),
+				formatInitiator(agent.Initiator), formatLabels(agent.Labels),
+			}
 			for index, field := range fields {
 				fields[index] = present.Printable(field)
 			}
@@ -594,10 +717,11 @@ func bindResume(set *flag.FlagSet) handler {
 func bindFork(set *flag.FlagSet) handler {
 	name := set.String("name", "", "name the new worktree and session, not an existing branch; the agent's session's with -fork, or the next free -N, by default")
 	here := set.Bool("here", false, "start in a new session in the agent's own directory, not a new worktree")
+	labels := addLabelFlag(set, "give the new agent this `KEY=VALUE` label; repeat for several")
 	asJSON := set.Bool("json", false, "print what started as JSON")
 	return func(env Env, args []string) int {
 		if set.Parse(args) != nil || set.NArg() < 1 {
-			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent fork [--name NAME] [--here] [--json] AGENT [PROMPT|-]")
+			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy agent fork [--name NAME] [--here] [--label KEY=VALUE]... [--json] AGENT [PROMPT|-]")
 			return 2
 		}
 		prompt, err := messageText(env, set.Args()[1:])
@@ -611,7 +735,7 @@ func bindFork(set *flag.FlagSet) handler {
 			return fail(env, err)
 		}
 		defer client.Close()
-		started, err := client.Fork(ctx, api.ForkParams{Agent: set.Arg(0), Name: *name, Here: *here, Prompt: prompt})
+		started, err := client.Fork(ctx, api.ForkParams{Agent: set.Arg(0), Name: *name, Here: *here, Prompt: prompt, Labels: labels})
 		warn(env, started.Warnings)
 		if err != nil {
 			return fail(env, err)

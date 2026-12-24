@@ -85,14 +85,44 @@ func TestRefreshingAndOpeningTheSelectedPullRequest(t *testing.T) {
 	t.Parallel()
 	s, root := repoWorld(t, "poll_interval = 1")
 	s.ReviewSession(root)
-	page := browser.Open(t, s, browser.Phone, sessionRoute(t, s, "review"))
-	tap(t, page.Role(playwright.AriaRoleButton, "Session actions"))
+	page := browser.Open(t, s, browser.Phone, "#/sessions")
 	page.Click(playwright.AriaRoleButton, "Refresh all session metadata")
 	page.Expect("Refreshed metadata for all sessions.")
+	page.Goto(sessionRoute(t, s, "review"))
 	link := page.Link("Open the pull request")
 	page.ExpectVisible(link, "the refreshed PR")
 	if href, err := link.GetAttribute("href"); err != nil || href != "https://github.com/example/app/pull/17" {
 		t.Fatalf("pull request href=%q err=%v", href, err)
+	}
+}
+
+func TestOpeningASessionInTextIsReadyToType(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	spawn(t, s, "first", "one")
+	spawn(t, s, "second", "two")
+	lastReply(t, s, "second", "ok: two")
+	page := browser.Open(t, s, browser.Desktop, sessionRoute(t, s, "first"))
+	page.Click(playwright.AriaRoleButton, "Text")
+	page.Goto("#/sessions")
+	for _, name := range []string{"second", "first"} {
+		if err := page.Link(name).Click(); err != nil {
+			t.Fatal(err)
+		}
+		box := page.Role(playwright.AriaRoleTextbox, "Message claude")
+		if err := playwright.NewPlaywrightAssertions(5000).Locator(box).ToBeFocused(); err != nil {
+			t.Fatalf("opening %s: %v", name, err)
+		}
+		page.Type("typed in " + name)
+		if err := playwright.NewPlaywrightAssertions(5000).Locator(box).ToHaveValue("typed in " + name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	phone := browser.Open(t, s, browser.Phone, sessionRoute(t, s, "first"))
+	box := phone.Role(playwright.AriaRoleTextbox, "Message claude")
+	phone.ExpectVisible(box, "the message box")
+	if focused, err := box.Evaluate("box => box === document.activeElement", nil); err != nil || focused != false {
+		t.Fatalf("a phone opens no keyboard: focused=%v %v", focused, err)
 	}
 }
 
@@ -214,7 +244,9 @@ func TestAPaneBesideAnAgentOpensFromTheSessionsPanel(t *testing.T) {
 	if err := playwright.NewPlaywrightAssertions(10000).Locator(panes.GetByRole(*playwright.AriaRoleLink, playwright.LocatorGetByRoleOptions{Name: "claude"})).ToHaveAttribute("aria-current", "true"); err != nil {
 		t.Fatal(err)
 	}
-	if err := panes.GetByRole(*playwright.AriaRoleLink, playwright.LocatorGetByRoleOptions{Name: "sleep"}).Click(); err != nil {
+	// A multicall build of sleep reports its executable as coreutils.
+	program := s.Tmux("display-message", "-p", "-t", shell, "#{pane_current_command}")
+	if err := panes.GetByRole(*playwright.AriaRoleLink, playwright.LocatorGetByRoleOptions{Name: program, Exact: playwright.Bool(true)}).Click(); err != nil {
 		t.Fatal(err)
 	}
 	page.ExpectRoute(strings.TrimSuffix(sessionRoute(t, s, "review"), "/") + "/")
@@ -229,6 +261,43 @@ func TestAPaneBesideAnAgentOpensFromTheSessionsPanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	page.ExpectVisible(page.Role(playwright.AriaRoleGroup, "View"), "the agent's view switch")
+}
+
+func TestTallTerminalScrollsThePaneBeforeItsHistory(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	s.Tmux("resize-window", "-t", "=alpha:", "-x", "100", "-y", "90")
+	page := browser.Open(t, s, browser.Desktop, sessionRoute(t, s, "alpha"))
+	live := page.Role(playwright.AriaRoleRegion, "alpha's terminal")
+	page.Expect("Live · select Type to use the pane")
+	s.Tmux("send-keys", "-t", "=alpha:", "seq 1 300; echo last-row", "Enter")
+	page.ExpectIn(live.Locator(".xterm-rows"), "last-row", "the bottom of the pane")
+	s.Eventually(5*time.Second, func() (bool, string) {
+		ok, err := live.Evaluate("el => el.scrollTop > 100 && el.scrollHeight - el.scrollTop - el.clientHeight < 4", nil)
+		if err != nil {
+			return false, err.Error()
+		}
+		return ok == true, "the tall pane is not at the bottom"
+	})
+	if _, err := live.Evaluate("el => { el.scrollTop -= 35 }", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := playwright.NewPlaywrightAssertions(3000).Locator(page.Role(playwright.AriaRoleButton, "Jump to latest")).ToBeVisible(); err != nil {
+		t.Fatal(err)
+	}
+	if err := live.Hover(playwright.LocatorHoverOptions{Position: &playwright.Position{X: 40, Y: 50}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := page.Playwright().Mouse().Wheel(0, -80); err != nil {
+		t.Fatal(err)
+	}
+	s.Eventually(3*time.Second, func() (bool, string) {
+		ok, err := live.Evaluate("el => el.scrollHeight - el.scrollTop - el.clientHeight > 40 && el.querySelector('.xterm-rows').textContent.includes('last-row')", nil)
+		if err != nil {
+			return false, err.Error()
+		}
+		return ok == true, "the wheel should pan the frame without also scrolling xterm history"
+	})
 }
 
 // The live terminal types into a session's pane, which takes the page's size

@@ -1,0 +1,31 @@
+import type { Send } from "../api/contracts.ts";
+
+export type Queued = {
+  /** Who sent it, or nothing for a message typed here. */
+  source?: string;
+  /** Why it has not gone, or how far it got. */
+  status: string;
+  problem: boolean;
+  /** None of it has reached the agent, so it can still be taken back. */
+  removable: boolean;
+  /** A person wrote it, so it can go back into the message box. */
+  editable: boolean;
+};
+
+export function describeQueued({ state, reason, from, via, automation }: Send): Queued {
+  const agent = from ? `Agent ${from}` : undefined;
+  const source = agent ?? (automation ? `Automation ${automation}` : via);
+  const editable = !from && !automation;
+
+  switch (state) {
+    case "queued":
+    case "held":
+      return { source, status: `Waiting${reason ? `: ${reason}` : ""}`, problem: false, removable: true, editable };
+    case "submitting":
+      return { source, status: "Sending…", problem: false, removable: false, editable: false };
+    case "dropped":
+      return { source, status: `Not sent${reason ? `: ${reason}` : ""}`, problem: true, removable: true, editable: false };
+    default:
+      return { source, status: "This may not have arrived. Check the agent before sending it again.", problem: true, removable: false, editable: false };
+  }
+}

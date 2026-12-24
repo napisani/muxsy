@@ -14,5 +14,9 @@ ENV LANG=en_US.UTF-8
 # The key is copied in as root; muxsy's own checks are the test's subject.
 RUN printf 'PasswordAuthentication no\nStrictModes no\nAcceptEnv LANG LC_*\n' > /etc/ssh/sshd_config.d/e2e.conf \
  && echo 'LANG=en_US.UTF-8' > /etc/default/locale
+# The daemon and SSH sessions must select the same container-local socket.
+RUN printf '%s\n' '#!/bin/sh' 'unset TMUX TMUX_PANE' 'exec /usr/bin/tmux -L default "$@"' \
+      > /usr/local/bin/tmux \
+ && chmod 755 /usr/local/bin/tmux
 EXPOSE 22
 CMD ["/usr/sbin/sshd", "-D", "-e"]

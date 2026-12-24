@@ -13,7 +13,7 @@ import (
 )
 
 func (s *Server) submitFeedback(ctx context.Context, p api.FeedbackParams) error {
-	if ctx.Value(pairingKey{}) != nil {
+	if s.callerOf(ctx, nil).paired {
 		return feedbackForbidden("feedback is accepted only on the local unix socket")
 	}
 	return s.saveLocalFeedback(ctx, localFeedback{tool: p.Tool, text: p.Text})
@@ -59,17 +59,17 @@ func (s *Server) saveLocalFeedback(ctx context.Context, report localFeedback) er
 	if report.tool != "" {
 		details["tool"] = report.tool
 	}
-	agent, tracked := s.callerAgent(ctx)
+	c := s.callerOf(ctx, nil)
+	agent, tracked := c.agent, c.isAgent
 	title := "MCP feedback"
 	if report.intent {
 		title = "MCP intent"
-	} else if ctx.Value(mcpCaller{}) == nil {
+	} else if !c.mcp {
 		title = "CLI feedback"
-		if tracked || s.ranByDaemon(ctx) {
+		if tracked || c.byDaemon {
 			return feedbackForbidden("agents report through send_feedback, not muxsy feedback")
 		}
-		ancestry, _ := ctx.Value(peerKey{}).([]int)
-		if len(ancestry) == 0 || s.deps.Agents == nil {
+		if len(c.ancestry) == 0 || s.deps.Agents == nil {
 			details["caller"] = "unverified"
 		}
 	}

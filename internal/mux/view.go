@@ -49,7 +49,8 @@ func (v View) Hash() string {
 }
 
 // escape measures the sequence at the start of text: a CSI sequence gives
-// its final byte and parameters; an OSC or other escape gives none.
+// its final byte and parameters; an OSC, a charset designation (ESC ( B)
+// or another escape gives none.
 func escape(text string) (final byte, params string, length int) {
 	if len(text) < 2 {
 		return 0, "", len(text)
@@ -72,12 +73,15 @@ func escape(text string) (final byte, params string, length int) {
 			}
 		}
 		return 0, "", len(text)
+	case '(', ')', '*', '+':
+		return 0, "", min(3, len(text))
 	}
 	return 0, "", 2
 }
 
-// muted is what makes text look like a placeholder: faint, or bright black,
-// the other way agents grey one.
+// muted is what makes text look like a placeholder: faint, or grey, the
+// other way agents mute one, whether bright black or a neutral extended
+// colour such as Devin's.
 type muted struct{ dim, grey bool }
 
 // apply is the style after the SGR parameters params.
@@ -102,12 +106,39 @@ func (style muted) apply(params string) muted {
 		}
 		if code == 38 || code == 48 || code == 58 {
 			// An extended colour's own numbers are not codes.
+			var channels []string
 			if index+1 < len(codes) && codes[index+1] == "5" {
+				channels = codes[index+2 : min(index+3, len(codes))]
 				index += 2
 			} else if index+1 < len(codes) && codes[index+1] == "2" {
+				channels = codes[index+2 : min(index+5, len(codes))]
 				index += 4
+			}
+			if code == 38 {
+				style.grey = neutral(channels)
 			}
 		}
 	}
 	return style
+}
+
+// neutral reports whether an extended colour, one 256-colour index or three
+// RGB channels, is a grey between black and white, as a placeholder is drawn.
+func neutral(channels []string) bool {
+	values := make([]int, 0, len(channels))
+	for _, channel := range channels {
+		value, err := strconv.Atoi(channel)
+		if err != nil {
+			return false
+		}
+		values = append(values, value)
+	}
+	switch len(values) {
+	case 1:
+		// 8 is bright black; 238 to 250 the middle of the greyscale ramp.
+		return values[0] == 8 || (values[0] >= 238 && values[0] <= 250)
+	case 3:
+		return values[0] == values[1] && values[1] == values[2] && values[0] >= 0x40 && values[0] <= 0xc0
+	}
+	return false
 }

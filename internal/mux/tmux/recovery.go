@@ -17,11 +17,27 @@ import (
 // dismiss a different process that has since failed in the same pane.
 const launchStamp = "@muxsy-launch"
 
+// tmux 3.8 clears pane_pid on exit. A manual respawn also fires pane-created,
+// so it must update the remembered PID without changing the launch stamp.
+const (
+	pidHook  = "pane-created[8473]"
+	lastPID  = "@muxsy-last-pid"
+	tracking = "#{m:if-shell -F *" + lastPID + "*set-option -pF " + lastPID + " *pane_pid*,#{" + pidHook + "}}"
+	guardPID = "#{?pane_pid,#{pane_pid},#{?#{&&:#{pane_dead}," + tracking + "},#{" + lastPID + "},}}"
+)
+
+func rememberPID(pane string) string {
+	// -o preserves an occupied hook slot; -q tolerates older servers.
+	hook := "if-shell -F '#{" + lastPID + "}' 'set-option -pF " + lastPID + ` "#{pane_pid}"'`
+	return command.Line("set-option", "-gwqo", pidHook, hook) + " ; " +
+		command.Line("set-option", "-pF", "-t", pane, lastPID, "#{pane_pid}")
+}
+
 func respawn(args []string, env map[string]string, argv []string) string {
 	for _, name := range slices.Sorted(maps.Keys(env)) {
 		args = append(args, "-e", name+"="+env[name])
 	}
-	return command.Line("respawn-pane", append(args, argv...)...)
+	return command.Line("respawn-pane", append(args, programArgs(argv)...)...)
 }
 
 func managedRespawn(pane string, args []string, env map[string]string, argv []string) string {
@@ -29,6 +45,7 @@ func managedRespawn(pane string, args []string, env map[string]string, argv []st
 		command.Line("set-option", "-p", "-t", pane, "remain-on-exit", "failed"),
 		command.Line("set-option", "-oq", "-t", pane, "detach-on-destroy", "off"),
 		respawn(args, env, argv),
+		rememberPID(pane),
 		command.Line("set-option", "-pF", "-t", pane, launchStamp, env[mux.AgentEnv]+":#{pane_pid}"),
 	}, " ; ")
 }
@@ -43,7 +60,7 @@ func paneFormat(env map[string]string) string {
 }
 
 func matchesLaunch(run string) string {
-	return "#{==:#{" + launchStamp + "}," + run + ":#{pane_pid}}"
+	return "#{==:#{" + launchStamp + "}," + run + ":" + guardPID + "}"
 }
 
 func (b *Backend) replacePlaceholder(ctx context.Context, identity string, env map[string]string, argv []string) (mux.PaneID, error) {

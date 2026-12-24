@@ -217,7 +217,7 @@ func TestASessionBlockedDuringItsRemovingHookIsKept(t *testing.T) {
 	hooksOf(manager).during = map[string]func(){SessionRemoving.Name: func() {
 		blocks["$1"] = "keep this session"
 	}}
-	result := manager.Remove(session("$1", "busy"), nil, NoClient)
+	result := manager.Remove(session("$1", "busy"), nil, mux.NoClient)
 	if !strings.Contains(result.Failure, "keep this session") || slices.Contains(client.operations, "kill $1") {
 		t.Fatalf("result=%+v operations=%v", result, client.operations)
 	}
@@ -261,7 +261,7 @@ func TestABlockSetDuringAKillWaitsForIt(t *testing.T) {
 		case <-time.After(100 * time.Millisecond):
 		}
 	}}
-	if result := manager.Remove(session("$1", "busy"), nil, NoClient); result.Failure != "" {
+	if result := manager.Remove(session("$1", "busy"), nil, mux.NoClient); result.Failure != "" {
 		t.Fatalf("result=%+v", result)
 	}
 	<-set

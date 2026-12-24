@@ -10,6 +10,7 @@ import (
 	"github.com/napisani/muxsy/internal/host"
 	"github.com/napisani/muxsy/internal/mux"
 	"github.com/napisani/muxsy/internal/repoconfig"
+	"github.com/napisani/muxsy/internal/store"
 	"github.com/napisani/muxsy/internal/worktrees"
 )
 
@@ -95,6 +96,7 @@ func (s *Server) openRepoSource(ctx context.Context, params api.RepoOpenParams) 
 	if params.Agent != "" {
 		request.Agent = &worktrees.AgentRequest{
 			Kind: agents.Kind(params.Agent), Tuning: tuningOf(params.AgentTuning), Prompt: params.Prompt,
+			Initiator: s.callerOf(ctx, nil).initiator(),
 		}
 	}
 	created, err := manager.OpenSource(ctx, request, func(path string) (worktrees.Created, error) {
@@ -145,6 +147,7 @@ func (s *Server) createWorktree(ctx context.Context, params api.WorktreeCreatePa
 	if params.Agent != "" {
 		request.Agent = &worktrees.AgentRequest{
 			Kind: agents.Kind(params.Agent), Tuning: tuningOf(params.AgentTuning), Prompt: params.Prompt,
+			Initiator: s.callerOf(ctx, nil).initiator(),
 		}
 	}
 	created, err := manager.Create(ctx, request)
@@ -224,6 +227,26 @@ func (s *Server) setUpWorktree(ctx context.Context, params api.WorktreeSetupPara
 		return api.WorktreeSetup{}, err
 	}
 	return api.WorktreeSetup{Path: plan.Path, Commands: emptyIfNil(plan.Commands), Env: plan.Env, Warnings: plan.Warnings}, nil
+}
+
+// awaitedSetup is what an agent launched into a worktree waits for there.
+func (s *Server) awaitedSetup(agent agents.Agent) string {
+	if s.deps.Worktrees == nil || agent.Plan == nil || agent.Plan.Worktree == nil {
+		return ""
+	}
+	ctx, cancel := storeContext()
+	defer cancel()
+	entry, err := s.deps.Worktrees.Find(ctx, agent.Plan.Worktree.Path)
+	if err != nil {
+		return ""
+	}
+	switch entry.State {
+	case store.Creating, store.SettingUp:
+		return "its worktree is being set up"
+	case store.SetupFailed:
+		return "its worktree's setup failed; its pane says why. Fix it, then run `muxsy worktree setup " + entry.Path + "`"
+	}
+	return ""
 }
 
 func (s *Server) finishSetup(ctx context.Context, params api.WorktreeSetupDoneParams) error {

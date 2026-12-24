@@ -88,8 +88,28 @@ it("reports turn events in Pi order and waits for the shutdown report", async ()
   })));
 });
 
-it("registers nothing outside a tmux pane or Rex block", () => {
-  vi.stubEnv("TMUX_PANE", "");
-  vi.stubEnv("REX_BLOCK", "");
+/** Clears every variable that names the pane Pi runs in. */
+function leavePanes() {
+  for (const name of ["TMUX_PANE", "ZELLIJ_SESSION_NAME", "ZELLIJ_PANE_ID", "REX_BLOCK", "WEZTERM_PANE"]) {
+    vi.stubEnv(name, "");
+  }
+}
+
+it("registers nothing outside a tmux, Zellij or WezTerm pane or Rex block", () => {
+  leavePanes();
   expect(fakePi().size).toBe(0);
+
+  vi.stubEnv("ZELLIJ_SESSION_NAME", "work");
+  expect(fakePi().size).toBe(0);
+});
+
+it("registers in a Zellij or WezTerm pane", () => {
+  leavePanes();
+  vi.stubEnv("WEZTERM_PANE", "12");
+  expect(fakePi().size).toBeGreaterThan(0);
+
+  leavePanes();
+  vi.stubEnv("ZELLIJ_SESSION_NAME", "work");
+  vi.stubEnv("ZELLIJ_PANE_ID", "3");
+  expect(fakePi().size).toBeGreaterThan(0);
 });

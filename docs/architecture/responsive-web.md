@@ -59,7 +59,7 @@ mouse, and keyboard support are independent of layout width.
 - **The row opens the detail.** One tap opens the agent directly and hides
   the list on compact screens. Put the marks above the output. Below
   48rem keep 44px targets. At tablet and desktop widths use 28px actions,
-  32px fields, 39px list rows and 26px file rows. Pointer type determines
+  32px fields, list rows starting at 28px and 26px file rows. Pointer type determines
   touch interactions, not the density of the layout.
 - **Output takes the available space.** In Text, put the input and compact
   Send or Answer button side by side in a bottom row outside the output

@@ -188,6 +188,60 @@ func TestAnAgentsMessageCarriesAnEnvelopeAndIsAudited(t *testing.T) {
 	}
 }
 
+func TestAMessageOutlivesTheAgentItNeverReached(t *testing.T) {
+	paths := daemontest.ShortPaths(t)
+	deps := daemontest.Deps(t, agentBackend(), nil)
+	daemontest.Serve(t, paths, deps)
+	client := dial(t, paths)
+	ctx := context.Background()
+	if _, err := client.Queue(ctx, api.QueueParams{Agent: "a9"}); err == nil {
+		t.Fatal("an agent nobody knows has a queue")
+	}
+	sent, err := deps.Deliverer.Enqueue(delivery.Send{Agent: "a9", Pane: "%$9", Text: "too late"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status(t, client, sent.ID, delivery.Dropped)
+	queue, err := client.Queue(ctx, api.QueueParams{Agent: "a9"})
+	if err != nil || len(queue.Sends) != 1 || queue.Sends[0].Message != "too late" {
+		t.Fatalf("queue=%+v err=%v", queue, err)
+	}
+}
+
+func TestOnlyAPersonRemovesAQueuedMessage(t *testing.T) {
+	backend := agentBackend()
+	paths := daemontest.ShortPaths(t)
+	daemontest.Serve(t, paths, daemontest.Deps(t, backend, nil))
+	report(t, paths,
+		claudeLine("%$1", "SessionStart", fmt.Sprintf(`,"detail":"startup","pid":%d`, os.Getpid())),
+		claudeLine("%$2", "SessionStart", fmt.Sprintf(`,"detail":"startup","pid":%d`, otherProcess(t))),
+		claudeLine("%$2", "UserPromptSubmit", `,"turn":"p1"`))
+	client := dial(t, paths)
+	ctx := context.Background()
+	sent, err := client.Send(ctx, api.SendParams{Agent: "a2", Text: "review", Via: "Not an agent's to say"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	queue, err := client.Queue(ctx, api.QueueParams{Agent: "a2"})
+	if err != nil || len(queue.Sends) != 1 || queue.Sends[0].Message != "review" || queue.Sends[0].From != "a1" || queue.Sends[0].Via != "" {
+		t.Fatalf("queue=%+v err=%v", queue, err)
+	}
+	var refused *api.Error
+	if _, err := client.Unsend(ctx, api.UnsendParams{Send: sent.ID}); !errors.As(err, &refused) || refused.Code != api.CodeAgentCaller {
+		t.Fatalf("an agent removed a message: %v", err)
+	}
+	report(t, paths, claudeLine("%$1", "SessionEnd", ""))
+	if removed, err := client.Unsend(ctx, api.UnsendParams{Send: sent.ID}); err != nil || removed.State != api.SendRemoved {
+		t.Fatalf("removed=%+v err=%v", removed, err)
+	}
+	if waited := waitFor(t, client, api.WaitParams{Send: sent.ID}); waited.Result != api.WaitExited || waited.State != api.SendRemoved {
+		t.Fatalf("a wait on a removed message: %+v", waited)
+	}
+	if queue, err := client.Queue(ctx, api.QueueParams{Agent: "a2"}); err != nil || len(queue.Sends) != 0 {
+		t.Fatalf("queue=%+v err=%v", queue, err)
+	}
+}
+
 // An agent's worktree call is recorded with the worktree, its host and its
 // risks, even when refused.
 func TestAnAgentsWorktreeCallIsAuditedWithWhatItActsOn(t *testing.T) {

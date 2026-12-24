@@ -408,6 +408,20 @@ func (c *Client) SendStatus(ctx context.Context, params api.SendStatusParams) (a
 	return send, err
 }
 
+// Queue is agent.queue.
+func (c *Client) Queue(ctx context.Context, params api.QueueParams) (api.Queue, error) {
+	var queue api.Queue
+	err := c.Call(ctx, api.MethodQueue, params, &queue)
+	return queue, err
+}
+
+// Unsend is agent.unsend.
+func (c *Client) Unsend(ctx context.Context, params api.UnsendParams) (api.Send, error) {
+	var send api.Send
+	err := c.Call(ctx, api.MethodUnsend, params, &send)
+	return send, err
+}
+
 // Wait is agent.wait.
 func (c *Client) Wait(ctx context.Context, params api.WaitParams) (api.WaitResult, error) {
 	var result api.WaitResult

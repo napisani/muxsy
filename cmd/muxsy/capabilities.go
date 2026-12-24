@@ -96,7 +96,9 @@ func configuredCapabilities(settings hook.Settings) api.Capabilities {
 	}
 }
 
-func capabilityChecks(effective, requested api.Capabilities, rex bool) []api.Check {
+// capabilityChecks report each capability; unrestorable, when set, says why
+// the multiplexer takes no restore snapshots whatever init.lua asks.
+func capabilityChecks(effective, requested api.Capabilities, unrestorable error) []api.Check {
 	checks := []api.Check{
 		capabilityCheck("automations", effective.Automations, requested.Automations),
 		capabilityCheck("restore_snapshots", effective.RestoreSnapshots, requested.RestoreSnapshots),
@@ -112,8 +114,8 @@ func capabilityChecks(effective, requested api.Capabilities, rex bool) []api.Che
 		capabilityCheck("vcs.worktrees", effective.Worktrees, requested.Worktrees),
 		capabilityCheck("vcs.review_metadata", effective.ReviewMetadata, requested.ReviewMetadata),
 	}
-	if rex {
-		checks[1] = policyCheck("capabilities.restore_snapshots", "Rex owns session restore", "Rex owns session restore")
+	if unrestorable != nil {
+		checks[1] = policyCheck("capabilities.restore_snapshots", unrestorable.Error(), unrestorable.Error())
 	}
 	return checks
 }

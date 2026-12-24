@@ -148,9 +148,24 @@ func TestRecoveryRequiresADroppedFirstSendOfThisLaunch(t *testing.T) {
 		}
 	}
 	for _, other := range []agents.Agent{
-		{Launch: "a2", Kind: run.Kind, Pane: run.Pane, Plan: run.Plan},
-		{Launch: run.Launch, Kind: run.Kind, Pane: "%2", Plan: run.Plan},
-		{Launch: run.Launch, Kind: codex.Kind, Pane: run.Pane, Plan: run.Plan},
+		{
+			Launch: "a2",
+			Kind:   run.Kind,
+			Pane:   run.Pane,
+			Plan:   run.Plan,
+		},
+		{
+			Launch: run.Launch,
+			Kind:   run.Kind,
+			Pane:   "%2",
+			Plan:   run.Plan,
+		},
+		{
+			Launch: run.Launch,
+			Kind:   codex.Kind,
+			Pane:   run.Pane,
+			Plan:   run.Plan,
+		},
 	} {
 		if _, ok := d.UnsentPrompt(other); ok {
 			t.Fatal("offered another launch's send")
@@ -524,6 +539,105 @@ func TestTheNextSendWaitsForTheTurnToStartThoughThePromptCleared(t *testing.T) {
 	defer mu.Unlock()
 	if len(pasted) != 2 || pasted[1].Sub(submitted[0]) < lag {
 		t.Fatalf("the second paste came %v after the first Enter, before its turn started", pasted[1].Sub(submitted[0]))
+	}
+}
+
+func TestARemovedSendIsNeverTyped(t *testing.T) {
+	f := newFixture(t)
+	d := f.deliverer()
+	defer d.Close()
+	busy := agents.Agent{ID: "a1", Kind: claude.Kind, Pane: "%1", State: agents.Working}
+	f.agents.set(busy)
+	first, err := d.Enqueue(Send{Agent: "a1", Pane: "%1", Text: "first"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := d.Enqueue(Send{Agent: "a1", Pane: "%1", Text: "second"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	picked := f.settled(t, first.ID, Held)
+	if queue := d.Queue("a1"); len(queue) != 2 || queue[0].ID != first.ID || queue[1].ID != second.ID {
+		t.Fatalf("queue %+v, want both in the order sent", queue)
+	}
+	if _, err := d.Remove(first.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.agents.set(agents.Agent{ID: "a1", Kind: claude.Kind, Pane: "%1", State: agents.Settled})
+	// The worker read the send before the removal and moves it after.
+	if err := d.deliver(picked); !errors.Is(err, errRemoved) {
+		t.Fatalf("delivering a removed send: %v", err)
+	}
+	d.Wake()
+	f.settled(t, second.ID, Submitted)
+	if pastes := f.pastes(); len(pastes) != 1 || f.book.Ledger().Sends[first.ID].State != Removed {
+		t.Fatalf("pasted %q, want only the second", pastes)
+	}
+	if queue := d.Queue("a1"); len(queue) != 0 {
+		t.Fatalf("queue %+v, want nothing left", queue)
+	}
+}
+
+func TestASendSaysWhyItsAgentHasNotStarted(t *testing.T) {
+	f := newFixture(t)
+	d := f.deliverer()
+	f.backend.SetScreen("%1", "$ \n", 2, 0)
+	agent := agents.Agent{ID: "a1", Kind: claude.Kind, Pane: "%1", State: agents.Unknown, Since: time.Now()}
+	if reason, _ := d.hold(agent); reason != "the agent is starting" {
+		t.Errorf("a new agent: %q", reason)
+	}
+	agent.Since = agent.Since.Add(-slowStart - time.Second)
+	if reason, _ := d.hold(agent); !strings.Contains(reason, "has not started") {
+		t.Errorf("an agent that never came up: %q", reason)
+	}
+	d.Starting(func(agents.Agent) string { return "its worktree is being set up" })
+	if reason, _ := d.hold(agent); reason != "its worktree is being set up" {
+		t.Errorf("an agent waiting on its worktree: %q", reason)
+	}
+}
+
+func TestAnUndeliveredSendOutlastsAFinishedOne(t *testing.T) {
+	f := newFixture(t)
+	d := f.deliverer()
+	defer d.Close()
+	at := time.Now()
+	f.book.ledger = Ledger{Next: 2, Sends: map[string]Send{
+		"m1": {ID: "m1", Agent: "gone", Pane: "%9", State: Dropped, Updated: at},
+		"m2": {ID: "m2", Agent: "gone", Pane: "%9", State: Submitted, Updated: at},
+	}}
+	for _, step := range []struct {
+		after          time.Duration
+		dropped, typed bool
+	}{{time.Hour, true, true}, {keptDone + time.Hour, true, false}, {keptDropped + time.Hour, false, false}} {
+		ledger := f.book.Ledger()
+		d.prune(&ledger, at.Add(step.after))
+		_, dropped := ledger.Sends["m1"]
+		_, typed := ledger.Sends["m2"]
+		if dropped != step.dropped || typed != step.typed {
+			t.Errorf("after %s: dropped kept %v, typed kept %v", step.after, dropped, typed)
+		}
+	}
+}
+
+func TestASendBeingTypedCannotBeRemoved(t *testing.T) {
+	f := newFixture(t)
+	d := f.deliverer()
+	defer d.Close()
+	refused := make(chan error, 1)
+	d.step = func(stage string, send Send) error {
+		if stage == "pasted" {
+			_, err := d.Remove(send.ID)
+			refused <- err
+		}
+		return nil
+	}
+	send, err := d.Enqueue(Send{Agent: "a1", Pane: "%1", Text: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.settled(t, send.ID, Submitted)
+	if err := <-refused; err == nil {
+		t.Fatal("removed a send whose text is in the pane")
 	}
 }
 

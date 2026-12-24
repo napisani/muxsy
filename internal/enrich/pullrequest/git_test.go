@@ -21,9 +21,24 @@ func TestEnrichOrdinaryGitTrackingWithoutLauncherMetadata(t *testing.T) {
 		wantNumber                    int
 	}{
 		{name: "local", wantBranch: "arbitrary-local-name"},
-		{name: "renamed", remote: "origin", ref: "refs/heads/actual-head", wantBranch: "actual-head"},
-		{name: "fork", remote: "fork", ref: "refs/heads/reused", wantBranch: "contributor:reused"},
-		{name: "pull-ref", remote: "origin", ref: "refs/pull/42/head", wantNumber: 42},
+		{
+			name:       "renamed",
+			remote:     "origin",
+			ref:        "refs/heads/actual-head",
+			wantBranch: "actual-head",
+		},
+		{
+			name:       "fork",
+			remote:     "fork",
+			ref:        "refs/heads/reused",
+			wantBranch: "contributor:reused",
+		},
+		{
+			name:       "pull-ref",
+			remote:     "origin",
+			ref:        "refs/pull/42/head",
+			wantNumber: 42,
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dir := t.TempDir()

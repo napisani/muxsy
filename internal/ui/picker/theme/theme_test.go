@@ -49,20 +49,76 @@ func TestCatppuccinMochaRoleStyles(t *testing.T) {
 		style lipgloss.Style
 		color string
 	}{
-		{name: "header", style: styles.Header, color: "#89b4fa"},
-		{name: "filter", style: styles.Filter, color: "#cba6f7"},
-		{name: "heading", style: styles.Heading, color: "#9399b2"},
-		{name: "footer", style: styles.Footer, color: "#a6adc8"},
-		{name: "text", style: styles.Text, color: "#cdd6f4"},
-		{name: "key", style: styles.Key, color: "#89b4fa"},
-		{name: "error", style: styles.Error, color: "#f38ba8"},
-		{name: "success", style: styles.Success, color: "#a6e3a1"},
-		{name: "warning", style: styles.Warning, color: "#f9e2af"},
-		{name: "stale", style: styles.Stale, color: "#7f849c"},
-		{name: "pull request open", style: styles.PullRequest.Open, color: "#a6e3a1"},
-		{name: "pull request draft", style: styles.PullRequest.Draft, color: "#9399b2"},
-		{name: "pull request merged", style: styles.PullRequest.Merged, color: "#cba6f7"},
-		{name: "pull request closed", style: styles.PullRequest.Closed, color: "#f38ba8"},
+		{
+			name:  "header",
+			style: styles.Header,
+			color: "#89b4fa",
+		},
+		{
+			name:  "filter",
+			style: styles.Filter,
+			color: "#cba6f7",
+		},
+		{
+			name:  "heading",
+			style: styles.Heading,
+			color: "#9399b2",
+		},
+		{
+			name:  "footer",
+			style: styles.Footer,
+			color: "#a6adc8",
+		},
+		{
+			name:  "text",
+			style: styles.Text,
+			color: "#cdd6f4",
+		},
+		{
+			name:  "key",
+			style: styles.Key,
+			color: "#89b4fa",
+		},
+		{
+			name:  "error",
+			style: styles.Error,
+			color: "#f38ba8",
+		},
+		{
+			name:  "success",
+			style: styles.Success,
+			color: "#a6e3a1",
+		},
+		{
+			name:  "warning",
+			style: styles.Warning,
+			color: "#f9e2af",
+		},
+		{
+			name:  "stale",
+			style: styles.Stale,
+			color: "#7f849c",
+		},
+		{
+			name:  "pull request open",
+			style: styles.PullRequest.Open,
+			color: "#a6e3a1",
+		},
+		{
+			name:  "pull request draft",
+			style: styles.PullRequest.Draft,
+			color: "#9399b2",
+		},
+		{
+			name:  "pull request merged",
+			style: styles.PullRequest.Merged,
+			color: "#cba6f7",
+		},
+		{
+			name:  "pull request closed",
+			style: styles.PullRequest.Closed,
+			color: "#f38ba8",
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if got, want := test.style.GetForeground(), any(lipgloss.Color(test.color)); !reflect.DeepEqual(got, want) {
@@ -187,11 +243,31 @@ func TestValidateRejectsMalformedColorsAndNamesTheRole(t *testing.T) {
 		mutate func(*Palette)
 		want   string
 	}{
-		{name: "role", mutate: func(p *Palette) { p.Header = "blue" }, want: "Header"},
-		{name: "empty role", mutate: func(p *Palette) { p.Selected = "" }, want: "Selected"},
-		{name: "wrong length", mutate: func(p *Palette) { p.Error = "#12345" }, want: "Error"},
-		{name: "non hex", mutate: func(p *Palette) { p.Warning = "#12345g" }, want: "Warning"},
-		{name: "ramp entry", mutate: func(p *Palette) { p.Hosts = []string{"#ffffff", "oops"} }, want: "Hosts[1]"},
+		{
+			name:   "role",
+			mutate: func(p *Palette) { p.Header = "blue" },
+			want:   "Header",
+		},
+		{
+			name:   "empty role",
+			mutate: func(p *Palette) { p.Selected = "" },
+			want:   "Selected",
+		},
+		{
+			name:   "wrong length",
+			mutate: func(p *Palette) { p.Error = "#12345" },
+			want:   "Error",
+		},
+		{
+			name:   "non hex",
+			mutate: func(p *Palette) { p.Warning = "#12345g" },
+			want:   "Warning",
+		},
+		{
+			name:   "ramp entry",
+			mutate: func(p *Palette) { p.Hosts = []string{"#ffffff", "oops"} },
+			want:   "Hosts[1]",
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			custom := CatppuccinMocha()

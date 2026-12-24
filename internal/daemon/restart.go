@@ -15,8 +15,7 @@ import (
 )
 
 func (s *Server) restartAgent(ctx context.Context, params api.RestartParams) (api.Restarted, error) {
-	ancestry, _ := ctx.Value(peerKey{}).([]int)
-	if len(ancestry) == 0 || !s.byPerson(ctx, nil) {
+	if !s.callerOf(ctx, nil).localPerson() {
 		return api.Restarted{}, &api.Error{Code: api.CodeForbidden, Message: "only a person connected to this host may restart an agent"}
 	}
 	if !s.canLaunch() {
@@ -51,7 +50,7 @@ func (s *Server) replaceRun(ctx context.Context, backend mux.PaneRestarter, agen
 	if !ok || len(quitter.QuitKeys()) == 0 {
 		return api.Restarted{}, invalidParams(errors.New("this agent has no supported graceful quit"))
 	}
-	entry, found, err := s.deps.AgentEntries.Find(ctx, current.Kind, current.Session)
+	entry, found, err := s.continuity.ofConversation(ctx, current.Kind, current.Session)
 	if err != nil {
 		return api.Restarted{}, err
 	}
@@ -67,10 +66,8 @@ func (s *Server) replaceRun(ctx context.Context, backend mux.PaneRestarter, agen
 	if stat, err := os.Stat(entry.Conversation.Transcript); err != nil || !stat.Mode().IsRegular() {
 		return api.Restarted{}, invalidParams(errors.New("the agent's saved transcript is unavailable"))
 	}
-	for _, run := range s.deps.Agents.Agents() {
-		if run.ID != current.ID && run.Kind == current.Kind && run.Session == current.Session && run.State != agents.Exited {
-			return api.Restarted{}, invalidParams(errors.New("another run is already using this conversation"))
-		}
+	if s.continuity.runsElsewhere(current.Kind, current.Session, current.ID) {
+		return api.Restarted{}, invalidParams(errors.New("another run is already using this conversation"))
 	}
 	session, dir, err := s.paneOf(current.Pane)
 	if err != nil {

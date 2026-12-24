@@ -2,7 +2,7 @@ package present
 
 import "github.com/napisani/muxsy/api"
 
-// pane names a pane across hosts: tmux pane ids repeat from host to host, so
+// pane names a pane across hosts: pane ids repeat from host to host, so
 // a pane id alone can place an agent in another host's session.
 type pane struct{ host, id string }
 
@@ -51,6 +51,23 @@ func AgentsIn(host string, windows []api.Window, agents []api.Agent) []api.Agent
 // its own agents' Host empty and lists its own sessions as local.
 func AgentHost(agent api.Agent) string { return hostOf(agent.Host) }
 
+// Selected are the agents selector names, each known by its run and its
+// identity, bare or qualified with its host, as a person may name it.
+func Selected(agents []api.Agent, selector api.Selector) []api.Agent {
+	var selected []api.Agent
+	for _, agent := range agents {
+		host := AgentHost(agent)
+		ids := []string{agent.ID, agent.Identity, host + "/" + agent.ID}
+		if agent.Identity != "" {
+			ids = append(ids, host+"/"+agent.Identity)
+		}
+		if selector.Matches(ids, agent.Labels, agent.Initiator) {
+			selected = append(selected, agent)
+		}
+	}
+	return selected
+}
+
 func hostOf(host string) string {
 	if host == "" {
 		return api.LocalHost
@@ -85,9 +102,9 @@ func PaneProgram(host string, pane api.Pane, agents PaneAgents) string {
 	return pane.Program
 }
 
-// WindowName is a window's name as a person reads it. tmux names a window
-// after its active pane's program unless someone named it, so a window still
-// called that takes the program's name as PaneProgram gives it.
+// WindowName is a window's name as a person reads it. A multiplexer may name
+// a window after its active pane's program unless someone named it, so a
+// window still called that takes the program's name as PaneProgram gives it.
 func WindowName(host string, window api.Window, agents PaneAgents) string {
 	for _, pane := range window.Panes {
 		if pane.Active && pane.Program != "" && window.Name == pane.Program {

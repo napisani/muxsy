@@ -26,8 +26,8 @@ const viewerGrace = 2 * time.Minute
 
 var validViewerID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
-// Viewers are other hosts' windows onto this host's sessions: tmux clients
-// attached over ssh, which this daemon moves between its sessions.
+// Viewers are other hosts' windows onto this host's sessions: multiplexer
+// clients attached over ssh, which this daemon moves between its sessions.
 type Viewers struct {
 	backend mux.Backend
 	store   store.Viewers
@@ -156,9 +156,9 @@ func (v *Viewers) Park(ctx context.Context, session mux.SessionID) error {
 	return nil
 }
 
-// Reconcile follows viewers' clients: one moved within tmux is remembered
-// where it went, and one whose session died is parked on the landing
-// session, since tmux moves it to an arbitrary other one. Viewers long
+// Reconcile follows viewers' clients: one moved within the multiplexer is
+// remembered where it went, and one whose session died is parked on the
+// landing session, since a multiplexer may move it to any other. Viewers long
 // without a client are forgotten.
 func (v *Viewers) Reconcile(ctx context.Context) {
 	v.mu.Lock()

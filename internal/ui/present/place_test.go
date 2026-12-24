@@ -14,14 +14,17 @@ func TestAnAgentIsPlacedInItsOwnHostsSession(t *testing.T) {
 		{Host: "supermicro", Name: "homelab", Windows: []api.Window{{Panes: []api.Pane{{ID: "%3"}}}}},
 	}
 	placement := Place(sessions)
-	for agent, want := range map[api.Agent]string{
-		{ID: "a1", Pane: "%3"}:                      "web",
-		{ID: "a2", Host: api.LocalHost, Pane: "%3"}: "web",
-		{ID: "a3", Host: "supermicro", Pane: "%3"}:  "homelab",
+	for _, test := range []struct {
+		agent api.Agent
+		want  string
+	}{
+		{api.Agent{ID: "a1", Pane: "%3"}, "web"},
+		{api.Agent{ID: "a2", Host: api.LocalHost, Pane: "%3"}, "web"},
+		{api.Agent{ID: "a3", Host: "supermicro", Pane: "%3"}, "homelab"},
 	} {
-		shown := placement.SessionOf(agent)
-		if shown == nil || shown.Name != want {
-			t.Errorf("%s: placed in %v, want %s", agent.ID, shown, want)
+		shown := placement.SessionOf(test.agent)
+		if shown == nil || shown.Name != test.want {
+			t.Errorf("%s: placed in %v, want %s", test.agent.ID, shown, test.want)
 		}
 	}
 	if shown := placement.SessionOf(api.Agent{Host: "laptop", Pane: "%3"}); shown != nil {

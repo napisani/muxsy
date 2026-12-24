@@ -57,7 +57,7 @@ func TestAForkFormTakesANameAPlaceAndAPrompt(t *testing.T) {
 	}
 	task()
 	want := api.ForkParams{Agent: "supermicro/a%1", Name: "web-retry", Here: true, Prompt: "try the other way\nthen test"}
-	if len(fake.Forks) != 1 || fake.Forks[0] != want {
+	if len(fake.Forks) != 1 || !reflect.DeepEqual(fake.Forks[0], want) {
 		t.Fatalf("forks=%+v", fake.Forks)
 	}
 	if want := []api.SessionRef{{Host: "supermicro", ID: "$fork"}}; !reflect.DeepEqual(fake.Switched, want) {

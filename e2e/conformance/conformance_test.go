@@ -19,6 +19,7 @@ import (
 	"github.com/napisani/muxsy/e2e/agents"
 	"github.com/napisani/muxsy/e2e/agents/fakes"
 	"github.com/napisani/muxsy/e2e/sandbox"
+	agentsapi "github.com/napisani/muxsy/internal/agents"
 )
 
 // real lists the agents to run for real, or skips the test.
@@ -81,6 +82,13 @@ func askingConfig() string {
 }
 
 func every(agents.Agent) bool { return true }
+
+// restarts is a program muxsy can quit and start again on its conversation.
+func restarts(agent agents.Agent) bool {
+	_, resumes := fakes.Program(agent).(agentsapi.Resumer)
+	_, quits := fakes.Program(agent).(agentsapi.Quitter)
+	return resumes && quits
+}
 
 func asksApproval(agent agents.Agent) bool {
 	_, ok := agent.(agents.Approver)
@@ -193,7 +201,7 @@ func TestARealAgentAnswersAndSettles(t *testing.T) {
 }
 
 func TestARealAgentRestartsOnItsSavedConversation(t *testing.T) {
-	each(t, every, func(t *testing.T, s *sandbox.Sandbox, program agents.Agent) {
+	each(t, restarts, func(t *testing.T, s *sandbox.Sandbox, program agents.Agent) {
 		id, send := spawn(t, s, program, "Reply with exactly the word pong and nothing else.")
 		if got := wait(t, s, id, send); got != "reached" {
 			t.Fatalf("wait: %q", got)

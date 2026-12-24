@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { agent } from "./fixtures.ts";
 import fixture from "../../internal/ui/present/testdata/icons.json";
+import origins from "../../internal/ui/present/testdata/origin.json";
 import windows from "../../internal/ui/present/testdata/windows.json";
 import type { Agent } from "../api/contracts.ts";
-import { displayName, paneProgram, stateIcon, stateText, stateWord, windowName } from "./present.ts";
+import { displayName, originText, paneProgram, stateIcon, stateText, stateWord, windowName } from "./present.ts";
 
 describe("stateWord", () => {
   it("shortens only an agent not heard from since the daemon restarted", () => {
@@ -26,6 +27,16 @@ describe("stateIcon", () => {
     for (const sample of fixture.cases) {
       const fields: Partial<Agent> = sample.agent;
       expect([sample.agent, stateIcon(agent("a", fields))]).toEqual([sample.agent, sample.icon]);
+    }
+  });
+});
+
+describe("originText", () => {
+  it("shows who started an agent and its labels, from the fixture the Go test reads", () => {
+    for (const sample of origins.cases) {
+      // SAFETY: the fixture's labels are strings; JSON typing infers each case's own keys instead.
+      const fields = sample.agent as Pick<Agent, "initiator" | "labels">;
+      expect([sample.agent, originText(fields)]).toEqual([sample.agent, sample.origin]);
     }
   });
 });

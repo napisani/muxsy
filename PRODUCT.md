@@ -9,7 +9,7 @@ web
 ## Users
 
 One developer, the person running muxsy on their own hosts, with several coding
-agents (Claude Code, Codex, Pi) working at once in tmux or Rex sessions across
+agents (Claude Code, Codex, Devin, Pi) working at once in tmux or Rex sessions across
 machines. They use the web UI in three situations:
 
 - away from the desk, on a phone, while agents keep working;

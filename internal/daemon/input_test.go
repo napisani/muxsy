@@ -237,12 +237,33 @@ func TestAnInputIsRefusedUnlessItNamesKeysOrText(t *testing.T) {
 	for _, params := range []api.InputParams{
 		{Agent: "a1", Keys: []string{"Enter"}},
 		{Agent: "a1", ScreenHash: "x"},
-		{Agent: "a1", ScreenHash: "x", Keys: []string{"Enter"}, Text: "y"},
-		{Agent: "a1", ScreenHash: "x", Keys: []string{"C-c"}},
-		{Agent: "a1", ScreenHash: "x", Keys: []string{"ab"}},
+		{
+			Agent:      "a1",
+			ScreenHash: "x",
+			Keys:       []string{"Enter"},
+			Text:       "y",
+		},
+		{
+			Agent:      "a1",
+			ScreenHash: "x",
+			Keys:       []string{"C-c"},
+		},
+		{
+			Agent:      "a1",
+			ScreenHash: "x",
+			Keys:       []string{"ab"},
+		},
 		// A newline would press Enter after the one screen check.
-		{Agent: "a1", ScreenHash: "x", Text: "staging\n"},
-		{Agent: "a1", ScreenHash: "x", Text: "\x03"},
+		{
+			Agent:      "a1",
+			ScreenHash: "x",
+			Text:       "staging\n",
+		},
+		{
+			Agent:      "a1",
+			ScreenHash: "x",
+			Text:       "\x03",
+		},
 	} {
 		var refusal *api.Error
 		if _, err := client.Input(ctx, params); !errors.As(err, &refusal) || refusal.Code != api.CodeInvalidParams {

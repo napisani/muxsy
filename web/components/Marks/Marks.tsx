@@ -44,6 +44,8 @@ export function Marks({ agent, address, fork, inbox }: { agent: Agent; address: 
     </button>
   );
 
+  const menu = inbox ? compact : !compact;
+
   const actions = <>
     {marks.map(action)}
     {fork}
@@ -53,8 +55,10 @@ export function Marks({ agent, address, fork, inbox }: { agent: Agent; address: 
 
   return (
     <div className={styles.marks} role="group" aria-label="Agent actions">
-      {inbox && compact ? <>
-        <button type="button" popoverTarget={id} aria-label="More agent actions">More</button>
+      {menu ? <>
+        <button type="button" popoverTarget={id} aria-label={inbox ? "More agent actions" : "Agent actions"}>
+          {inbox ? "More" : "Agent"}
+        </button>
         <div className={styles.menu} id={id} popover="auto">{actions}</div>
       </> : actions}
       {problem ? <p className={styles.problem} role="alert">{problem}</p> : null}

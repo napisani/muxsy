@@ -160,18 +160,16 @@ func newServer(ctx context.Context, runner command.Runner, configPath string, db
 	} else {
 		automationStore = db.Automations()
 	}
-	multiplexer, _ := multiplexerSetting.Get(live)
-	newBackend, err := backendFor(multiplexer)
+	newBackend, err := backendFor(configuredMultiplexer(live))
 	if err != nil {
 		return nil, nil, err
 	}
 	backend := newBackend(runner)
 	local = host.NewCommandHost(host.Local, runner, newBackend)
 	logger.Info("daemon.multiplexer", "instance", string(backend.Instance()))
-	// Rex brings its own sessions back after a restart, so a Rex host keeps
-	// no layouts to restore.
 	var layouts restore.Snapshots
-	if multiplexer == multiplexerRex {
+	unrestorable := mux.Restorable(backend)
+	if unrestorable != nil {
 		capabilities.RestoreSnapshots = false
 	}
 	if capabilities.RestoreSnapshots {
@@ -243,10 +241,19 @@ func newServer(ctx context.Context, runner command.Runner, configPath string, db
 		return ""
 	}
 	var web http.Handler
+	var managePlugins func(api.PluginParams) (api.PluginStatus, error)
 	var webApps []api.WebApp
 	webConfig, _ := webui.Setting.Get(live)
 	if capabilities.Web {
-		web, webApps = webui.Mount(webConfig)
+		routes, apps := webui.Mount(webConfig)
+		web, webApps = routes, apps
+		if webConfig.PluginSource != "" {
+			library, err := webui.WatchPlugins(ctx, webConfig.PluginSource, routes, logger)
+			if err != nil {
+				return nil, nil, fmt.Errorf("web plugin directory: %w", err)
+			}
+			managePlugins = library.Manage
+		}
 	}
 	listen := capabilityListener(live, self, capabilities)
 	server = daemon.New(daemon.Deps{
@@ -296,7 +303,7 @@ func newServer(ctx context.Context, runner command.Runner, configPath string, db
 		},
 		CapabilityChecks: func() []api.Check {
 			requested := configuredCapabilities(live)
-			checks := capabilityChecks(capabilities, requested, multiplexer == multiplexerRex)
+			checks := capabilityChecks(capabilities, requested, unrestorable)
 			checks = append(checks, policyCheck("listen", listen, capabilityListener(live, self, requested)))
 			if config, _ := webui.Setting.Get(live); capabilities.Web && requested.Web && !webConfig.Equal(config) {
 				checks = append(checks, api.Check{Area: api.AreaConfig, Subject: "web", Status: api.HealthWarn,
@@ -304,17 +311,14 @@ func newServer(ctx context.Context, runner command.Runner, configPath string, db
 			}
 			return checks
 		},
-		OnDemand:     onDemand,
-		AgentSetup:   agentSetup(),
-		RelayProblem: relayProblem,
-		Web:          web,
-		WebApps:      webApps,
-		Multiplexer: func() string {
-			if name, _ := multiplexerSetting.Get(live); name != "" {
-				return name
-			}
-			return multiplexerTmux
-		},
+		OnDemand:      onDemand,
+		AgentSetup:    agentSetup(),
+		RelayProblem:  relayProblem,
+		Web:           web,
+		ManagePlugins: managePlugins,
+		WidgetSource:  webConfig.WidgetSource,
+		WebApps:       webApps,
+		Multiplexer:   func() string { return configuredMultiplexer(live) },
 	})
 	configure := func() {
 		if links == nil {
@@ -395,8 +399,8 @@ func selfCommand() []string {
 	return []string{self}
 }
 
-// notifyCommand is what tmux's hooks run: this binary, by absolute path,
-// since the tmux server's PATH may not hold it.
+// notifyCommand is the Change command a multiplexer runs on each change:
+// this binary, by absolute path, since the multiplexer's PATH may not hold it.
 func notifyCommand(socket string) []string {
 	self, err := os.Executable()
 	if err != nil {
@@ -405,9 +409,9 @@ func notifyCommand(socket string) []string {
 	return []string{self, "internal", "notify", socket}
 }
 
-// runNotify tells the daemon on socket that the multiplexer changed. A tmux
-// hook runs it, and tmux reports a hook's failure in the status line, so it
-// says nothing and always succeeds.
+// runNotify tells the daemon on socket that the multiplexer changed. The
+// multiplexer runs it on each change and may show its failure to the person,
+// so it says nothing and always succeeds.
 func runNotify(socket string) int {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -483,7 +487,7 @@ func openDaemonLog(path string) (*slog.Logger, func() error, error) {
 }
 
 // stopTimeout covers a daemon draining calls and hooks for DrainGrace each,
-// and removing its tmux hooks.
+// and removing its multiplexer's change notices.
 const stopTimeout = 40 * time.Second
 
 // runDaemonStop asks the running daemon to exit and waits until it has.
@@ -534,15 +538,15 @@ func agentSetup() agents.SetupEnv {
 }
 
 // startDaemon runs this binary as a detached daemon. It drops the variables
-// that name the caller's tmux client or Rex block and session, which the
-// daemon must never inherit.
+// that name the caller's pane or client in its multiplexer, which the daemon
+// must never inherit.
 func startDaemon(paths apiclient.Paths) apiclient.Starter {
 	return func() (<-chan error, error) {
 		self, err := os.Executable()
 		if err != nil {
 			return nil, err
 		}
-		return command.StartDetached(self, []string{"daemon"}, paths.Log(), []string{onDemandVariable + "=1"}, "TMUX", "TMUX_PANE", "REX_BLOCK", "REX_CLIENT", "REX_SESSION")
+		return command.StartDetached(self, []string{"daemon"}, paths.Log(), []string{onDemandVariable + "=1"}, api.CallerVariables...)
 	}
 }
 

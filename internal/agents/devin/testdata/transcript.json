@@ -1,0 +1,168 @@
+{
+ "schema_version": "ATIF-v1.7",
+ "session_id": "polydactyl-earl",
+ "agent": {
+  "name": "devin",
+  "version": "3000.18.2",
+  "model_name": "SWE-2.1 Low"
+ },
+ "steps": [
+  {
+   "step_id": 1,
+   "timestamp": "2026-12-23T01:22:31.387505+00:00",
+   "source": "system",
+   "message": "(system prompt)"
+  },
+  {
+   "step_id": 2,
+   "timestamp": "2026-12-23T01:22:31.174510+00:00",
+   "source": "system",
+   "message": "(system prompt)"
+  },
+  {
+   "step_id": 3,
+   "timestamp": "2026-12-23T01:22:31.174485+00:00",
+   "source": "system",
+   "message": "(system prompt)"
+  },
+  {
+   "step_id": 4,
+   "timestamp": "2026-12-23T01:22:31.387507+00:00",
+   "source": "system",
+   "message": "(system prompt)"
+  },
+  {
+   "step_id": 5,
+   "timestamp": "2026-12-23T01:22:31.387510+00:00",
+   "source": "system",
+   "message": "(system prompt)"
+  },
+  {
+   "step_id": 6,
+   "timestamp": "2026-12-23T01:22:31.387502+00:00",
+   "source": "system",
+   "message": "(system prompt)"
+  },
+  {
+   "step_id": 7,
+   "timestamp": "2026-12-23T01:22:31.175785+00:00",
+   "source": "system",
+   "message": "(system prompt)"
+  },
+  {
+   "step_id": 8,
+   "timestamp": "2026-12-23T01:22:31.387302+00:00",
+   "source": "system",
+   "message": "(system prompt)"
+  },
+  {
+   "step_id": 9,
+   "timestamp": "2026-12-23T01:22:31.387320+00:00",
+   "source": "system",
+   "message": "(system prompt)"
+  },
+  {
+   "step_id": 10,
+   "timestamp": "2026-12-23T01:22:37.638831+00:00",
+   "source": "user",
+   "message": "Run this shell command: printf hello > probe.txt"
+  },
+  {
+   "step_id": 11,
+   "timestamp": "2026-12-23T01:22:37.649313+00:00",
+   "source": "system",
+   "message": "(system prompt)"
+  },
+  {
+   "step_id": 12,
+   "timestamp": "2026-12-23T01:22:37.650395125+00:00",
+   "source": "agent",
+   "message": "",
+   "model_name": "swe-2-1-low",
+   "tool_calls": [
+    {
+     "tool_call_id": "call-5abf72e6-ed52-4a9a-9151-097f709ada76#de7e43161b094220b3d157bc868dcfd5",
+     "function_name": "exec",
+     "arguments": {
+      "command": "printf hello > probe.txt && cat probe.txt"
+     }
+    }
+   ],
+   "observation": {
+    "results": [
+     {
+      "source_call_id": "call-5abf72e6-ed52-4a9a-9151-097f709ada76#de7e43161b094220b3d157bc868dcfd5",
+      "content": "Output from command in shell bec1be:\nhello\n\nExit code: 0"
+     }
+    ]
+   }
+  },
+  {
+   "step_id": 13,
+   "timestamp": "2026-12-23T01:22:42.098064+00:00",
+   "source": "system",
+   "message": "(system prompt)"
+  },
+  {
+   "step_id": 14,
+   "timestamp": "2026-12-23T01:22:42.099088333+00:00",
+   "source": "agent",
+   "message": "Done \u2014 `probe.txt` now contains `hello` (no trailing newline, since `printf` doesn't add one).",
+   "model_name": "swe-2-1-low",
+   "tool_calls": []
+  },
+  {
+   "step_id": 15,
+   "timestamp": "2026-12-23T01:22:45.130659+00:00",
+   "source": "user",
+   "message": "Use your ask_user_question tool to ask me whether I prefer tea or coffee. Then reply with my answer."
+  },
+  {
+   "step_id": 16,
+   "timestamp": "2026-12-23T01:22:45.131768625+00:00",
+   "source": "agent",
+   "message": "",
+   "model_name": "swe-2-1-low",
+   "tool_calls": [
+    {
+     "tool_call_id": "call-91e1815a-9faf-4cec-8397-c10f834d33ee#141f3b402eba4af189fd63cd4e9090e0",
+     "function_name": "ask_user_question",
+     "arguments": {
+      "questions": [
+       {
+        "question": "Do you prefer tea or coffee?",
+        "header": "Beverage",
+        "options": [
+         {
+          "label": "Tea",
+          "description": "A cup of tea"
+         },
+         {
+          "label": "Coffee",
+          "description": "A cup of coffee"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "observation": {
+    "results": [
+     {
+      "source_call_id": "call-91e1815a-9faf-4cec-8397-c10f834d33ee#141f3b402eba4af189fd63cd4e9090e0",
+      "content": "User answered your questions:\n{\n  \"Do you prefer tea or coffee?\": {\n    \"selected\": [\n      \"Tea\"\n    ],\n    \"skipped\": false\n  }\n}"
+     }
+    ]
+   }
+  },
+  {
+   "step_id": 17,
+   "timestamp": "2026-12-23T01:22:56.692971667+00:00",
+   "source": "agent",
+   "message": "You prefer **tea**.",
+   "model_name": "swe-2-1-low",
+   "tool_calls": []
+  }
+ ]
+}

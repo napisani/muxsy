@@ -1,5 +1,7 @@
 # An agent identity outlives its runs
 
+Amended by ADR 0037: agents and automations may resume a stopped agent.
+
 An Agent (`a3`) is one run of a program in a pane. Its conversation is what
 a person cares about across runs: after a restart, a restore, a crash or a
 clean exit, they want the same work back. The host now remembers each

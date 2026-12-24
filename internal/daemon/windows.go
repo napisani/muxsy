@@ -19,9 +19,9 @@ import (
 const windowPrefix = OwnPrefix + "to_"
 
 // Windows are this host's windows onto other hosts' sessions: one hidden
-// session per other host and local client, attached to that host's tmux.
-// Switching between one host's sessions moves that tmux's client, which
-// keeps one connection per host.
+// session per other host and local client, attached to that host's
+// multiplexer. Switching between one host's sessions moves that
+// multiplexer's client, which keeps one connection per host.
 type Windows struct {
 	backend mux.Backend
 	self    host.Name
@@ -91,8 +91,11 @@ func (w *Windows) Open(ctx context.Context, peer host.Name, destination string, 
 }
 
 // Prune closes the windows of clients that left and of hosts no longer
-// linked.
+// linked; a multiplexer that draws no windows onto other hosts has none.
 func (w *Windows) Prune(ctx context.Context, linked func(host.Name) bool) error {
+	if _, err := mux.HostWindowsOf(w.backend); err != nil {
+		return nil
+	}
 	switcher, err := mux.SwitcherOf(w.backend)
 	if err != nil {
 		return err

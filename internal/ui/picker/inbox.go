@@ -392,6 +392,7 @@ func (m Model) inboxView(width int) tea.View {
 	page, box := m.layout(len(body))
 	listWidth, previewWidth := m.columns()
 	scrolled := m.inboxScrolled(body, page)
+	agentWidth, sessionWidth := inboxWidths(rows, listWidth)
 	var second string
 	if m.core.TypingFilter() || m.inbox.query != "" {
 		second = m.searchLine(m.inbox.query, scrolled, width)
@@ -401,7 +402,7 @@ func (m Model) inboxView(width int) tea.View {
 	lines := []string{
 		styles.Header.Render(fitCell("muxsy · Inbox", width)),
 		second,
-		styles.Heading.Render(fitCell(" "+padCell("STATE", 7)+padCell("AGENT", inboxAgentWidth+2)+padCell("SESSION", inboxSessionColumn(listWidth)+2)+"WHAT", listWidth)),
+		styles.Heading.Render(fitCell(" "+padCell("STATE", 7)+padCell("AGENT", agentWidth+2)+padCell("SESSION", sessionWidth+2)+"WHAT", listWidth)),
 	}
 	end := min(m.inbox.offset+page, len(body))
 	for _, line := range body[min(m.inbox.offset, end):end] {
@@ -409,7 +410,7 @@ func (m Model) inboxView(width int) tea.View {
 			lines = append(lines, styles.Heading.Render(fitCell(" "+line.text, listWidth)))
 			continue
 		}
-		rendered := m.inboxRowLine(rows[line.row], listWidth)
+		rendered := m.inboxRowLine(rows[line.row], listWidth, agentWidth, sessionWidth)
 		if line.row == m.inbox.cursor {
 			rendered = selectedLine(rendered, styles)
 		}
@@ -428,20 +429,14 @@ func (m Model) inboxView(width int) tea.View {
 	return m.screen(lines, m.core.Mode(), width)
 }
 
-const (
-	inboxAgentWidth   = 16
-	inboxSessionWidth = 24
-	// inboxWhatWidth is what the session column gives way to on a narrow
-	// list, such as one beside the preview, down to inboxSessionFloor: what
-	// an agent needs matters more than all of its session's name.
-	inboxWhatWidth    = 20
-	inboxSessionFloor = 10
-)
-
-// inboxSessionColumn is the session column's width in a list width wide:
-// everything before it is 26 cells, and it gives way for WHAT.
-func inboxSessionColumn(width int) int {
-	return min(max(width-26-2-inboxWhatWidth, inboxSessionFloor), inboxSessionWidth)
+func inboxWidths(rows []present.InboxRow, width int) (agent, session int) {
+	for _, row := range rows {
+		session = max(session, lipgloss.Width(inboxSessionName(row)))
+	}
+	// Reserve the pin, state and gaps (12), and enough of WHAT to read a wait.
+	available := width - 12 - 20
+	agent = min(16, max(12, available-session))
+	return agent, min(max(24, session), max(10, available-agent))
 }
 
 // inboxSummary counts what needs the person, and says why the inbox is empty
@@ -496,21 +491,32 @@ func (m Model) inboxScrolled(body []inboxLine, page int) string {
 	return strings.Join(marks, " · ")
 }
 
+func inboxSessionName(row present.InboxRow) string {
+	if row.Session == nil {
+		return "(no session shows it)"
+	}
+	return present.Printable(row.Session.Name)
+}
+
 // inboxRowLine is one agent: its pin and state, its program and address, its
 // session, and what it needs.
-func (m Model) inboxRowLine(row present.InboxRow, width int) string {
+func (m Model) inboxRowLine(row present.InboxRow, width, agentWidth, sessionWidth int) string {
 	pin := "  "
 	if row.Agent.Attention != nil && row.Agent.Attention.Pinned {
 		pin = icons.Pinned
 	}
-	session := "(no session shows it)"
-	if row.Session != nil {
-		session = present.Printable(row.Session.Name)
+	session := inboxSessionName(row)
+	kind := present.Printable(row.Agent.Kind)
+	address := core.InboxAddress(row)
+	if host := present.AgentHost(row.Agent); host != api.LocalHost {
+		space := agentWidth - lipgloss.Width(row.Agent.ID) - 2
+		kind = fitCell(kind, max(1, space-1))
+		address = fitCell(host, max(1, space-lipgloss.Width(kind))) + "/" + row.Agent.ID
 	}
-	agent := present.Printable(row.Agent.Kind) + " " + core.InboxAddress(row)
+	agent := kind + " " + address
 	what, style := m.inboxWhat(row)
 	prefix := " " + pin + " " + padCell(present.Icon(row.Agent), 4) +
-		padCell(agent, inboxAgentWidth) + "  " + padCell(session, inboxSessionColumn(width)) + "  "
+		padCell(agent, agentWidth) + "  " + padCell(session, sessionWidth) + "  "
 	return prefix + style.Render(fitCell(what, max(width-lipgloss.Width(prefix), 1)))
 }
 

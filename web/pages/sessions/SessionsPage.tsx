@@ -1,6 +1,6 @@
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { useDeferredValue, useState } from "react";
-import type { Session } from "../../api/contracts.ts";
+import { LIFECYCLE_TIMEOUT_MS, Method, type Session } from "../../api/contracts.ts";
 import { close, href } from "../../app/route.ts";
 import { Icon } from "../../components/Icon/Icon.tsx";
 import { ListFilter } from "../../components/ListFilter/ListFilter.tsx";
@@ -32,7 +32,39 @@ function countByTab(sessions: readonly Session[], tabs: readonly string[]): Map<
 const SETTING_SORT = "sort";
 const SETTING_CATEGORY = "category";
 
-// ListBar counts the rows and holds the list's fold and sort buttons.
+function MetadataRefresh() {
+  const store = useDaemonStore();
+  const run = useRunEffect();
+  const [busy, setBusy] = useState(false);
+  const [message, report] = useState("");
+
+  function refresh() {
+    setBusy(true);
+    report("Refreshing metadata for all sessions…");
+    run(store.call(Method.refreshMetadata, {}, Schema.Struct({
+      failed: Schema.Number, already_running: Schema.Boolean,
+    }), LIFECYCLE_TIMEOUT_MS).pipe(Effect.match({
+      onSuccess: ({ already_running, failed }) => {
+        setBusy(false);
+
+        if (already_running) {
+          report("A metadata refresh is already running.");
+        } else {
+          report(failed ? `Metadata refresh failed for ${failed} session${failed === 1 ? "" : "s"}.` : "Refreshed metadata for all sessions.");
+        }
+      },
+      onFailure: ({ message }) => { setBusy(false); report(`Could not refresh session metadata: ${message}`); },
+    })));
+  }
+
+  return <>
+    <button type="button" className={styles.refresh} title="Refresh all session metadata" aria-label="Refresh all session metadata" disabled={busy} onClick={refresh}>
+      <Icon name="refresh" />
+    </button>
+    {message ? <p className={styles.notice} role="status">{message}</p> : null}
+  </>;
+}
+
 function ListBar({ count, foldable, allUnfolded, onFoldAll, sort, onSort }: {
   count: number;
   foldable: boolean;
@@ -129,7 +161,10 @@ export function SessionsPage({ selected, window, pane, checkoutNotices }: { sele
         )
         : null}
       <div className={styles.tools}>
-        <ListFilter label="Filter sessions" placeholder="Filter by name, PR or host" query={query} onChange={setQuery} />
+        <div className={styles.filter}>
+          <ListFilter label="Filter sessions" placeholder="Name, PR or host" query={query} onChange={setQuery} />
+          <MetadataRefresh />
+        </div>
         <ListBar
           count={rows.length}
           foldable={foldable.length > 0}

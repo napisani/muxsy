@@ -148,7 +148,7 @@ func (m app) key(key string) (app, tea.Cmd) {
 	case "enter":
 		if m.client != nil && !m.switching {
 			if m.caller == (api.Caller{}) {
-				m.status = "Run inside tmux or Rex to switch sessions."
+				m.status = "Run inside a multiplexer pane to switch sessions."
 				return m, nil
 			}
 			session := m.rows[selection]

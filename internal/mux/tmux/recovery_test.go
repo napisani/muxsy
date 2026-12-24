@@ -116,17 +116,7 @@ func TestFailedAgentSurvivesInEveryPaneShape(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, pane := range []mux.PaneID{first, second, third} {
-		deadline := time.Now().Add(3 * time.Second)
-		for {
-			out, err := b.run(ctx, "display-message", "-pt", string(pane), "#{pane_dead}:#{pane_dead_status}:#{detach-on-destroy}")
-			if err == nil && strings.TrimSpace(string(out)) == "1:17:off" {
-				break
-			}
-			if err != nil || time.Now().After(deadline) {
-				t.Fatalf("pane %s status %q: %v", pane, out, err)
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
+		expectFailedPane(t, b, pane, 17)
 	}
 	if _, screen, err := b.Preview(ctx, id, "", ""); err != nil || !strings.Contains(screen, "startup failed") {
 		t.Fatalf("lost diagnostic %q: %v", screen, err)
@@ -142,9 +132,7 @@ func TestFailedAgentSurvivesInEveryPaneShape(t *testing.T) {
 	if _, err := b.run(ctx, "respawn-pane", "-t", string(second), "sh", "-c", "exit 23"); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.waitForPaneExit(ctx, second, mustProcess(t, b, second)); err != nil {
-		t.Fatal(err)
-	}
+	expectFailedPane(t, b, second, 23)
 	if err := b.DismissPane(ctx, target); !errors.Is(err, errPaneReplaced) {
 		t.Fatalf("dismissed a later occupant: %v", err)
 	}
@@ -173,7 +161,11 @@ func TestOnlyFailedManagedPanesStayOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, spec := range []mux.SpawnSpec{
-		{Session: id, Command: []string{"sh", "-c", "exit 0"}, Env: map[string]string{mux.AgentEnv: "a1"}},
+		{
+			Session: id,
+			Command: []string{"sh", "-c", "exit 0"},
+			Env:     map[string]string{mux.AgentEnv: "a1"},
+		},
 		{Session: id, Command: []string{"sh", "-c", "exit 1"}},
 	} {
 		if _, err := b.Spawn(ctx, spec); err != nil {
@@ -188,6 +180,22 @@ func TestOnlyFailedManagedPanesStayOpen(t *testing.T) {
 		}
 		if err != nil || time.Now().After(deadline) {
 			t.Fatalf("remaining panes: %q: %v", got, err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func expectFailedPane(t *testing.T, b *Backend, pane mux.PaneID, status int) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	want := fmt.Sprintf("1:%d:off", status)
+	for {
+		out, err := b.run(t.Context(), "display-message", "-pt", string(pane), "#{pane_dead}:#{pane_dead_status}:#{detach-on-destroy}")
+		if err == nil && strings.TrimSpace(string(out)) == want {
+			return
+		}
+		if err != nil || time.Now().After(deadline) {
+			t.Fatalf("pane %s status %q, want %s: %v", pane, out, want, err)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

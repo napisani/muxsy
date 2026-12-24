@@ -27,7 +27,7 @@ func TestAnErrorStaysAboveTheKeysAndTheHelpKeepsIt(t *testing.T) {
 	model, cmd := keys(t, model, special(tea.KeyEnter))
 	model = settle(t, model, cmd)
 	status, keyLine := lastLines(t, model)
-	if status != "✗ Could not switch: no terminal shows this picker; open it from a tmux key binding" || !strings.HasPrefix(keyLine, "⏎ switch") {
+	if status != "✗ Could not switch: no terminal shows this picker; open it from a key binding in your multiplexer" || !strings.HasPrefix(keyLine, "⏎ switch") {
 		t.Fatalf("status=%q keys=%q", status, keyLine)
 	}
 	model, _ = keys(t, model, key("s"))

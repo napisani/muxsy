@@ -31,7 +31,7 @@ export function previewList(now: number): SessionList {
         metadata: {
           project: host ? "field-notes" : "storefront",
           branch,
-          pull_request: index < 3 ? { found: true, number: 142 - index, state: "open", checks: index === 0 ? "pending" : "passed" } : { found: false },
+          pull_request: index < 3 ? { found: true, number: 142 - index, state: "open", checks: index === 0 ? "pending" : "passing" } : { found: false },
         },
       })),
       session("shell", { name: "Logs and metrics", category: "Personal", scanned_at: scanned }),

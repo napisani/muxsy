@@ -17,7 +17,7 @@ import (
 const (
 	// CacheSchema versions Record; a cached Record of another schema is never
 	// fresh, but still stands in for a lookup that fails.
-	CacheSchema = 8
+	CacheSchema = 9
 	// ProjectKey is the session setting that caches the project name.
 	ProjectKey Key = "project"
 	// PRKey is the session setting that caches the pull request Record.
@@ -81,7 +81,7 @@ func (record Record) result(project string) Result {
 	return Result{Project: project, Branch: record.Branch, PullRequest: record.PullRequest()}
 }
 
-// Hydrate interprets metadata captured by the startup tmux snapshot without
+// Hydrate interprets metadata captured by the startup snapshot without
 // performing Git or GitHub work.
 func Hydrate(projectName, cachedPR string) Result {
 	record, ok := ParseRecord(cachedPR)

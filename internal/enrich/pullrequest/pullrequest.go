@@ -59,9 +59,10 @@ func (e *Enricher) Enrich(in enrich.Input) (enrich.Enrichment, error) {
 	}
 
 	var found github.PullRequest
-	if identity.PRNumber > 0 {
+	switch {
+	case identity.PRNumber > 0:
 		found, err = e.github.FindPullRequestByNumber(identity.Repository, identity.PRNumber)
-	} else {
+	case !identity.OnDefault:
 		found, err = e.github.FindPullRequest(identity.Repository, identity.LookupBranch)
 	}
 	if err != nil {

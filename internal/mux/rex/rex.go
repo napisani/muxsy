@@ -10,8 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -158,7 +156,7 @@ func (b *Backend) Instance() mux.InstanceID {
 }
 
 func (b *Backend) Caps() mux.Caps {
-	return mux.Caps{Sessions: true, Split: true, BootID: true, Events: true, SwitchClient: true, PeerSessions: true, Terminals: true}
+	return mux.Caps{Sessions: true, Split: true, BootID: true, Events: true, SwitchClient: true, PeerSessions: true, Terminals: true, RestoresItself: true}
 }
 
 // Snapshot reads every session in one Lua script.
@@ -202,19 +200,9 @@ type terminalOptions struct {
 }
 
 // options are a terminal block's options for command, dir and env, which a
-// block cannot set: env starts command, or the user's shell, with them.
+// block cannot set.
 func options(command []string, dir string, env map[string]string) terminalOptions {
-	if len(env) > 0 {
-		prefix := []string{"env"}
-		for _, name := range slices.Sorted(maps.Keys(env)) {
-			prefix = append(prefix, name+"="+env[name])
-		}
-		if len(command) == 0 {
-			command = []string{userShell(), "-l"}
-		}
-		command = append(prefix, command...)
-	}
-	return terminalOptions{Command: command, CWD: dir}
+	return terminalOptions{Command: mux.EnvCommand(command, env), CWD: dir}
 }
 
 // layout is a layout of one terminal block.
@@ -278,14 +266,7 @@ func (b *Backend) SplitPane(ctx context.Context, target mux.PaneID, spec mux.Spl
 }
 
 // Shell is the user's login shell, which a Rex terminal with no command runs.
-func (b *Backend) Shell(context.Context) (string, error) { return userShell(), nil }
-
-func userShell() string {
-	if shell := os.Getenv("SHELL"); shell != "" {
-		return shell
-	}
-	return "/bin/sh"
-}
+func (b *Backend) Shell(context.Context) (string, error) { return mux.UserShell(), nil }
 
 func (b *Backend) SelectPane(ctx context.Context, pane mux.PaneID, zoom bool) error {
 	if err := b.call(ctx, false, string(pane), "session.focus_block", map[string]any{"block_id": pane}, nil); err != nil {

@@ -27,26 +27,26 @@ export function positionalFieldsSurviveMissingEarlierFields(): boolean {
   const agent = hasAgent ? "peer/a1" : undefined;
   const route = routeOf(href("changes", address, detail, agent));
 
-  return route.selected === address && route.window === detail &&
+  return route.selected === address && route.pane === detail &&
     route.fromAgent === agent;
 }
 
 export function sourceHrefEncodesEachPositionSeparately(): boolean {
-  const window = hasWindow ? "%12" : undefined;
+  const pane = "%12";
   const fromAgent = hasAgent ? "peer/a1" : undefined;
-  const comparison = hasComparison ? "base/head" : undefined;
+  const comparison = hasComparison ? "published" : undefined;
   const path = hasPath ? "src/a b.ts" : undefined;
 
   const route = routeOf(
     sourceHref(
       "files",
-      { view: "changes", selected: address, window, fromAgent, comparison },
+      { session: address, pane, fromAgent, comparison },
       path,
       7,
     ),
   );
 
-  return route.selected === address && route.window === window &&
+  return route.selected === address && route.pane === pane &&
     route.fromAgent === fromAgent &&
     route.comparison === comparison && route.path === path &&
     route.line === (hasPath ? 7 : undefined);

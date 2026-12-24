@@ -235,28 +235,30 @@ func TestWebKeepsAnAnnotationWhenTheQueuedSendLosesItsAgent(t *testing.T) {
 	tap(t, page.Role(playwright.AriaRoleButton, "Annotate worktree line 1"))
 	page.Fill("Annotation", "Please keep this note.")
 	tap(t, page.Role(playwright.AriaRoleButton, "Add annotation"))
-	tap(t, page.Role(playwright.AriaRoleButton, "Send"))
-	page.Expect("behind " + held.ID + ": the agent is busy")
-	page.ExpectVisible(page.Role(playwright.AriaRoleComplementary, "Draft annotations"), "the draft while delivery is pending")
+	tap(t, page.Role(playwright.AriaRoleButton, "Queue"))
+	queued := page.Role(playwright.AriaRoleList, "Queued messages")
+	page.ExpectIn(queued, held.Text+"Waiting: the agent is busy", "the message ahead of it")
+	page.ExpectIn(queued, "Annotation: Please keep this note.", "the annotated message")
 
 	if output, err := s.Command("kill", "-TERM", strconv.Itoa(agent.PID)).CombinedOutput(); err != nil {
 		t.Fatalf("exit the test agent without closing its session: %v\n%s", err, output)
 	}
 	page.Expect("Not sent: the agent is gone")
-	tap(t, page.Text("Recover draft for "+agent.ID))
 	need := playwright.NewPlaywrightAssertions(10_000)
 	want := "Annotations\n\n1. \"notes.txt\":1 · worktree\nComparison: " + gitHead(t, s, root) + " → live worktree\n\n> proposed change\n\nAnnotation: Please keep this note."
-	if err := need.Locator(page.Role(playwright.AriaRoleTextbox, "Unsent message for "+agent.ID)).ToHaveValue(want); err != nil {
-		t.Fatal(err)
-	}
+	undelivered := page.Role(playwright.AriaRoleList, "Undelivered to "+agent.ID)
+	page.ExpectIn(undelivered, want, "the whole message")
 	if err := need.Locator(page.Role(playwright.AriaRoleButton, "Send")).ToHaveCount(0); err != nil {
 		t.Fatal(err)
 	}
 	tap(t, page.Role(playwright.AriaRoleLink, "Back to session"))
 	page.ExpectVisible(page.Role(playwright.AriaRoleDialog, "review"), "the same session after its agent exits")
 	tap(t, page.Role(playwright.AriaRoleLink, "Changes"))
-	tap(t, page.Text("Recover draft for "+agent.ID))
-	if err := need.Locator(page.Role(playwright.AriaRoleTextbox, "Unsent message for "+agent.ID)).ToHaveValue(want); err != nil {
+	page.ExpectIn(undelivered, want, "the message after leaving and returning")
+	for range 2 {
+		tap(t, undelivered.GetByRole(*playwright.AriaRoleButton).First())
+	}
+	if err := need.Locator(undelivered).ToHaveCount(0); err != nil {
 		t.Fatal(err)
 	}
 }

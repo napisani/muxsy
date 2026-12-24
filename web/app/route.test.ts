@@ -3,12 +3,13 @@ import { href, routeOf, sourceHref } from "./route.ts";
 
 describe("route", () => {
   it("keeps a literal file and line separate from the return comparison", () => {
+    const target = { session: "studio/s4", pane: "%12", comparison: "published" } as const;
     const review = routeOf("#/changes/studio%2Fs4/%2512//published");
     const path = "src/a#b %2Fc.ts";
-    const file = routeOf(sourceHref("files", review, path, 25));
+    const file = routeOf(sourceHref("files", target, path, 25));
 
     expect(file).toEqual({ ...review, view: "files", path, line: 25 });
-    expect(routeOf(sourceHref("changes", file))).toEqual(review);
+    expect(routeOf(sourceHref("changes", target))).toEqual(review);
   });
   it("opens a pasted link with an incomplete percent escape without throwing", () => {
     expect(routeOf("#/sessions/peer%2")).toEqual({ view: "sessions" });
@@ -29,7 +30,7 @@ describe("route", () => {
     });
     expect(routeOf("#/nowhere")).toEqual({ view: "inbox", selected: undefined, window: undefined });
     expect(routeOf(href("changes", "studio/s4", undefined, "studio/a3"))).toEqual({ view: "changes", selected: "studio/s4", window: undefined, fromAgent: "studio/a3" });
-    expect(routeOf(sourceHref("files", { view: "changes", selected: "s1", fromAgent: "a1", comparison: "base/head" }, "src/a.ts", 7))).toEqual({ view: "files", selected: "s1", fromAgent: "a1", comparison: "base/head", path: "src/a.ts", line: 7 });
-    expect(routeOf(href("changes", "studio/s4", "%12", "studio/a3"))).toEqual({ view: "changes", selected: "studio/s4", window: "%12", fromAgent: "studio/a3" });
+    expect(routeOf(sourceHref("files", { session: "s1", pane: "%2", fromAgent: "a1", comparison: "pr-local" }, "src/a.ts", 7))).toEqual({ view: "files", selected: "s1", pane: "%2", fromAgent: "a1", comparison: "pr-local", path: "src/a.ts", line: 7 });
+    expect(routeOf(href("changes", "studio/s4", "%12", "studio/a3"))).toEqual({ view: "changes", selected: "studio/s4", pane: "%12", fromAgent: "studio/a3" });
   });
 });

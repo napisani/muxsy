@@ -23,6 +23,12 @@ import (
 func world(t *testing.T, config string) *sandbox.Sandbox {
 	t.Helper()
 	s := sandbox.New(t)
+	if os.Getenv("MUXSY_E2E_UNBUNDLED") == "1" && !strings.Contains(config, "plugin_source") {
+		src := filepath.Join(s.Home, "plugins")
+		installPlugin(t, src, "plugins/files", "muxsy.files")
+		installPlugin(t, src, "plugins/changes", "muxsy.changes")
+		config += "\nweb.plugin_source = \"~/plugins\"\n"
+	}
 	s.WriteConfig(browser.Listen + config)
 	for _, name := range []string{"alpha", "beta", "gamma"} {
 		s.NewSession(name)

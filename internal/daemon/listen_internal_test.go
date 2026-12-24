@@ -7,6 +7,12 @@ import (
 	"net"
 	"testing"
 	"time"
+
+	"github.com/napisani/muxsy/internal/agents"
+	"github.com/napisani/muxsy/internal/agents/devin"
+	"github.com/napisani/muxsy/internal/agents/kinds"
+	"github.com/napisani/muxsy/internal/mux"
+	"github.com/napisani/muxsy/internal/mux/muxtest"
 )
 
 // fakeConn is a connection from address.
@@ -108,11 +114,40 @@ func TestAConnectionCannotOpenAfterItsPairingIsRevoked(t *testing.T) {
 // it: that client marks with agent.mark, which is checked where it starts.
 func TestACallOverTheNetworkIsNotAPersonsAtThisSocket(t *testing.T) {
 	s := &Server{}
-	if !s.byPerson(context.Background(), nil) {
+	if !s.callerOf(context.Background(), nil).person() {
 		t.Fatal("a call on the socket from no agent is a person's")
 	}
 	network := context.WithValue(context.Background(), connectionKey{}, 1)
-	if s.byPerson(network, nil) {
+	if s.callerOf(network, nil).person() {
 		t.Fatal("a call over the network counted as a person's here")
+	}
+}
+
+// An agent of a program that reports nothing, as a Devin Cloud session's,
+// is the process its pane runs: what that process starts is the agent's,
+// which may not answer dialogs or mark agents as a person does.
+func TestAnAgentThatReportsNothingIsThePaneItRuns(t *testing.T) {
+	backend := muxtest.New()
+	backend.Processes = map[mux.PaneID]int{"%1": 4242, "%2": 5353, "%3": 6464}
+	s := &Server{deps: Deps{Backend: backend, Agents: agents.NewTracker(kinds.All(), map[string]agents.Agent{
+		"a1": {Kind: devin.CloudKind, Pane: "%1", State: agents.Settled},
+		"a2": {Kind: devin.CloudKind, Pane: "%2", State: agents.Exited},
+		// One that reports is its reported process, which it has not named yet.
+		"a3": {Kind: devin.Kind, Pane: "%3", State: agents.Unknown},
+	}, 3, time.Now)}}
+	from := func(ancestry ...int) caller {
+		return s.callerOf(context.WithValue(context.Background(), peerKey{}, ancestry), nil)
+	}
+	if c := from(9001, 4242, 1); !c.isAgent || c.agent.ID != "a1" || c.person() {
+		t.Fatalf("a process under the agent's pane: %+v", c.agent)
+	}
+	if c := from(9001, 5353, 1); c.isAgent {
+		t.Fatalf("a process under an exited agent's pane: %+v", c.agent)
+	}
+	if c := from(9001, 6464, 1); c.isAgent {
+		t.Fatalf("a process under a reporting agent's pane, before its report: %+v", c.agent)
+	}
+	if c := from(9001, 1); c.isAgent || !c.person() {
+		t.Fatalf("a process under no agent: %+v", c.agent)
 	}
 }

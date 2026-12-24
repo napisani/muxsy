@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mxschmitt/playwright-go"
 	"github.com/napisani/muxsy/api"
@@ -249,7 +250,11 @@ func TestWebReviewRequiresRefreshAfterDaemonRestart(t *testing.T) {
 	}
 	s.StopDaemon()
 	page.Expect("Reconnecting to the daemon")
-	s.WriteConfig(strings.Replace(browser.Listen, "127.0.0.1:0", hello.Listen, 1) + `repos = { roots = { "~/code" } }`)
+	config, err := os.ReadFile(s.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.WriteConfig(strings.Replace(string(config), "127.0.0.1:0", hello.Listen, 1))
 	s.Client()
 	page.ExpectGone("Reconnecting to the daemon")
 	page.ExpectIn(patch, "return {}", "the existing patch after reconnect")
@@ -322,7 +327,12 @@ func TestWebChangesFilesToggleIsIndependentOfSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	lastReply(t, s, "review", "ok: review the guide")
+	spawnWaiting(t, s, "another-session", "write a file [ask]", api.AgentAwaitingApproval)
 	page := browser.Open(t, s, browser.Desktop, "#/inbox/"+spawned.Agent)
+	page.ExpectVisible(page.Link("another-session"), "a different agent at the top of the Inbox")
+	s.Eventually(10*time.Second, func() (bool, string) {
+		return status(t, s, "review") == api.AttentionIdle, "the selected agent is not idle yet"
+	})
 	page.Click(playwright.AriaRoleLink, "Changes")
 	files := page.Role(playwright.AriaRoleComplementary, "Changed files")
 	divider := page.Role(playwright.AriaRoleSeparator, "Changed files width")

@@ -1,0 +1,40 @@
+bash-5.3$ devin --model swe-2-1-low
+
+⠀⣴⣾⣶⡄⠀⠀⠀⠀
+⠀⠛⠿⠟⠻⣶⣾⣶⡄  Devin CLI
+⠀⣤⣶⣦⣴⠿⢿⠿⠃  [38;2;128;128;128mv3000.18.2[39m
+⠀⠻⢿⠿⠃⠀⠀⠀⠀
+
+ [38;2;128;128;128mTeams · 0% remaining (resets in 4d 6h)[39m
+
+[38;2;238;238;238m┃[39m[48;2;30;30;30m [38;2;238;238;238mRead calc.py and tell me in one sentence what it does.[39m                                                          [38;2;128;128;128m20:10[39m
+
+[49m [38;2;74;222;128m✓[39m cat calc.py 2>/dev/null || fd calc.py /private/tmp/devin-rec/repo
+ [38;2;74;222;128m✓[39m Ran hook: /tmp/devin-rec/log-hook.sh                 (session_title)
+ [38;2;74;222;128m✓[39m Ran hook: muxsy internal agent-event claude (pre_tool)
+
+ [38;2;108;182;255mcalc.py[39m defines a single function [38;2;108;182;255madd(a, b)[39m that returns the sum of two numbers. [4m[38;2;108;182;255m]8;;file:///private/tmp/devin-rec/repo/calc.py\calc.py[0m[38;2;128;128;128m]8;;\ (file:///private/tmp/devin-[39m
+ [38;2;128;128;128mlab/repo/calc.py)[39m
+
+ [38;2;128;128;128m⏺[39m [38;2;128;128;128m/private/tmp/devin-rec/repo
+[38;2;72;72;72m─────────────────────────────────────────────────────────────────────────────[39m[48;2;30;30;30m [38;2;168;168;168mSummarize the functionality of calc.py …[39m [38;2;72;72;72m[49m─
+[39m❭ [38;2;128;128;128mAsk Devin to build features, fix bugs, or work on your code[39m
+[38;2;72;72;72m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39mSWE-2.1 Low                                                                                                    [38;2;128;128;128m39k (15%)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

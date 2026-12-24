@@ -1,5 +1,6 @@
+import { SelectionActions } from "../../extensions/Mount.tsx";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { deliveryBusy } from "../../model/delivery.ts";
+import { deliveryBusy } from "../../model/delivery-state.ts";
 import { useAgentView } from "../AgentPanel/useAgentView.ts";
 import { anchorLabel } from "./annotation.ts";
 import { ToolsContext, type Editor, type Tools } from "./annotationTools.ts";
@@ -53,6 +54,7 @@ function AnnotationEditor({ editor, onSave, onClose }: { editor: Editor; onSave:
         <p>{anchorLabel(editor.anchor)}</p>
         {editor.anchor.kind !== "text" ? <pre>{editor.anchor.excerpt}</pre> : <blockquote>{editor.anchor.excerpt}</blockquote>}
       </div>
+      {editor.anchor.kind !== "text" ? <SelectionActions selection={editor.anchor} addNote={(note) => setBody((text) => text ? `${text}\n${note}` : note)} /> : null}
       {editor.selectRange ? <button type="button" className={styles.range} onClick={() => {
         onClose(false);
         editor.selectRange?.(body);

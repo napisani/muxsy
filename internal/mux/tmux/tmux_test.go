@@ -291,7 +291,11 @@ func TestKillSessionToleratesOnlyAConfirmedGoneSession(t *testing.T) {
 	for name, probe := range map[string]error{
 		"live session":      nil,
 		"probe unreachable": command.ErrUnreachable,
-		"probe timed out":   &command.ExitError{Command: "tmux", Code: -1, Err: context.DeadlineExceeded},
+		"probe timed out": &command.ExitError{
+			Command: "tmux",
+			Code:    -1,
+			Err:     context.DeadlineExceeded,
+		},
 	} {
 		failing := map[string]error{kill: errFake}
 		if probe != nil {
@@ -337,6 +341,22 @@ func TestFreeTextEndingInASemicolonStaysOneArgument(t *testing.T) {
 	runner := &scriptRunner{replies: map[string]string{`tmux -u new-window -d -P -F '#{pane_id}' -t '$2:' printf %s 'x\;'`: "%9\n"}}
 	backend := New(runner)
 	if pane, err := backend.Spawn(ctx, mux.SpawnSpec{Session: "$2", Command: []string{"printf", "%s", "x;"}}); err != nil || pane != "%9" {
+		t.Fatalf("pane=%q err=%v calls=%#v", pane, err, runner.calls)
+	}
+}
+
+func TestSessionNamesAreKeptAsTmuxKeepsThem(t *testing.T) {
+	if got := mux.StoredName(New(&plainRunner{}), "feat.x:y"); got != "feat_x_y" {
+		t.Fatalf("stored=%q", got)
+	}
+}
+
+// tmux runs a lone argument through a shell, so a program given alone runs
+// through env and owns its pane.
+func TestALoneProgramRunsWithoutAShell(t *testing.T) {
+	ctx := context.Background()
+	runner := &scriptRunner{replies: map[string]string{`tmux -u new-window -d -P -F '#{pane_id}' -t '$2:' env -- claude`: "%9\n"}}
+	if pane, err := New(runner).Spawn(ctx, mux.SpawnSpec{Session: "$2", Command: []string{"claude"}}); err != nil || pane != "%9" {
 		t.Fatalf("pane=%q err=%v calls=%#v", pane, err, runner.calls)
 	}
 }
@@ -597,6 +617,17 @@ func TestTmuxKeepsTheMultiplexerContract(t *testing.T) {
 	})
 }
 
+func TestTmuxTerminalsAreDrivenReadAndLaidOut(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux is not installed")
+	}
+	muxtest.Drive(t, func(t *testing.T) mux.Backend {
+		socket := fmt.Sprintf("muxsy-drive-%d", os.Getpid())
+		scratchServer(t, socket)
+		return New(socketRunner{socket: socket})
+	})
+}
+
 func TestSplitPaneLaysOutASessionInAnIsolatedServer(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux is not installed")
@@ -648,7 +679,8 @@ func TestPaneClientNamesTheClientShowingThePane(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	attach := []string{"tmux", "-L", socket, "-f", "/dev/null", "attach-session", "-t", string(shown)}
+	// script -c on Linux would expand the $ prefix of a session ID.
+	attach := []string{"tmux", "-L", socket, "-f", "/dev/null", "attach-session", "-t", "=shown"}
 	// script gives the client the terminal tmux requires; its flags differ by OS.
 	var client *exec.Cmd
 	if runtime.GOOS == "darwin" {

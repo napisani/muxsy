@@ -129,14 +129,17 @@ func (m Model) box(title, position string, body []string, width, height int) []s
 	return append(lines, styles.Heading.Render("╰"+strings.Repeat("─", max(width-2, 0))+"╯"))
 }
 
-// previewTitle names the row, its agent and what the agent is doing, and
-// what the preview shows of it.
+// previewTitle names the row, its agent, what the agent is doing, who
+// started it and its labels, and what the preview shows of it.
 func (m Model) previewTitle(entry core.Entry) string {
 	title := m.entryName(entry)
 	if agent, err := m.core.ReplyTarget(entry); err == nil {
 		title += " › " + agent.Kind + " " + present.StateText(agent)
 		if !agent.Since.IsZero() {
 			title += " " + scanAge(agent.Since, m.now()) + " ago"
+		}
+		if origin := present.Origin(agent.Initiator, agent.Labels); origin != "" {
+			title += " · " + origin
 		}
 	}
 	if m.core.PreviewReply() {

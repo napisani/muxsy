@@ -193,11 +193,19 @@ func TestAMarkTheAgentDoesNotTakeIsRefusedAndChangesNothing(t *testing.T) {
 	report(t, paths, claudeLine("%$1", "SessionStart", `,"detail":"startup"`))
 	waitStatus(t, client, "a1", api.AttentionIdle)
 	for name, params := range map[string]api.MarkParams{
-		"no such agent":           {Agent: "a9", Action: api.MarkPin},
-		"an action nobody knows":  {Agent: "a1", Action: "archive"},
-		"a snooze with no end":    {Agent: "a1", Action: api.MarkSnooze},
-		"a snooze that has ended": {Agent: "a1", Action: api.MarkSnooze, Until: time.Now().Add(-time.Minute)},
-		"a snooze of a year":      {Agent: "a1", Action: api.MarkSnooze, Until: time.Now().Add(365 * 24 * time.Hour)},
+		"no such agent":          {Agent: "a9", Action: api.MarkPin},
+		"an action nobody knows": {Agent: "a1", Action: "archive"},
+		"a snooze with no end":   {Agent: "a1", Action: api.MarkSnooze},
+		"a snooze that has ended": {
+			Agent:  "a1",
+			Action: api.MarkSnooze,
+			Until:  time.Now().Add(-time.Minute),
+		},
+		"a snooze of a year": {
+			Agent:  "a1",
+			Action: api.MarkSnooze,
+			Until:  time.Now().Add(365 * 24 * time.Hour),
+		},
 	} {
 		var refusal *api.Error
 		if _, err := client.Mark(ctx, params); !errors.As(err, &refusal) || refusal.Code != api.CodeInvalidParams {

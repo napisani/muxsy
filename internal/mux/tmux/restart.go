@@ -38,7 +38,7 @@ func (b *Backend) RestartPane(ctx context.Context, restart mux.PaneRestart, exit
 		_, err = b.source(ctx, managedRespawn(pane, []string{"-t", pane, "-c", restart.Next.Dir}, restart.Next.Env, restart.Next.Command))
 	} else {
 		args := []string{"respawn-pane", "-t", pane, "-c", literal(restart.Next.Dir)}
-		args = append(append(args, environment(restart.Next.Env)...), literals(restart.Next.Command)...)
+		args = append(append(args, environment(restart.Next.Env)...), literals(programArgs(restart.Next.Command))...)
 		_, err = b.run(ctx, args...)
 	}
 	if err != nil {
@@ -69,7 +69,7 @@ func (b *Backend) quitIfUnchanged(ctx context.Context, restart mux.PaneRestart) 
 	wanted, limit := "@"+name+"-screen", "@"+name+"-limit"
 	cleanup := "delete-buffer ; " + command.Line("set-option", "-pu", "-t", pane, wanted) + " ; "
 	quit := append([]string{"-t", pane}, restart.Quit...)
-	stop := cleanup + command.Line("set-option", "-p", "-t", pane, "remain-on-exit", "on") + " ; " +
+	stop := cleanup + rememberPID(pane) + " ; " + command.Line("set-option", "-p", "-t", pane, "remain-on-exit", "on") + " ; " +
 		command.Line("send-keys", quit...) + " ; display-message -p " + guardWrote
 	decline := command.Line("if-shell", "-F", "-t", pane, "#{==:#{buffer_full},}",
 		cleanup+"display-message -p "+guardUnavailable, cleanup+"display-message -p "+guardHeld)
@@ -103,7 +103,7 @@ func (b *Backend) waitForPaneExit(ctx context.Context, pane mux.PaneID, pid int)
 	ticks := time.NewTicker(50 * time.Millisecond)
 	defer ticks.Stop()
 	for {
-		output, err := b.run(wait, "display-message", "-p", "-t", string(pane), "#{pane_pid}:#{pane_dead}")
+		output, err := b.run(wait, "display-message", "-p", "-t", string(pane), guardPID+":#{pane_dead}")
 		if err != nil {
 			return err
 		}

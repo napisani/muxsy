@@ -136,15 +136,15 @@ func TestCreateReadsNoPanePathsWithoutHooks(t *testing.T) {
 // The free name is chosen against every Session the multiplexer has, hidden
 // ones too, as tmux stores names, and the hooks see the name used.
 func TestAUniqueCreateTakesTheFirstFreeName(t *testing.T) {
-	client := &fakeClient{sessions: []mux.Session{{Name: "monorepo"}, {Name: "monorepo-2"}, {Name: "pi_surface"}}}
+	client := &fakeClient{sessions: []mux.Session{{Name: "monorepo"}, {Name: "monorepo-2"}}}
 	manager := fixture(client, nil)
-	for name, want := range map[string]string{"monorepo": "monorepo-3", "pi.surface": "pi_surface-2", "fresh": "fresh"} {
+	for name, want := range map[string]string{"monorepo": "monorepo-3", "fresh": "fresh"} {
 		created, err := manager.Create(context.Background(), CreateRequest{Name: name, Unique: true})
 		if err != nil || created.Name != want {
 			t.Errorf("%s: created=%+v err=%v", name, created, err)
 		}
 	}
-	if !slices.Contains(client.operations, "local creating monorepo-3") || !slices.Contains(client.operations, "create pi_surface-2") {
+	if !slices.Contains(client.operations, "local creating monorepo-3") || !slices.Contains(client.operations, "create fresh") {
 		t.Fatalf("operations=%v", client.operations)
 	}
 	if created, err := manager.Create(context.Background(), CreateRequest{Name: "monorepo"}); err != nil || created.Name != "monorepo" {
@@ -191,6 +191,21 @@ func TestTheCreatedHooksRunWithoutHoldingTheName(t *testing.T) {
 	}}
 	if _, err := manager.Create(context.Background(), CreateRequest{Name: "notes", Unique: true}); err != nil || !free {
 		t.Fatalf("err=%v created hook ran=%v", err, free)
+	}
+}
+
+// renaming keeps a session's name as a multiplexer that rewrites it would.
+type renaming struct{ *fakeClient }
+
+func (renaming) StoredName(name string) string { return strings.ReplaceAll(name, ".", "_") }
+
+// A claim is the name as the multiplexer would keep it, free in that form.
+func TestAClaimIsTheNameAsTheMultiplexerKeepsIt(t *testing.T) {
+	names := NewNames(renaming{&fakeClient{sessions: []mux.Session{{Name: "my_app"}}}})
+	name, release, err := names.Claim(context.Background(), "my.app")
+	release()
+	if err != nil || name != "my_app-2" {
+		t.Fatalf("name=%q err=%v", name, err)
 	}
 }
 

@@ -2,8 +2,8 @@ import {
   anchorDiff,
   type Checkout,
   includesLine,
-} from "../pages/changes/diffAnchor.ts";
-import type { Line } from "../pages/changes/changeModel.ts";
+} from "../model/source/diffAnchor.ts";
+import type { Line } from "../model/source/changeModel.ts";
 
 type Position = 1 | 2 | 3;
 

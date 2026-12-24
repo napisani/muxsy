@@ -315,3 +315,35 @@ func TestASwitchMarksSeenOnlyTheAgentsInItsPanes(t *testing.T) {
 		t.Fatalf("an agent in another pane: %+v", got)
 	}
 }
+
+// A run's first report can come before its launch is remembered: the run
+// has its launch's origin from that report on, and an identity's origin, once
+// it has one, wins.
+func TestARunReportedBeforeItsLaunchHasItsOriginFromTheStart(t *testing.T) {
+	tracker := newTracker()
+	run := tracker.Reserve()
+	lead := agents.Initiator{Kind: agents.ByAgent, ID: "g9"}
+	tracker.Expect(run, lead, agents.Labels{"job": "x"})
+	tracker.Observe(agents.Event{Run: run, Agent: claude.Kind, Session: "s1", Pane: "%1", Event: "SessionStart", Detail: "startup"})
+	if got, _ := tracker.OnPane("%1"); got.Initiator != lead || got.Labels["job"] != "x" {
+		t.Fatalf("after the first report: %+v", got)
+	}
+	tracker.Spawned(run, claude.Kind, "%1")
+	if _, changed := tracker.Identify("%1", claude.Kind, "s1", agents.Identified{Identity: "g1"}); !changed {
+		t.Fatal("the run took no identity")
+	}
+	tracker.RememberLaunch("%1", run, agents.LaunchPlan{Dir: "/w", Initiator: lead, Labels: agents.Labels{"job": "x"}})
+	if got, _ := tracker.Get(run); got.Initiator != lead || got.Labels["job"] != "x" || got.Identity != "g1" {
+		t.Fatalf("after the launch: %+v", got)
+	}
+	if _, changed := tracker.Identify("%1", claude.Kind, "s1", agents.Identified{Identity: "g1", Initiator: lead, Labels: agents.Labels{"job": "x"}}); changed {
+		t.Fatal("the same origin counted as a change")
+	}
+	other := agents.Initiator{Kind: agents.ByPerson}
+	if _, changed := tracker.Identify("%1", claude.Kind, "s1", agents.Identified{Identity: "g1", Initiator: other}); !changed {
+		t.Fatal("the identity's origin did not reach its run")
+	}
+	if got, _ := tracker.Get(run); got.Initiator != other || got.Labels != nil {
+		t.Fatalf("after the identity: %+v", got)
+	}
+}

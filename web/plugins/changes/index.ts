@@ -1,0 +1,14 @@
+import { lazy } from "react";
+import type { Plugin } from "@muxsy/sdk";
+
+export default {
+  id: "muxsy.changes", sdk: 1,
+  view: {
+    title: "Changes", help: "Compare changes in a worktree or pull request. Ctrl/⌘+P finds a changed file.",
+    render: lazy(() => import("./ChangesPage.tsx").then(({ Changes }) => ({ default: Changes }))),
+  },
+  parts: {
+    "muxsy.changes/tree": lazy(() => import("./FileSelector.tsx").then(({ ChangedTree }) => ({ default: ChangedTree }))),
+    "muxsy.changes/reader": lazy(() => import("./Patch.tsx").then(({ Patch }) => ({ default: Patch }))),
+  },
+} satisfies Plugin;

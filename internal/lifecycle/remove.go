@@ -142,7 +142,7 @@ func contains(sessions []snapshot.Session, ref host.Ref) bool {
 }
 
 // remove runs the Removing hooks concurrently with other Removals, but
-// serializes only client handoff and final tmux deletion. A hook can cancel
+// serializes only client handoff and the multiplexer's deletion. A hook can cancel
 // the Removal; the Session is untouched then.
 func (manager *Manager) remove(target snapshot.Session, candidates []snapshot.Session, client mux.ClientID) ([]string, error) {
 	return manager.removeGuarded(target, candidates, client, nil)
@@ -151,7 +151,7 @@ func (manager *Manager) remove(target snapshot.Session, candidates []snapshot.Se
 // DismissLast keeps the normal veto, handoff and cleanup around a conditional
 // last-pane close. A new pane or process during a hook must survive.
 func (manager *Manager) DismissLast(target snapshot.Session, candidates []snapshot.Session, closePane func(context.Context) error) ([]string, error) {
-	return manager.removeGuarded(target, candidates, NoClient, closePane)
+	return manager.removeGuarded(target, candidates, mux.NoClient, closePane)
 }
 
 func (manager *Manager) removeGuarded(target snapshot.Session, candidates []snapshot.Session, client mux.ClientID, closePane func(context.Context) error) ([]string, error) {
@@ -287,14 +287,9 @@ func (manager *Manager) unreserve(ref host.Ref) {
 	delete(manager.removing, ref)
 }
 
-// NoClient removes a Session without moving any client away from it: no
-// client of this multiplexer asked, as when another host forwards a removal.
-// tmux names clients by their terminal's path, which "-" never is.
-const NoClient mux.ClientID = "-"
-
 // handoffIfCurrent moves client away when it shows the target.
 func (manager *Manager) handoffIfCurrent(ref host.Ref, candidates []snapshot.Session, client mux.ClientID) error {
-	if client == NoClient {
+	if client == mux.NoClient {
 		return nil
 	}
 	ctx := context.Background()

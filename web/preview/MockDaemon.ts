@@ -9,9 +9,9 @@ import { Attention } from "../model/lamp.ts";
 import { AgentState, asking, qualified } from "../model/present.ts";
 import { previewAutomations } from "./automations.ts";
 import { previewChanges, previewFiles } from "./changes.ts";
-import { fuzzy } from "../pages/changes/fileNavigation.ts";
-import { escapeRegex, fileKind, fileKinds } from "../pages/changes/changeModel.ts";
-import { globsMatcher, parseGlobs } from "../pages/changes/pathGlob.ts";
+import { fuzzy } from "../model/source/fileNavigation.ts";
+import { escapeRegex, fileKind, fileKinds } from "../model/source/changeModel.ts";
+import { globsMatcher, parseGlobs } from "../model/source/pathGlob.ts";
 import { longReply, previewList, previewScreen } from "./data.ts";
 
 function markedStatus(agent: Agent, marks: NonNullable<Agent["attention"]>, now: number) {
@@ -145,8 +145,8 @@ export class MockDaemon implements WebDaemon {
   #replies = new Map([["checkout", longReply], ["search", "The search layout is ready for review."], ["studio/docs", "I updated the onboarding guide and verified the links."]]);
   readonly snapshotRef: AtomRef.ReadonlyRef<DaemonSnapshot>;
 
-  constructor(now: number) {
-    this.#state = AtomRef.make<DaemonSnapshot & { list: SessionList }>({ connection: { state: "live" }, list: previewList(now), settings: {}, self: "Mock preview", automations: 0 });
+  constructor(now: number, list = previewList(now)) {
+    this.#state = AtomRef.make<DaemonSnapshot & { list: SessionList }>({ connection: { state: "live" }, list, settings: {}, self: "Mock preview", automations: 0 });
     this.#automations = previewAutomations(now);
     this.snapshotRef = this.#state;
   }
@@ -164,6 +164,10 @@ export class MockDaemon implements WebDaemon {
   }
 
   call<T>(method: string, params: JsonValue, schema: Schema.ConstraintDecoder<T>): Effect.Effect<T, CallProblem> {
+    if (method === Method.queue) {
+      return Schema.decodeUnknownEffect(schema)({ sends: [] }).pipe(Effect.orDie);
+    }
+
     const request = method === Method.cancelSearch || method === Method.files || method === Method.file || method === Method.search
       ? previewSource(method, params) : this.#result(method, params);
 

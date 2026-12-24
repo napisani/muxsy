@@ -92,6 +92,29 @@ func TestAGitPullRequestRefDoesNotReuseAnotherPRCache(t *testing.T) {
 	}
 }
 
+func TestTheDefaultBranchHasNoPullRequest(t *testing.T) {
+	finder := &fakeFinder{pullRequest: github.PullRequest{Found: true, Number: 7, State: "CLOSED"}}
+	on := facts("git@github.com:o/r.git", "trunk")
+	on.DefaultLine = "trunk"
+	e, h := fixture(on, finder)
+	seed(h, metadata.Record{Schema: metadata.CacheSchema - 1, Repository: "o/r", Branch: "trunk", LookupBranch: "trunk", CheckedAt: fixedNow, Found: true, Number: 7})
+	enrichment, err := lookup(e, h, false)
+	if err != nil || enrichment.State != enrich.Absent || pullRequestOf(enrichment).Found || finder.calls != 0 {
+		t.Fatalf("enrichment=%+v calls=%d err=%v", enrichment, finder.calls, err)
+	}
+	if cached, ok := metadata.LoadRecord(h, "$1"); !ok || cached.Found {
+		t.Fatalf("the next launch would show it again: %+v", cached)
+	}
+	h.Facts.Line = "feature"
+	if enrichment, err := lookup(e, h, false); err != nil || pullRequestOf(enrichment).Number != 7 {
+		t.Fatalf("a branch off it: %+v %v", enrichment, err)
+	}
+	h.Facts.Line, h.Facts.UpstreamRemote, h.Facts.UpstreamRef = "trunk", "https://github.com/o/r.git", "refs/pull/7/head"
+	if enrichment, err := lookup(e, h, false); err != nil || pullRequestOf(enrichment).Number != 7 || finder.calls != 2 {
+		t.Fatalf("a checkout of the pull request itself: %+v %v", enrichment, err)
+	}
+}
+
 func TestEnrichDiscoversTheIdentityAndCachesTheCompleteAnswer(t *testing.T) {
 	finder := &fakeFinder{pullRequest: github.PullRequest{Found: true, Number: 42, Title: "Fix cache", URL: "https://example.test/42", State: "OPEN"}}
 	e, h := fixture(facts("git@github.com:loancrate/loancrate.git", "nick/cache-lifecycle"), finder)
@@ -176,7 +199,11 @@ func TestEnrichPreservesPullRequestStatusAndStack(t *testing.T) {
 		draft bool
 	}{
 		{name: "open", state: "OPEN"},
-		{name: "draft", state: "OPEN", draft: true},
+		{
+			name:  "draft",
+			state: "OPEN",
+			draft: true,
+		},
 		{name: "merged", state: "MERGED"},
 		{name: "closed", state: "CLOSED"},
 	} {

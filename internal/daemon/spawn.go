@@ -8,7 +8,6 @@ import (
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/agents"
 	"github.com/napisani/muxsy/internal/host"
-	"github.com/napisani/muxsy/internal/lifecycle"
 	"github.com/napisani/muxsy/internal/mux"
 	"github.com/napisani/muxsy/internal/spawn"
 	"github.com/napisani/muxsy/internal/worktrees"
@@ -31,9 +30,16 @@ func (s *Server) spawnAgent(ctx context.Context, params api.SpawnParams) (api.Sp
 	if err != nil {
 		return api.Spawned{}, invalidParams(err)
 	}
+	labels, err := labelsOf(params.Labels)
+	if err != nil {
+		return api.Spawned{}, err
+	}
 	request := spawn.Request{
-		AgentRequest: worktrees.AgentRequest{Kind: agents.Kind(params.Kind), Tuning: tuningOf(params.AgentTuning), Prompt: params.Prompt},
-		Name:         params.Name, Dir: dir, Unique: params.Unique,
+		AgentRequest: worktrees.AgentRequest{
+			Kind: agents.Kind(params.Kind), Tuning: tuningOf(params.AgentTuning), Prompt: params.Prompt,
+			Initiator: s.callerOf(ctx, senderOf(params.From)).initiator(), Labels: labels,
+		},
+		Name: params.Name, Dir: dir, Unique: params.Unique,
 	}
 	if params.Worktree != nil {
 		if s.deps.Capabilities != nil && !s.deps.Capabilities.Worktrees {
@@ -74,7 +80,7 @@ func (w WorktreeSessions) Remove(_ context.Context, id mux.SessionID) error {
 	}
 	for _, session := range current.All {
 		if session.Host == host.Local && session.ID == string(id) {
-			removed := w.server.deps.Lifecycle.Remove(session, current.Visible, lifecycle.NoClient)
+			removed := w.server.deps.Lifecycle.Remove(session, current.Visible, mux.NoClient)
 			if removed.Failure != "" {
 				return errors.New(removed.Failure)
 			}
@@ -105,11 +111,7 @@ func (s *Server) agentKinds(_ context.Context, _ api.AgentKindsParams) (api.Agen
 	installed, preferred := s.deps.Spawner.Kinds()
 	options := make([]api.AgentOptions, 0, len(installed))
 	for _, kind := range installed {
-		var efforts []agents.Effort
-		if tuner, ok := s.deps.Spawner.Programs[kind].(agents.Tuner); ok {
-			efforts = tuner.Efforts()
-		}
-		options = append(options, wireAgentOptions(kind, efforts, s.deps.Spawner.Defaults(kind)))
+		options = append(options, wireAgentOptions(kind, s.deps.Spawner.Programs[kind], s.deps.Spawner.Defaults(kind)))
 	}
 	return wireAgentKinds(installed, preferred, options), nil
 }

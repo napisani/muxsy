@@ -1,15 +1,12 @@
 import { Freshness, LOCAL_HOST, type Agent, type Session } from "../../../api/contracts.ts";
 import { Icon } from "../../../components/Icon/Icon.tsx";
-import { StatusIcons } from "../../../components/StateIcon/StateIcon.tsx";
+import { AgentGlyph, StatusIcons } from "../../../components/StateIcon/StateIcon.tsx";
 import { useNow } from "../../../hooks/useNow.ts";
-import { ago, agentsIn, displayName, paneProgram, sessionKey, stateText, statusIcons, stateWord, windowName } from "../../../model/present.ts";
+import { ago, agentsIn, displayName, paneProgram, projectBranch, sessionKey, stateText, statusIcons, windowName } from "../../../model/present.ts";
 import { href } from "../../../app/route.ts";
 import { PrMarks } from "../PrMarks/PrMarks.tsx";
 import styles from "./SessionRow.module.css";
 
-// detail is the row's second line: where the session is (another host, its
-// project and branch), how many windows, and what its agents are doing. The
-// name has the first line to itself, so it is cut off as late as it can be.
 function detail(session: Session, agents: readonly Agent[], now: number): string {
   const parts: string[] = [];
 
@@ -24,25 +21,21 @@ function detail(session: Session, agents: readonly Agent[], now: number): string
     parts.push("Agent exited · recover");
   }
 
-  for (const known of [session.metadata.project, session.metadata.branch]) {
-    if (known) {
-      parts.push(known);
-    }
+  const project = projectBranch(session);
+
+  if (project) {
+    parts.push(project);
   }
 
   if (session.windows.length > 1) {
     parts.push(`${session.windows.length} windows`);
   }
 
-  for (const agent of agents) {
-    parts.push(`${agent.kind} ${stateWord(agent)}`);
-  }
-
   if (session.alert) {
     parts.push(session.alert);
   }
 
-  if (parts.length === 0) {
+  if (parts.length === 0 && agents.length === 0) {
     // A plain session says what runs in it and where.
     const shown = session.windows.find((window) => window.active) ?? session.windows[0];
     const pane = shown?.panes.find((candidate) => candidate.active) ?? shown?.panes[0];
@@ -82,9 +75,12 @@ export function SessionRow({ session, agents, unfolded, selected, window: openWi
           : null}
         <a className={styles.link} href={href("sessions", key)} aria-current={selected && !openWindow ? "true" : undefined}>
           <StatusIcons icons={statusIcons(session.host, session.windows, agents)} label={own.map((agent) => stateText(agent)).join(", ")} />
-          <span className={styles.name} title={name}>{name}</span>
+          <span className={styles.identity}>
+            {Array.from(new Set(own.map((agent) => agent.kind)), (kind) => <AgentGlyph key={kind} kind={kind} />)}
+            <span className={styles.name} title={name}>{name}</span>
+          </span>
           <span className={styles.meta}>{pr.found && pr.number ? <PrMarks pr={pr} /> : null}</span>
-          <span className={styles.detail} title={said}>{said}</span>
+          {said ? <span className={styles.detail} title={said}>{said}</span> : null}
         </a>
       </div>
       {unfolded

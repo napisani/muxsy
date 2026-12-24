@@ -1,0 +1,12 @@
+{
+ "comment": "Read by internal/ui/present's test and web/model/present.test.ts: both clients show who started an agent and its labels alike.",
+ "cases": [
+  {"agent": {}, "origin": ""},
+  {"agent": {"initiator": {"kind": "person"}}, "origin": ""},
+  {"agent": {"initiator": {"kind": "person"}, "labels": {"job": "x"}}, "origin": "job=x"},
+  {"agent": {"initiator": {"kind": "peer", "id": "supermicro"}}, "origin": "by supermicro"},
+  {"agent": {"initiator": {"kind": "agent", "id": "g4"}}, "origin": "by g4"},
+  {"agent": {"initiator": {"kind": "automation", "id": "mac/nightly"}, "labels": {"role": "worker", "job": "x"}}, "origin": "by mac/nightly · job=x, role=worker"},
+  {"agent": {"labels": {"job": "explore-7"}}, "origin": "job=explore-7"}
+ ]
+}

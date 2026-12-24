@@ -224,4 +224,16 @@ func TestWebFilesShowsTheSessionAlongsideAndKeepsTheChoiceInChanges(t *testing.T
 	page.ExpectIn(filesAside, "ok: review the guide", "the last reply beside the file tree")
 	page.Click(playwright.AriaRoleLink, "Changes")
 	page.ExpectVisible(page.Role(playwright.AriaRoleComplementary, "Session alongside changes"), "the choice carried over to Changes")
+	page.Goto("#/inbox/" + spawned.Agent)
+	page.Click(playwright.AriaRoleLink, "Widgets")
+	widgetsAside := page.Role(playwright.AriaRoleComplementary, "Session alongside Widgets")
+	if err := need.Locator(widgetsAside).ToBeHidden(); err != nil {
+		t.Fatalf("a page opened afresh starts without the session, like Files: %v", err)
+	}
+	page.Click(playwright.AriaRoleButton, "Session alongside")
+	page.ExpectIn(widgetsAside, "ok: review the guide", "the same toggle beside a plugin view")
+	page.Click(playwright.AriaRoleButton, "Session alongside")
+	if err := need.Locator(widgetsAside).ToBeHidden(); err != nil {
+		t.Fatal(err)
+	}
 }

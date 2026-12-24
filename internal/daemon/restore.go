@@ -72,7 +72,7 @@ func (s *Server) saveLayout(removalBoot string, closedLast bool) {
 		return
 	}
 	if boot == "" {
-		// tmux can exit as soon as its last session is deliberately closed.
+		// A multiplexer's server can exit as soon as its last session closes.
 		boot = removalBoot
 	}
 	read.Sessions = slices.DeleteFunc(read.Sessions, func(session mux.Session) bool {
@@ -133,17 +133,15 @@ func (s *Server) restoreConversation(ctx context.Context, saved restore.SavedAge
 			}
 		}
 	}
-	if s.deps.AgentEntries != nil {
-		entry, found, err := s.deps.AgentEntries.Find(ctx, saved.Kind, conversation.ID)
-		if err != nil {
-			return conversation, err
+	entry, found, err := s.continuity.ofConversation(ctx, saved.Kind, conversation.ID)
+	if err != nil {
+		return conversation, err
+	}
+	if found && entry.Conversation.Transcript != "" {
+		if conversation.Transcript != "" && entry.Conversation.Transcript != conversation.Transcript {
+			return conversation, errors.New("the pinned and saved transcripts disagree")
 		}
-		if found && entry.Conversation.Transcript != "" {
-			if conversation.Transcript != "" && entry.Conversation.Transcript != conversation.Transcript {
-				return conversation, errors.New("the pinned and saved transcripts disagree")
-			}
-			conversation = entry.Conversation
-		}
+		conversation = entry.Conversation
 	}
 	return conversation, nil
 }
@@ -170,8 +168,8 @@ func (s *Server) settleSession(ctx context.Context, id mux.SessionID, saved rest
 }
 
 func (s *Server) noRestoreSnapshots() error {
-	if s.hello.Multiplexer == "rex" {
-		return &api.Error{Code: api.CodeUnsupported, Message: "Rex restores its own sessions"}
+	if err := mux.Restorable(s.deps.Backend); err != nil {
+		return &api.Error{Code: api.CodeUnsupported, Message: err.Error()}
 	}
 	return &api.Error{Code: api.CodeDisabled, Message: "restore snapshots are disabled on this host"}
 }

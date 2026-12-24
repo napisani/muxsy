@@ -67,17 +67,20 @@ func (g Git) Find(ctx context.Context, dir string) (vcs.Checkout, error) {
 func (g Git) Identity(ctx context.Context, root string) (vcs.Identity, error) {
 	var identity vcs.Identity
 	identity.RemoteURL, _ = g.git(ctx, root, "remote", "get-url", "origin")
+	identity.DefaultLine = g.defaultLine(ctx, root)
+	return identity, nil
+}
+
+func (g Git) defaultLine(ctx context.Context, root string) string {
 	if head, err := g.git(ctx, root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"); err == nil {
-		identity.DefaultLine = strings.TrimPrefix(head, "origin/")
-		return identity, nil
+		return strings.TrimPrefix(head, "origin/")
 	}
 	for _, line := range []string{"main", "master"} {
 		if g.HasLine(ctx, root, line) {
-			identity.DefaultLine = line
-			break
+			return line
 		}
 	}
-	return identity, nil
+	return ""
 }
 
 func (g Git) State(ctx context.Context, dir string) (vcs.State, bool, error) {
@@ -93,6 +96,7 @@ func (g Git) State(ctx context.Context, dir string) (vcs.State, bool, error) {
 	if line == "" {
 		return state, true, nil
 	}
+	state.DefaultLine = g.defaultLine(ctx, dir)
 	state.UpstreamRemote, state.UpstreamRef, err = g.upstream(ctx, dir, line)
 	return state, true, err
 }

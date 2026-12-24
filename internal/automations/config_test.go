@@ -70,8 +70,18 @@ func TestTheSettingNamesTheKeyAMistakeIsAt(t *testing.T) {
 
 func TestARuntimeAutomationIsCheckedAsInitLuasIs(t *testing.T) {
 	for name, entry := range map[string]automations.Entry{
-		"unknown event": {Host: "h", Event: automations.EventSpec{On: "agent.setteld"}, Prompt: "p", Target: automations.TargetSpec{Session: "s"}},
-		"bad outcome":   {Host: "h", Event: automations.EventSpec{On: "agent.settled", Outcome: "okay"}, Prompt: "p", Target: automations.TargetSpec{Session: "s"}},
+		"unknown event": {
+			Host:   "h",
+			Event:  automations.EventSpec{On: "agent.setteld"},
+			Prompt: "p",
+			Target: automations.TargetSpec{Session: "s"},
+		},
+		"bad outcome": {
+			Host:   "h",
+			Event:  automations.EventSpec{On: "agent.settled", Outcome: "okay"},
+			Prompt: "p",
+			Target: automations.TargetSpec{Session: "s"},
+		},
 	} {
 		if _, err := automations.NewRuntime("x", entry, "", automations.Creator{Kind: "person"}, time.UTC); err == nil {
 			t.Errorf("%s: accepted", name)

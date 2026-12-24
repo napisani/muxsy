@@ -15,6 +15,7 @@ export function PaneSwitcher({ session, window, current, agents }: {
 
   return (
     <nav className={styles.panes} aria-label="Panes">
+      <span aria-hidden="true">Panes</span>
       {window.panes.map((pane, index) => {
         const label = labels[index] ?? "pane";
         const named = labels.filter((other) => other === label).length > 1 ? `${label} ${index + 1}` : label;

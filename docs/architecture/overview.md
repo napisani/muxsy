@@ -1,7 +1,7 @@
 # Architecture overview
 
 muxsy is a daemon on each host that is the source of truth for that host's
-tmux sessions, or Rex sessions where init.lua picks Rex, and the coding agents
+tmux sessions, or the Rex, Zellij or WezTerm sessions where init.lua picks one, and the coding agents
 running in them, plus the clients that use
 it: the picker, the CLI and an MCP server for agents. This page is the map:
 the processes, how they talk, the packages and the rules between them. Each
@@ -95,7 +95,7 @@ follow-up on the connection, is declared once in `internal/daemon/methods.go`; s
 | Domain modules | `internal/agents` (+ `delivery`, `kinds`, one package per agent), `internal/spawn`, `internal/restore`, `internal/lifecycle`, `internal/snapshot`, `internal/worktrees`, `internal/repoconfig`, `internal/layout`, `internal/automations` (+ `program`), `internal/relay`, `internal/auth`, `internal/audit`, `internal/enrich` (+ Enrichers), `internal/category`, `internal/metadata` | Each owns one part of the domain and knows nothing of JSON-RPC. |
 | Config | `internal/config`, `internal/hook`, `internal/luavm`, `internal/luatypes` | init.lua, the declarations it binds to, the Lua sandbox, editor types. |
 | Persistence | `internal/store`, `internal/restore` | The daemon's state behind `store.Store`; the saved layouts behind `restore.Snapshots`. |
-| Seams | `internal/mux` (+ `tmux`, `rex`), `internal/vcs` (+ `git`), `internal/command`, `internal/host`, `internal/github` (+ `ghcli`), `internal/process`, `internal/private` | Everything that touches tmux, git, other processes, ssh, GitHub, the process tree or private files. |
+| Seams | `internal/mux` (+ `tmux`, `rex`, `zellij`, `wezterm`), `internal/vcs` (+ `git`), `internal/command`, `internal/host`, `internal/github` (+ `ghcli`), `internal/process`, `internal/private` | Everything that touches tmux, git, other processes, ssh, GitHub, the process tree or private files. |
 | Clients | `internal/ui/picker` (+ `core`, `theme`, …), `internal/ui/cli`, `internal/ui/mcp`, `internal/ui/present`; `web/` and `internal/webui` | The picker, the CLI verbs, the MCP tools, how facts are shown, and the browser client and the handler that serves it. |
 
 ### Rules between them

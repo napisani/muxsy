@@ -5,7 +5,10 @@ import { Cause, Effect, Fiber, Queue, Schema, Stream } from "effect";
 
 const environment = Schema.Struct({
   TMUX_PANE: Schema.optional(Schema.String),
+  ZELLIJ_SESSION_NAME: Schema.optional(Schema.String),
+  ZELLIJ_PANE_ID: Schema.optional(Schema.String),
   REX_BLOCK: Schema.optional(Schema.String),
+  WEZTERM_PANE: Schema.optional(Schema.String),
   MUXSY_RUNTIME_DIR: Schema.optional(Schema.String),
   MUXSY_AGENT: Schema.optional(Schema.String),
 });
@@ -75,10 +78,17 @@ function writeReport(socketPath: string, report: Report) {
   );
 }
 
+/** The pane as muxsy's api.CallerFrom names a Zellij terminal: Zellij numbers panes within a session. */
+function zellijPane(env: typeof environment.Type): string | undefined {
+  const { ZELLIJ_SESSION_NAME: session, ZELLIJ_PANE_ID: pane } = env;
+
+  return session && pane && /^[0-9]+$/.test(pane) ? `${session}:terminal_${pane}` : undefined;
+}
+
 /** Pi owns registration and awaits only its final report. */
 export default function registerMuxsy(pi: PiHost): void {
   const env = Schema.decodeUnknownSync(environment)(process.env);
-  const pane = env.TMUX_PANE || env.REX_BLOCK;
+  const pane = env.TMUX_PANE || zellijPane(env) || env.REX_BLOCK || env.WEZTERM_PANE;
 
   if (!pane) {
     return;

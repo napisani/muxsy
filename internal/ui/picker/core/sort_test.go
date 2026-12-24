@@ -20,9 +20,21 @@ func TestSortRows(t *testing.T) {
 		order sortorder.Order
 		want  []string
 	}{
-		{name: "recency preserves snapshot order", order: sortorder.Recency, want: []string{"$3", "$1", "$4", "$2"}},
-		{name: "branch is alphabetical", order: sortorder.Branch, want: []string{"$1", "$2", "$3", "$4"}},
-		{name: "PR number is ascending with missing PRs last", order: sortorder.PRNumber, want: []string{"$1", "$2", "$3", "$4"}},
+		{
+			name:  "recency preserves snapshot order",
+			order: sortorder.Recency,
+			want:  []string{"$3", "$1", "$4", "$2"},
+		},
+		{
+			name:  "branch is alphabetical",
+			order: sortorder.Branch,
+			want:  []string{"$1", "$2", "$3", "$4"},
+		},
+		{
+			name:  "PR number is ascending with missing PRs last",
+			order: sortorder.PRNumber,
+			want:  []string{"$1", "$2", "$3", "$4"},
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			gotRows := SortRows(rows, test.order)

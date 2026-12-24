@@ -1,0 +1,54 @@
+.queue {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 26dvh;
+  margin: 0;
+  padding: 6px 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.message {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 4px 10px;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-md);
+  background: var(--color-raised);
+}
+
+.text { flex: 1; min-width: 0; font-size: var(--text-sm); }
+
+.body {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.body b { color: var(--color-text-strong); font-weight: 600; }
+.status { color: var(--color-text-muted); font-size: var(--text-xs); }
+
+/* The only copy of an undelivered message: shown whole, to select and reuse. */
+.message[data-problem="true"] .body { display: block; white-space: pre-wrap; }
+.message[data-problem="true"] .status { color: var(--color-danger); }
+
+.message button {
+  display: grid;
+  min-width: var(--control-height);
+  min-height: var(--control-height);
+  place-items: center;
+  padding-inline: 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.message button:hover { background: var(--color-well); color: var(--color-text-strong); }

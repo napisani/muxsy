@@ -3,49 +3,57 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/napisani/muxsy/api"
+	"github.com/napisani/muxsy/internal/store"
 )
 
-func (s *Server) stoppedAgents(ctx context.Context, _ api.StoppedParams) (api.Stopped, error) {
-	entries, err := s.continuity.stopped(ctx)
+func (s *Server) stoppedAgents(ctx context.Context, params api.StoppedParams) (api.Stopped, error) {
+	if params.Select != nil && params.Select.Empty() {
+		return api.Stopped{}, invalidParams(fmt.Errorf("the selector names no agents; set agents, labels or initiator"))
+	}
+	entries, err := s.continuity.stopped(ctx, params.Select)
 	if err != nil {
 		return api.Stopped{}, err
 	}
 	stopped := api.Stopped{Agents: []api.StoppedAgent{}}
 	for _, entry := range entries {
-		stopped.Agents = append(stopped.Agents, api.StoppedAgent{
-			ID: entry.Short, Kind: string(entry.Kind), Dir: entry.Dir, Session: entry.Session, SessionName: entry.SessionName, Seen: entry.Seen,
-		})
+		stopped.Agents = append(stopped.Agents, wireStopped(entry))
 	}
 	return stopped, nil
 }
 
+// selects reports whether selector, nil for every agent, names entry.
+func selects(selector *api.Selector, entry store.AgentEntry) bool {
+	return selector == nil || selector.Matches([]string{entry.Short, entry.Run}, entry.Labels, wireInitiator(entry.Initiator))
+}
+
+// resumeAgent starts a stopped agent again. People, agents and automations
+// may: a resumed conversation is stopped again as easily (ADR 0037).
 func (s *Server) resumeAgent(ctx context.Context, params api.ResumeParams) (api.Spawned, error) {
-	if s.deps.AgentEntries == nil {
-		return api.Spawned{}, &api.Error{Code: api.CodeUnsupported, Message: "this daemon remembers no agents"}
-	}
-	entry, found, err := s.deps.AgentEntries.Named(ctx, params.Agent)
+	entry, err := s.continuity.named(ctx, params.Agent)
 	if err != nil {
 		return api.Spawned{}, err
-	}
-	if !found {
-		return api.Spawned{}, invalidParams(fmt.Errorf("no agent %s on %s", params.Agent, s.deps.Self))
 	}
 	result, err := s.continuity.resume(ctx, entry, resumeStart{})
 	return wireSpawned(result), err
 }
 
-// prepareResume refuses an agent, or a command muxsy runs for a hook or an
-// automation, where the call arrives: reviving a stopped conversation is a
-// person's decision (ADR 0036).
-func (s *Server) prepareResume(ctx context.Context, _ *api.ResumeParams) error {
-	if sender := s.sender(ctx, nil); sender != nil {
-		return &api.Error{Code: api.CodeAgentCaller, Message: fmt.Sprintf(
-			"%s is an agent; only a person resumes a stopped agent: tell your user which one to resume", sender.ID)}
+// isIdentity reports whether address names an agent identity, such as g3
+// or supermicro/g3, rather than a run, a pane or a session.
+func isIdentity(address string) bool {
+	if _, local, ok := strings.Cut(address, "/"); ok {
+		address = local
 	}
-	if s.ranByDaemon(ctx) {
-		return &api.Error{Code: api.CodeAgentCaller, Message: "muxsy runs this command for a hook or an automation; only a person resumes a stopped agent"}
+	digits, ok := strings.CutPrefix(address, "g")
+	if !ok || digits == "" {
+		return false
 	}
-	return nil
+	for _, r := range digits {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }

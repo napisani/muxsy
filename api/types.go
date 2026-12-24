@@ -220,6 +220,9 @@ type Agent struct {
 	// Identity is the durable agent this run belongs to, such as g3, which
 	// outlives the run and resumes with agent.resume (3.38).
 	Identity string `json:"identity,omitempty"`
+	// Initiator is who started the agent, and Labels its labels (3.39).
+	Initiator *Initiator        `json:"initiator,omitempty"`
+	Labels    map[string]string `json:"labels,omitempty"`
 	// Host is the host the agent runs on, set on agents relayed from another
 	// host's daemon.
 	Host    string       `json:"host,omitempty"`
@@ -313,14 +316,23 @@ type Send struct {
 	State  string `json:"state"`
 	Reason string `json:"reason,omitempty"`
 	// From is the agent that sent it, empty for a person.
-	From    string    `json:"from,omitempty"`
-	Created time.Time `json:"created"`
-	Updated time.Time `json:"updated"`
+	From string `json:"from,omitempty"`
+	// Message is what its sender wrote; Text may wrap it in more (3.45).
+	Message string `json:"message,omitempty"`
+	// Via is what a person sent it through, such as a widget's title (3.45).
+	Via string `json:"via,omitempty"`
+	// Widget is the id of the widget it was sent from (3.45).
+	Widget string `json:"widget,omitempty"`
+	// Automation is the one that sent it (3.45).
+	Automation string    `json:"automation,omitempty"`
+	Created    time.Time `json:"created"`
+	Updated    time.Time `json:"updated"`
 }
 
 // A Send's states: queued is accepted, held waits behind a busy agent or a
 // draft, submitting and submitted are its delivery, indeterminate may not
-// have reached the agent, and dropped was given up on.
+// have reached the agent, dropped was given up on, and removed was taken off
+// the queue by a person (3.45).
 const (
 	SendQueued        = "queued"
 	SendHeld          = "held"
@@ -328,7 +340,13 @@ const (
 	SendSubmitted     = "submitted"
 	SendIndeterminate = "indeterminate"
 	SendDropped       = "dropped"
+	SendRemoved       = "removed"
 )
+
+// Queue is what an agent has yet to take, oldest first.
+type Queue struct {
+	Sends []Send `json:"sends"`
+}
 
 // Sender is the agent a message is from.
 type Sender struct {
@@ -336,6 +354,8 @@ type Sender struct {
 	Kind    string `json:"kind"`
 	Session string `json:"session"`
 	Host    string `json:"host"`
+	// Identity is the sending run's durable agent, when it has one (3.39).
+	Identity string `json:"identity,omitempty"`
 }
 
 // Created is a Session session.create made.
@@ -407,6 +427,8 @@ type GitFacts struct {
 	// UpstreamRef is the branch's merge ref, such as refs/pull/12/head, or
 	// empty when the branch tracks nothing.
 	UpstreamRef string `json:"upstream_ref,omitempty"`
+	// DefaultBranch is the repository's default branch, when known (3.45).
+	DefaultBranch string `json:"default_branch,omitempty"`
 }
 
 // Pairing is a host allowed to use this daemon over the network, without

@@ -290,14 +290,44 @@ func TestEachProgramsIdleScreenStaysAndItsDialogsBlock(t *testing.T) {
 		view   *mux.View
 		want   agents.State
 	}{
-		{kind: claude.Kind, screen: "idle", want: agents.Unknown},
-		{kind: claude.Kind, screen: "trust", want: agents.Blocked},
-		{kind: codex.Kind, screen: "idle", want: agents.Unknown},
-		{kind: codex.Kind, screen: "model-dialog", want: agents.Blocked},
-		{kind: pi.Kind, screen: "idle", want: agents.Unknown},
-		{kind: pi.Kind, ready: "session_start", screen: "idle", want: agents.Settled},
+		{
+			kind:   claude.Kind,
+			screen: "idle",
+			want:   agents.Unknown,
+		},
+		{
+			kind:   claude.Kind,
+			screen: "trust",
+			want:   agents.Blocked,
+		},
+		{
+			kind:   codex.Kind,
+			screen: "idle",
+			want:   agents.Unknown,
+		},
+		{
+			kind:   codex.Kind,
+			screen: "model-dialog",
+			want:   agents.Blocked,
+		},
+		{
+			kind:   pi.Kind,
+			screen: "idle",
+			want:   agents.Unknown,
+		},
+		{
+			kind:   pi.Kind,
+			ready:  "session_start",
+			screen: "idle",
+			want:   agents.Settled,
+		},
 		// Pi draws an extension's dialog where its editor was.
-		{kind: pi.Kind, ready: "session_start", view: &mux.View{Screen: " Deploy: where to?\n → 1. staging\n   2. production", X: 1, Y: 1}, want: agents.Blocked},
+		{
+			kind:  pi.Kind,
+			ready: "session_start",
+			view:  &mux.View{Screen: " Deploy: where to?\n → 1. staging\n   2. production", X: 1, Y: 1},
+			want:  agents.Blocked,
+		},
 	} {
 		name := string(test.kind) + " " + test.screen + test.ready
 		t.Run(name, func(t *testing.T) {

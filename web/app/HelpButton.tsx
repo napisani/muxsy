@@ -1,3 +1,4 @@
+import { useRegistry } from "../extensions/registry.ts";
 import { usePageKeys } from "../hooks/usePageKeys.ts";
 import styles from "./AppShell.module.css";
 
@@ -17,6 +18,8 @@ function openHelp(trigger?: HTMLButtonElement) {
 }
 
 export function HelpDialog() {
+  const { views } = useRegistry();
+
   usePageKeys((event) => {
     if (event.key === "?" && !event.metaKey && !event.ctrlKey && !event.altKey) {
       event.preventDefault();
@@ -37,7 +40,7 @@ export function HelpDialog() {
       <dl>
         <dt>Shift+N</dt><dd>Next waiting agent in Inbox</dd>
         <dt>Shift+R</dt><dd>Focus the Inbox reply in Text</dd>
-        <dt>Ctrl/⌘+P</dt><dd>Find a file in Changes or Files</dd>
+        {[...views].map(([id, view]) => view.help ? <div key={id}><dt>{view.title}</dt><dd>{view.help}</dd></div> : null)}
         <dt>?</dt><dd>Open help</dd>
         <dt>Esc</dt><dd>Close the active menu or dialog</dd>
       </dl>

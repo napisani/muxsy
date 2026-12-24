@@ -22,6 +22,35 @@ func TestParseViewBlanksFaintTextInTyped(t *testing.T) {
 	}
 }
 
+func TestParseViewBlanksNeutralGreyTextInTyped(t *testing.T) {
+	// As Devin draws its idle composer with and without true colour; red and
+	// white stay typed.
+	styled := "\x1b[39m❭ \x1b[38;2;128;128;128mAsk Devin\x1b[39m\n❭ \x1b[38;5;244mAsk Devin\x1b[39m \x1b[38;5;160mred\x1b[38;2;255;255;255m white"
+	got := mux.ParseView(styled, 2, 0)
+	if want := "❭          \n❭           red white"; got.Typed != want {
+		t.Fatalf("typed=%q, want %q", got.Typed, want)
+	}
+}
+
+// A colour cut short, as a capture can end mid-sequence, is no grey and
+// does not stop the parse.
+func TestParseViewReadsAnExtendedColourCutShort(t *testing.T) {
+	for _, styled := range []string{"\x1b[38;5mtyped", "\x1b[38;2;128mtyped", "\x1b[38mtyped"} {
+		if got := mux.ParseView(styled, 0, 0); got.Typed != "typed" {
+			t.Errorf("%q: typed=%q", styled, got.Typed)
+		}
+	}
+}
+
+// A charset designation, which WezTerm writes before each run of styles, is
+// no text.
+func TestParseViewDropsCharsetDesignations(t *testing.T) {
+	got := mux.ParseView("› \x1b(B\x1b[0;2mAsk Codex\x1b(B\x1b[0m\n\x1b)0x", 2, 0)
+	if got.Screen != "› Ask Codex\nx" || got.Typed != "›          \nx" {
+		t.Fatalf("screen=%q typed=%q", got.Screen, got.Typed)
+	}
+}
+
 // A screen's hash follows its text and cursor, so a caller can tell the
 // pane moved on; a color alone changing is not the program moving on.
 func TestAViewsHashFollowsItsTextAndCursorNotItsColors(t *testing.T) {

@@ -48,8 +48,21 @@ capabilities = settings[muxsy_host] or {
 		listen                              string
 		mcp                                 api.MCPMode
 	}{
-		{host: "laptop", snapshots: true, dial: true, track: true, mcp: api.MCPReadOnly},
-		{host: "buildbox", automations: true, snapshots: true, track: true, listen: "127.0.0.1:7323", mcp: api.MCPOff},
+		{
+			host:      "laptop",
+			snapshots: true,
+			dial:      true,
+			track:     true,
+			mcp:       api.MCPReadOnly,
+		},
+		{
+			host:        "buildbox",
+			automations: true,
+			snapshots:   true,
+			track:       true,
+			listen:      "127.0.0.1:7323",
+			mcp:         api.MCPOff,
+		},
 		{host: "unlisted", mcp: api.MCPControl},
 	} {
 		t.Run(string(tc.host), func(t *testing.T) {

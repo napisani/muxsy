@@ -99,6 +99,8 @@ type LaunchPlan struct {
 	Fork      *Conversation   `json:"fork,omitempty"`
 	FirstSend string          `json:"first_send,omitempty"`
 	Worktree  *LaunchWorktree `json:"worktree,omitempty"`
+	Initiator Initiator       `json:"initiator,omitzero"`
+	Labels    Labels          `json:"labels,omitempty"`
 }
 
 // LaunchWorktree identifies the environment source instead of saving values
@@ -127,6 +129,10 @@ type Agent struct {
 	// Identity is the durable agent this run belongs to, such as g3, once
 	// its conversation is remembered.
 	Identity string `json:"identity,omitempty"`
+	// Initiator and Labels come from the launch until the run has an
+	// identity, then from the identity, which keeps them across runs.
+	Initiator Initiator `json:"initiator,omitzero"`
+	Labels    Labels    `json:"labels,omitempty"`
 	// Host is the host the agent runs on, set on agents relayed from
 	// another host's daemon.
 	Host    host.Name  `json:"host,omitempty"`
@@ -234,11 +240,12 @@ func (a *Agent) Look(prompt Prompt, view mux.View, looked, now time.Time) bool {
 
 // dialogShown reports whether view shows a dialog between turns: one the
 // program's composer reader recognizes, or no composer at all once the agent
-// has reported. An agent still starting draws no composer yet, nor does a
-// worktree agent's pane while setup runs.
+// has reported unless it reports dialogs. A starting agent and a
+// worktree in setup may not have a composer yet.
 func dialogShown(prompt Prompt, view mux.View, state State) bool {
 	composer := prompt.Composer(view)
-	return composer.Dialog || (!composer.Found && state == Settled)
+	_, reports := prompt.(DialogReporter)
+	return composer.Dialog || (!reports && !composer.Found && state == Settled)
 }
 
 // Typing marks an input to the agent under way; Typed ends it, recording the

@@ -4,7 +4,7 @@ Use this guide once Muxsy is running. The [configuration reference](configuratio
 documents Lua settings and hooks; the [client quickstart](client-quickstart.md)
 documents how to build a client.
 
-- [Daemon and Rex](#the-daemon)
+- [Daemon, Rex, Zellij and WezTerm](#the-daemon)
 - [Agent state, messages, and spawning](#agent-awareness-and-orchestration)
 - [Automation commands](#automations)
 - [Linked hosts](#every-hosts-sessions)
@@ -42,7 +42,7 @@ watches, read when the daemon starts:
 ```lua
 categories = { "Active", "PR", "Parked" }
 poll_interval = 5 -- seconds, 1 to 3600; the default is 5
-multiplexer = "tmux" -- or "rex"; see Rex below
+multiplexer = "tmux" -- or "rex", "zellij" or "wezterm"; see below
 ```
 
 The daemon adds its own entries to tmux's global hooks while it runs, beside
@@ -82,18 +82,55 @@ What differs from tmux:
   worktrees and automations work, but its sessions open only from a host of
   its own multiplexer.
 
+### Zellij and WezTerm
+
+muxsy can watch [Zellij](https://zellij.dev) (0.45 or later, for its JSON
+listings) or [WezTerm](https://wezterm.org) in place of tmux:
+
+```lua
+multiplexer = "zellij" -- or "wezterm"
+```
+
+The daemon runs `zellij` from `PATH`, and reaches the sessions in Zellij's
+socket directory, `$ZELLIJ_SOCKET_DIR` when the daemon has it. It runs
+`wezterm cli`, which reaches the WezTerm GUI you run, else a headless
+`wezterm-mux-server`, which the daemon starts when it makes a session and
+none runs. A WezTerm workspace is a muxsy session and a tab its window; a
+Zellij session is a session and a tab its window. Agents report from Zellij
+panes through `$ZELLIJ_SESSION_NAME` and `$ZELLIJ_PANE_ID`, and from WezTerm
+panes through `$WEZTERM_PANE`. Install the adapters as for tmux.
+
+What differs from tmux:
+
+- Neither tells muxsy when something changes, so the list follows on the
+  daemon's poll (`poll_interval`, five seconds by default).
+- Switching clients, windows onto other hosts and the browser's live terminal
+  need what neither CLI offers, and are refused; listing, preview, agents,
+  sends, spawns, worktrees and automations work.
+- Neither names one run of its server, so the host saves no layouts and
+  `muxsy restore` has nothing to restore.
+- A session's id is its name. A session made again under the name of one you
+  removed takes back its short id and settings.
+- Zellij opens a new tab only in a session a client shows, so an agent spawned
+  into a session nobody is attached to (`agent spawn --in`) is refused; one
+  spawned in a session of its own, or by a worktree, is not. Zellij halves a
+  pane it splits, whatever size a worktree layout asks for, and a long message
+  reaches an agent as several pastes in a row.
+- Messages to agents in Zellij travel on Zellij's command line, so the
+  daemon's command log, at debug level, holds their first words.
+
 ## Agent awareness and orchestration
 
 ### Agent state
 
-The daemon tracks Pi, Claude Code and Codex running in its panes: working,
+The daemon tracks Pi, Claude Code, Codex and Devin running in its panes: working,
 awaiting approval, awaiting input, blocked, settled (ok, aborted or errored),
 unknown or exited. Each agent reports through a small adapter; the picker shows
 the state as status icons (🤖 working, ✋ approval, 💬 input, ⏸ blocked, ✅ ok,
 ⏹ aborted, ❌ errored, ❔ not confirmed since the daemon restarted), and `muxsy agent list` lists
-them. Adapters do nothing outside tmux or Rex, or with no daemon running. Print the
-copy matching your muxsy with `muxsy agent adapter pi|claude|codex`; dotfiles-nix
-installs all three.
+them. Adapters do nothing outside tmux, Zellij, Rex or WezTerm, or with no daemon running. Print the
+copy matching your muxsy with `muxsy agent adapter pi|claude|codex|devin`;
+dotfiles-nix installs them.
 
 - **Pi:** create the extensions directory and save the self-contained
   adapter there. Pi does not need a separate npm install:
@@ -117,12 +154,30 @@ installs all three.
   in `~/.codex/config.toml` (`[features]` `daemon_auto_start = false`), at the
   cost of what else uses it. Codex reports nothing until its first prompt, so
   a new Codex appears after one.
+- **Devin:** merge the `hooks` of `muxsy agent adapter devin` into
+  `~/.config/devin/config.json` (or under `$XDG_CONFIG_HOME`); `/hooks` in
+  Devin lists what it loaded. Devin also runs the hooks in Claude Code's
+  settings and loads its MCP servers, unless its `read_config_from` turns
+  that off, so with muxsy's Claude Code adapter and MCP server in place Devin
+  reports already, as Devin: all but its session's start, so a new Devin
+  appears at its first prompt. A denied action or an interrupted turn reaches
+  no hook: muxsy reads Devin's "Canceled" notice from the screen. muxsy
+  resumes a Devin (`devin -r`) but cannot restart one in place: its hooks
+  report from a child of the process its pane runs.
+- **Devin Cloud** (`devin --cloud`, kind `devin-cloud`) runs its hooks on the
+  session's own machine, so it reports nothing and needs no adapter. muxsy
+  follows a cloud session it started from its screen alone: busy, the status
+  line under the latest prompt (aborted when it says "Action required"), and
+  the answer drawn above it, which a daemon restart forgets. It cannot resume,
+  fork or restart one, nor tell an approval from any other dialog, which shows
+  as blocked. A `devin --cloud` you start by hand is not tracked.
 
 Hooks are the source of state. An agent is **blocked** when its screen says it
 waits on something no hook reported, such as a plugin's dialog: its screen
 stood still for ten seconds in a turn (each agent turns a spinner or a timer
 while it works), or it shows a dialog between turns, as Claude's question
-about trusting a new folder. It counts as waiting, as an approval does, until
+about trusting a new folder. Pi reports its questions directly. An unfamiliar
+Pi editor alone does not count as waiting. A blocked agent waits until
 its screen moves by itself or it reports. Two more things only the screen
 shows are read from Claude's pane, and marked as such: a turn interrupted, or an action denied,
 ends with "Interrupted" on screen or an idle screen. An agent killed outright
@@ -152,6 +207,8 @@ For long or multiline prompts, use `muxsy agent send AGENT - < prompt.md`.
 The CLI reads up to 8 MiB from stdin. The whole JSON request, including
 escaping, must fit in 16 MiB. Muxsy sends the text in one paste; the agent's
 own input and context limits still apply. If another message blocks yours,
+`muxsy agent queue AGENT` lists what still waits, and `muxsy agent unsend SEND`
+removes a message until Muxsy begins typing it.
 `muxsy agent wait --timeout 0 SEND` shows the earlier ID and why it waits.
 Check before resending: queued copies can still go through.
 
@@ -220,7 +277,7 @@ entries of the last 90 days; `muxsy agent log` filters it by `--agent`, `--actio
 
 ### Spawning agents
 
-`muxsy agent spawn` starts Claude Code, Codex or Pi in a new session, or in a
+`muxsy agent spawn` starts Claude Code, Codex, Devin, Devin Cloud or Pi in a new session, or in a
 window of an existing one, in the current directory, another one or a new
 worktree, and queues its first prompt:
 
@@ -273,15 +330,19 @@ default_agent = "pi"  -- the agent a client starts when it names none
 `--model` and `--effort` start an agent on a model and a reasoning effort of
 its own; without them it starts on its kind's `model` and `effort` in
 `agents`, else its own config's. The model is what the agent's own flag takes
-(`claude --model opus`, `codex -m …`, `pi --model provider/id`), and the
-effort the agent's own word for it. `worktree create --agent`, an automation's
+(`claude --model opus`, `codex -m …`, `pi --model provider/id`,
+`devin --model swe-2-1-low`), and the effort the agent's own word for it.
+Devin takes no effort: each of its models names its own, and muxsy cannot
+choose a Devin Cloud session's model. The web and picker forms omit Model
+and Effort for that kind. `worktree create --agent`, an automation's
 target and `muxsy.spawn`'s recipe take a `model` and an `effort` too.
 
 Each agent lists its models itself, and muxsy keeps a host's list six hours,
 asking the agent again the first time it is needed after that: Codex from its
 catalog (`codex debug models`), with each model's efforts; Pi from `pi
---list-models`; Claude Code, which cannot list them, offers its model
-aliases. An effort a listed model, or else the agent, does
+--list-models`; Devin from `devin models list --format json`, every
+variant of every family; Claude Code, which cannot list them, offers its
+model aliases. An effort a listed model, or else the agent, does
 not take is refused before the agent starts; a model no list has is passed
 on for the agent to judge.
 
@@ -290,8 +351,29 @@ muxsy agent models codex                 # each model, and the efforts it takes
 muxsy agent models --host supermicro pi
 ```
 
-Without `default_agent`, a host's default is the first agent installed there
-(claude, codex, pi, in that order). `--host` starts an agent on another host.
+Without `default_agent`, a host's default is the first agent installed there,
+alphabetically (claude, codex, devin, devin-cloud, pi). `--host` starts an agent on another host.
+
+**Who started an agent, and its labels.** Every agent records its
+initiator: you, the agent identity that spawned or forked it, the automation
+that started it, or the host that forwarded the call. Give an agent labels
+with `--label KEY=VALUE` on `spawn` or `fork`. An agent that starts another
+passes its own labels on, and the new agent's labels win on the same key,
+so one `job` label reaches every agent of a job. The agent's identity keeps
+both, so a resumed agent has them too. Labels are set at start and not edited
+later.
+
+```sh
+muxsy agent spawn --label job=explore-7 --label model=opus claude "try it"
+muxsy agent list --label job=explore-7          # every agent of the job
+muxsy agent list --initiator g4                 # what agent g4 started
+muxsy agent stopped --label job=explore-7       # the job's stopped agents
+```
+
+A key starts with a lower-case letter and holds `a`–`z`, `0`–`9`, `_`, `.`
+and `-`, at most 32; a value is at most 64 bytes; an agent has at most 16.
+`agent list` prints the initiator and labels as its last two columns, and
+`--json` carries them as `initiator` and `labels`.
 
 ### Recover a failed agent
 
@@ -341,8 +423,18 @@ muxsy agent resume supermicro/g3
 Resume opens a new window in the session the agent last ran in, or a new
 session with that name if it is gone, in the agent's directory. It refuses
 an agent that is already running or still starting from another resume,
-and one whose directory or saved transcript is gone. Only a person resumes
-an agent: a call from an agent's shell, or from a hook, is refused.
+and one whose directory or saved transcript is gone. An agent may resume
+another too, through `agent_resume` over MCP or the command line, and the
+audit log records it.
+
+A send can name an agent identity instead of a run. It goes to the agent
+running that conversation; a stopped one is refused unless `--wake` resumes
+it with the message as its first prompt:
+
+```bash
+muxsy agent send g3 'Rebase on main'          # refused if g3 is stopped
+muxsy agent send --wake g3 'Rebase on main'   # resumes g3 if it is stopped
+```
 
 ## Automations
 
@@ -568,7 +660,8 @@ window is split, the directory of each pane, the program running in it, and
 the agent muxsy tracks there. When tmux restarts, which a reboot does, the
 layout of the run before is kept apart as the one to restore, and nothing a
 new, empty server saves can replace it. A [Rex](#rex) host saves nothing, since
-Rex restores its own sessions.
+Rex restores its own sessions, and neither does a
+[Zellij or WezTerm](#zellij-and-wezterm) host.
 
 ```sh
 muxsy restore --layout-only # restore windows and splits with shells, not programs or agents
@@ -660,7 +753,7 @@ changed file. The [repo reference](configuration.md#configure-a-repo)
 covers setup, teardown, and profiles; the
 [layout reference](configuration.md#lay-out-worktree-sessions) covers
 `prepare_layout`. If setup fails, review the output and retry with
-`muxsy worktree setup WORKTREE`. Add `--files` if you want to copy configured
+`muxsy worktree setup WORKTREE`. The agents waiting for it then start. Add `--files` if you want to copy configured
 files again first.
 
 **Removing.** `muxsy worktree remove` closes the worktree's sessions, runs the
@@ -826,7 +919,8 @@ In normal mode:
   [Automations](#automations))
 - `I` for the inbox: every agent grouped by what it needs from you, the ones
   that ask or failed first, then the unread, working and idle ones, each
-  group newest first and pinned agents first. Capital `S` switches to the
+  group newest first and pinned agents first. Both lists shorten host or
+  project metadata before cutting into long session names. Capital `S` switches to the
   selected agent's window; `Enter` does nothing in the list. `r` replies to
   the agent or answers what it asks, `e` marks it seen (until its next
   turn), and `d` settles it, `z` snoozes it for an hour and `p` pins it, each
@@ -869,7 +963,8 @@ In normal mode:
 The selected Session lazily resolves its Git `origin`, current branch, and
 associated pull request, through the daemon: Git is read on the session's own
 host and GitHub is asked from this one, so a host without `gh` still shows its
-pull requests. Project names and complete PR records—including aggregate CI
+pull requests. The repository's default branch has none, unless the checkout
+tracks one. Project names and complete PR records—including aggregate CI
 and review status—are kept by the session's daemon, so later picker launches,
 on any host, populate the PROJECT and PR columns immediately. A cached PR is reused for 15 minutes
 when its repository and branch still match. Changed Git identity, expired
@@ -1022,7 +1117,8 @@ still available above the output.
 In Text, Enter answers what the agent asks or sends a message between turns;
 Shift and Enter adds a new line. Answers apply only to the screen you saw.
 You can check Changes or switch agents without losing an answer in this tab.
-If the question changes, review the draft before choosing **Reuse answer**.
+If the screen changes, you can keep editing. **Answer** stays disabled
+until you review the current question and choose **Reuse answer**.
 It never becomes a message automatically. If input is unconfirmed, check
 Terminal before trying again. **Answer in Text** switches from a read-only
 snapshot to the answer box.
@@ -1033,11 +1129,14 @@ the next waiting agent and **Shift+R** focuses the Text composer. In Changes,
 
 Sessions has the picker's category tabs, filter and sort orders, kept
 under the page's own settings, and folds each session's windows open, or all
-of them at once. On a phone, open a session and tap the sliders beside
-**Changes** for **Session actions**. On larger screens, use **Session**
-beside the agent actions. Switch between Text and Terminal, mark
-or fork an agent, change category, **Refresh all session metadata**, or
-remove the session. An Inbox agent has the same **Session** button, beside
+of them at once. The refresh button beside the filter updates project,
+branch and pull-request metadata across categories and hosts, even for
+sessions outside the filter. On a phone, open a session and tap the sliders beside
+**Changes** for **Session actions**. On larger screens, switch directly
+between **Text**, **Terminal**, **Changes** and **Files**. Open **Agent**
+to mark or fork the agent, or **Session** to change category or remove the
+session. Expand **Stopped here** to resume a run. An Inbox agent has the
+same **Session** button, beside
 its own Inbox actions. To restore sessions after a restart, open **Settings**
 from the header. New makes a session at home, in a repo or in a new worktree.
 Add a prompt to start an agent. Each host keeps its own draft until you
@@ -1213,7 +1312,7 @@ muxsy doctor                    # see Checking the setup
 muxsy web                       # print a pairing link for a configured web UI
 muxsy restore                   # see Saving and restoring sessions
 muxsy session list|kill|set     # every host's sessions, other hosts' as host/session
-muxsy agent list|spawn|send|wait|read|log|adapter|mcp   # see Agent state, Orchestrating, Spawning agents and MCP
+muxsy agent list|spawn|fork|send|wait|read|stopped|resume|log|adapter|mcp   # see Agent state, Orchestrating, Spawning agents and MCP
 muxsy repo list|status|trust    # see Repos and worktrees
 muxsy worktree create|list|remove|merge|adopt|prune|setup
 muxsy host pair|pairings|revoke # see Every host's sessions
@@ -1230,8 +1329,9 @@ A name is another host's only when the text before its first `/` is a host in
 
 `muxsy agent mcp` serves the agent commands to a coding agent as MCP tools on
 stdio, named as the commands are, noun first: `session_list`, `session_kill`,
-`session_set`; `agent_list`, `agent_spawn`, `agent_send`, `agent_send_status`,
-`agent_wait`, `agent_read`; `worktree_list`, `worktree_merge`,
+`session_set`; `agent_list`, `agent_spawn`, `agent_fork`, `agent_send`,
+`agent_send_status`, `agent_wait`, `agent_read`, `agent_models`,
+`agent_stopped`, `agent_resume`; `worktree_list`, `worktree_merge`,
 `worktree_remove`; and the `automation_*` tools (see
 [Automations](#automations)), each one call to this
 host's daemon, which it starts if needed. muxsy
@@ -1319,7 +1419,8 @@ make vet
 
 - Go 1.26 for development
 - Node 22.18 or later (or Node 24 LTS) and npm for the web page and checks
-- `tmux` at runtime, or [Rex](#rex) on macOS
+- `tmux` at runtime, or [Rex](#rex) on macOS, or
+  [Zellij or WezTerm](#zellij-and-wezterm)
 - `git` and authenticated `gh` for metadata and pull request reviews
 - for other hosts: `ssh` with key-based login, and muxsy, `tmux` and `git` on
   each host's login `PATH`; `mosh` on both ends for hosts attached over mosh

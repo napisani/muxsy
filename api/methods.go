@@ -27,13 +27,22 @@ const (
 	// MethodUIGet and MethodUISet keep each client's own settings, which the
 	// daemon stores without reading them.
 	// MethodUIConfig reads a client's opaque Lua configuration.
-	MethodUIConfig   = "ui.config"
-	MethodUIGet      = "ui.get"
-	MethodUISet      = "ui.set"
-	MethodUIFeedback = "ui.feedback"
-	MethodPairCreate = "pair.create"
-	MethodPairList   = "pair.list"
-	MethodPairRevoke = "pair.revoke"
+	MethodUIConfig        = "ui.config"
+	MethodUIGet           = "ui.get"
+	MethodUISet           = "ui.set"
+	MethodUIFeedback      = "ui.feedback"
+	MethodWebPlugins      = "web.plugins"
+	MethodWidgetOpen      = "widget.open"
+	MethodWidgetUse       = "widget.use"
+	MethodWidgetList      = "widget.list"
+	MethodWidgetState     = "widget.state"
+	MethodWidgetSave      = "widget.save"
+	MethodWidgetTemplates = "widget.templates"
+	MethodWidgetRead      = "widget.read"
+	MethodWidgetReport    = "widget.report"
+	MethodPairCreate      = "pair.create"
+	MethodPairList        = "pair.list"
+	MethodPairRevoke      = "pair.revoke"
 	// MethodSessionGit and MethodSessionCache serve another host's daemon,
 	// which looks up this host's Sessions and keeps the answers here.
 	MethodSessionGit   = "session.git"
@@ -48,6 +57,8 @@ const (
 	// what agents did.
 	MethodSend       = "agent.send"
 	MethodSendStatus = "agent.send_status"
+	MethodQueue      = "agent.queue"
+	MethodUnsend     = "agent.unsend"
 	MethodWait       = "agent.wait"
 	MethodRead       = "agent.read"
 	MethodSpawn      = "agent.spawn"
@@ -81,9 +92,10 @@ const (
 var Methods = []string{
 	MethodSessionList, MethodSessionSwitch, MethodSessionCreate, MethodSessionRemove, MethodSessionSet, MethodSessionEnrich, MethodRefreshMetadata, MethodSessionRecover, MethodSessionPreview, MethodSessionChanges, MethodSessionFiles, MethodSessionFile, MethodSessionSearch, MethodSessionCancelSearch, MethodSessionDiff, MethodSubscribe,
 	MethodUIConfig, MethodUIGet, MethodUISet, MethodUIFeedback,
+	MethodWebPlugins, MethodWidgetOpen, MethodWidgetUse, MethodWidgetList, MethodWidgetState, MethodWidgetSave, MethodWidgetTemplates, MethodWidgetRead, MethodWidgetReport,
 	MethodPairCreate, MethodPairList, MethodPairRevoke,
 	MethodSessionGit, MethodSessionCache, MethodClientRegister, MethodClientSwitch,
-	MethodSend, MethodSendStatus, MethodWait, MethodRead, MethodInput, MethodMark, MethodSpawn, MethodFork, MethodRestart, MethodStopped, MethodResume, MethodAgentKinds, MethodAgentModels, MethodAgentSkills, MethodAuditQuery, MethodFeedbackSubmit, MethodFeedbackIntent,
+	MethodSend, MethodSendStatus, MethodQueue, MethodUnsend, MethodWait, MethodRead, MethodInput, MethodMark, MethodSpawn, MethodFork, MethodRestart, MethodStopped, MethodResume, MethodAgentKinds, MethodAgentModels, MethodAgentSkills, MethodAuditQuery, MethodFeedbackSubmit, MethodFeedbackIntent,
 	MethodRepoList, MethodRepoStatus, MethodRepoTrust, MethodRepoOpen,
 	MethodWorktreeList, MethodWorktreeCreate, MethodWorktreeRemove, MethodWorktreeMerge,
 	MethodWorktreeAdopt, MethodWorktreePrune, MethodWorktreeSetup, MethodWorktreeSetupDone,
@@ -102,16 +114,27 @@ type Caller struct {
 	// it only the session its client shows. Params that embed Caller have a
 	// session of their own, which a "session" key here would be lost under.
 	Session string `json:"client_session,omitempty"`
-	// Multiplexer is the one the caller runs in, "tmux" or "rex" (3.13), so
-	// a daemon watching the other refuses it rather than misreading its ids.
+	// Multiplexer is the one the caller runs in: "tmux", "rex" (3.13),
+	// "zellij" or "wezterm" (3.40), so a daemon watching another refuses it
+	// rather than misreading its ids.
 	Multiplexer string `json:"multiplexer,omitempty"`
+}
+
+// CallerVariables are those CallerFrom reads, and the others each
+// multiplexer sets in its terminals beside them: a process started for a
+// caller but outside its terminal, such as a daemon, must not inherit them.
+var CallerVariables = []string{
+	"TMUX", "TMUX_PANE", "ZELLIJ", "ZELLIJ_SESSION_NAME", "ZELLIJ_PANE_ID",
+	"REX_BLOCK", "REX_CLIENT", "REX_SESSION", "WEZTERM_PANE",
 }
 
 // CallerFrom is the caller a command is, from where it runs: in tmux, its
 // pane, or in a popup the session in $TMUX ("socket,pid,session-number"); in
-// a Rex terminal, its block, and the app in $REX_CLIENT when a Rex action that
-// started it named one. tmux is asked first, as it may run inside Rex.
-// Outside both it is empty.
+// a Zellij terminal, its pane, which Zellij numbers within its session, so
+// "session:terminal_N"; in a Rex terminal, its block, and the app in
+// $REX_CLIENT when a Rex action that started it named one; in a WezTerm
+// pane, its pane. A multiplexer is asked before those it may run inside:
+// tmux first, the terminal emulators last. Outside all of them it is empty.
 func CallerFrom(getenv func(string) string) Caller {
 	if pane := getenv("TMUX_PANE"); pane != "" {
 		return Caller{Pane: pane, Multiplexer: "tmux"}
@@ -120,8 +143,14 @@ func CallerFrom(getenv func(string) string) Caller {
 	if len(fields) == 3 && fields[2] != "" && strings.Trim(fields[2], "0123456789") == "" {
 		return Caller{Session: "$" + fields[2], Multiplexer: "tmux"}
 	}
+	if session, pane := getenv("ZELLIJ_SESSION_NAME"), getenv("ZELLIJ_PANE_ID"); session != "" && pane != "" && strings.Trim(pane, "0123456789") == "" {
+		return Caller{Pane: session + ":terminal_" + pane, Multiplexer: "zellij"}
+	}
 	if block := getenv("REX_BLOCK"); block != "" {
 		return Caller{Pane: block, Client: getenv("REX_CLIENT"), Multiplexer: "rex"}
+	}
+	if pane := getenv("WEZTERM_PANE"); pane != "" {
+		return Caller{Pane: pane, Multiplexer: "wezterm"}
 	}
 	return Caller{}
 }
@@ -320,10 +349,32 @@ type ClientSwitchParams struct {
 // one agent, or either after another host's name ("supermicro/a3"). The
 // result is a Send.
 type SendParams struct {
+	// Agent is a run (a3), its pane, a session with one agent, or an
+	// identity (g3, 3.39): a live identity's message goes to its run.
 	Agent string `json:"agent"`
 	Text  string `json:"text"`
+	// Wake resumes a stopped identity with Text as its first prompt; without
+	// it, a send to a stopped identity is refused (3.39).
+	Wake bool `json:"wake,omitempty"`
 	// From names the sending agent when another host's daemon forwards its
 	// message; a caller's own agent is found from its process.
+	From *Sender `json:"from,omitempty"`
+	// Widget is the id of the widget in the agent's session a person sent it
+	// from; the agent is told which, so it can answer there (3.45).
+	Widget string `json:"widget,omitempty"`
+	// Via names what else a person sent it through, such as a plugin (3.45).
+	Via string `json:"via,omitempty"`
+}
+
+// QueueParams names the agent whose queue agent.queue reads (3.45).
+type QueueParams struct {
+	Agent string `json:"agent"`
+}
+
+// UnsendParams names a send to take off the queue (3.45).
+type UnsendParams struct {
+	Send string `json:"send"`
+	// From is as SendParams.From: an agent's call is refused.
 	From *Sender `json:"from,omitempty"`
 }
 
@@ -488,6 +539,11 @@ type SpawnParams struct {
 	// Unique takes Name, or Name with the first "-N" no session of the host
 	// has, for a new session; the result names the session made.
 	Unique bool `json:"unique,omitempty"`
+	// Labels are the new agent's own; it also takes the labels of the agent
+	// that starts it, its own winning on the same key (3.39).
+	Labels map[string]string `json:"labels,omitempty"`
+	// From names an agent on another host whose daemon forwarded the call.
+	From *Sender `json:"from,omitempty"`
 }
 
 // StoppedParams asks Host, empty for the daemon's own, for its agents that
@@ -495,6 +551,8 @@ type SpawnParams struct {
 // most StoppedLimit. The result is Stopped.
 type StoppedParams struct {
 	Host string `json:"host,omitempty"`
+	// Select keeps only the agents it names (3.39).
+	Select *Selector `json:"select,omitempty"`
 }
 
 // StoppedWithin and StoppedLimit bound the agents agent.stopped lists; an
@@ -518,6 +576,9 @@ type StoppedAgent struct {
 	Session     string    `json:"session,omitempty"`
 	SessionName string    `json:"session_name,omitempty"`
 	Seen        time.Time `json:"seen"`
+	// Initiator is who started the agent, and Labels its labels (3.39).
+	Initiator *Initiator        `json:"initiator,omitempty"`
+	Labels    map[string]string `json:"labels,omitempty"`
 }
 
 // ResumeParams starts the agent Agent (g3, or supermicro/g3) again on its
@@ -541,6 +602,10 @@ type ForkParams struct {
 	Name   string `json:"name,omitempty"`
 	Here   bool   `json:"here,omitempty"`
 	Prompt string `json:"prompt,omitempty"`
+	// Labels are as agent.spawn's (3.39).
+	Labels map[string]string `json:"labels,omitempty"`
+	// From names an agent on another host whose daemon forwarded the call.
+	From *Sender `json:"from,omitempty"`
 }
 
 // RestartTimeout bounds the stop and resume of an agent in its pane.
@@ -583,8 +648,10 @@ type AgentTuning struct {
 // AgentOptions are the efforts Kind takes, lowest first, empty when each
 // model says (see agent.models), and init.lua's model and effort for it.
 type AgentOptions struct {
-	Kind    string   `json:"kind"`
-	Efforts []string `json:"efforts,omitempty"`
+	// FixedModel means the program accepts no model or effort override (3.44).
+	FixedModel bool     `json:"fixed_model,omitempty"`
+	Kind       string   `json:"kind"`
+	Efforts    []string `json:"efforts,omitempty"`
 	AgentTuning
 }
 

@@ -47,6 +47,7 @@ func input(t *testing.T, s *sandbox.Sandbox, id, screen string, keys ...string) 
 func TestAQuestionIsAnsweredFromTheCommandLine(t *testing.T) {
 	t.Parallel()
 	each(t, func(t *testing.T, s *sandbox.Sandbox, fake agents.Agent) {
+		needsReports(t, fake, "it asks no question muxsy hears of, nor reports its answer")
 		id, send := spawn(t, s, fake, "pick a file [question]")
 		if got := wait(t, s, send); got != "needs_input" {
 			t.Fatalf("waiting on a turn that asks: %q", got)

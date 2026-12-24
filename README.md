@@ -230,6 +230,11 @@ muxsy tui inbox        # or: automations, create
 - A stopped agent keeps its ID (`g3`): [resume it](docs/user-guide.md#resume-a-stopped-agent)
   on its conversation with `muxsy agent resume`, `u` in the picker or
   Resume in the web Inbox.
+- Every agent records who started it, and can carry `--label KEY=VALUE`
+  tags its own spawns inherit, so `muxsy agent list --label job=x` or
+  `--initiator g4` finds a job's agents. `muxsy agent send --wake g3` resumes
+  a stopped agent with a message. See
+  [Spawning agents](docs/user-guide.md#spawning-agents).
 - Reply or answer an agent from the picker. Press `?` for key help.
 - The picker and its Markdown preview use Kanagawa Dragon by default. Choose
   another [picker theme](docs/configuration.md#configure-clients-with-ui_config) in Lua.
@@ -295,6 +300,78 @@ web = { apps = { ops = "~/muxsy-ui/ops/dist" } }
 Restart the daemon and run `muxsy web ops` to pair at `/ui/ops/`. The
 bundled web UI is not required. Mount only builds you trust: apps on the
 same browser origin can access the same pairing storage.
+
+### Native web plugins
+
+Only configure a source directory you trust. **Anyone who can write there
+can run code in your paired browsers.** The serving daemon watches it and
+automatically publishes successful edits. A failed compile leaves the last
+build available. See [plugin setup and authoring](docs/web-plugins.md).
+Run `muxsy plugins` to inspect builds, `muxsy plugins rollback example.demo`
+to revert, or `muxsy plugins disable example.demo` to withdraw one without
+editing source. Open `/?safe=1#/settings` to start without native additions.
+
+### Session widgets
+
+Run `muxsy widget < vote.json` from a tracked agent, or supply the exact
+`run` as a local person. The widget appears beside the agent's chat, or as a
+link where there is no room, until you hide it. **Widgets** shows it full size. For
+example, an agent can pass this JSON directly to `widget_open`:
+
+```json
+{
+  "title": "Release vote",
+  "data": { "question": "Ship today?" },
+  "html": "<p></p><button onclick=\"muxsy.setState({vote:'yes'})\">Yes</button><button onclick=\"muxsy.send('Ship it')\">Ship it</button><script>muxsy.onSnapshot(({data,state}) => document.querySelector('p').textContent = data.question + ' ' + (state.vote ?? ''))</script>"
+}
+```
+
+Return the printed `id` with a new title, HTML or data to revise it; what you
+leave out stays. Add `revision` to refuse if it changed since, or `edits`
+(`[{"old": …, "new": …}]`) to replace parts of the HTML. The document runs in a
+script-only sandbox without network fetches. `muxsy widget --read` lists a
+Session's widgets, and `--read --id ID` shows one with the errors it hit.
+
+`muxsy.send(text)` queues a message for the agent shown with the widget, as if
+you had typed it. It works only right after a click or key press, once for each.
+The agent is told which widget it came from, so it can answer there.
+
+`muxsy.setState(object)` resolves to false if the update was
+rejected. Wait for the latest snapshot before choosing whether to retry.
+State is a JSON object shared by browsers. Active widgets live in private
+temporary storage on the owning host. They survive a muxsy daemon restart
+but expire when the Session closes, the multiplexer restarts or the host
+reboots.
+
+Only **Save** writes to the library. It exports a named folder with
+`widget.json` (title) and `index.html` (self-contained source). Keep private
+values in `data`, not in the HTML. Input, state and recipient aren't saved.
+By default the library is `widgets/` under the daemon state directory.
+To track definitions in Git, set `web.widget_source` to a separate directory
+from [trusted plugins](docs/web-plugins.md) and restart the daemon.
+
+```lua
+web = {
+  default_web_ui = true,
+  widget_source = "~/my-config/widgets",
+  plugin_source = "~/my-config/plugins",
+}
+```
+
+The list in **Widgets** has this Session's widgets, then the saved ones it does
+not have open. Choosing a saved one opens it empty; an agent that opens the same
+template fills that copy. Saved widgets are listed on the owning host only.
+To supply data, agents can use `muxsy widget --templates` or `widget_templates`
+to find the folder ID, then pass `{"template":"ID","data":{}}`. A Session can
+hold eight widgets.
+
+### Message queue
+
+Messages to an agent wait in one queue, whether typed, sent from a widget or
+plugin, or sent by another agent or an automation. It shows above the message
+box while anything waits. **Edit** takes your own message back into the box; **×**
+removes any message not yet being typed. `muxsy agent queue AGENT` and
+`muxsy agent unsend SEND` do the same in a terminal.
 
 ## Get started
 

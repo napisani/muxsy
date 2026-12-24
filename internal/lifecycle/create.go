@@ -60,7 +60,8 @@ func (manager *Manager) Create(ctx context.Context, request CreateRequest) (Crea
 	id := string(made)
 	var exit *command.ExitError
 	if errors.As(err, &exit) && exit.Stderr != "" {
-		// The footer has room for tmux's reason, not the command that failed.
+		// The footer has room for the multiplexer's reason, not the command
+		// that failed.
 		return Created{Warnings: warnings}, fmt.Errorf("cannot create %q on %s: %s", name, on, exit.Stderr)
 	}
 	if err != nil {

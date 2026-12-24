@@ -1,18 +1,9 @@
 import type { Agent } from "../../api/contracts.ts";
-import { deliveryBusy, type Delivery } from "../../model/delivery.ts";
+import { deliveryBusy } from "../../model/delivery-state.ts";
+import { AgentState } from "../../model/present.ts";
 import { useAnnotationDraft } from "../Annotations/draftContext.ts";
 import { PromptInput } from "../PromptInput/PromptInput.tsx";
 import styles from "./AgentPanel.module.css";
-
-function messageStatus(reply: Delivery) {
-  switch (reply.state) {
-    case "idle": return undefined;
-    case "pending":
-    case "done": return reply.note;
-    case "failed": return reply.problem;
-    case "sending": return "Sending…";
-  }
-}
 
 type ReplyProps = { address: string; agent: Agent; waiting: boolean; hash?: string };
 
@@ -30,7 +21,9 @@ function useAnswerBox({ address, agent, waiting, hash }: ReplyProps, draft: Retu
   return {
     text, review, note, edit,
     failed: answer?.state === "failed",
-    readOnly: sending || !hash || Boolean(review),
+    readOnly: sending,
+    ready: !sending && hash && !review && text.trim(),
+    reuse: () => answers.edit(key, question, text, true),
     submit: () => answers.submit(key, address, question, hash ?? ""),
     editMessage: (value: string) => {
       if (answer?.state === "done") {
@@ -45,10 +38,18 @@ function useAnswerBox({ address, agent, waiting, hash }: ReplyProps, draft: Retu
 function AnswerReview({ box, waiting, hash }: { box: ReturnType<typeof useAnswerBox>; waiting: boolean; hash?: string }) {
   return <div className={styles.review}>
     {waiting
-      ? <button type="button" disabled={!hash} onClick={() => box.edit(box.text)}>Reuse answer</button>
+      ? <button type="button" disabled={!hash} onClick={box.reuse}>Reuse answer</button>
       : <details><summary>Previous answer</summary><p>{box.text}</p></details>}
     <button type="button" onClick={() => box.edit("")}>Discard answer</button>
   </div>;
+}
+
+function sendLabel(agent: Agent, waiting: boolean) {
+  if (waiting) {
+    return "Answer";
+  }
+
+  return agent.state === AgentState.working ? "Queue" : "Send";
 }
 
 export function Reply(props: ReplyProps) {
@@ -57,11 +58,12 @@ export function Reply(props: ReplyProps) {
   const box = useAnswerBox(props, draft);
   const text = waiting ? box.text : draft.text;
   const readOnly = waiting ? box.readOnly : deliveryBusy(draft.delivery);
-  const ready = !readOnly && (text.trim() || (!waiting && draft.annotations.length > 0));
+  const ready = waiting ? box.ready : !readOnly && (text.trim() || draft.annotations.length > 0);
   const id = `reply-${address}`;
   const annotations = draft.annotations.length ? "Answers are sent without annotations. Annotations stay in your next-message draft." : undefined;
-  const status = [box.note, waiting ? annotations : messageStatus(draft.delivery)].filter(Boolean).join(" ");
-  const failed = box.failed || (!waiting && draft.delivery.state === "failed");
+  const problem = draft.delivery.state === "failed" ? draft.delivery.problem : undefined;
+  const status = [box.note, waiting ? annotations : problem].filter(Boolean).join(" ");
+  const failed = box.failed || (!waiting && problem);
 
   return (
     <form className={styles.reply} onSubmit={(event) => {
@@ -95,7 +97,7 @@ export function Reply(props: ReplyProps) {
           {status ? `${address}: ${status}` : null}
         </p>
         <button type="submit" className={styles.send} disabled={!ready}>
-          {waiting ? "Answer" : "Send"}
+          {sendLabel(agent, waiting)}
         </button>
       </div>
     </form>

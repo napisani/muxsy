@@ -323,8 +323,16 @@ func TestEveryFilterOfAnEventTriggerMustMatch(t *testing.T) {
 	engine, _ := newEngine(t, onSettled("review", "impl"))
 	for _, ev := range []automations.Event{
 		{Name: "agent.asked", Session: "impl"},
-		{Name: "agent.settled", Session: "other", Outcome: "ok"},
-		{Name: "agent.settled", Session: "impl", Outcome: "errored"},
+		{
+			Name:    "agent.settled",
+			Session: "other",
+			Outcome: "ok",
+		},
+		{
+			Name:    "agent.settled",
+			Session: "impl",
+			Outcome: "errored",
+		},
 	} {
 		if occurrences := engine.OnEvent(ev); len(occurrences) != 0 {
 			t.Errorf("%+v triggered it", ev)

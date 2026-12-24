@@ -12,11 +12,11 @@
   text-decoration: none;
   grid-template-columns: 1.5rem minmax(0, 1fr) auto;
   align-items: center;
-  column-gap: 11px;
+  column-gap: 5px;
   align-content: center;
   width: 100%;
-  min-height: var(--list-row-height);
-  padding: 3px var(--gutter);
+  min-height: var(--control-height);
+  padding: 2px var(--gutter);
   line-height: 1.2;
   border: 0;
   background: none;
@@ -32,7 +32,7 @@
 }
 
 .name {
-  grid-column: 2 / -1;
+  grid-column: 2;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -48,6 +48,12 @@
 }
 
 .age {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: end;
+  max-width: 10rem;
+  gap: 5px;
   color: var(--color-text-muted);
   font-size: var(--text-xs);
   text-align: right;
@@ -55,8 +61,10 @@
 }
 
 .what {
-  grid-column: 2;
-  overflow-wrap: anywhere;
+  grid-column: 2 / -1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--color-text-muted);
   font-size: var(--text-sm);
 }

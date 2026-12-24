@@ -31,6 +31,9 @@ type Identity struct {
 	// LookupBranch is the branch to search pull requests by; "owner:branch"
 	// for a branch tracked on a fork.
 	LookupBranch string
+	// OnDefault is a checkout of the repository's default branch, which is no
+	// one pull request's.
+	OnDefault bool
 }
 
 // onceKey names the shared read in a lookup's Once.
@@ -76,7 +79,7 @@ func FromState(raw vcs.State) (Identity, bool, error) {
 	if project == "" || repository == "" || raw.Line == "" {
 		return Identity{}, false, nil
 	}
-	current := Identity{Project: project, Repository: repository, Branch: raw.Line, LookupBranch: raw.Line}
+	current := Identity{Project: project, Repository: repository, Branch: raw.Line, LookupBranch: raw.Line, OnDefault: raw.Line == raw.DefaultLine}
 	ref := raw.UpstreamRef
 	if strings.HasPrefix(ref, "refs/pull/") && strings.HasSuffix(ref, "/head") {
 		number, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(ref, "refs/pull/"), "/head"))

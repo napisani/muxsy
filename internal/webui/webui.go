@@ -2,7 +2,7 @@
 package webui
 
 import (
-	"embed"
+	_ "embed"
 	"io/fs"
 	"maps"
 	"net/http"
@@ -14,23 +14,32 @@ import (
 	"github.com/napisani/muxsy/api"
 )
 
-// The build writes into dist; .gitkeep keeps the directory, so a binary built
-// before the page still compiles and says how to build it.
-//
-//go:embed all:dist
-var embedded embed.FS
-
 // assetsPrefix is where the build puts its hashed files, which never change
 // under a name.
 const assetsPrefix = "/assets/"
 
+//go:embed widget.html
+var widgetFrame []byte
+
+func serveWidgetFrame(w http.ResponseWriter, _ *http.Request) {
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=(), clipboard-read=(), clipboard-write=()")
+	h.Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'")
+	_, _ = w.Write(widgetFrame)
+}
+
 // Mount serves the configured builds and reports their entry URLs.
 func Mount(config Config) (*http.ServeMux, []api.WebApp) {
 	routes := http.NewServeMux()
+	routes.HandleFunc("GET /widget-frame.html", serveWidgetFrame)
 	routes.HandleFunc("GET /ui/", http.NotFound)
 	var apps []api.WebApp
 	if config.DefaultWebUI {
-		files, err := fs.Sub(embedded, "dist")
+		files, err := fs.Sub(embedded, buildRoot)
 		if err == nil {
 			routes.Handle("GET /", handler(files, true))
 		}
@@ -91,7 +100,7 @@ func exists(files fs.FS, name string) bool {
 // daemon it talks to, and never inside another site's frame. xterm.js draws
 // its terminal's cells with style elements it writes, so styles may be inline.
 func secure(header http.Header) {
-	header.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'")
+	header.Set("Content-Security-Policy", "default-src 'self'; frame-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'")
 	header.Set("Referrer-Policy", "no-referrer")
 	header.Set("X-Content-Type-Options", "nosniff")
 	header.Set("X-Frame-Options", "DENY")

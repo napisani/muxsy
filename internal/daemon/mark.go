@@ -7,7 +7,6 @@ import (
 
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/agents"
-	"github.com/napisani/muxsy/internal/agents/delivery"
 	"github.com/napisani/muxsy/internal/mux"
 	"github.com/napisani/muxsy/internal/snapshot"
 )
@@ -16,11 +15,12 @@ import (
 // it is forwarded (ADR 0027): an agent that marked its workers seen would
 // silence the inbox of the person who has to read them.
 func (s *Server) prepareMark(ctx context.Context, params *api.MarkParams) error {
-	if sender := s.sender(ctx, senderOf(params.From)); sender != nil {
+	c := s.callerOf(ctx, senderOf(params.From))
+	if sender := c.sender(); sender != nil {
 		return &api.Error{Code: api.CodeAgentCaller, Message: fmt.Sprintf(
 			"%s is an agent; only a person marks an agent: tell your user what needs their attention", sender.ID)}
 	}
-	if s.ranByDaemon(ctx) {
+	if c.byDaemon {
 		return &api.Error{Code: api.CodeAgentCaller, Message: "muxsy runs this command for a hook or an automation; only a person marks an agent"}
 	}
 	return nil
@@ -42,18 +42,6 @@ func (s *Server) mark(ctx context.Context, params api.MarkParams) (api.MarkResul
 		}
 	}
 	return api.MarkResult{Agent: wireAgents([]agents.Agent{marked}, time.Now())[0]}, nil
-}
-
-// byPerson reports whether a call is a person's at this host's own socket:
-// not an agent's, not from a command muxsy runs for a hook or an automation,
-// and not one that came over the network. A call another host forwards, or a
-// paired client makes, carries no provenance beyond the agent it names, so
-// that client marks with agent.mark, which is checked where it starts.
-func (s *Server) byPerson(ctx context.Context, from *delivery.Sender) bool {
-	if _, network := ctx.Value(connectionKey{}).(int); network {
-		return false
-	}
-	return s.sender(ctx, from) == nil && !s.ranByDaemon(ctx)
 }
 
 // seenAgent marks the agent a person just engaged with seen through the time

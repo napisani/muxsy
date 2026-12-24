@@ -127,23 +127,40 @@ func TestAnAgentGetsItsPromptOnlyOnceSetupSucceeds(t *testing.T) {
 	}
 }
 
-func TestAFailedSetupLeavesAShellAndCanBeRunAgain(t *testing.T) {
+func TestAnAgentStartsOnceAFailedSetupIsFixed(t *testing.T) {
 	s := sandbox.New(t)
 	fixed := filepath.Join(s.Root, "fixed")
 	root := newRepo(t, s, `return { setup = { commands = { "test -f `+fixed+`" } } }`)
-	created := create(t, s, root, "feat", "--agent", "pi")
+	created := create(t, s, root, "feat", "--agent", "claude", "--prompt", "hello there")
 	path := root + "__worktrees/feat"
 	failed := inState(t, s, path, "setup_failed")
 	if !strings.Contains(failed.Reason, "failed") {
 		t.Fatalf("reason=%q", failed.Reason)
 	}
+	shows := func(want string) {
+		t.Helper()
+		s.Eventually(10*time.Second, func() (bool, string) {
+			text := screen(s, created.Session)
+			return strings.Contains(text, want), text
+		})
+	}
+	shows("press Enter for a shell")
 	s.Eventually(10*time.Second, func() (bool, string) {
-		text := screen(s, created.Session)
-		return strings.Contains(text, "setup failed"), text
+		queue := muxsy(t, s, "agent", "queue", created.Agent)
+		return strings.Contains(queue, "its worktree's setup failed"), queue
 	})
+	// Ctrl-C keeps the pane, and Enter opens a shell that returns to waiting.
+	s.Tmux("send-keys", "-t", created.Session, "C-c", "Enter")
+	s.Tmux("send-keys", "-t", created.Session, "echo in-a-$((40+2))-shell", "Enter")
+	shows("in-a-42-shell")
+	s.Tmux("send-keys", "-t", created.Session, "exit", "Enter")
+	shows("press Enter for a shell")
 	write(t, fixed, "")
 	muxsy(t, s, "worktree", "setup", path)
 	inState(t, s, path, "ready")
+	if reply := muxsy(t, s, "agent", "wait", "--timeout", "30s", created.Send); !strings.Contains(reply, "reached") {
+		t.Fatalf("the first prompt after the setup was fixed: %s", reply)
+	}
 }
 
 func TestAWorktreeThatExistsIsOpenedOnlyWhenAsked(t *testing.T) {
@@ -395,7 +412,7 @@ func TestALayoutCommandCanCallTheUsersShellFunctions(t *testing.T) {
 	})
 }
 
-func TestAnAgentAddedAfterAFailedSetupGetsAShellSayingSo(t *testing.T) {
+func TestAnAgentAddedAfterAFailedSetupSaysSo(t *testing.T) {
 	s := sandbox.New(t)
 	root := newRepo(t, s, `return { setup = { commands = { "exit 3" } } }`)
 	created := create(t, s, root, "feat")

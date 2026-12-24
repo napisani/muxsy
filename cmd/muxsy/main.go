@@ -78,7 +78,8 @@ func defaultConfigPath() string {
 	return filepath.Join(dir, "muxsy", "init.lua")
 }
 
-// runWith dispatches public commands and private hook, tmux and SSH helpers.
+// runWith dispatches public commands and private hook, multiplexer and SSH
+// helpers.
 func runWith(args []string, env environment) int {
 	if len(args) == 0 {
 		usage(env.stderr)
@@ -92,7 +93,7 @@ func runWith(args []string, env environment) int {
 		return runDaemon(rest, env)
 	case "config":
 		return runConfig(env, rest)
-	case "doctor", "feedback", "restore", "web":
+	case "doctor", "feedback", "restore", "web", "widget", "plugins":
 		return runCLI(env, "", args)
 	case "session", "host", "repo", "automation":
 		return runCLI(env, args[0], rest)
@@ -126,7 +127,7 @@ func runAgent(env environment, args []string) int {
 	return runCLI(env, "agent", args)
 }
 
-// runInternal runs helpers invoked by hooks, tmux and SSH.
+// runInternal runs helpers invoked by hooks, the multiplexer and SSH.
 func runInternal(env environment, args []string) int {
 	if len(args) > 0 {
 		switch args[0] {
@@ -141,7 +142,8 @@ func runInternal(env environment, args []string) int {
 		case "await-worktree":
 			return runAwaitWorktree(env, args[1:])
 		case "notify":
-			// tmux runs this from its hooks, which must never fail loudly.
+			// The multiplexer runs this on each change, which must never fail
+			// loudly.
 			if len(args) != 2 {
 				return 0
 			}

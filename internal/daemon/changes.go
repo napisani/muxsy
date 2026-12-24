@@ -59,8 +59,7 @@ func (s *Server) changesPane(sessionID, paneID string) (reviewScope, string, err
 }
 
 func (s *Server) sessionDiffContext(ctx context.Context, params api.SessionDiffParams) (api.SessionDiffContext, error) {
-	ancestry, _ := ctx.Value(peerKey{}).([]int)
-	if len(ancestry) == 0 || !s.byPerson(ctx, nil) {
+	if !s.callerOf(ctx, nil).localPerson() {
 		return api.SessionDiffContext{}, &api.Error{Code: api.CodeForbidden, Message: "only a local person can read the diff viewer context"}
 	}
 	if s.deps.Reviews == nil {

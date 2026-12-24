@@ -15,6 +15,8 @@ type Sender struct {
 	Kind    string
 	Session string
 	Host    string
+	// Identity is the sending run's durable agent, when it has one.
+	Identity string
 }
 
 // Envelope wraps an agent's message so the agent reading it knows who sent

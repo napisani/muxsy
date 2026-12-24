@@ -223,7 +223,7 @@ func TestStateReadsLineAndUpstream(t *testing.T) {
 	run(t, root, "config", "branch.main.remote", "origin")
 	run(t, root, "config", "branch.main.merge", "refs/pull/7/head")
 	state, ok, err := g.State(ctx, root)
-	want := vcs.State{RemoteURL: "https://github.com/o/r.git", Line: "main", UpstreamRemote: "https://github.com/o/r.git", UpstreamRef: "refs/pull/7/head"}
+	want := vcs.State{RemoteURL: "https://github.com/o/r.git", Line: "main", UpstreamRemote: "https://github.com/o/r.git", UpstreamRef: "refs/pull/7/head", DefaultLine: "main"}
 	if err != nil || !ok || state != want {
 		t.Fatalf("state=%+v ok=%v err=%v", state, ok, err)
 	}

@@ -34,11 +34,16 @@ func (s *Server) fork(ctx context.Context, params api.ForkParams) (api.Spawned, 
 	if err != nil {
 		return api.Spawned{}, invalidParams(err)
 	}
+	labels, err := labelsOf(params.Labels)
+	if err != nil {
+		return api.Spawned{}, err
+	}
 	name := cmp.Or(params.Name, session+"-fork")
 	request := spawn.Request{
 		AgentRequest: worktrees.AgentRequest{
 			Kind: agent.Kind, Prompt: params.Prompt,
-			Fork: &agents.Conversation{ID: agent.Session, Transcript: agent.Transcript},
+			Fork:      &agents.Conversation{ID: agent.Session, Transcript: agent.Transcript},
+			Initiator: s.callerOf(ctx, senderOf(params.From)).initiator(), Labels: labels,
 		},
 		Name: name, Dir: dir, Unique: params.Name == "",
 	}

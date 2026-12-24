@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -28,11 +27,12 @@ const (
 // forwarded: a person answers another agent's dialogs (ADR 0020). A command
 // muxsy runs for a hook or an automation is no person either.
 func (s *Server) prepareInput(ctx context.Context, params *api.InputParams) error {
-	if sender := s.sender(ctx, senderOf(params.From)); sender != nil {
+	c := s.callerOf(ctx, senderOf(params.From))
+	if sender := c.sender(); sender != nil {
 		return &api.Error{Code: api.CodeAgentCaller, Message: fmt.Sprintf(
 			"%s is an agent; only a person answers another agent's dialogs: tell your user which agent waits", sender.ID)}
 	}
-	if s.ranByDaemon(ctx) {
+	if c.byDaemon {
 		return &api.Error{Code: api.CodeAgentCaller, Message: "muxsy runs this command for a hook or an automation; only a person answers an agent's dialogs"}
 	}
 	switch {
@@ -50,14 +50,6 @@ func (s *Server) prepareInput(ctx context.Context, params *api.InputParams) erro
 		}
 	}
 	return nil
-}
-
-// ranByDaemon reports whether the caller descends from this daemon, as a
-// command run_command runs for a hook or an automation does; the daemon's
-// own process is not one.
-func (s *Server) ranByDaemon(ctx context.Context) bool {
-	ancestry, _ := ctx.Value(peerKey{}).([]int)
-	return len(ancestry) > 1 && slices.Contains(ancestry[1:], os.Getpid())
 }
 
 func named(key string) bool { return slices.Contains(api.InputKeys, key) }

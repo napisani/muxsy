@@ -21,11 +21,11 @@ function layout(view: View) {
   return matchMedia(split).matches ? "tablet" : "phone";
 }
 
-function viewDetails(parts: ReadonlySet<Details>, daemon: DaemonSnapshot) {
+function viewDetails(parts: ReadonlySet<() => Details>, daemon: DaemonSnapshot) {
   const details: Record<string, string> = {};
 
   for (const part of parts) {
-    for (const [key, value] of Object.entries(part)) {
+    for (const [key, value] of Object.entries(part())) {
       if (value !== undefined && value !== "") {
         details[key] = String(value);
       }
@@ -41,7 +41,7 @@ function viewDetails(parts: ReadonlySet<Details>, daemon: DaemonSnapshot) {
   return { ...details, session: session?.id ?? details.session, shortId: session?.short_id, window: selected?.id ?? details.window };
 }
 
-export function capture(route: Route, daemon: DaemonSnapshot, parts: ReadonlySet<Details>) {
+export function capture(route: Route, daemon: DaemonSnapshot, parts: ReadonlySet<() => Details>) {
   const viewport = window.visualViewport;
 
   const hosts = daemon.list?.host_states.map(({ name, freshness }) => {
@@ -61,7 +61,6 @@ export function capture(route: Route, daemon: DaemonSnapshot, parts: ReadonlySet
       servingHost: daemon.self,
       capturedBuild: daemon.version,
       connection: daemon.connection.state,
-      fileListWidth: document.getElementById(route.view === "files" ? "worktree-files" : "changes-files")?.clientWidth.toString(),
       peers: hosts?.join(", ").slice(0, 2048),
       explicitSelection: String(Boolean(route.selected)),
       shell: matchMedia(WIDE).matches ? "wide" : "narrow",

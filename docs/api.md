@@ -28,7 +28,7 @@ letting one client at a time start it.
 
 | Path | Method | Purpose |
 | --- | --- | --- |
-| `/v1/hello` | GET | the daemon's `Hello`: protocol, methods (`caps`), version, pid, host, network port, the multiplexer it watches, `tmux` or `rex` (3.13; left out before, meaning tmux), the network listener's address, `listen` (3.14), and whether its panes stream through `/v1/terminal`, `terminals` (3.15), the daemon's effective `capabilities` separate from supported methods (3.19), and configured browser builds as `web_apps`, a list of `{name, path}` entries (3.20). `dev_feedback: true` advertises browser feedback (3.35); `capabilities.feedback_collection` (3.36) reports the same live opt-in to local MCP clients even when web access is off. Absent means off. |
+| `/v1/hello` | GET | the daemon's `Hello`: protocol, methods (`caps`), version, pid, host, network port, the multiplexer it watches, `tmux` or `rex` (3.13; left out before, meaning tmux), or `zellij` or `wezterm` (3.40), the network listener's address, `listen` (3.14), and whether its panes stream through `/v1/terminal`, `terminals` (3.15), the daemon's effective `capabilities` separate from supported methods (3.19), and configured browser builds as `web_apps`, a list of `{name, path}` entries (3.20). `dev_feedback: true` advertises browser feedback (3.35); `capabilities.feedback_collection` (3.36) reports the same live opt-in to local MCP clients even when web access is off. Absent means off. |
 | `/v1/rpc` | GET | upgrades to the WebSocket that carries JSON-RPC; a browser, which cannot set the protocol header there, gives it as the `protocol` query parameter (3.14) |
 | `/v1/mcp` | GET | the same JSON-RPC transport restricted to the configured MCP tool policy; private Unix socket only (3.19) |
 | `/v1/notify` | POST | tmux's hooks report a change; unix socket only. A Rex host's daemon follows Rex's events itself |
@@ -55,7 +55,7 @@ methods and fields; a client ignores fields it does not know. A daemon refuses
 a client of another major version with `426 Upgrade Required`, naming its
 host in `Muxsy-Host` and saying which side to upgrade. `apiclient.Connect`
 also refuses a daemon older than itself, which may lack what it needs. The
-current protocol is `3.38`. Upgrade participating daemons together and
+current protocol is `3.45`. Upgrade participating daemons together and
 re-pair network clients when moving to typed pairings. The relay does not
 connect to peers older than protocol 3.19.
 
@@ -74,7 +74,7 @@ without reading the message:
 
 | Code | Meaning |
 | --- | --- |
-| `1001` | the daemon does not serve this (no agents tracked, no other hosts), the host that would answer runs a muxsy too old for the call, or runs the other multiplexer; the message says where to upgrade, or names both multiplexers |
+| `1001` | the daemon does not serve this (no agents tracked, no other hosts), the host that would answer runs a muxsy too old for the call, or runs another multiplexer; the message says where to upgrade, or names both multiplexers |
 | `1002` | the session is gone |
 | `1003` | a host window's client has not attached yet, so retry |
 | `1004` | no terminal shows the caller's session or pane |
@@ -107,8 +107,9 @@ host's: `s4`, `web`, `supermicro/s2`. An agent's is its id, its pane, or a
 session holding one agent, the same way: `a3`, `supermicro/a3`. A call that
 moves the caller's terminal names it with a `Caller`: the tmux client, the
 pane the command runs in, or, in a tmux popup, the session its client shows;
-in Rex, the block the command runs in and the app in `$REX_CLIENT`. From 3.13 it
-also names the caller's `multiplexer`, and a daemon watching the other refuses
+in Rex, the block the command runs in and the app in `$REX_CLIENT`; in Zellij,
+the pane as `session:terminal_N` (3.40); in WezTerm, the pane (3.40). From 3.13
+it also names the caller's `multiplexer`, and a daemon watching another refuses
 the call with `1001`.
 
 ### Which host answers
@@ -140,7 +141,7 @@ host.
 | --- | --- | --- |
 | `session.list` | none | `SessionList`: every host's sessions, the ones `session.listing` hooks hide marked `hidden`, the configured categories, other hosts' link states, every host's agents, its effective capabilities and those last reported by each peer, and warnings such as an `init.lua` that failed to load |
 | `events.subscribe` | `SubscribeParams` | `SubscribeResult`, then `events.event` notifications; see Events |
-| `session.switch` | `SessionSwitchParams` | `{}`; moves the caller's client, opening a window onto another host when the session is there; `window` shows one of the session's windows (3.4). From a Rex host, the Rex app shows another Rex host's session itself (3.13). A session on a host of the other multiplexer is `1001` |
+| `session.switch` | `SessionSwitchParams` | `{}`; moves the caller's client, opening a window onto another host when the session is there; `window` shows one of the session's windows (3.4). From a Rex host, the Rex app shows another Rex host's session itself (3.13). A session on a host of another multiplexer is `1001` |
 | `session.create` | `SessionCreateParams` | `Created`, after `session.creating` hooks; `dir` starts it there, `~` for the host's home (3.1); `unique` takes the name, or it with the first `-N` no session of the host has, hidden ones too (3.2) |
 | `session.recover` | `RecoverParams` (3.30): optional `host`, session short ID `session`, `pane`, failed `run`, `action` (`retry`, `shell` or `dismiss`), optional `resend` and `last` | `Recovered`: new `run` on retry, `send` if queued, optional `warnings`. For people only. A dead managed tmux pane advertises `failure` with launch ID `run`, agent `kind`, and flags `startup` (no readiness report), `retry` and `resend`. Only retry accepts `resend: true`, only for the original dropped first send. Dismiss requires `last: true` exactly when it would remove the session. The owning host rechecks the target before acting. |
 | `session.remove` | `SessionRemoveParams` | `Removed`, after `session.removing` hooks; a refused removal is a `Removed` with its `failure`, not an error. When removing the local popup’s own session, `client` identifies its terminal for later switches (3.31). |
@@ -208,6 +209,15 @@ hosts return errors, never a different comparison.
 | `ui.config` | `UIGetParams` (3.21): `ui`, the client ID | The JSON object declared for that client in this daemon's `ui_config`, or `{}` when unset. Read-only; separate from remembered state. Not forwarded to peers. |
 | `ui.get` | `UIGetParams` | the settings the named client keeps, as a JSON object of strings |
 | `ui.set` | `UISetParams` | `{}`; an empty value removes the setting |
+| `web.plugins` | `PluginParams` (3.42): empty for status; local person only for action (rollback/disable/enable), id and expected active digest | `PluginStatus`: serving host's selected and previous builds, source, disabled state and diagnostics. Browser pairings may read, peers cannot. |
+| `widget.open` | `WidgetOpenParams` (3.41): title and html or template, optional data. Include id to revise, by any agent in the Session; a title, HTML or data left out stays as it is. `revision` refuses if it changed, and `edits` replace exact text in the HTML (3.45). | `WidgetRef` for the calling run's live Session. Local person names an exact run; no peer creation. |
+| `widget.templates` | none | `WidgetTemplates`: saved folder IDs and titles on this host. |
+| `widget.use` | `WidgetUseParams` (3.43): local Session, pane, template, optional JSON data (defaults to `{}`) and exact live run in that pane | `WidgetRef`: paired browser only. Returns the Session's widget of that template when it has one, else opens an empty one, which the next agent to open the template fills (3.45). |
+| `widget.read` | `WidgetReadParams` (3.45): id, or none to list | `WidgetList`: the calling run's Session widgets without their HTML, data and state, or the one named whole, with the `errors` it hit. |
+| `widget.report` | `WidgetReportParams` (3.45): id, revision, error (1000 bytes), optional host | `{}`. A browser reports what a widget hit; 20 distinct errors are kept until it is revised. |
+| `widget.list` | `WidgetListParams`: session, optional host, since | `WidgetList`: generation and Session widgets (omitted when unchanged or empty). |
+| `widget.state` | `WidgetStateParams`: id, revision, expected version, state object (16 KiB), optional host | `{}` on compare-and-set on the owning daemon. |
+| `widget.save` | `WidgetRef`: id and revision | `WidgetTemplate`: export only the definition on the local paired browser's host. |
 | `ui.feedback` | `UIFeedbackParams` (3.35): 32 lowercase hex digits as `id`, nonblank `message` (16 KiB), optional `target` (1 KiB), `context` with RFC 3339 `captured_at`, `view`, `layout` (phone, tablet or desktop), positive CSS pixel `width` and `height`, and string map `details` (16 KiB formatted metadata limit) | `{}` once the private Markdown note exists. Only browser pairings on a daemon with `dev_feedback = true`; never forwarded. An identical retry is safe, even after an upgrade or at capacity; an existing ID cannot be overwritten. New notes are limited to 10 per minute per daemon and 500 in the inbox (error `1023`). |
 
 The daemon stores these without reading them, under the client's name: the
@@ -219,18 +229,20 @@ at most 64 KiB each.
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `agent.send` | `SendParams` | `Send`: queued for the agent, typed in only between turns |
+| `agent.send` | `SendParams` | `Send`: queued for the agent, typed in only between turns. `agent` may be an identity (`g3`, 3.39): the message goes to the run that has its conversation open, or to the resumed run's first prompt while a resume is starting; a stopped identity is `-32602` unless `wake` (3.39), which resumes it, as `agent.resume` does, with the message as its first prompt, and answers that first prompt's `Send`. A person's call may name the `widget` in the agent's Session it was sent from, which the agent is told, or anything else as `via` (3.45) |
 | `agent.send_status` | `SendStatusParams` | `Send`, as it stands now. A queued Send behind another pending Send reports the first pending ID and any hold reason in `reason`. An indeterminate Send, or one a stopped daemon left submitting, holds later Sends for the same agent until the agent has begun and ended a turn since; the hold reason names it. |
+| `agent.queue` | `QueueParams` (3.45): `agent` | `Queue`: the `sends` the agent has yet to take, oldest first: waiting or being typed, `dropped` ones until a person removes them or a week passes, and an `indeterminate` one until a turn settles the doubt. `message` is what the sender wrote; `from`, `automation` or `via` says who sent it or through what |
+| `agent.unsend` | `UnsendParams` (3.45): `send` | `Send`, now `removed`. `-32602` once muxsy has begun typing it. Only a person may call it: an agent's call, one another host forwards for an agent, or one from a command this daemon runs for a hook or automation is `1021` |
 | `agent.wait` | `WaitParams` | `WaitResult`: `reached`, `needs_input`, `exited`, `timed_out`, or `pending` after about 25 seconds (or at once, if the daemon could not save the answer), when the caller calls again with its `wait_id`; once answered, every call gives the same answer |
 | `agent.read` | `ReadParams` | `ReadResult`: the agent's screen, or with `last_reply` its latest answer, empty before it has written its session file; `screen_hash` names the visible screen and cursor for `agent.input`, and `colors` reads the visible screen with its colors as escape sequences (3.8) |
 | `agent.input` | `InputParams` | `InputResult` (3.8): presses `keys` (`api.InputKeys` names, or single characters typed as they are) or types `text` (printable characters only: no newline or control character) in the pane of an agent that waits (`awaiting_approval`, `awaiting_input` or `blocked`, else `1019`), when its screen still has the hash `screen_hash` names (else `1020`, typing nothing). It answers once the screen has stood still for 100 ms, at most a second, with the screen, its colors as escape sequences, the hash the next input names, and whether the input changed it. Only a person may call it: an agent's call, one another host forwards for an agent, or one from a command this daemon runs for a hook or automation is `1021`. Every call is in the audit log, a person's too, with the keys it named and only how many characters it typed |
 | `agent.mark` | `MarkParams` | `MarkResult` (3.11): the agent as marked, with its `attention`. `action` is `seen` (up to `through`, an `attention.returned_at` the caller showed, never later than now and now when left out), `snooze` (until `until`, after now and within 30 days, else `-32602`), `unsnooze`, `settle`, `unsettle`, `pin` or `unpin`. For `settle`, optional `through` (3.26) must equal the current `attention.returned_at`, else `-32602` without changing marks. Only a person may call it: an agent's call, one another host forwards for an agent, or one from a command this daemon runs for a hook or automation is `1021`. On the host's own socket, a person's `session.switch` marks the agents in the window it shows seen, and their `agent.send` to or `agent.input` for an agent marks it seen as of that moment; a call over the network marks nothing, so such a client marks with `agent.mark` |
-| `agent.spawn` | `SpawnParams` | `Spawned`: the agent's id, its session (and the new session's name) and pane, and the send holding its first prompt; `worktree` creates a worktree whose agent pane it gets, or names an existing one; `unique` takes the name, or it with the first free `-N` (3.3); `model` and `effort` tune the agent, as `init.lua`'s `agents` would; an effort is the agent's own word, refused with `-32602` when the model, as its listed models say, or else the agent does not take it (3.7) |
+| `agent.spawn` | `SpawnParams` | `Spawned`: the agent's id, its session (and the new session's name) and pane, and the send holding its first prompt; `worktree` creates a worktree whose agent pane it gets, or names an existing one; `unique` takes the name, or it with the first free `-N` (3.3); `model` and `effort` tune the agent, as `init.lua`'s `agents` would; an effort is the agent's own word, refused with `-32602` when the model, as its listed models say, or else the agent does not take it (3.7); `labels` (3.39) are the agent's own, added over the labels of the agent that calls, and a label muxsy refuses is `-32602` |
 | `agent.restart` | `RestartParams` (3.22): `run`, the exact local run ID | `Restarted`: the new `run` and any hook warnings. Only a person at the owning host's Unix socket may use it. Stops a confirmed idle agent that owns its tmux pane and reopens its saved conversation there; succeeds only after the replacement reports that conversation. The host must support tmux's full-screen buffer format. Does not forward to peers or accept a Session alias. |
-| `agent.stopped` | `StoppedParams` (3.38): optional `host` | `Stopped`: `agents`, the host's agents with no live run that reported in the last 7 days, newest first, at most 50. Each has its durable `id` (`g3`), `kind`, `dir`, the `session` short ID and `session_name` of its latest run, and `seen`, when a run last reported, to the minute. |
-| `agent.resume` | `ResumeParams` (3.38): `agent`, a durable agent ID, qualified on a peer | `Spawned`: a new run on the agent's remembered conversation, in its directory: in a new window of its latest session, or in a new session of that name (the first free `-N`) when the session is gone. Refused while a run has the conversation open, or when the program, its transcript or the directory cannot be resumed. |
-| `agent.fork` | `ForkParams` | `Spawned` (3.12): a new agent of `agent`'s kind on a copy of its conversation, on its host, leaving it as it is: in a new worktree called `name`, branched from the line `agent` has checked out, and that worktree's session; with `here`, a new session called `name` in `agent`'s own directory. An empty `name` is `agent`'s session's with `-fork`, or with the first free `-N`; a `name` the repo already has as a line is refused for a worktree, since checking that line out would not start from `agent`'s. `prompt` is the first message, held as `agent.spawn`'s. `-32602` when the agent has reported no conversation, its program cannot fork one, or for a worktree its checkout is on no line |
-| `agent.kinds` | `AgentKindsParams` | `AgentKinds`: the agents the host can start, and its default: `init.lua`'s `default_agent`, else the first installed (3.3); `options`, per kind, the efforts the agent takes (none when each model says) and `init.lua`'s model and effort for it (3.7) |
+| `agent.stopped` | `StoppedParams` (3.38): optional `host`, optional `select` (3.39), a `Selector` | `Stopped`: `agents`, the host's agents with no live run that reported in the last 7 days, newest first, at most 50, and with `select` only those it names; a `select` naming nothing is `-32602`. Each has its durable `id` (`g3`), `kind`, `dir`, the `session` short ID and `session_name` of its latest run, `seen`, when a run last reported, to the minute, and its `initiator` and `labels` (3.39). |
+| `agent.resume` | `ResumeParams` (3.38): `agent`, a durable agent ID, qualified on a peer | `Spawned`: a new run on the agent's remembered conversation, in its directory: in a new window of its latest session, or in a new session of that name (the first free `-N`) when the session is gone. Refused while a run has the conversation open, or when the program, its transcript or the directory cannot be resumed. People, agents and automations may call it (3.39; [ADR 0037](adr/0037-agents-may-bring-back-a-stopped-agent.md)). |
+| `agent.fork` | `ForkParams` | `Spawned` (3.12): a new agent of `agent`'s kind on a copy of its conversation, on its host, leaving it as it is: in a new worktree called `name`, branched from the line `agent` has checked out, and that worktree's session; with `here`, a new session called `name` in `agent`'s own directory. An empty `name` is `agent`'s session's with `-fork`, or with the first free `-N`; a `name` the repo already has as a line is refused for a worktree, since checking that line out would not start from `agent`'s. `prompt` is the first message, held as `agent.spawn`'s, and `labels` (3.39) are as `agent.spawn`'s. `-32602` when the agent has reported no conversation, its program cannot fork one, or for a worktree its checkout is on no line |
+| `agent.kinds` | `AgentKindsParams` | `AgentKinds`: the agents the host can start, and its default: `init.lua`'s `default_agent`, else the first installed (3.3); `options`, per kind, the efforts the agent takes (none when each model says) and `init.lua`'s model and effort for it (3.7); `fixed_model` means the program accepts neither override (3.44) |
 | `agent.skills` | `AgentSkillsParams` | `AgentSkills` (3.16): list filesystem skills for a running `agent` (including its host and pane directory), or a `kind` with optional `host` and `dir` (that host's home by default). Each entry has a `name`, optional `description`, and native `insert` text. Lists are cached for one minute per kind and directory; `refresh` re-reads them. No agent is started. |
 | `agent.models` | `AgentModelsParams` | `AgentModels`: the models `kind` lists, as its model flag takes them, each with its efforts when the agent says, and when it listed them. The host asks the agent the first time, and again the first time after six hours; an agent that cannot list is code `1001` (3.7) |
 | `audit.query` | `AuditFilter` | `[]AuditEntry`, what agents did through the daemon and every `agent.input`, oldest first; a person's entry names no agent. Only local people can read legacy feedback entries. |
@@ -254,6 +266,26 @@ An agent in `session.list` is one run, `a3`, in a pane. Its `identity`
 conversation of one program on its host, kept after every run of it ends.
 It appears once the run reports a resumable conversation, and
 `agent.resume` starts a new run of it.
+
+An agent's `initiator` (3.39) is who started it: `{"kind": "person"}`;
+`{"kind": "agent", "id": "g4"}`, by the starting agent's identity, or its run
+(`a9`) before it has one, qualified with its host when another host's;
+`{"kind": "automation", "id": "mac/nightly"}`; or `{"kind": "peer", "id":
+"supermicro"}` for a call a paired host forwarded without naming an agent. A
+command muxsy runs for a hook or an automation is an automation with no id.
+The daemon finds it as it finds a call's sender, never from what the call
+says. An agent's `labels` (3.39) are `key=value` tags set when it is spawned
+or forked: a key is `a`–`z` then up to 31 of `a`–`z`, `0`–`9`, `_`, `.` and
+`-`, a value at most 64 bytes with no control characters, at most 16 labels.
+An agent that spawns or forks another passes its labels on, the new agent's
+own winning on the same key. The identity keeps the initiator and labels of
+the run that first reported its conversation, so a resumed run has them too.
+
+A `Selector` (3.39) names a set of agents: `agents`, runs or identities;
+`labels`, every one of which must match; and `initiator`, an initiator's id,
+or `person`. A field left out matches every agent; a selector with none set is
+refused. `agent.stopped` takes one; clients filter `session.list` with the
+same rules (`api.Selector.Matches`).
 
 An agent's `attention` (3.11) is what it needs from a person, and rides on
 the agent in `session.list`, in `list.changed` and in a peer's `host.changed`;

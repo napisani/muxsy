@@ -3,5 +3,6 @@
 /result
 coverage.out
 /internal/webui/dist/*
+/internal/webui/unbundled/
 !/internal/webui/dist/.gitkeep
 /web/node_modules/

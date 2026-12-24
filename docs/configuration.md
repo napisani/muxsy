@@ -79,15 +79,17 @@ the client.
 ### Multiplexer
 
 Muxsy watches one backend per host. The supported backends are tmux (the
-default) and Rex on macOS. To select Rex, add this to `init.lua` and restart
-the daemon:
+default), Rex on macOS, Zellij and WezTerm. To select another, name it in
+`init.lua` and restart the daemon:
 
 ```lua
-multiplexer = "rex"
+multiplexer = "rex" -- or "zellij" or "wezterm"
 ```
 
 Use [Rex setup in the user guide](user-guide.md#rex) for picker bindings and
-the differences in restore and remote attachment.
+the differences in restore and remote attachment, and
+[Zellij and WezTerm](user-guide.md#zellij-and-wezterm) for what those two
+leave out.
 
 ### Workstation settings
 
@@ -112,7 +114,8 @@ override the defaults. A `command` is an argument list, not a shell command.
 Muxsy adds its agent arguments to the list. A restore entry of `true` resumes
 a supported conversation; a string is typed into a pane for a matching
 program name. A failed agent resume leaves a shell. Rex handles its own
-restore and does not use this allowlist.
+restore and does not use this allowlist; Zellij and WezTerm hosts save no
+layouts to restore.
 
 ### Host capabilities
 
@@ -134,7 +137,8 @@ Occurrences due during ordinary downtime before suspension still follow each
 job's `missed` setting. A Send already
 queued remains queued under the usual delivery rules. Turning off
 `restore_snapshots` stops collecting and restoring layouts without deleting
-the snapshots. Rex still handles its own restore. Capability changes take
+the snapshots. Rex still handles its own restore, and Zellij and WezTerm
+hosts take no snapshots whatever this says. Capability changes take
 effect on daemon restart; `muxsy doctor` reports when a restart is pending.
 
 | Capability | Default | What it controls |

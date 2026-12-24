@@ -163,7 +163,14 @@ func TestATurnTypedByHandAfterTheAutomationsTurnTriggersIt(t *testing.T) {
 		if got := muxsy(t, s, "agent", "wait", "--timeout", "30s", sent); got != "reached" {
 			t.Fatalf("the person's send: %q", got)
 		}
-		done(t, s, "again", 1)
+		run := done(t, s, "again", 1)
+		if run.Outcome != api.RunDone || len(run.Calls) != 1 || run.Calls[0].Send == "" {
+			t.Fatalf("automation's run: %+v", run)
+		}
+		// The reply can be visible before the agent's stop hook reaches the daemon.
+		if got := muxsy(t, s, "agent", "wait", "--timeout", "30s", run.Calls[0].Send); got != "reached" {
+			t.Fatalf("the automation's turn: %q", got)
+		}
 		lastReply(t, s, agent, "ok: again from again")
 		s.Tmux("send-keys", "-t", "impl", "-l", "typed by hand")
 		s.Tmux("send-keys", "-t", "impl", "Enter")

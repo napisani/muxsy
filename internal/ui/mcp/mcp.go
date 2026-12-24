@@ -7,6 +7,7 @@ import (
 	"context"
 	"sync/atomic"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/napisani/muxsy/api"
@@ -36,6 +37,33 @@ func Server(ctx context.Context, connect Connect, version, dir string, caller ap
 	addWorktreeTools(&defs, t)
 	addAutomationTools(&defs, t)
 	addFeedbackTool(&defs, t)
+	widget, err := jsonschema.For[api.WidgetOpenParams](nil)
+	if err != nil {
+		// PANICS: An invalid static tool type is a registration bug, as in sdk.AddTool.
+		panic(err)
+	}
+	// RawMessage carries JSON itself, not the byte array inferred by the SDK.
+	widget.Properties["data"] = &jsonschema.Schema{Description: "JSON input available as snapshot.data."}
+	delete(widget.Properties, "run")
+	widgets, err := jsonschema.For[api.WidgetList](nil)
+	if err != nil {
+		// PANICS: An invalid static tool type is a registration bug, as in sdk.AddTool.
+		panic(err)
+	}
+	for _, name := range []string{"data", "state"} {
+		widgets.Properties["widgets"].Items.Properties[name] = &jsonschema.Schema{}
+	}
+	addTool(&defs, api.MethodWidgetOpen, &sdk.Tool{InputSchema: widget, Name: "widget_open", Description: "Show a sandboxed widget beside your chat. Supply title and html or template, plus optional JSON data. Include id to update a widget; what you leave out stays, so new data alone is enough, and edits change parts of its HTML. A person's click in it can message you."}, func(ctx context.Context, _ *sdk.CallToolRequest, in api.WidgetOpenParams) (*sdk.CallToolResult, api.WidgetRef, error) {
+		return call(ctx, t, func(client *apiclient.Client) (api.WidgetRef, error) { return client.OpenWidget(ctx, in) })
+	})
+	addTool(&defs, api.MethodWidgetRead, &sdk.Tool{OutputSchema: widgets, Name: "widget_read", Description: "List your Session's widgets, or with id read one: its HTML, data, state, and the errors it hit where a person has it open."}, func(ctx context.Context, _ *sdk.CallToolRequest, in WidgetIn) (*sdk.CallToolResult, api.WidgetList, error) {
+		return call(ctx, t, func(client *apiclient.Client) (api.WidgetList, error) {
+			return client.ReadWidgets(ctx, api.WidgetReadParams{ID: in.ID})
+		})
+	})
+	addTool(&defs, api.MethodWidgetTemplates, &sdk.Tool{Name: "widget_templates", Description: "List reusable widget template IDs and titles on this host."}, func(ctx context.Context, _ *sdk.CallToolRequest, _ Empty) (*sdk.CallToolResult, api.WidgetTemplates, error) {
+		return call(ctx, t, func(client *apiclient.Client) (api.WidgetTemplates, error) { return client.WidgetTemplates(ctx) })
+	})
 	var collect atomic.Bool
 	server.AddReceivingMiddleware(intentMiddleware(ctx, connect, &collect))
 	var current api.Capabilities
@@ -96,6 +124,11 @@ func call[Out any](ctx context.Context, t tools, do func(*apiclient.Client) (Out
 	defer client.Close()
 	out, err := do(client)
 	return nil, out, err
+}
+
+// WidgetIn is widget_read's input.
+type WidgetIn struct {
+	ID string `json:"id,omitempty" jsonschema:"a widget of your Session; leave out to list them"`
 }
 
 // Empty is a tool's input or output with no fields.

@@ -26,6 +26,9 @@ type AgentEntry struct {
 	Run string
 	// Pinned is a person's pin, which each new run of the agent takes.
 	Pinned bool
+	// Initiator and Labels are the first run's, kept for every later run.
+	Initiator agents.Initiator
+	Labels    agents.Labels
 }
 
 // AgentSighting is a run's report of an agent: its conversation, and where
@@ -38,6 +41,10 @@ type AgentSighting struct {
 	SessionName  string
 	Run          string
 	At           time.Time
+	// Initiator and Labels are what the run's launch asked for; an entry
+	// takes them only when it has none.
+	Initiator agents.Initiator
+	Labels    agents.Labels
 }
 
 // AgentEntries keeps resumable conversations independently of their panes.
@@ -52,6 +59,7 @@ type AgentEntries interface {
 	Pin(ctx context.Context, short string, pinned bool) error
 	// ForRun finds the entry whose latest run is run.
 	ForRun(ctx context.Context, run string) (AgentEntry, bool, error)
-	// Recent is up to limit entries seen at or after since, newest first.
-	Recent(ctx context.Context, since time.Time, limit int) ([]AgentEntry, error)
+	// Recent is up to limit entries seen at or after since, newest first,
+	// starting after after when it is set: the last entry of the page before.
+	Recent(ctx context.Context, since time.Time, after *AgentEntry, limit int) ([]AgentEntry, error)
 }

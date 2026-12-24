@@ -8,19 +8,22 @@ import (
 )
 
 func TestEveryAgentStateHasItsIcon(t *testing.T) {
-	for agent, want := range map[api.Agent]string{
-		{State: api.AgentWorking}:                              "🤖",
-		{State: api.AgentAwaitingApproval}:                     "✋",
-		{State: api.AgentAwaitingInput}:                        "💬",
-		{State: api.AgentUnknown}:                              "❔",
-		{State: api.AgentSettled, Outcome: api.OutcomeOK}:      "✅",
-		{State: api.AgentSettled, Outcome: api.OutcomeAborted}: "⏹",
-		{State: api.AgentSettled, Outcome: api.OutcomeErrored}: "❌",
-		{State: api.AgentWorking, Restored: true}:              "❔",
-		{State: api.AgentExited}:                               "",
+	for _, test := range []struct {
+		agent api.Agent
+		want  string
+	}{
+		{api.Agent{State: api.AgentWorking}, "🤖"},
+		{api.Agent{State: api.AgentAwaitingApproval}, "✋"},
+		{api.Agent{State: api.AgentAwaitingInput}, "💬"},
+		{api.Agent{State: api.AgentUnknown}, "❔"},
+		{api.Agent{State: api.AgentSettled, Outcome: api.OutcomeOK}, "✅"},
+		{api.Agent{State: api.AgentSettled, Outcome: api.OutcomeAborted}, "⏹"},
+		{api.Agent{State: api.AgentSettled, Outcome: api.OutcomeErrored}, "❌"},
+		{api.Agent{State: api.AgentWorking, Restored: true}, "❔"},
+		{api.Agent{State: api.AgentExited}, ""},
 	} {
-		if got := Icon(agent); got != want {
-			t.Errorf("%+v: %q, want %q", agent, got, want)
+		if got := Icon(test.agent); got != test.want {
+			t.Errorf("%+v: %q, want %q", test.agent, got, test.want)
 		}
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/napisani/muxsy/internal/agents/delivery"
 	"github.com/napisani/muxsy/internal/host"
 	"github.com/napisani/muxsy/internal/relay"
+	"github.com/napisani/muxsy/internal/snapshot"
 )
 
 // Method declares one daemon method: how its params decode, the host it runs
@@ -143,7 +144,7 @@ func (m Method[P, R]) forward(s *Server, ctx context.Context, peer host.Name, pa
 		if err != nil {
 			return result, err
 		}
-		sent = s.withOrigin(raw, s.sender(ctx, nil))
+		sent = withOrigin(raw, s.callerOf(ctx, nil).forwarded())
 	}
 	err = client.Call(ctx, m.Name, sent, &result)
 	if m.FromPeer != nil {
@@ -152,26 +153,23 @@ func (m Method[P, R]) forward(s *Server, ctx context.Context, peer host.Name, pa
 	return result, err
 }
 
-// withOrigin is params with "from" naming sender, the agent of this host
-// behind the call, as a peer sees it, so the peer's audit log records who did
-// what it carries out. A call that names its sender, or that no agent of this
-// host made, is sent as it is; daemons ignore params they do not know.
-func (s *Server) withOrigin(params json.RawMessage, sender *delivery.Sender) json.RawMessage {
-	if sender == nil || sender.Host != string(s.deps.Self) {
-		return params
-	}
+// withOrigin is params with "from" naming from, the agent of this host
+// behind the call as a peer sees it, so the peer's audit log, envelope and
+// initiator name who did what it carries out. Any "from" the call itself
+// carried is dropped: only the connection says who called. Daemons ignore
+// params they do not know.
+func withOrigin(params json.RawMessage, from *api.Sender) json.RawMessage {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(params, &fields) != nil || fields == nil {
 		return params
 	}
-	if _, named := fields["from"]; named {
-		return params
-	}
-	from := wireSender(sender)
-	from.ID = qualify(s.deps.Self, from.ID)
-	var err error
-	if fields["from"], err = json.Marshal(from); err != nil {
-		return params
+	delete(fields, "from")
+	if from != nil {
+		named, err := json.Marshal(from)
+		if err != nil {
+			return params
+		}
+		fields["from"] = named
 	}
 	sent, err := json.Marshal(fields)
 	if err != nil {
@@ -226,6 +224,12 @@ func onHost[P any](field func(*P) *string) func(*Server, *P) (host.Name, error) 
 		}
 		return peer, err
 	}
+}
+
+// sendFromPeer names a peer's send as this host reaches it.
+func sendFromPeer(peer host.Name, r *api.Send) {
+	r.ID, r.Agent, r.Reason = qualify(peer, r.ID), qualify(peer, r.Agent), snapshot.Printable(r.Reason)
+	r.Message, r.Via = delivery.Printable(r.Message), snapshot.Printable(r.Via)
 }
 
 // atAddress targets the host an address such as "supermicro/a3" belongs to,

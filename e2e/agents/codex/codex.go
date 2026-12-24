@@ -42,6 +42,8 @@ func resume(args []string) (string, string) {
 	return "", ""
 }
 
+func (Agent) Recordings() string { return filepath.Join("internal", "agents", "codex", "testdata") }
+
 func (Agent) AdapterPath(home string) string { return filepath.Join(home, ".codex", "hooks.json") }
 
 // MCPServer reads the -c overrides of mcp_servers.muxsy, whose values are

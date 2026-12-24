@@ -26,7 +26,7 @@ type Config struct {
 	// Muxsy is the command that runs muxsy on the host; empty is "muxsy" on
 	// its login shell's PATH.
 	Muxsy string
-	// Attach is how a window attaches to the host's tmux: AttachSSH, the
+	// Attach is how a window attaches to the host's multiplexer: AttachSSH, the
 	// default, or AttachMosh.
 	Attach string
 	// Listen is the network listener's address on this host, an IP and
@@ -116,7 +116,7 @@ func shortName(hostname string) Name {
 	return Name(name)
 }
 
-// Ref identifies a Session across Hosts; tmux session IDs are unique only
+// Ref identifies a Session across Hosts; session IDs are unique only
 // within one server.
 type Ref struct {
 	Host Name   `json:"host"`

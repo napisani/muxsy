@@ -15,6 +15,14 @@ function symbol(glyph: string) {
   return name ? <span key={glyph} data-symbol={name}><Icon name={name} /></span> : null;
 }
 
+const programs = new Map<string, IconName>([
+  ["pi", "pi"], ["claude", "claude"], ["codex", "codex"], ["devin", "devin"], ["devin-cloud", "cloud"],
+]);
+
+export function AgentGlyph({ kind }: { kind: string }) {
+  return <span className={styles.icon} title={kind}><Icon name={programs.get(kind) ?? "unknown"} label={kind} size="sm" /></span>;
+}
+
 export function StateIcon({ agent }: { agent: Agent }) {
   const words = stateText(agent);
 

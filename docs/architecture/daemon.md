@@ -69,8 +69,13 @@ entry in `internal/daemon/methods.go`:
 `Method.serve` decodes, prepares, resolves the target and answers locally or
 forwards through the relay after checking the peer advertises the method at
 the required protocol (`takes`). A forwarded call an agent made carries `from`,
-naming that agent, so the peer's audit log records who did it
-(`withOrigin`). This is
+naming that agent, so the peer's audit log, envelope and initiator record who
+did it (`withOrigin`). The forwarding host writes `from` itself and drops any
+`from` the call carried: only the connection says who called. A method's
+`ToPeer` and `FromPeer` translate names between hosts: the peer names its own
+agents bare, so `api.Selector.To` drops the peer's prefix from a selector
+going there, and `api.Initiator.RelayedFrom` adds it to an initiator coming
+back, the same rule the relay applies to a peer's listed agents. This is
 [ADR 0006](../adr/0006-calls-run-on-the-owning-host.md).
 
 The daemon calls its own routes the same way when it acts for an automation
@@ -111,7 +116,8 @@ flowchart LR
   server's boot id, since it dies with its server, and removes the old one
   when the id changes: tmux's hooks, or on a Rex host the `rex events` stream
   the daemon follows itself, again after it drops, leaving out the client
-  events its own snapshots raise.
+  events its own snapshots raise. A Zellij or WezTerm host has no notice, and
+  its list follows on the poll alone.
 - **A refresh** reads the session list, has the agent tracker check panes,
   processes and screens, publishes the list and its diff, queues agent
   moments for hooks and automations ([agents.md](agents.md)), and reconciles

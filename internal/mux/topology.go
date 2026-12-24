@@ -249,6 +249,23 @@ func evenRow(panes []Pane) Layout {
 	return Layout{Horizontal: true, Percent: 100 * (len(panes) - 1) / len(panes), First: &leaf, Second: &rest}
 }
 
+// ShownPane is the pane Preview reads for the session: the active pane of
+// window, or with no window named of the active window, else the first.
+func (s Session) ShownPane(window WindowID) (PaneID, bool) {
+	pick := slices.IndexFunc(s.Windows, func(w Window) bool { return w.ID == window })
+	if window == "" {
+		pick = max(0, slices.IndexFunc(s.Windows, func(w Window) bool { return w.Active }))
+	}
+	if pick < 0 || pick >= len(s.Windows) || len(s.Windows[pick].Panes) == 0 {
+		return "", false
+	}
+	panes := s.Windows[pick].Panes
+	if active := slices.IndexFunc(panes, func(p Pane) bool { return p.Active }); active >= 0 {
+		return panes[active].ID, true
+	}
+	return panes[0].ID, true
+}
+
 // FirstPane is the first pane of the first window of the session with id.
 func (t Topology) FirstPane(session SessionID) (PaneID, bool) {
 	for _, found := range t.Sessions {

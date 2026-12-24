@@ -36,6 +36,10 @@ type PaneID string
 // "/dev/ttys004". The empty ClientID is the client the caller runs inside.
 type ClientID string
 
+// NoClient is no client at all, which a multiplexer never names one: a call
+// with it acts for no terminal, as one another host forwards does.
+const NoClient ClientID = "-"
+
 // Backend is what every multiplexer must provide.
 type Backend interface {
 	Instance() InstanceID
@@ -134,6 +138,9 @@ type Caps struct {
 	PeerSessions bool
 	Terminals    bool
 	Guarded      bool
+	// RestoresItself is a multiplexer that brings its own sessions back
+	// after its server restarts, which muxsy must then leave alone.
+	RestoresItself bool
 }
 
 // BootID names one run of the multiplexer server, so a watcher sees when the
@@ -171,6 +178,22 @@ type Sessions interface {
 	SessionName(ctx context.Context, id SessionID) (string, error)
 	// PanePaths lists the working directory of every pane of a session.
 	PanePaths(ctx context.Context, id SessionID) ([]string, error)
+}
+
+// SessionNamer is a multiplexer that keeps a session's name other than as
+// it was given.
+type SessionNamer interface {
+	// StoredName is name as the multiplexer would keep a session's.
+	StoredName(name string) string
+}
+
+// StoredName is name as backend keeps a session's: as given, unless it is a
+// SessionNamer.
+func StoredName(backend Backend, name string) string {
+	if namer, ok := backend.(SessionNamer); ok {
+		return namer.StoredName(name)
+	}
+	return name
 }
 
 // ClientKeeper keeps a session's clients attached when it is destroyed.
@@ -352,13 +375,37 @@ var ErrSessionGone = errors.New("session no longer exists")
 // ErrNoClient reports that no client shows a pane or session.
 var ErrNoClient = errors.New("no client is showing it")
 
-// ErrUnsupported reports an operation the Backend's multiplexer lacks.
+// ErrUnsupported reports an operation the Backend's multiplexer lacks, and
+// Why, when set, what it lacks for it.
 type ErrUnsupported struct {
-	Op string
+	Op, Why string
 }
 
 func (e ErrUnsupported) Error() string {
+	if e.Why != "" {
+		return fmt.Sprintf("%s is not supported by this multiplexer: %s", e.Op, e.Why)
+	}
 	return fmt.Sprintf("%s is not supported by this multiplexer", e.Op)
+}
+
+// Restorable reports whether muxsy may save the Backend's layouts and
+// rebuild them after its server restarts, or ErrUnsupported saying why not:
+// a layout is pinned to the run of the server that made it, and rebuilt as
+// sessions of split panes.
+func Restorable(backend Backend) error {
+	caps := backend.Caps()
+	unsupported := ErrUnsupported{Op: "restoring layouts"}
+	switch {
+	case caps.RestoresItself:
+		unsupported.Why = "it restores its own sessions"
+	case !caps.BootID:
+		unsupported.Why = "it cannot tell one run of its server from the next"
+	case !caps.Sessions || !caps.Split:
+		unsupported.Why = "it cannot make sessions of split panes"
+	default:
+		return nil
+	}
+	return unsupported
 }
 
 // SessionsOf returns the Backend's Sessions group, or ErrUnsupported.

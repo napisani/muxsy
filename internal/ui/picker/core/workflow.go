@@ -14,7 +14,7 @@ import (
 
 const (
 	// switchTimeout allows for opening a host window: ssh to the host and
-	// its tmux client attaching.
+	// its multiplexer client attaching.
 	switchTimeout = 30 * time.Second
 	// settingTimeout bounds a call that only stores a setting.
 	settingTimeout = 10 * time.Second
@@ -57,55 +57,10 @@ func (c *Core) Remove(target api.Session) Task {
 
 // OpenCreateForm opens the new-session form over every host, on host and its
 // repo named project, and returns the Tasks listing each host's repos and
-// agents, each on its own so a slow answer holds back only itself. An earlier
-// form's results are then refused.
+// agents. An earlier form's results are then refused.
 func (c *Core) OpenCreateForm(host, project string) []Task {
-	hosts := append([]string{api.LocalHost}, c.RemoteHosts()...)
-	form := NewCreateForm(hosts, host, project)
-	c.form = &form
 	c.skills = promptSkills{}
-	c.placesLoad++
-	load := c.placesLoad
-	tasks := make([]Task, 0, 2*len(hosts))
-	for _, on := range hosts {
-		tasks = append(tasks, func() Event {
-			ctx, cancel := context.WithTimeout(context.Background(), settingTimeout)
-			defer cancel()
-			choices := HostChoices{Host: on, ReposLoaded: true}
-			repos, err := c.deps.Daemon.Repos(ctx, on)
-			choices.Repos, choices.ReposProblem = repos, errorText(err)
-			return ChoicesLoaded{Choices: choices, load: load}
-		}, func() Event {
-			ctx, cancel := context.WithTimeout(context.Background(), settingTimeout)
-			defer cancel()
-			choices := HostChoices{Host: on, AgentsLoaded: true}
-			agents, err := c.deps.Daemon.Agents(ctx, on)
-			choices.Agents, choices.AgentProblem = agents, errorText(err)
-			return ChoicesLoaded{Choices: choices, load: load}
-		})
-	}
-	return tasks
-}
-
-// formModels starts listing the models the open form's model field needs
-// and nobody has asked for yet; nil when it needs none.
-func (c *Core) formModels() Task {
-	if c.form == nil {
-		return nil
-	}
-	wanted, ok := c.form.WantsModels()
-	if !ok {
-		return nil
-	}
-	form := c.form.WithModels(wanted, ModelChoices{})
-	c.form = &form
-	load := c.placesLoad
-	return func() Event {
-		ctx, cancel := context.WithTimeout(context.Background(), modelsTimeout)
-		defer cancel()
-		models, err := c.deps.Daemon.Models(ctx, wanted.Host, wanted.Kind)
-		return ModelsLoaded{For: wanted, Choices: ModelChoices{Loaded: true, Models: models.Models, Problem: errorText(err)}, load: load}
-	}
+	return c.creating.open(append([]string{api.LocalHost}, c.RemoteHosts()...), host, project)
 }
 
 // modelsTimeout allows for an agent listing its models when the host's
@@ -114,10 +69,10 @@ const modelsTimeout = 30 * time.Second
 
 // CreateForm is the open new-session form; false when none is open.
 func (c *Core) CreateForm() (CreateForm, bool) {
-	if c.form == nil {
+	if c.creating.form == nil {
 		return CreateForm{}, false
 	}
-	return *c.form, true
+	return *c.creating.form, true
 }
 
 // FormInput applies one key to the open form: action, or text typed when
@@ -127,48 +82,23 @@ func (c *Core) CreateForm() (CreateForm, bool) {
 // as a newly chosen agent's models. Back on the list closes the form. Input
 // waits while a create runs.
 func (c *Core) FormInput(action Action, text string) (Task, CreateRequest, error) {
-	if c.form == nil || c.Busy() {
+	if c.Busy() {
 		return nil, CreateRequest{}, nil
 	}
-	form := *c.form
-	switch action {
-	case "":
-		form = form.Type(text)
-	case FormCancel:
-		c.form = nil
-		return nil, CreateRequest{}, nil
-	case FormNext:
-		form = form.Next()
-	case FormPrev:
-		form = form.Prev()
-	case FormChooseNext:
-		form = form.Choose(1)
-	case FormChoosePrev:
-		form = form.Choose(-1)
-	case FormBackspace:
-		form = form.Backspace()
-	case FormNewline:
-		form = form.Newline()
-	case FormSubmit:
-		request, err := form.Request()
-		if err != nil {
-			return nil, CreateRequest{}, err
-		}
-		return c.Create(request), request, nil
+	task, request, err := c.creating.edit(action, text)
+	if err != nil || request == nil {
+		return task, CreateRequest{}, err
 	}
-	c.form = &form
-	return c.formModels(), CreateRequest{}, nil
+	return c.Create(*request), *request, nil
 }
 
 // FormPaste adds pasted text to the new-Session form's focused text field
 // and returns the Task loading what the form now needs, as FormInput does.
 func (c *Core) FormPaste(text string) Task {
-	if c.form == nil || c.Busy() {
+	if c.Busy() {
 		return nil
 	}
-	form := c.form.Paste(text)
-	c.form = &form
-	return c.formModels()
+	return c.creating.paste(text)
 }
 
 // Create makes the requested session and switches to it unless there are

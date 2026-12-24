@@ -1,6 +1,6 @@
 import { Effect, Result } from "effect";
 import { useDeferredValue, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Method, markResultSchema, type SessionList } from "../../api/contracts.ts";
+import { Method, markResultSchema } from "../../api/contracts.ts";
 import { close, href } from "../../app/route.ts";
 import { AgentPanel, type Next } from "../../components/AgentPanel/AgentPanel.tsx";
 import { AgentViewSwitch } from "../../components/AgentPanel/AgentViewSwitch.tsx";
@@ -14,7 +14,7 @@ import { FeedbackButton, FeedbackDetails } from "../../app/Feedback/Feedback.tsx
 import { usePageKeys } from "../../hooks/usePageKeys.ts";
 import { useNow } from "../../hooks/useNow.ts";
 import { Attention } from "../../model/lamp.ts";
-import { hostOf, place, sessionKey } from "../../model/present.ts";
+import { hostOf, sessionKey } from "../../model/present.ts";
 import { bulkMarks, filterInbox, folded, inbox, inboxCategoryIndex, inboxCategoryName, inboxRowName, sectionTitle, type InboxRow as Row } from "./inbox.ts";
 import { SessionActions } from "../sessions/SessionPanel/SessionActions.tsx";
 import { SessionFacts } from "../sessions/SessionPanel/SessionPanel.tsx";
@@ -151,13 +151,13 @@ function nextWaiting(rows: readonly Row[], current: Row): Next | undefined {
   return { href: href("inbox", next.address), name: inboxRowName(next), kind: next.agent.kind };
 }
 
-function inboxDetail(current: Row | undefined, selected: string | undefined, split: boolean, all: readonly Row[], list: SessionList) {
+function inboxDetail(current: Row | undefined, selected: string | undefined, split: boolean, all: readonly Row[]) {
   let detail = null;
 
   if (current) {
-    const session = place(list.all)(current.agent);
-    const changes = session ? href("changes", sessionKey(session), current.agent.pane, current.address) : undefined;
-    detail = <AgentPanel key={current.address} surface="inbox" agent={current.agent} address={current.address} name={inboxRowName(current)} next={nextWaiting(all, current)} fork={href("fork", current.address)} changes={changes}
+    const { session } = current;
+    const source = session ? { session: sessionKey(session), pane: current.agent.pane, fromAgent: current.address } : undefined;
+    detail = <AgentPanel key={current.address} surface="inbox" agent={current.agent} address={current.address} name={inboxRowName(current)} next={nextWaiting(all, current)} fork={href("fork", current.address)} source={source}
       details={session ? <SessionFacts session={session} /> : undefined}
       actions={session ? <SessionActions session={session} onRemoved={() => close("inbox")} /> : undefined} />;
   } else if (selected || split) {
@@ -238,7 +238,7 @@ export function InboxPage({ selected }: { selected?: string }) {
     return <p className={styles.empty} role="status">Connecting to the daemon…</p>;
   }
 
-  const detail = inboxDetail(current, selected, split, all, list);
+  const detail = inboxDetail(current, selected, split, all);
 
   return (
     <div className={styles.layout}>

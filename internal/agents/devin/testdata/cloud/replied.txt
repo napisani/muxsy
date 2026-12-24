@@ -1,0 +1,40 @@
+bash-5.3$ devin --cloud
+
+⠀⠀⠀⠀⠀⣀⣀⠀⠀
+⠀⠀⢰⣶⣾⣿⣿⣧⡀  Devin CLI
+⠀⣾⣿⣿⣿⣿⣿⣿⡿  [38;2;128;128;128mv3000.18.2[39m
+⠀⠈⠉⠉⠉⠉⠉⠁⠀
+
+ [38;2;128;128;128mTeams · 0% remaining (resets in 4d 6h)[39m
+
+[38;2;238;238;238m┃[39m[48;2;30;30;30m [38;2;238;238;238mReply with exactly: pong. Do not run any tools or clone anything.[39m                                               [38;2;128;128;128m20:12[39m
+
+[49m [38;2;74;222;128m✓[39m Waiting for outpost 'example-pool'   to provide a machine
+
+ pong
+
+ [38;2;74;222;128m✓[39m Outpost machine accepted the session, connecting
+
+ [38;2;245;142;58m⏺[39m [38;2;128;128;128mDevin is awaiting instructions[39m
+[38;2;72;72;72m───────────────────────────────────────────────────────────────────────────────────────────────────────────[39m[48;2;30;30;30m [38;2;168;168;168mReply pong[39m [38;2;72;72;72m[49m─
+[39m❭ [38;2;128;128;128mAsk Devin to build features, fix bugs, or work on your code[39m
+[38;2;72;72;72m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39mCloud · Ultra                                                              [38;2;128;128;128mUse /help to see all available slash commands
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

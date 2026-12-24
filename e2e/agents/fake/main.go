@@ -1,5 +1,5 @@
 // Command fake is every fake agent: sandboxes install it under each
-// program's command name, and it runs the fake its name says.
+// program's command name, and it runs the fake its name and arguments say.
 package main
 
 import (
@@ -13,7 +13,7 @@ import (
 
 func main() {
 	name := filepath.Base(os.Args[0])
-	agent, ok := fakes.Named(name)
+	agent, ok := fakes.Invoked(os.Args)
 	if !ok {
 		fmt.Fprintf(os.Stderr, "fake: no fake agent is called %s\n", name)
 		os.Exit(127)

@@ -53,7 +53,11 @@ func TestAPreviewReadsTheShownPaneOrAWindows(t *testing.T) {
 
 	var rpcErr *api.Error
 	for _, outside := range []api.SessionPreviewParams{
-		{Session: "$1", Window: "@1", Pane: "%3"},
+		{
+			Session: "$1",
+			Window:  "@1",
+			Pane:    "%3",
+		},
 		{Session: "$2", Pane: "%3"},
 	} {
 		if _, err := client.PreviewSession(ctx, outside); !errors.As(err, &rpcErr) || rpcErr.Code != api.CodeInvalidParams {

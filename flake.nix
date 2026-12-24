@@ -26,7 +26,7 @@
           pname = "muxsy-web";
           inherit version;
           src = ./web;
-          npmDepsHash = "sha256-NgSDrI6Iq4QrG5C8daQTYjBKDJ68QKcvQdR6TGCnIvA=";
+          npmDepsHash = "sha256-FiXH7B+3vNSYkUu0KhpEFyXB5G/TimDZtpbPmPKIgU8=";
           # npm run build writes into the Go tree beside web/, outside this src.
           buildPhase = ''
             runHook preBuild
@@ -41,7 +41,7 @@
       in
       {
         packages.web = web;
-        packages.default = pkgs.buildGoModule {
+        packages.default = pkgs.buildGo126Module {
           pname = "muxsy";
           inherit version;
           meta.license = pkgs.lib.licenses.mit;
@@ -60,7 +60,7 @@
             cp -r ${web}/. internal/webui/dist/
           '';
           subPackages = [ "cmd/muxsy" ];
-          vendorHash = "sha256-n4mC7VIJxkjmjM9ore9gF2RNnt3qvLhZ/TZ7c6d0rtE=";
+          vendorHash = "sha256-6K/FnPKRyvUB9MOdxXA/mqRRaH5NOGGJ7dIJLqI2joQ=";
           ldflags = [
             "-s"
             "-w"
@@ -72,7 +72,7 @@
         devShells.default = pkgs.mkShell {
           buildInputs = with pkgs; [
             git
-            go
+            go_1_26
             gnumake
             nodejs
           ];

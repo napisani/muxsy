@@ -26,6 +26,9 @@ type Agent interface {
 	// Fidelity is the steps that drive the fake, after the common ones,
 	// through the states its real program was recorded in.
 	Fidelity() []Step
+	// Recordings is the directory, under muxsy's module root, holding the
+	// real program's recorded screens and hooks.
+	Recordings() string
 }
 
 // MCPServer is an MCP server a program is told to start.
@@ -42,7 +45,7 @@ type Step struct {
 	Keys []string
 	// Wait passes before the check.
 	Wait time.Duration
-	// State names the recording in muxsy's internal/agents/<program>/testdata.
+	// State names the recording in the agent's Recordings.
 	State string
 }
 

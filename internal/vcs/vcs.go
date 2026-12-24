@@ -49,6 +49,8 @@ type State struct {
 	// UpstreamRef is the line's merge ref, such as refs/pull/12/head, or
 	// empty when the line tracks nothing.
 	UpstreamRef string
+	// DefaultLine is the repository's, as Identity gives it.
+	DefaultLine string
 }
 
 // Changes is what a worktree holds that its line does not.

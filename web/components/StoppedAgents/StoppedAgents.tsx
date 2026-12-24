@@ -5,7 +5,7 @@ import { useRunEffect } from "../../hooks/effectTasks.ts";
 import { useDaemonStore } from "../../hooks/useDaemon.ts";
 import { useNow } from "../../hooks/useNow.ts";
 import { useOpenWhenListed } from "../../hooks/useOpenWhenListed.ts";
-import { ago, displayName } from "../../model/present.ts";
+import { ago, displayName, originText } from "../../model/present.ts";
 import styles from "./StoppedAgents.module.css";
 
 function address(agent: StoppedAgent): string {
@@ -44,7 +44,7 @@ export function StoppedAgents({ agents, showSession = true }: { agents: readonly
         const target = address(agent);
 
         const facts = [agent.kind, showSession && agent.session_name ? displayName(agent.session_name) : undefined,
-          agent.host && agent.host !== LOCAL_HOST ? agent.host : undefined, ago(agent.seen, now)].filter(Boolean);
+          agent.host && agent.host !== LOCAL_HOST ? agent.host : undefined, ago(agent.seen, now), originText(agent)].filter(Boolean);
 
         return (
           <li key={target} className={styles.row}>

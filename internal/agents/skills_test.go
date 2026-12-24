@@ -78,10 +78,26 @@ func TestSkillCatalogCachesEachKindAndDirectoryUntilExpiry(t *testing.T) {
 		dir  string
 		want int
 	}{
-		{kind: "pi", dir: "/a", want: 1},
-		{kind: "pi", dir: "/a", want: 1},
-		{kind: "claude", dir: "/a", want: 2},
-		{kind: "pi", dir: "/b", want: 3},
+		{
+			kind: "pi",
+			dir:  "/a",
+			want: 1,
+		},
+		{
+			kind: "pi",
+			dir:  "/a",
+			want: 1,
+		},
+		{
+			kind: "claude",
+			dir:  "/a",
+			want: 2,
+		},
+		{
+			kind: "pi",
+			dir:  "/b",
+			want: 3,
+		},
 	} {
 		got, at, err := catalog.List(t.Context(), test.kind, source, test.dir, false)
 		want := []Skill{{Name: "first", Insert: "/first", Description: test.dir}, {Name: "second", Insert: "/second"}}

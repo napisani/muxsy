@@ -36,6 +36,7 @@ type Backend struct {
 var (
 	_ mux.Backend        = (*Backend)(nil)
 	_ mux.Sessions       = (*Backend)(nil)
+	_ mux.SessionNamer   = (*Backend)(nil)
 	_ mux.ClientSwitcher = (*Backend)(nil)
 	_ mux.Events         = (*Backend)(nil)
 	_ mux.BootID         = (*Backend)(nil)
@@ -78,6 +79,15 @@ func environment(env map[string]string) []string {
 	return args
 }
 
+// programArgs is argv as tmux runs a pane's program without a shell: tmux
+// runs a lone argument through one, so a lone program runs through env.
+func programArgs(argv []string) []string {
+	if len(argv) == 1 {
+		return []string{"env", "--", argv[0]}
+	}
+	return argv
+}
+
 func literals(args []string) []string {
 	escaped := make([]string, len(args))
 	for index, arg := range args {
@@ -87,6 +97,12 @@ func literals(args []string) []string {
 }
 
 func (b *Backend) Instance() mux.InstanceID { return "tmux/default" }
+
+// StoredName is name as tmux keeps it: it reads "." and ":" in a target as
+// separators, so it replaces them, and "a.b" would collide as "a_b".
+func (b *Backend) StoredName(name string) string {
+	return strings.NewReplacer(".", "_", ":", "_").Replace(name)
+}
 
 func (b *Backend) Caps() mux.Caps {
 	return mux.Caps{Sessions: true, SwitchClient: true, Events: true, BootID: true, Attach: true, HostWindows: true, KeepAttached: true, Split: true, Terminals: true, Guarded: true}
@@ -298,7 +314,7 @@ func (b *Backend) newPane(ctx context.Context, args []string, env map[string]str
 	if env[mux.AgentEnv] != "" {
 		args = append(args, "cat")
 	} else {
-		args = append(append(args, environment(env)...), literals(argv)...)
+		args = append(append(args, environment(env)...), literals(programArgs(argv))...)
 	}
 	output, err := b.run(ctx, args...)
 	if err != nil {
@@ -624,7 +640,7 @@ func (b *Backend) createSession(ctx context.Context, spec mux.SessionSpec, optio
 	setup := sessionSetup(id, spec, options)
 	if len(spec.Command) > 0 && !managed {
 		setup = append(setup, "respawn-pane", "-k", "-t", rawID)
-		setup = append(append(setup, environment(spec.Env)...), literals(spec.Command)...)
+		setup = append(append(setup, environment(spec.Env)...), literals(programArgs(spec.Command))...)
 	}
 	if len(setup) == 0 {
 		return id, name, nil

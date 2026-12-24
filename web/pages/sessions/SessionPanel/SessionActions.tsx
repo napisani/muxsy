@@ -1,3 +1,4 @@
+import type { SourceTarget } from "../../../app/route.ts";
 import { SourceLinks } from "../../../components/SourceLinks.tsx";
 import { type ReactNode, useId, useState } from "react";
 import { Effect, Schema } from "effect";
@@ -18,17 +19,17 @@ type Outcome = { state: "idle" } | { state: "busy"; what: string } | { state: "d
 class RemovalProblem extends Schema.TaggedError<RemovalProblem>()("RemovalProblem", { message: Schema.String }) {}
 
 type MenuProps = {
-  changes?: string;
+  source?: SourceTarget;
   view?: ReturnType<typeof useAgentView>;
   marks?: ReactNode;
 };
 
-function SessionMenu({ changes, view, marks, onClose, children, compact }: MenuProps & { compact: boolean; onClose: () => void; children: ReactNode }) {
+function SessionMenu({ source, view, marks, onClose, children, compact }: MenuProps & { compact: boolean; onClose: () => void; children: ReactNode }) {
   const id = useId();
 
   return (
     <div className={compact ? styles.toolbar : styles.manage}>
-      <SourceLinks changes={changes} />
+      {source ? <div className={styles.views}><SourceLinks source={source} /></div> : null}
       <button type="button" aria-label="Session actions" title="Session actions" popoverTarget={id}>
         <Icon name="sliders" />{compact ? null : "Session"}
       </button>
@@ -86,18 +87,6 @@ export function SessionActions({ session, compact, onRemoved = () => close("sess
     Effect.as(`Moved ${name} to ${to || "the first category"}.`),
   ));
 
-  const refresh = () => act("refresh session metadata", store.call(
-    Method.refreshMetadata, {}, Schema.Struct({ failed: Schema.Number, already_running: Schema.Boolean }), LIFECYCLE_TIMEOUT_MS,
-  ).pipe(Effect.map((result) => {
-    if (result.already_running) {
-      return "A metadata refresh is already running.";
-    }
-
-    return result.failed ? `Metadata refresh failed for ${result.failed} session${result.failed === 1 ? "" : "s"}.` : "Refreshed metadata for all sessions.";
-  })));
-
-  const refreshButton = <button type="button" disabled={busy} onClick={() => void refresh()}>Refresh all session metadata</button>;
-
   const removal = confirming
     ? (
       <span className={styles.confirm} role="alertdialog" aria-label={`Remove ${name}?`}>
@@ -121,7 +110,6 @@ export function SessionActions({ session, compact, onRemoved = () => close("sess
             </label>
           )
           : null}
-        {refreshButton}
         {removal}
       </div>
     </SessionMenu>

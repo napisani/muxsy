@@ -16,7 +16,7 @@ import (
 )
 
 func (s *Server) prepareRecovery(ctx context.Context, p *api.RecoverParams) error {
-	if ctx.Value(mcpCaller{}) != nil || s.sender(ctx, senderOf(p.From)) != nil || s.ranByDaemon(ctx) {
+	if c := s.callerOf(ctx, senderOf(p.From)); c.mcp || c.automated() {
 		return &api.Error{Code: api.CodeAgentCaller, Message: "only a person can recover a failed agent"}
 	}
 	if p.Run == "" || p.Pane == "" || p.Session == "" {
@@ -118,7 +118,7 @@ func (s *Server) retryLaunch(ctx context.Context, backend mux.PaneRecovery, targ
 	}
 	start := worktrees.AgentStart{
 		Session: string(target.Session), Dir: plan.Dir, Worktree: plan.Worktree,
-		AgentRequest: worktrees.AgentRequest{Kind: run.Kind, Tuning: plan.Tuning, Fork: plan.Fork},
+		AgentRequest: worktrees.AgentRequest{Kind: run.Kind, Tuning: plan.Tuning, Fork: plan.Fork, Initiator: plan.Initiator, Labels: plan.Labels},
 	}
 	if plan.Worktree != nil {
 		env, err := s.deps.Worktrees.RetryEnvironment(ctx, target.Session, run.Kind, *plan)

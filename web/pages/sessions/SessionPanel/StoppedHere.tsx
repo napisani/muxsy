@@ -13,9 +13,11 @@ export function StoppedHere({ session }: { session: Session }) {
   }
 
   return (
-    <section className={styles.stopped} aria-label="Stopped agents in this session">
-      <h3>Stopped here</h3>
-      <StoppedAgents agents={here} showSession={false} />
-    </section>
+    <details className={styles.stopped}>
+      <summary>Stopped here ({here.length})</summary>
+      <div className={styles.history} role="region" aria-label="Stopped agents in this session">
+        <StoppedAgents agents={here} showSession={false} />
+      </div>
+    </details>
   );
 }

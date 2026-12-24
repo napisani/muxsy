@@ -146,10 +146,8 @@ type Core struct {
 	// that went so a filter never jumps to a newcomer under an old tag.
 	tags      map[string]string
 	savedTags string
-	// form is the open new-session form, nil when none is.
-	form *CreateForm
-	// placesLoad counts the forms opened; only the latest one's choices apply.
-	placesLoad int
+	// creating is the new-session form and what it has asked the daemon.
+	creating createFlow
 	// unfolded are the Sessions whose windows are listed under them.
 	unfolded     map[api.SessionRef]bool
 	previewShown bool
@@ -185,6 +183,7 @@ func New(deps Deps, initial api.SessionList, remembered map[string]string) *Core
 		unfolded:   make(map[api.SessionRef]bool),
 		previews:   make(map[previewKey]Preview),
 		previewing: make(map[previewKey]bool),
+		creating:   createFlow{daemon: deps.Daemon},
 	}
 	c.tags = restoredTags(c.savedTags)
 	c.applyPreferences(remembered)
@@ -366,18 +365,8 @@ func (c *Core) Apply(event Event) bool {
 			return false
 		}
 		c.skills.loaded = &ev
-	case ModelsLoaded:
-		if ev.load != c.placesLoad || c.form == nil {
-			return false
-		}
-		form := c.form.WithModels(ev.For, ev.Choices)
-		c.form = &form
-	case ChoicesLoaded:
-		if ev.load != c.placesLoad || c.form == nil {
-			return false
-		}
-		form := c.form.WithChoices(ev.Choices)
-		c.form = &form
+	case ModelsLoaded, ChoicesLoaded:
+		return c.creating.apply(ev)
 	case PreviewLoaded:
 		c.recordPreview(ev)
 	case InboxGroupingSaved:

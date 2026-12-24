@@ -4,6 +4,7 @@
 package remote
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -25,20 +26,17 @@ import (
 	"github.com/napisani/muxsy/e2e/sandbox"
 )
 
-// image is the host image's name; Docker keeps it between runs.
-const image = "muxsy-e2e-host:latest"
-
 // built is the image and the Linux muxsy, made once per test process.
 var built struct {
 	once  sync.Once
-	dir   string
+	image string
 	muxsy string
 	err   error
 }
 
 // build makes the image and a Linux muxsy for the Docker host's
 // architecture.
-func build() (string, error) {
+func build() (image, muxsy string, err error) {
 	built.once.Do(func() {
 		arch, err := exec.Command("docker", "version", "--format", "{{.Server.Arch}}").Output()
 		if err != nil {
@@ -46,16 +44,22 @@ func build() (string, error) {
 			return
 		}
 		root := sandbox.ModuleRoot()
-		docker := exec.Command("docker", "build", "--quiet", "--tag", image, filepath.Join(root, "e2e", "remote"))
-		if output, err := docker.CombinedOutput(); err != nil {
-			built.err = fmt.Errorf("docker build: %w\n%s", err, output)
+		// Use the build's ID so parallel runs cannot replace each other's image.
+		docker := exec.Command("docker", "build", "--quiet", filepath.Join(root, "e2e", "remote"))
+		var buildLog bytes.Buffer
+		docker.Stderr = &buildLog
+		id, err := docker.Output()
+		if err != nil {
+			built.err = fmt.Errorf("docker build: %w\n%s", err, &buildLog)
 			return
 		}
-		built.dir, built.err = os.MkdirTemp("", "muxsy-e2e-linux")
-		if built.err != nil {
+		built.image = strings.TrimSpace(string(id))
+		dir, err := os.MkdirTemp("", "muxsy-e2e-linux")
+		if err != nil {
+			built.err = err
 			return
 		}
-		built.muxsy = filepath.Join(built.dir, "muxsy")
+		built.muxsy = filepath.Join(dir, "muxsy")
 		compile := exec.Command("go", "build", "-o", built.muxsy, "./cmd/muxsy")
 		compile.Dir = root
 		compile.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+strings.TrimSpace(string(arch)), "CGO_ENABLED=0")
@@ -63,7 +67,7 @@ func build() (string, error) {
 			built.err = fmt.Errorf("build linux muxsy: %w\n%s", err, output)
 		}
 	})
-	return built.muxsy, built.err
+	return built.image, built.muxsy, built.err
 }
 
 // Host is another host, running in a container.
@@ -105,7 +109,7 @@ func Mosh(customizers *[]testcontainers.ContainerCustomizer) {
 func Start(t *testing.T, s *sandbox.Sandbox, name string, options ...Option) *Host {
 	t.Helper()
 	testcontainers.SkipIfProviderIsNotHealthy(t)
-	muxsy, err := build()
+	image, muxsy, err := build()
 	if err != nil {
 		t.Fatal(err)
 	}

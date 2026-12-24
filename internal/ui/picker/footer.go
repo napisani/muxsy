@@ -215,7 +215,7 @@ func failure(doing string, err error) string {
 	reason := err.Error()
 	switch {
 	case errors.Is(err, api.ErrNoClient):
-		reason = "no terminal shows this picker; open it from a tmux key binding"
+		reason = "no terminal shows this picker; open it from a key binding in your multiplexer"
 	case errors.Is(err, context.DeadlineExceeded):
 		reason = "the daemon did not answer in time"
 	case errors.Is(err, api.ErrSessionGone):

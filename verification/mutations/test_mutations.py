@@ -48,8 +48,8 @@ class MutationTests(unittest.TestCase):
 
     def test_diff_excerpt_uses_selected_side(self):
         web = ROOT / "web"
-        target = Path("pages/changes/diffAnchor.ts")
-        suite = "pages/changes/diffAnchor.test.ts"
+        target = Path("model/source/diffAnchor.ts")
+        suite = "model/source/diffAnchor.test.ts"
         name = "uses only the chosen side"
         command = [str(web / "node_modules/.bin/vitest"), "run", suite, "-t", name, "--no-color"]
         run(command, web)

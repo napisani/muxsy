@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Method } from "../../api/contracts.ts";
 import { Icon } from "../../components/Icon/Icon.tsx";
@@ -10,23 +10,17 @@ import type { Route } from "../route.ts";
 import { capture, overlayRoot, type Details } from "./capture.ts";
 import { ElementPicker } from "./ElementPicker.tsx";
 import styles from "./Feedback.module.css";
-
-const Reports = createContext<{ open: () => void; parts: Set<Details> } | null>(null);
+import { Reports, useFeedbackDetails } from "./useFeedbackDetails.ts";
 
 type Snapshot = ReturnType<typeof capture>;
 
 /** Only explicit view state belongs here, never form values or rendered output. */
 export function FeedbackDetails(details: Details) {
-  const parts = useContext(Reports)?.parts;
-
-  useLayoutEffect(() => {
-    parts?.add(details);
-
-    return () => { parts?.delete(details); };
-  }, [parts, details]);
+  useFeedbackDetails(() => details);
 
   return null;
 }
+
 
 export function FeedbackButton({ compactOnly, sheet }: { compactOnly?: boolean; sheet?: boolean }) {
   const reports = useContext(Reports);
@@ -43,7 +37,7 @@ export function FeedbackButton({ compactOnly, sheet }: { compactOnly?: boolean; 
 
 export function Feedback({ route, children }: { route: Route; children: ReactNode }) {
   const daemon = useDaemon();
-  const [parts] = useState(() => new Set<Details>());
+  const [parts] = useState(() => new Set<() => Details>());
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [saved, setSaved] = useState(false);
 

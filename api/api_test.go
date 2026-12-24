@@ -46,30 +46,28 @@ func TestProtocolOrder(t *testing.T) {
 }
 
 func TestTheCallerIsThePaneOrInAPopupTheSessionOrTheRexBlock(t *testing.T) {
-	for env, want := range map[[4]string]Caller{
-		{"%7", "/tmp/tmux-501/default,123,4", "", ""}: {Pane: "%7", Multiplexer: "tmux"},
-		{"", "/tmp/tmux-501/default,123,4", "", ""}:   {Session: "$4", Multiplexer: "tmux"},
-		{"", "", "", ""}: {},
-		{"", "/tmp/tmux-501/default,123,x", "", ""}:    {},
-		{"", "", "block:1a2b", ""}:                     {Pane: "block:1a2b", Multiplexer: "rex"},
-		{"", "", "block:1a2b", "client:9"}:             {Pane: "block:1a2b", Client: "client:9", Multiplexer: "rex"},
-		{"%7", "/tmp/tmux-501/default,123,4", "b", ""}: {Pane: "%7", Multiplexer: "tmux"},
+	popup := "/tmp/tmux-501/default,123,4"
+	for _, c := range []struct {
+		env  map[string]string
+		want Caller
+	}{
+		{map[string]string{"TMUX_PANE": "%7", "TMUX": popup}, Caller{Pane: "%7", Multiplexer: "tmux"}},
+		{map[string]string{"TMUX": popup}, Caller{Session: "$4", Multiplexer: "tmux"}},
+		{map[string]string{}, Caller{}},
+		{map[string]string{"TMUX": "/tmp/tmux-501/default,123,x"}, Caller{}},
+		{map[string]string{"REX_BLOCK": "block:1a2b"}, Caller{Pane: "block:1a2b", Multiplexer: "rex"}},
+		{map[string]string{"REX_BLOCK": "block:1a2b", "REX_CLIENT": "client:9"}, Caller{Pane: "block:1a2b", Client: "client:9", Multiplexer: "rex"}},
+		{map[string]string{"TMUX_PANE": "%7", "TMUX": popup, "REX_BLOCK": "b"}, Caller{Pane: "%7", Multiplexer: "tmux"}},
+		{map[string]string{"ZELLIJ_SESSION_NAME": "work", "ZELLIJ_PANE_ID": "3"}, Caller{Pane: "work:terminal_3", Multiplexer: "zellij"}},
+		{map[string]string{"ZELLIJ_SESSION_NAME": "work"}, Caller{}},
+		{map[string]string{"ZELLIJ_SESSION_NAME": "work", "ZELLIJ_PANE_ID": "plugin_3"}, Caller{}},
+		{map[string]string{"ZELLIJ_SESSION_NAME": "work", "ZELLIJ_PANE_ID": "3", "TMUX_PANE": "%7"}, Caller{Pane: "%7", Multiplexer: "tmux"}},
+		{map[string]string{"WEZTERM_PANE": "12"}, Caller{Pane: "12", Multiplexer: "wezterm"}},
+		{map[string]string{"WEZTERM_PANE": "12", "ZELLIJ_SESSION_NAME": "work", "ZELLIJ_PANE_ID": "3"}, Caller{Pane: "work:terminal_3", Multiplexer: "zellij"}},
+		{map[string]string{"WEZTERM_PANE": "12", "REX_BLOCK": "b"}, Caller{Pane: "b", Multiplexer: "rex"}},
 	} {
-		getenv := func(name string) string {
-			switch name {
-			case "TMUX_PANE":
-				return env[0]
-			case "TMUX":
-				return env[1]
-			case "REX_BLOCK":
-				return env[2]
-			case "REX_CLIENT":
-				return env[3]
-			}
-			return ""
-		}
-		if got := CallerFrom(getenv); got != want {
-			t.Errorf("TMUX_PANE=%q TMUX=%q REX_BLOCK=%q REX_CLIENT=%q: %+v, want %+v", env[0], env[1], env[2], env[3], got, want)
+		if got := CallerFrom(func(name string) string { return c.env[name] }); got != c.want {
+			t.Errorf("%v: %+v, want %+v", c.env, got, c.want)
 		}
 	}
 }

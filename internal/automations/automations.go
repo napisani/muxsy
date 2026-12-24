@@ -1,6 +1,6 @@
 // Package automations decides when the daemon's automations run: their
 // schedules and event triggers, and the policy each occurrence passes before
-// its program runs. It knows nothing of tmux, JSON-RPC or Lua; the daemon
+// its program runs. It knows nothing of the multiplexer, JSON-RPC or Lua; the daemon
 // runs the programs and keeps what Engine records.
 package automations
 

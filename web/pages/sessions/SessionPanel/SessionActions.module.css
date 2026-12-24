@@ -1,12 +1,19 @@
-.toolbar {
-  grid-area: 1 / 3;
+.toolbar { display: contents; }
+
+.toolbar > button { grid-area: 1 / 3; }
+
+.views {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: 2px;
+  overflow-x: auto;
 }
 
+.views > * { flex: none; }
+
 @media (width < 768px) {
-  .toolbar { margin-inline-end: calc(var(--touch) + var(--feedback-space, 0px)); }
+  .toolbar > button { margin-inline-end: calc(var(--touch) + var(--feedback-space, 0px)); }
 }
 
 .manage > button {
@@ -23,7 +30,7 @@
   color: var(--color-text-muted);
 }
 
-.toolbar > a,
+.views > :is(a, button),
 .toolbar > button {
   display: grid;
   place-items: center;
@@ -39,7 +46,8 @@
   text-decoration: none;
 }
 
-.toolbar > :is(a, button):hover,
+.views > :is(a, button):hover,
+.toolbar > button:hover,
 .toolbar:has(:popover-open) > button {
   background: var(--color-raised);
   color: var(--color-primary);
@@ -151,5 +159,5 @@
 }
 
 @media (pointer: coarse) and (width >= 48rem) {
-  .row, .confirm, .toolbar { gap: 12px; }
+  .row, .confirm, .views { gap: 12px; }
 }

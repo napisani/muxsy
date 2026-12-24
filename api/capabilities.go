@@ -35,10 +35,10 @@ const (
 // Allows reports which daemon methods the bundled MCP adapter may call.
 func (mode MCPMode) Allows(method string) bool {
 	switch method {
-	case MethodSessionList, MethodRead, MethodSendStatus, MethodAgentModels,
+	case MethodSessionList, MethodRead, MethodSendStatus, MethodQueue, MethodWidgetRead, MethodAgentModels, MethodStopped,
 		MethodWorktreeList, MethodAutomationList, MethodAutomationRuns, MethodFeedbackSubmit, MethodFeedbackIntent:
 		return mode == MCPReadOnly || mode == MCPControl
-	case MethodSessionRemove, MethodSessionSet, MethodSend, MethodWait, MethodSpawn, MethodFork,
+	case MethodWidgetOpen, MethodWidgetTemplates, MethodSessionRemove, MethodSessionSet, MethodSend, MethodWait, MethodSpawn, MethodFork, MethodResume,
 		MethodWorktreeMerge, MethodWorktreeRemove, MethodAutomationAdd, MethodAutomationRemove,
 		MethodAutomationSet, MethodAutomationRun:
 		return mode == MCPControl

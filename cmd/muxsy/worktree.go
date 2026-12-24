@@ -111,15 +111,16 @@ const awaitPoll = 500 * time.Millisecond
 
 // runAwaitWorktree is an agent pane's command while its worktree is set up:
 // `muxsy internal await-worktree PATH -- ARGV`. It becomes ARGV, the agent,
-// once setup succeeds, so the agent keeps the pane's process; after a
-// failed setup it becomes a shell instead.
+// once setup succeeds, so the agent keeps the pane's process. After a failed
+// setup it keeps waiting for one that succeeds, and offers a shell to fix it in.
 func runAwaitWorktree(env environment, args []string) int {
 	path, argv, ok := paneArgs(args)
 	if !ok {
 		usage(env.stderr)
 		return 2
 	}
-	waiting := false
+	waiting, told := false, false
+	var asked <-chan struct{}
 	for {
 		ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
 		listed, err := listRunning(ctx)
@@ -133,19 +134,50 @@ func runAwaitWorktree(env environment, args []string) int {
 			case listed.Worktrees[index].State == "ready":
 				return become(env, argv)
 			case listed.Worktrees[index].State == "setup_failed":
-				_, _ = fmt.Fprintf(env.stderr, "muxsy: setup failed: %s\nmuxsy: fix it, run `muxsy worktree setup %s`, then start the agent here\n", listed.Worktrees[index].Reason, path)
-				return become(env, nil)
+				if !told {
+					told = true
+					_, _ = fmt.Fprintf(env.stderr, "muxsy: setup failed: %s\nmuxsy: %s starts here once `muxsy worktree setup %s` succeeds.\nmuxsy: press Enter for a shell to fix it in; leaving the shell returns here.\n", listed.Worktrees[index].Reason, argv[0], path)
+				}
+				if asked == nil {
+					// Ctrl-C would end the pane, and the agent's place with it.
+					signal.Notify(make(chan os.Signal, 1), os.Interrupt)
+					asked = enterPressed()
+				}
+				select {
+				case <-asked:
+					// Its exit status is the last command's, which says nothing here.
+					_ = command.Interact([]string{loginShell(), "-l"}, os.Stdin, env.stdout, env.stderr)
+					asked, told = nil, false
+				case <-time.After(awaitPoll):
+				}
+				continue
 			case listed.Worktrees[index].State != "creating" && listed.Worktrees[index].State != "setting_up" && listed.Worktrees[index].State != "merging":
 				_, _ = fmt.Fprintf(env.stderr, "muxsy: the worktree is %s\n", listed.Worktrees[index].State)
 				return become(env, nil)
 			}
 		}
+		told = false
 		if !waiting {
 			_, _ = fmt.Fprintln(env.stdout, "muxsy: waiting for the worktree's setup…")
 			waiting = true
 		}
 		time.Sleep(awaitPoll)
 	}
+}
+
+// enterPressed closes once the person presses Enter, or the pane has no one
+// to ask. It reads nothing after that, so what runs next has the input.
+func enterPressed() <-chan struct{} {
+	asked := make(chan struct{})
+	go func() {
+		defer close(asked)
+		for key := make([]byte, 1); ; {
+			if n, err := os.Stdin.Read(key); err != nil || n == 1 && key[0] == '\n' {
+				return
+			}
+		}
+	}()
+	return asked
 }
 
 // listRunning lists the worktrees of the daemon that runs now. A waiting pane

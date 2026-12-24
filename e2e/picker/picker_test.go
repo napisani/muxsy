@@ -649,13 +649,35 @@ func TestThePreviewShowsTheTerminalOrTheAgentsReply(t *testing.T) {
 	term.Expect("ok: say hello")
 }
 
+// The preview names who started an agent and its labels, so a person sees
+// which job it belongs to (ADR 0038).
+func TestThePreviewShowsAnAgentsLabels(t *testing.T) {
+	t.Parallel()
+	s, term := world(t)
+	if result := s.Muxsy("agent", "spawn", "--name", "agent", "--label", "job=explore-7", "claude", "say hello"); result.Code != 0 {
+		t.Fatalf("spawn: %s", result.Stderr)
+	}
+	s.Eventually(20*time.Second, func() (bool, string) {
+		reply := s.Muxsy("agent", "read", "--last-reply", "agent")
+		return strings.TrimSpace(reply.Stdout) == "ok: say hello", "last reply: " + reply.Stdout + reply.Stderr
+	})
+	pick(term)
+	term.Type("agent")
+	term.Expect("agent › claude finished")
+	term.Expect("· job=explore-7 · terminal")
+}
+
 func TestThePickerUsesTheChosenThemeInItsHeaderAndMarkdown(t *testing.T) {
 	type ink struct{ rgb, indexed string }
 	for _, test := range []struct {
 		name, preference string
 		header, code     ink
 	}{
-		{name: "Dragon by default", header: ink{rgb: "#c4a7e7", indexed: "182"}, code: ink{rgb: "#a3d4d5", indexed: "152"}},
+		{
+			name:   "Dragon by default",
+			header: ink{rgb: "#c4a7e7", indexed: "182"},
+			code:   ink{rgb: "#a3d4d5", indexed: "152"},
+		},
 		{name: "Mocha by request", preference: `theme = "catppuccin-mocha",`,
 			header: ink{rgb: "#89b4fa", indexed: "111"}, code: ink{rgb: "#cba6f7", indexed: "183"}},
 	} {

@@ -3,7 +3,6 @@ package lifecycle
 import (
 	"context"
 	"strconv"
-	"strings"
 	"sync"
 
 	"github.com/napisani/muxsy/internal/mux"
@@ -43,16 +42,10 @@ func (n *Names) Claim(ctx context.Context, name string) (string, func(), error) 
 	for _, session := range read.Sessions {
 		taken[session.Name] = true
 	}
-	name = storedName(name)
+	name = mux.StoredName(n.backend, name)
 	candidate := name
 	for number := 2; taken[candidate]; number++ {
 		candidate = name + "-" + strconv.Itoa(number)
 	}
 	return candidate, release, nil
-}
-
-// storedName is name as tmux keeps it: it reads "." and ":" in a target as
-// separators, so it replaces them, and "a.b" would collide as "a_b".
-func storedName(name string) string {
-	return strings.NewReplacer(".", "_", ":", "_").Replace(name)
 }

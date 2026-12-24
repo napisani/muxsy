@@ -35,9 +35,21 @@ func TestAClientKeepsItsOwnSettingsApartFromOthers(t *testing.T) {
 		t.Fatal("an empty client's settings were kept")
 	}
 	for _, bad := range []api.UISetParams{
-		{UI: "Picker", Key: "sort", Value: "x"},
-		{UI: "picker", Key: "../sort", Value: "x"},
-		{UI: "picker", Key: "sort", Value: strings.Repeat("x", 64<<10+1)},
+		{
+			UI:    "Picker",
+			Key:   "sort",
+			Value: "x",
+		},
+		{
+			UI:    "picker",
+			Key:   "../sort",
+			Value: "x",
+		},
+		{
+			UI:    "picker",
+			Key:   "sort",
+			Value: strings.Repeat("x", 64<<10+1),
+		},
 	} {
 		if err := client.UISet(ctx, bad.UI, bad.Key, bad.Value); err == nil {
 			t.Errorf("stored %s.%s (%d bytes)", bad.UI, bad.Key, len(bad.Value))
@@ -62,9 +74,21 @@ func TestAClientHasAtMost64Settings(t *testing.T) {
 		t.Fatalf("changing a kept setting: %v", err)
 	}
 	for _, step := range []api.UISetParams{
-		{UI: "web", Key: "one-more", Value: "other"},
-		{UI: "picker", Key: "kx", Value: ""},
-		{UI: "picker", Key: "one-more", Value: "new"},
+		{
+			UI:    "web",
+			Key:   "one-more",
+			Value: "other",
+		},
+		{
+			UI:    "picker",
+			Key:   "kx",
+			Value: "",
+		},
+		{
+			UI:    "picker",
+			Key:   "one-more",
+			Value: "new",
+		},
 	} {
 		if err := client.UISet(ctx, step.UI, step.Key, step.Value); err != nil {
 			t.Fatal(err)

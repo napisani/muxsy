@@ -44,8 +44,8 @@ func (m *Manager) reopen(ctx context.Context, path string, worktree store.Worktr
 		}
 		return created, nil
 	}
-	// Its sessions are all gone, though no removal said so, as when tmux
-	// itself killed them.
+	// Its sessions are all gone, though no removal said so, as when the
+	// multiplexer itself killed them.
 	worktree.Sessions = nil
 	if err := m.update(ctx, path, func(record *store.Worktree) { record.Sessions = nil }); err != nil {
 		return Created{}, err

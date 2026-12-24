@@ -9,7 +9,7 @@ LDFLAGS := -X 'main.Version=$(VERSION)' \
 # Skill assets contain illustrative Go snippets, not buildable module packages.
 GO_PACKAGES := ./api/... ./cmd/... ./internal/... ./examples/tui
 
-.PHONY: all build test test-mutations vet lint e2e clean install web web-check web-lint web-mock web-example
+.PHONY: all build test-web-plugins test test-mutations vet lint e2e e2e-multiplexers clean install web web-check web-lint web-mock web-example
 
 WEB_EXAMPLE_OUT ?= $(CURDIR)/dist/session-board
 
@@ -25,6 +25,11 @@ web/node_modules/.package-lock.json: web/package-lock.json
 
 web: web/node_modules/.package-lock.json
 	cd web && npm run build && npm run build:adapter
+
+test-web-plugins: web/node_modules/.package-lock.json
+	cd web && npx --no-install vite build --mode unbundled
+	cd e2e && tests=$$(awk '/^func Test/ {sub(/\(.*/, "", $$2); print $$2}' web/files_test.go web/changes_test.go web/annotations_test.go web/unbundled_test.go | paste -sd '|' -) && \
+		MUXSY_E2E_UNBUNDLED=1 GOFLAGS=-tags=muxsy_unbundled go test -count=1 -parallel 2 -run "^($$tests)$$" ./web
 
 web-example: web/node_modules/.package-lock.json
 	cd web && npm run build:client -- --mode board --outDir "$(abspath $(WEB_EXAMPLE_OUT))"
@@ -52,10 +57,10 @@ test-mutations: web/node_modules/.package-lock.json
 vet:
 	go vet $(GO_PACKAGES)
 
-# anti-slop-go's go/analysis rules, all fourteen: the standalone binary
+# anti-slop-go's go/analysis rules: the standalone binary
 # reads no config file, so every rule runs. hook and luatypes are the Lua
 # boundary, where reflect decodes init.lua and describes its types.
-ANTISLOP_VERSION := v1.4.1
+ANTISLOP_VERSION := v1.5.0
 ANTISLOP := go run github.com/JacobJNilsson/anti-slop-go/cmd/antislop@$(ANTISLOP_VERSION)
 ANTISLOP_FLAGS := -noreflect.allow=github.com/napisani/muxsy/internal/hook,github.com/napisani/muxsy/internal/luatypes
 
@@ -66,8 +71,18 @@ lint: web-lint
 # End-to-end tests: their own module, run against the real binary, which
 # embeds the web page its browser tests open. Two packages at a time: every
 # sandbox runs a tmux server and a daemon.
-e2e: web
+e2e: web test-web-plugins
 	cd e2e && go vet ./... && go test -count=1 -p 2 ./...
+
+# The multiplexer matrix: each backend's checks against its real multiplexer
+# and e2e/multiplexers once per multiplexer, in a container that has them
+# all, so none need be installed here. MULTIPLEXERS=zellij runs one.
+MULTIPLEXERS ?= tmux,zellij,wezterm
+e2e-multiplexers:
+	docker build -q -t muxsy-multiplexers e2e/multiplexers
+	docker run --rm -v "$(CURDIR)":/src -w /src \
+		-v muxsy-multiplexers-go:/home/muxsy/go -v muxsy-multiplexers-cache:/home/muxsy/.cache \
+		-e MUXSY_E2E_MULTIPLEXERS=$(MULTIPLEXERS) muxsy-multiplexers sh e2e/multiplexers/run.sh
 
 clean:
 	rm -f muxsy

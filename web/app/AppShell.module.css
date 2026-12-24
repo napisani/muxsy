@@ -222,7 +222,7 @@
   overscroll-behavior: contain;
 }
 
-.shell:is([data-view="inbox"], [data-view="changes"]) .main {
+.shell:is([data-view="inbox"], [data-view="changes"], [data-view="extension"]) .main {
   overflow: clip;
 }
 
@@ -233,7 +233,7 @@
 }
 
 @media (width < 50rem), (height < 32rem) {
-  .shell:is([data-view="changes"], [data-view="files"]) :is(.top, .summary, .bottomNav) {
+  .shell:is([data-view="changes"], [data-view="files"], [data-view="extension"]) :is(.top, .summary, .bottomNav) {
     display: none;
   }
 

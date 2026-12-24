@@ -95,9 +95,24 @@ func TestCheckoutStateReadsOrdinaryGitTracking(t *testing.T) {
 		want              vcs.State
 	}{
 		{name: "untracked", want: vcs.State{RemoteURL: "https://github.com/owner/project.git", Line: "local-name"}},
-		{name: "tracked", remote: "fork", ref: "refs/heads/reused", want: vcs.State{RemoteURL: "https://github.com/owner/project.git", Line: "local-name", UpstreamRemote: "git@github.com:contributor/project.git", UpstreamRef: "refs/heads/reused"}},
-		{name: "same repository", remote: ".", ref: "refs/heads/main", want: vcs.State{RemoteURL: "https://github.com/owner/project.git", Line: "local-name", UpstreamRef: "refs/heads/main"}},
-		{name: "pull ref", remote: "origin", ref: "refs/pull/42/head", want: vcs.State{RemoteURL: "https://github.com/owner/project.git", Line: "local-name", UpstreamRemote: "https://github.com/owner/project.git", UpstreamRef: "refs/pull/42/head"}},
+		{
+			name:   "tracked",
+			remote: "fork",
+			ref:    "refs/heads/reused",
+			want:   vcs.State{RemoteURL: "https://github.com/owner/project.git", Line: "local-name", UpstreamRemote: "git@github.com:contributor/project.git", UpstreamRef: "refs/heads/reused"},
+		},
+		{
+			name:   "same repository",
+			remote: ".",
+			ref:    "refs/heads/main",
+			want:   vcs.State{RemoteURL: "https://github.com/owner/project.git", Line: "local-name", UpstreamRef: "refs/heads/main"},
+		},
+		{
+			name:   "pull ref",
+			remote: "origin",
+			ref:    "refs/pull/42/head",
+			want:   vcs.State{RemoteURL: "https://github.com/owner/project.git", Line: "local-name", UpstreamRemote: "https://github.com/owner/project.git", UpstreamRef: "refs/pull/42/head"},
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dir := t.TempDir()

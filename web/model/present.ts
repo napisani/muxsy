@@ -112,6 +112,10 @@ export function asking(agent: Agent): boolean {
   return askingState(agent.state);
 }
 
+export function projectBranch(session: Session): string {
+  return [session.metadata.project, session.metadata.branch].filter(Boolean).join(" · ");
+}
+
 // stateText is an agent's state in words, as the picker writes it.
 export function stateText(agent: Agent): string {
   if (agent.restored) {
@@ -223,6 +227,26 @@ export function byRecency(sessions: readonly Session[]): Session[] {
 
     return (right ?? 0) - (left ?? 0);
   });
+}
+
+// originText is who started an agent and its labels, as the picker shows
+// them: "by g4 · job=x, role=worker", or "" for an agent a person started
+// with no labels.
+export function originText(agent: Pick<Agent, "initiator" | "labels">): string {
+  const parts: string[] = [];
+  const who = agent.initiator?.kind === "person" ? undefined : agent.initiator?.id || agent.initiator?.kind;
+
+  if (who) {
+    parts.push(`by ${who}`);
+  }
+
+  const keys = Object.keys(agent.labels ?? {}).sort();
+
+  if (keys.length > 0) {
+    parts.push(keys.map((key) => `${key}=${agent.labels?.[key] ?? ""}`).join(", "));
+  }
+
+  return parts.join(" · ");
 }
 
 // ago is how long ago a moment was, short: "now", "4m", "3h", "2d".

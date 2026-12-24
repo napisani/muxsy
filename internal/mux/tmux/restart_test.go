@@ -82,6 +82,33 @@ func TestRestartDoesNotQuitAChangedScreenOrProcess(t *testing.T) {
 	}
 }
 
+func TestRestartRejectsAnotherExitInTheSamePane(t *testing.T) {
+	backend, pane, pid, seen := restartTestPane(t, []string{"sh", "-c", "printf 'ready'; read line"})
+	ctx := t.Context()
+	if err := backend.quitIfUnchanged(ctx, mux.PaneRestart{Pane: pane, PID: pid, Seen: seen, Quit: []string{"Enter"}}); err != nil {
+		if errors.Is(err, errFullGuardUnavailable) {
+			t.Skip("tmux has no full-screen guard")
+		}
+		t.Fatal(err)
+	}
+	if err := backend.waitForPaneExit(ctx, pane, pid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backend.run(ctx, "respawn-pane", "-t", string(pane), "sh", "-c", "printf 'ready'; read line"); err != nil {
+		t.Fatal(err)
+	}
+	replacement := mustProcess(t, backend, pane)
+	if _, err := backend.run(ctx, "send-keys", "-t", string(pane), "Enter"); err != nil {
+		t.Fatal(err)
+	}
+	if err := backend.waitForPaneExit(ctx, pane, replacement); err != nil {
+		t.Fatal(err)
+	}
+	if err := backend.waitForPaneExit(ctx, pane, pid); err == nil {
+		t.Fatal("accepted another process's exit")
+	}
+}
+
 func TestATimedOutRestartKeepsThePaneForALateExit(t *testing.T) {
 	gate := filepath.Join(t.TempDir(), "exit")
 	backend, pane, pid, seen := restartTestPane(t, []string{"sh", "-c", `printf 'ready'; read line; while [ ! -e "$1" ]; do sleep .02; done`, "wait", gate})
@@ -145,9 +172,7 @@ func TestManagedRestartKeepsTheFailedReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := backend.waitForPaneExit(ctx, pane, mustProcess(t, backend, pane)); err != nil {
-		t.Fatal(err)
-	}
+	expectFailedPane(t, backend, pane, 17)
 	topology, err := backend.Snapshot(ctx)
 	if err != nil || len(topology.Sessions) != 1 {
 		t.Fatalf("lost replacement: %+v %v", topology, err)

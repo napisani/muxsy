@@ -83,6 +83,15 @@ func TestTheTerminalAndTextViewsShowTheAgent(t *testing.T) {
 	terminal := page.Role(playwright.AriaRoleRegion, "claude in agent's terminal")
 	page.ExpectIn(terminal, "-- INSERT --", "the agent's terminal")
 	page.ExpectIn(terminal, "ok: say hello", "the agent's terminal")
+	page.ExpectVisible(page.Link("Changes"), "direct access to the view")
+	page.ExpectVisible(page.Link("Files"), "direct access to the view")
+	if err := playwright.NewPlaywrightAssertions(2000).Locator(page.Role(playwright.AriaRoleButton, "Pin")).ToBeHidden(); err != nil {
+		t.Fatal(err)
+	}
+	page.Click(playwright.AriaRoleButton, "Agent actions")
+	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Pin"), "the agent menu")
+	page.ExpectVisible(page.Link("Fork…"), "the fork action")
+	page.Press("Escape")
 	expect := playwright.NewPlaywrightAssertions(10_000)
 	if err := expect.Locator(page.Role(playwright.AriaRoleTextbox, "Message claude")).ToHaveCount(0); err != nil {
 		t.Fatal(err)

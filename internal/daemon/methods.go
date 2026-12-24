@@ -7,7 +7,6 @@ import (
 
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/host"
-	"github.com/napisani/muxsy/internal/snapshot"
 )
 
 // routed is the protocol a peer needs to take a forwarded repo, worktree or
@@ -23,7 +22,7 @@ var routes = routeTable(
 	}.route(),
 	Method[api.SessionSwitchParams, struct{}]{
 		// A switch to another host may open an ssh connection and wait for
-		// its tmux client to attach.
+		// its multiplexer client to attach.
 		Name: api.MethodSessionSwitch, Timeout: 30 * time.Second, Changes: true, Audited: true,
 		Local: done((*Server).switchSession),
 	}.route(),
@@ -139,6 +138,43 @@ var routes = routeTable(
 		Name: api.MethodSessionDiff, Timeout: 15 * time.Second,
 		Local: (*Server).sessionDiffContext,
 	}.route(),
+	Method[api.PluginParams, api.PluginStatus]{
+		Name: api.MethodWebPlugins, Local: (*Server).managePlugins, Optional: true,
+	}.route(),
+	Method[api.WidgetOpenParams, api.WidgetRef]{
+		Name: api.MethodWidgetOpen, Local: (*Server).openWidget, Audited: true, AuditPeople: true,
+		Detail: func(_ api.WidgetOpenParams, ref api.WidgetRef) string { return widgetDetail(ref) },
+	}.route(),
+	Method[api.WidgetUseParams, api.WidgetRef]{
+		Name: api.MethodWidgetUse, Local: (*Server).useWidget, Audited: true, AuditPeople: true,
+		Detail: func(_ api.WidgetUseParams, ref api.WidgetRef) string { return widgetDetail(ref) },
+	}.route(),
+	Method[api.WidgetListParams, api.WidgetList]{
+		Name: api.MethodWidgetList, Local: (*Server).listWidgets,
+		Target:   onHost(func(p *api.WidgetListParams) *string { return &p.Host }),
+		Requires: func(api.WidgetListParams) api.Protocol { return api.Protocol{Major: 3, Minor: 41} },
+	}.route(),
+	Method[api.WidgetStateParams, struct{}]{
+		Name: api.MethodWidgetState, Local: done((*Server).setWidgetState), Audited: true, AuditPeople: true,
+		Detail:   func(p api.WidgetStateParams, _ struct{}) string { return widgetDetail(p.WidgetRef) },
+		Target:   onHost(func(p *api.WidgetStateParams) *string { return &p.Host }),
+		Requires: func(api.WidgetStateParams) api.Protocol { return api.Protocol{Major: 3, Minor: 41} },
+	}.route(),
+	Method[api.WidgetRef, api.WidgetTemplate]{
+		Name: api.MethodWidgetSave, Local: (*Server).saveWidget, Audited: true, AuditPeople: true,
+		Detail: func(p api.WidgetRef, _ api.WidgetTemplate) string { return widgetDetail(p) },
+	}.route(),
+	Method[struct{}, api.WidgetTemplates]{
+		Name: api.MethodWidgetTemplates, Local: (*Server).widgetTemplates, Optional: true,
+	}.route(),
+	Method[api.WidgetReadParams, api.WidgetList]{
+		Name: api.MethodWidgetRead, Local: (*Server).readWidgets,
+	}.route(),
+	Method[api.WidgetReportParams, struct{}]{
+		Name: api.MethodWidgetReport, Local: done((*Server).reportWidget),
+		Target:   onHost(func(p *api.WidgetReportParams) *string { return &p.Host }),
+		Requires: func(api.WidgetReportParams) api.Protocol { return api.Protocol{Major: 3, Minor: 45} },
+	}.route(),
 	Method[api.UIFeedbackParams, struct{}]{
 		Name:  api.MethodUIFeedback,
 		Local: done((*Server).uiFeedback),
@@ -180,22 +216,46 @@ var routes = routeTable(
 		Local: done((*Server).clientSwitch),
 	}.route(),
 	Method[api.SendParams, api.Send]{
-		Name: api.MethodSend, Audited: true,
+		// A wake launches an agent as a resume does, so it needs a launch's time.
+		Name: api.MethodSend, Timeout: api.WorktreeTimeout, Audited: true,
 		Local:   (*Server).send,
 		Prepare: (*Server).prepareSend,
 		Target:  atAddress(func(p *api.SendParams) *string { return &p.Agent }),
-		ToPeer:  (*Server).sendToPeer,
-		FromPeer: func(peer host.Name, r *api.Send) {
-			r.ID, r.Agent, r.Reason = qualify(peer, r.ID), qualify(peer, r.Agent), snapshot.Printable(r.Reason)
+		Requires: func(p api.SendParams) api.Protocol {
+			switch {
+			case p.Widget != "":
+				return api.Protocol{Major: 3, Minor: 45}
+			case p.Wake || isIdentity(p.Agent):
+				return api.Protocol{Major: 3, Minor: 39}
+			}
+			return routed(p)
 		},
+		FromPeer: sendFromPeer,
 	}.route(),
 	Method[api.SendStatusParams, api.Send]{
-		Name:   api.MethodSendStatus,
-		Local:  (*Server).sendStatus,
-		Target: atAddress(func(p *api.SendStatusParams) *string { return &p.Send }),
-		FromPeer: func(peer host.Name, r *api.Send) {
-			r.ID, r.Agent, r.Reason = qualify(peer, r.ID), qualify(peer, r.Agent), snapshot.Printable(r.Reason)
+		Name:     api.MethodSendStatus,
+		Local:    (*Server).sendStatus,
+		Target:   atAddress(func(p *api.SendStatusParams) *string { return &p.Send }),
+		FromPeer: sendFromPeer,
+	}.route(),
+	Method[api.QueueParams, api.Queue]{
+		Name:     api.MethodQueue,
+		Local:    (*Server).queue,
+		Target:   atAddress(func(p *api.QueueParams) *string { return &p.Agent }),
+		Requires: func(api.QueueParams) api.Protocol { return api.Protocol{Major: 3, Minor: 45} },
+		FromPeer: func(peer host.Name, r *api.Queue) {
+			for i := range r.Sends {
+				sendFromPeer(peer, &r.Sends[i])
+			}
 		},
+	}.route(),
+	Method[api.UnsendParams, api.Send]{
+		Name: api.MethodUnsend, Audited: true, AuditPeople: true,
+		Local:    (*Server).unsend,
+		Prepare:  (*Server).prepareUnsend,
+		Target:   atAddress(func(p *api.UnsendParams) *string { return &p.Send }),
+		Requires: func(api.UnsendParams) api.Protocol { return api.Protocol{Major: 3, Minor: 45} },
+		FromPeer: sendFromPeer,
 	}.route(),
 	Method[api.WaitParams, api.WaitResult]{
 		Name: api.MethodWait, Timeout: waitHold + callTimeout, Audited: true,
@@ -233,9 +293,16 @@ var routes = routeTable(
 	}.route(),
 	Method[api.SpawnParams, api.Spawned]{
 		Name: api.MethodSpawn, Timeout: api.WorktreeTimeout, Changes: true, Audited: true,
-		Local:  (*Server).spawnAgent,
+		Local: (*Server).spawnAgent,
+		Prepare: func(s *Server, ctx context.Context, p *api.SpawnParams) error {
+			p.Labels = s.inheritLabels(ctx, p.Labels)
+			return nil
+		},
 		Target: spawnTarget,
 		Requires: func(p api.SpawnParams) api.Protocol {
+			if len(p.Labels) > 0 {
+				return api.Protocol{Major: 3, Minor: 39}
+			}
 			if p.Worktree != nil && p.Worktree.Create != nil && p.Worktree.Create.Start.Derive != nil {
 				return api.Protocol{Major: 3, Minor: 17}
 			}
@@ -250,9 +317,18 @@ var routes = routeTable(
 	}.route(),
 	Method[api.ForkParams, api.Spawned]{
 		Name: api.MethodFork, Timeout: api.WorktreeTimeout, Changes: true, Audited: true,
-		Local:    (*Server).fork,
-		Target:   atAddress(func(p *api.ForkParams) *string { return &p.Agent }),
-		Requires: func(api.ForkParams) api.Protocol { return api.Protocol{Major: 3, Minor: 12} },
+		Local: (*Server).fork,
+		Prepare: func(s *Server, ctx context.Context, p *api.ForkParams) error {
+			p.Labels = s.inheritLabels(ctx, p.Labels)
+			return nil
+		},
+		Target: atAddress(func(p *api.ForkParams) *string { return &p.Agent }),
+		Requires: func(p api.ForkParams) api.Protocol {
+			if len(p.Labels) > 0 {
+				return api.Protocol{Major: 3, Minor: 39}
+			}
+			return api.Protocol{Major: 3, Minor: 12}
+		},
 		FromPeer: func(peer host.Name, r *api.Spawned) {
 			r.Agent, r.Send = qualify(peer, r.Agent), qualify(peer, r.Send)
 		},
@@ -262,20 +338,31 @@ var routes = routeTable(
 		Local: (*Server).restartAgent,
 	}.route(),
 	Method[api.StoppedParams, api.Stopped]{
-		Name:     api.MethodStopped,
-		Local:    (*Server).stoppedAgents,
-		Target:   onHost(func(p *api.StoppedParams) *string { return &p.Host }),
-		Requires: func(api.StoppedParams) api.Protocol { return api.Protocol{Major: 3, Minor: 38} },
+		Name:   api.MethodStopped,
+		Local:  (*Server).stoppedAgents,
+		Target: onHost(func(p *api.StoppedParams) *string { return &p.Host }),
+		Requires: func(p api.StoppedParams) api.Protocol {
+			if p.Select != nil {
+				return api.Protocol{Major: 3, Minor: 39}
+			}
+			return api.Protocol{Major: 3, Minor: 38}
+		},
+		ToPeer: func(_ *Server, peer host.Name, p *api.StoppedParams) {
+			if p.Select != nil {
+				translated := p.Select.To(string(peer))
+				p.Select = &translated
+			}
+		},
 		FromPeer: func(peer host.Name, r *api.Stopped) {
 			for index := range r.Agents {
 				r.Agents[index].Host = string(peer)
+				r.Agents[index].Initiator = r.Agents[index].Initiator.RelayedFrom(string(peer))
 			}
 		},
 	}.route(),
 	Method[api.ResumeParams, api.Spawned]{
 		Name: api.MethodResume, Timeout: api.WorktreeTimeout, Changes: true, Audited: true,
 		Local:    (*Server).resumeAgent,
-		Prepare:  (*Server).prepareResume,
 		Target:   atAddress(func(p *api.ResumeParams) *string { return &p.Agent }),
 		Requires: func(api.ResumeParams) api.Protocol { return api.Protocol{Major: 3, Minor: 38} },
 		FromPeer: func(peer host.Name, r *api.Spawned) {

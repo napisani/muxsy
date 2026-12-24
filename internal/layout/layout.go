@@ -104,7 +104,7 @@ func (l Layout) Normal() []Window {
 	return l.Windows
 }
 
-// MaxPanes bounds a window, which tmux could not split much further.
+// MaxPanes bounds a window, which a terminal could not split much further.
 const MaxPanes = 8
 
 // The rules a Layout's shape cannot express, which Validate names.

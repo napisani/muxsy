@@ -53,6 +53,8 @@ func resume(args []string) (string, string) {
 	return "", ""
 }
 
+func (Agent) Recordings() string { return filepath.Join("internal", "agents", "pi", "testdata") }
+
 func (Agent) AdapterPath(home string) string {
 	return filepath.Join(home, ".pi", "agent", "extensions", "muxsy-agent-state.ts")
 }

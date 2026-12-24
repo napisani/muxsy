@@ -1,6 +1,6 @@
 # Agents, sends and waits
 
-An **Agent** is a coding agent (Claude Code, Codex or Pi) running in a pane,
+An **Agent** is a coding agent (Claude Code, Codex, Devin or Pi) running in a pane,
 with an id such as `a3`. A pane has at most one: the outermost agent process in
 it. A **Send** is a message queued for an agent (`m7`); a **Wait** waits for a
 turn (`w2`). An **Input** is a person's keys or text answering what an agent
@@ -49,10 +49,17 @@ stateDiagram-v2
 - **Not settled while work remains.** An agent with an open turn or a running
   subagent stays working.
 - **Blocked** is a wait no report named, read from the screen: a turn whose
-  screen stood still for ten seconds, or a dialog between turns. It returns to
+  screen stood still for ten seconds, or a dialog between turns. Pi reports
+  questions directly: an unknown idle editor is not a dialog. It returns to
   the state it interrupted: a turn's once its screen moves by itself, one
   between turns once the dialog is gone, either on a report. With
   `AwaitingApproval` and `AwaitingInput` it is an **asking** state.
+- **Followed from its screen.** An agent of a program that reports nothing,
+  as a Devin Cloud session's, takes every state from its screen: unknown
+  until its first turn, working while it shows itself busy, settled (`ok`,
+  or `aborted` when it stopped for direction) once its status line is drawn
+  under the latest prompt, and never awaiting an approval or input, only
+  blocked. A restored one is current at its next read.
 
 ### Agent events
 
@@ -89,6 +96,13 @@ so a Send or Wait naming `a3` cannot land on its successor.
 - **Pins** move with the identity: a person's pin on a run is kept for the
   identity, and its next run starts pinned. Other marks, Sends and Waits
   stay with their run.
+- **Initiator and labels** belong to the identity: who started its first
+  run, and the `key=value` labels given at spawn or fork, together with
+  those of the agent that started it. Every later run has them.
+- **Send to an identity.** A send naming `g3` goes to the run that has the
+  conversation open. A stopped identity takes it only with `wake`, which
+  resumes it with the message as its first prompt.
+- **Who resumes.** A person, an agent or an automation.
 - **Automations** opt in with `target.continue_conversation`: each run
   prompts the identity's live run, or resumes it in the target session,
   instead of whichever agent the session has.

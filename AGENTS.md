@@ -107,13 +107,19 @@ agents once.
   `MUXSY_E2E_REAL_AGENTS` asks: they cost inference.
 - Worktree flows are in `e2e/worktrees`, against real git repos the test
   makes in the sandbox's home; a fake `gh` answers pull-request lookups.
+- Each multiplexer is a test dimension: a backend of a real multiplexer
+  passes `muxtest.Contract` and `muxtest.Drive`, and a promise a person sees
+  on every multiplexer is a test in `e2e/multiplexers`, run per multiplexer
+  through `sandbox.EachMultiplexer`. `make e2e-multiplexers` runs both in a
+  container holding tmux, Zellij and WezTerm, which need not be installed.
 - Another host is a container from `remote.Start`, reached over real ssh
   by the name it is given; tests in `e2e/hosts` use one. They need Docker
   and skip without it.
 - When a test fails, read the daemon log it prints before changing code.
 
 Run `make test` for the unit tests and `make e2e` for the end-to-end suite
-(it needs tmux and Node, and Docker for other hosts). The manual GitHub check
+(it needs tmux and Node, and Docker for other hosts); `make e2e-multiplexers`
+runs the multiplexer matrix in Docker. The manual GitHub check
 runs both. The Ubuntu end-to-end job uses tmux 3.4, so a test cannot rely on
 a newer tmux or on `TERM` being set.
 

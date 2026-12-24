@@ -32,6 +32,10 @@ func (s *Sandbox) ReviewSession(root string) {
 	if out, err := s.Command("git", "-C", root, "remote", "add", "origin", "https://github.com/example/app.git").CombinedOutput(); err != nil {
 		s.t.Fatalf("configure origin: %v: %s", err, out)
 	}
+	// The default branch is no pull request's.
+	if out, err := s.Command("git", "-C", root, "checkout", "-q", "-B", "review").CombinedOutput(); err != nil {
+		s.t.Fatalf("check out a branch: %v: %s", err, out)
+	}
 	const gh = `#!/bin/sh
 case "$1 $2" in
 "pr list") echo '[{"number":17,"state":"CLOSED","url":"https://github.com/example/app/pull/17","title":"Review checkout"}]' ;;

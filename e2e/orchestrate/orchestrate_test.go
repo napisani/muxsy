@@ -17,6 +17,7 @@ import (
 	agentsapi "github.com/napisani/muxsy/internal/agents"
 	"github.com/napisani/muxsy/internal/agents/claude"
 	"github.com/napisani/muxsy/internal/agents/codex"
+	"github.com/napisani/muxsy/internal/agents/devin"
 	"github.com/napisani/muxsy/internal/agents/kinds"
 	"github.com/napisani/muxsy/internal/agents/pi"
 )
@@ -75,6 +76,15 @@ func settles(t *testing.T, s *sandbox.Sandbox, id string, outcome api.AgentOutco
 		found := agent(t, s, id)
 		return found.State == api.AgentSettled && found.Outcome == outcome, "agent " + id + " is " + string(found.State) + "/" + string(found.Outcome)
 	})
+}
+
+// needsReports skips t for a program that reports nothing, which muxsy
+// follows from its screen alone: lacking, as why says.
+func needsReports(t *testing.T, fake agents.Agent, why string) {
+	t.Helper()
+	if _, silent := fakes.Program(fake).(agentsapi.ScreenOnly); silent {
+		t.Skip(fake.Program().Name + " reports nothing, so " + why)
+	}
 }
 
 // each runs test once per agent program muxsy knows, each in a sandbox of
@@ -153,6 +163,7 @@ func TestAWaitOnAFinishedSendDoesNotSeeTheNextTurnsQuestion(t *testing.T) {
 func TestAnApprovalTheAgentAsksForIsNeedsInputUntilAnswered(t *testing.T) {
 	t.Parallel()
 	each(t, func(t *testing.T, s *sandbox.Sandbox, fake agents.Agent) {
+		needsReports(t, fake, "an approval it asks for is only a dialog it is blocked on")
 		id, send := spawn(t, s, fake, "write the file [ask]")
 		if got := wait(t, s, send); got != "needs_input" {
 			t.Fatalf("waiting on a turn that asks: %q", got)
@@ -251,8 +262,17 @@ func TestASpawnedAgentStartsOnTheModelAndEffortAsked(t *testing.T) {
 	t.Parallel()
 	each(t, func(t *testing.T, s *sandbox.Sandbox, fake agents.Agent) {
 		program := fake.Program().Name
+		parser := kinds.All()[agentsapi.Kind(program)]
+		if _, tunes := parser.(agentsapi.Tuner); !tunes {
+			t.Skip(program + " starts on its own model")
+		}
+		tuning, flags := agentsapi.Tuning{Model: "e2e-model"}, []string{"--model", "e2e-model"}
+		// A program whose models each name their own effort takes none.
+		if agentsapi.Takes(parser, nil, tuning.Model, "high") {
+			tuning.Effort, flags = "high", append(flags, "--effort", "high")
+		}
 		var started api.Spawned
-		if err := json.Unmarshal([]byte(muxsy(t, s, "agent", "spawn", "--json", "--model", "e2e-model", "--effort", "high", program, "hello")), &started); err != nil {
+		if err := json.Unmarshal([]byte(muxsy(t, s, append(append([]string{"agent", "spawn", "--json"}, flags...), program, "hello")...)), &started); err != nil {
 			t.Fatal(err)
 		}
 		if got := wait(t, s, started.Send); got != "reached" {
@@ -267,7 +287,7 @@ func TestASpawnedAgentStartsOnTheModelAndEffortAsked(t *testing.T) {
 			data, _ := os.ReadFile(logs[0])
 			return json.Unmarshal(data, &args) == nil, string(data)
 		})
-		want, err := agentsapi.TuneArgs(agentsapi.Kind(program), kinds.All()[agentsapi.Kind(program)], agentsapi.Tuning{Model: "e2e-model", Effort: "high"}, nil)
+		want, err := agentsapi.TuneArgs(agentsapi.Kind(program), parser, tuning, nil)
 		if err != nil || len(want) == 0 || !containsRun(args, want) {
 			t.Fatalf("args=%q, want %q in them (err=%v)", args, want, err)
 		}
@@ -292,6 +312,7 @@ func containsRun(args, want []string) bool {
 func TestTheLastReplyOutlivesTheDaemon(t *testing.T) {
 	t.Parallel()
 	each(t, func(t *testing.T, s *sandbox.Sandbox, fake agents.Agent) {
+		needsReports(t, fake, "it names no session file to read a reply from")
 		id, send := spawn(t, s, fake, "remember me")
 		if got := wait(t, s, send); got != "reached" {
 			t.Fatalf("wait: %q", got)
@@ -313,6 +334,7 @@ func TestEachAgentListsItsModels(t *testing.T) {
 		codex.Kind:  "gpt-e2e\tlow,high,ultra",
 		pi.Kind:     "anthropic/claude-e2e\toff,minimal,low,medium,high,xhigh,max\nopenrouter/vendor/small\toff,minimal,low,medium,high,xhigh,max",
 		claude.Kind: strings.Join(claude.Aliases, "\tlow,medium,high,xhigh,max\n") + "\tlow,medium,high,xhigh,max",
+		devin.Kind:  "swe-e2e-low\nswe-e2e-high",
 	}
 	for kind, program := range kinds.All() {
 		if _, lists := program.(agentsapi.ModelLister); !lists {

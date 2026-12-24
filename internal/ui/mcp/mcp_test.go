@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -100,9 +101,10 @@ func TestTheToolsAreTheAgentCommands(t *testing.T) {
 	}
 	slices.Sort(names)
 	want := []string{
-		"agent_fork", "agent_list", "agent_models", "agent_read", "agent_send", "agent_send_status", "agent_spawn", "agent_wait",
+		"agent_fork", "agent_list", "agent_models", "agent_read", "agent_resume", "agent_send", "agent_send_status", "agent_spawn",
+		"agent_stopped", "agent_wait",
 		"automation_add", "automation_list", "automation_pause", "automation_remove", "automation_resume", "automation_run", "automation_runs",
-		"session_kill", "session_list", "session_set",
+		"session_kill", "session_list", "session_set", "widget_open", "widget_read", "widget_templates",
 		"worktree_list", "worktree_merge", "worktree_remove",
 	}
 	if !slices.Equal(names, want) {
@@ -119,7 +121,7 @@ func TestAnAgentCanListSendWaitAndRead(t *testing.T) {
 	}
 	var listed mcp.Agents
 	use(t, client, "agent_list", nil, &listed)
-	if len(listed.Agents) != 1 || listed.Agents[0] != (mcp.Agent{ID: "a1", Kind: "claude", Session: "alpha", State: "settled"}) {
+	if len(listed.Agents) != 1 || !reflect.DeepEqual(listed.Agents[0], mcp.Agent{ID: "a1", Identity: "g1", Kind: "claude", Session: "alpha", State: "settled"}) {
 		t.Fatalf("agents=%+v", listed)
 	}
 	var sent mcp.Sent

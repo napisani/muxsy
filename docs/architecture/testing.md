@@ -7,10 +7,12 @@ real `muxsy` binary and exercises it with tmux, ssh, Git and terminals.
 
 Only two things are replaced:
 
-- **Agent programs** (Claude Code, Codex, Pi), because running them costs
+- **Agent programs** (Claude Code, Codex, Devin, Pi), because running them costs
   inference. Fakes reproduce what muxsy observes of them.
 - **Other hosts**, which run in a container instead of on another machine.
   The container is a real host: sshd, tmux, git, mosh and a Linux muxsy.
+  The tests run the Docker build by image ID and give each container its own
+  tmux server. The daemon and SSH commands select that socket explicitly.
 
 For proposed checks and the behavior each would protect, see the [future test coverage backlog](../future-test-coverage.md).
 
@@ -78,8 +80,8 @@ settings writes with repeated values, forms, marks, and the shared Go fixture.
 The bounded checks also exercise create requests, attention marks, session search,
 annotation quoting, reconnect delays, and reply-slot correlation. Neither the
 models nor the fake socket cover a real browser restart. [Send delivery](../../web/tla/send-delivery.tla.ts)
-checks that busy drafts cannot start another send and unconfirmed sends are
-not polled or automatically retried. [Setting writes](../../web/tla/settings-writes.tla.ts)
+checks that a draft being sent cannot be sent again and that only a message
+none of which was typed can be taken back. [Setting writes](../../web/tla/settings-writes.tla.ts)
 checks latest-wins admission and independent keys; the fake socket tests also
 hold a write in flight. The Go/TLC suite stays separate.
 
@@ -161,6 +163,7 @@ server.
 | `e2e/automations` | runtime programs and event triggers prompting real fakes, and the loop guard |
 | `e2e/agents` | the fakes' screens and hooks against the recorded real programs |
 | `e2e/hosts` | other hosts over ssh and mosh, in containers |
+| `e2e/multiplexers` | the daemon, CLI and fake agents once per multiplexer: listing, removing, previewing, spawning, messaging and answering agents |
 | `e2e/conformance` | the fakes' scenarios against the real programs, on request |
 | `e2e/screenshots` | the README's screenshots, made on request (`MUXSY_SCREENSHOTS=<dir>`); nothing otherwise |
 | `e2e/sandbox`, `e2e/tui`, `e2e/browser`, `e2e/remote` | the harness: sandboxes, terminals, browsers, containers |
@@ -209,8 +212,9 @@ asks a question, `[fail]` ends the turn with an error; anything else gets
 
 The real programs' screens and hook payloads are recorded in
 `internal/agents/<agent>/testdata`, beside the code that reads them, with
-the version recorded: Claude Code 2.1.308 (with vim mode on), Codex 0.164.0
-and Pi 1.4.0. muxsy's own unit tests read them, and
+the version recorded: Claude Code 2.1.308 (with vim mode on), Codex 0.164.0,
+Pi 1.4.0 and Devin 3000.18.2, whose cloud mode's screens are under
+`devin/testdata/cloud`. muxsy's own unit tests read them, and
 `e2e/agents/fidelity_test.go` drives each fake into the same states and
 checks that muxsy's parsers read the fake's screen as they read the
 recording. Every hook a fake runs is kept in `$MUXSY_E2E_AGENTS`, and the
@@ -256,6 +260,32 @@ Tests that need a container skip when no Docker is running (Docker Desktop,
 OrbStack or colima locally; GitHub's ubuntu runners have one), and the mosh
 test skips without `mosh` here (`nix shell nixpkgs#mosh -c make e2e`). The
 mosh test publishes UDP port 60001 as itself, so it runs alone.
+
+## Multiplexers
+
+Each multiplexer muxsy drives is a dimension of its own. Every backend of a
+real multiplexer runs `muxtest.Contract`, the floor and groups every backend
+keeps, and `muxtest.Drive`, which types, pastes, presses keys, reads a screen
+apart from its scrollback, checks that `Process` names the very pid the
+pane's program reports, and splits a pane, each against a private server of
+that multiplexer. `e2e/multiplexers` then runs each test once per multiplexer
+through `sandbox.EachMultiplexer`, in a sandbox whose daemon watches it
+(`sandbox.On`), with the agent tests once per fake as well.
+
+A sandbox's `Multiplexer` gives the multiplexer a private server and config,
+and makes, removes and shows sessions with the multiplexer's own commands, as
+a person would: `s.NewSession`, `s.KillSession` and `s.Show`, which attaches a
+client in a terminal of the sandbox's tmux server, as Zellij needs to open a
+tab. A tmux server runs in every sandbox, for terminals and viewers.
+
+`make e2e-multiplexers` runs the backends' checks and the matrix in a
+container (`e2e/multiplexers/Dockerfile`: tmux, Zellij, WezTerm, Go and Node)
+with the source mounted and Go's caches in named volumes, so nothing but
+Docker need be installed; `MULTIPLEXERS=zellij` narrows it. Outside the
+container `go test ./multiplexers/` runs the multiplexers installed and skips
+the rest; `MUXSY_E2E_MULTIPLEXERS` names those that must run, and fails a test
+on one that is missing. The image builds tmux from its release: Ubuntu's 3.4
+escapes the control characters muxsy's tmux formats separate fields with.
 
 ## Model checking
 

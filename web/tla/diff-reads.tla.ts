@@ -2,8 +2,8 @@ import {
   contextGap,
   findMatches,
   wordEdits,
-} from "../pages/changes/diffRead.ts";
-import type { Line } from "../pages/changes/changeModel.ts";
+} from "../model/source/diffRead.ts";
+import type { Line } from "../model/source/changeModel.ts";
 
 type Edge = "leading" | "middle" | "trailing";
 

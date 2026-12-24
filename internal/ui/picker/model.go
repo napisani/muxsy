@@ -563,7 +563,8 @@ func (m Model) updateKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	}
 	if !bound {
 		if typed(&m.query, msg, mode == core.ModeInsert) {
-			m.selectFirst()
+			cmd := m.selectFiltered()
+			return m, cmd
 		}
 		return m, nil
 	}
@@ -686,7 +687,8 @@ func (m Model) updateKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		m.say("", footerNormal)
 	case core.FilterBackspace:
 		if backspaced(&m.query) {
-			m.selectFirst()
+			cmd := m.selectFiltered()
+			return m, cmd
 		}
 	case core.SessionChanges:
 		return m.openChanges("")
@@ -1024,6 +1026,15 @@ func (m Model) lookupSelected() tea.Cmd {
 		return nil
 	}
 	return run(m.core.Enrich(row, false))
+}
+
+func (m *Model) selectFiltered() tea.Cmd {
+	previous := m.selected.Ref
+	m.selectFirst()
+	if m.selected.Ref == previous {
+		return nil
+	}
+	return m.lookupSelected()
 }
 
 func (m *Model) selectFirst() {

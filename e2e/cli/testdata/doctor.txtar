@@ -4,6 +4,7 @@
 cp init.lua $MUXSY_CONFIG
 mkdir $HOME/.codex
 cp codex.toml $HOME/.codex/config.toml
+cp devin-mcp.json $HOME/.config/devin/mcp_config.json
 exec muxsy doctor
 stdout '\(this host\), build \S+, protocol [0-9]+\.[0-9]+$'
 stdout '✓ daemon: runs this muxsy''s build'
@@ -13,6 +14,8 @@ stdout '✓ agent claude: hooks installed in ~/.claude/settings.json'
 stdout '! agent claude: muxsy''s MCP server is not registered in ~/.claude.json'
 stdout '✓ agent codex: muxsy''s MCP server registered in ~/.codex/config.toml'
 stdout '✓ agent codex: Codex runs each session''s hooks itself'
+stdout '✓ agent devin: hooks installed in ~/.config/devin/config.json'
+stdout '✓ agent devin: muxsy''s MCP server registered in ~/.config/devin/mcp_config.json'
 stdout '✓ agent pi: extension installed at ~/.pi/agent/extensions/muxsy-agent-state.ts'
 stdout '✓ worktree: 0 worktrees, none stuck or failed'
 stdout '^0 failures, 3 warnings$'
@@ -34,3 +37,5 @@ daemon_auto_start = false
 [mcp_servers.muxsy]
 command = "muxsy"
 args = ["agent", "mcp"]
+-- devin-mcp.json --
+{"mcpServers": {"muxsy": {"command": "muxsy", "args": ["agent", "mcp"]}}}

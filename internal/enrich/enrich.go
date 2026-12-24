@@ -1,4 +1,4 @@
-// Package enrich defines how data that the raw tmux row lacks gets onto a
+// Package enrich defines how data the multiplexer's topology lacks gets onto a
 // Session. An Enricher is named for what it adds, looks one Session up on the
 // Session's Host, and answers with an Enrichment that writes only the data it
 // owns. Lookup runs the Enrichers of one lookup and keeps their answers apart.
@@ -59,8 +59,8 @@ type Input struct {
 // another.
 //
 // An Enricher's cached answer that is wanted at startup has to arrive through
-// the Session Snapshot (as metadata.Hydrate does): the startup tmux call has a
-// fixed format, and an Enricher must not widen it.
+// the Session Snapshot (as metadata.Hydrate does): the startup multiplexer
+// snapshot has a fixed format, and an Enricher must not widen it.
 type Enricher interface {
 	Name() string
 	// Enrich looks the Session up. A non-nil error with a State of Present,

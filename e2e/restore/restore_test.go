@@ -361,6 +361,9 @@ func TestAListedAgentResumesItsConversation(t *testing.T) {
 
 func agentResumes(t *testing.T, s *sandbox.Sandbox, fake agents.Agent) {
 	program := fake.Program().Name
+	if _, ok := fakes.Program(fake).(agentsapi.Resumer); !ok {
+		t.Skip(program + " cannot be resumed")
+	}
 	s.WriteConfig(polling + "restore = { programs = { " + program + " = true } }")
 	var started api.Spawned
 	if err := json.Unmarshal([]byte(muxsy(t, s, "agent", "spawn", "--json", "--name", "work", program, "hello")), &started); err != nil {

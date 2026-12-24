@@ -77,6 +77,29 @@ func TestIconsMatchTheSharedFixture(t *testing.T) {
 	}
 }
 
+// The web page shows who started an agent and its labels from the same
+// fixture (web/model/present.test.ts).
+func TestOriginMatchesTheSharedFixture(t *testing.T) {
+	var fixture struct {
+		Cases []struct {
+			Agent  api.Agent `json:"agent"`
+			Origin string    `json:"origin"`
+		} `json:"cases"`
+	}
+	data, err := os.ReadFile("testdata/origin.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	for _, sample := range fixture.Cases {
+		if got := Origin(sample.Agent.Initiator, sample.Agent.Labels); got != sample.Origin {
+			t.Errorf("%+v: %q, want %q", sample.Agent, got, sample.Origin)
+		}
+	}
+}
+
 // The web page names windows and their programs from the same fixture
 // (web/model/present.test.ts).
 func TestWindowNamesMatchTheSharedFixture(t *testing.T) {

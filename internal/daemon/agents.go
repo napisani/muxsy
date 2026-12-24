@@ -8,7 +8,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"syscall"
 	"time"
@@ -17,7 +16,6 @@ import (
 	"github.com/napisani/muxsy/internal/agents"
 	"github.com/napisani/muxsy/internal/mux"
 	"github.com/napisani/muxsy/internal/process"
-	"github.com/napisani/muxsy/internal/store"
 )
 
 const (
@@ -71,51 +69,13 @@ func (s *Server) applyAgentReport(ctx context.Context, event agents.Event, peer 
 	if observation == agents.ReportIgnored {
 		return false
 	}
-	s.rememberAgent(ctx, event)
+	s.continuity.observe(ctx, event)
 	if observation == agents.ReportCreated {
 		if text, ok := s.screen(event.Pane); ok {
 			s.deps.Agents.Baseline(event.Pane, text)
 		}
 	}
 	return observation == agents.ReportCreated || observation == agents.ReportChanged
-}
-
-func (s *Server) rememberAgent(ctx context.Context, event agents.Event) {
-	if s.deps.AgentEntries == nil || event.Session == "" {
-		return
-	}
-	conversation := agents.Conversation{ID: event.Session, Transcript: event.Transcript}
-	if !agents.CanResume(s.deps.AgentPrograms[event.Agent], conversation) {
-		return
-	}
-	sighting := store.AgentSighting{Kind: event.Agent, Conversation: conversation, At: time.Now()}
-	if filepath.IsAbs(event.Dir) {
-		sighting.Dir = event.Dir
-	}
-	if session, pane, ok := s.hub.holding(string(event.Pane)); ok {
-		if session.ShortID != "" {
-			sighting.Session, sighting.SessionName = session.ShortID, session.Name
-		}
-		// Not every agent reports its directory; the pane's is where it started.
-		if sighting.Dir == "" && filepath.IsAbs(pane.Dir) {
-			sighting.Dir = pane.Dir
-		}
-	}
-	if run, ok := s.deps.Agents.OnPane(event.Pane); ok && run.Kind == event.Agent && run.Session == event.Session {
-		sighting.Run = run.ID
-	}
-	entry, err := s.deps.AgentEntries.Remember(ctx, sighting)
-	if err != nil {
-		s.deps.Logger.Warn("daemon.remember_agent", "kind", string(event.Agent), "err", err.Error())
-		return
-	}
-	run, identified := s.deps.Agents.Identify(event.Pane, event.Agent, event.Session, entry.Short, entry.Pinned)
-	// A pin set before the run had an identity is the identity's from now on.
-	if current, ok := s.deps.Agents.Get(run); identified && ok && current.Pinned && !entry.Pinned {
-		if err := s.deps.AgentEntries.Pin(ctx, entry.Short, true); err != nil {
-			s.deps.Logger.Warn("agent.pin", "agent", entry.Short, "err", err.Error())
-		}
-	}
 }
 
 // peerKey holds, in a request's context, the ancestry of the process on the

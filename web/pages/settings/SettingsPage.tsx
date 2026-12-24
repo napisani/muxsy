@@ -1,5 +1,6 @@
 import { Effect } from "effect";
-import { useState } from "react";
+import { use, useState } from "react";
+import { PluginReports } from "../../extensions/loader.ts";
 import { ErrorCode, LIFECYCLE_TIMEOUT_MS, LOCAL_HOST, Method, RpcError, restoreReportSchema, type SessionList } from "../../api/contracts.ts";
 import { HostField } from "../../components/Form/HostField.tsx";
 import { useRunEffect } from "../../hooks/effectTasks.ts";
@@ -9,10 +10,19 @@ import styles from "./SettingsPage.module.css";
 
 export function SettingsPage() {
   const { list } = useDaemon();
+  const plugins = use(PluginReports);
 
   return (
     <div className={styles.page}>
       <h1>Settings</h1>
+      {plugins.length ? <section className={styles.restore} aria-label="Web plugins">
+        <h2>Web plugins</h2>
+        {plugins.map((plugin) => <p key={plugin.id}>
+          <strong>{plugin.id}</strong> · {plugin.disabled ? "Disabled" : "Selected " + plugin.active.slice(0, 10)}
+          {" · Loaded " + (plugin.loaded?.slice(0, 10) ?? "none")} {plugin.problem}
+        </p>)}
+        <a href="/?safe=1#/settings">Restart without user plugins</a>
+      </section> : null}
       <section className={styles.restore} aria-labelledby="restore-heading">
         <h2 id="restore-heading">Restore workspace</h2>
         {list ? <RestoreWorkspace list={list} /> : <p role="status">Reading hosts…</p>}

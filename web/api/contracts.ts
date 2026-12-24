@@ -18,7 +18,28 @@ function defaultWhenNull<S extends Schema.Constraint>(schema: S, fallback: S["En
 }
 
 // The protocol this page speaks; the daemon refuses another major version.
-export const PROTOCOL = "3.38";
+export const PROTOCOL = "3.45";
+
+export const pluginStatusSchema = Schema.Struct({ plugins: Schema.Array(Schema.Struct({
+  id: Schema.String, source: Schema.String, active: Schema.String.check(Schema.isPattern(/^(?:[a-f0-9]{64})?$/)),
+  previous: Schema.String, disabled: Schema.Boolean, problem: Schema.String,
+})) });
+
+export type PluginStatus = typeof pluginStatusSchema.Type;
+
+const widgetSchema = Schema.Struct({
+  id: Schema.String, revision: Schema.Int, title: Schema.String, html: Schema.String,
+  run: Schema.String, pane: Schema.String, data: Schema.Json, version: Schema.Int,
+  state: Schema.Record(Schema.String, Schema.Json),
+  updated: Schema.optional(Schema.String), template: Schema.optional(Schema.String),
+});
+
+export type Widget = typeof widgetSchema.Type;
+
+export const widgetListSchema = Schema.Struct({ generation: Schema.String, widgets: list(widgetSchema) });
+export const widgetTemplateSchema = Schema.Struct({ template: Schema.String, title: Schema.String });
+export const widgetTemplatesSchema = Schema.Struct({ templates: Schema.Array(widgetTemplateSchema) });
+export const widgetRefSchema = Schema.Struct({ id: Schema.String, revision: Schema.Int });
 
 const launchFailure = Schema.Struct({
   run: Schema.String,
@@ -95,10 +116,15 @@ export const attentionSchema = Schema.Struct({
   pinned: Schema.optional(Schema.Boolean),
 });
 
+/** Who started an agent (3.39): a person, an agent identity, an automation or a peer host. */
+export const initiatorSchema = Schema.Struct({ kind: Schema.String, id: Schema.optional(Schema.String) });
+
 export const agentSchema = Schema.Struct({
   id: Schema.String,
   /** The durable agent (g3) this run belongs to, once its conversation is known (3.38). */
   identity: Schema.optional(Schema.String),
+  initiator: Schema.optional(initiatorSchema),
+  labels: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   host: Schema.optional(Schema.String),
   kind: Schema.String,
   session: Schema.String,
@@ -182,7 +208,15 @@ export const sendSchema = Schema.Struct({
   agent: Schema.String,
   state: Schema.String,
   reason: Schema.optional(Schema.String),
+  from: Schema.optional(Schema.String),
+  message: Schema.optional(Schema.String),
+  via: Schema.optional(Schema.String),
+  widget: Schema.optional(Schema.String),
+  pane: Schema.optional(Schema.String),
+  automation: Schema.optional(Schema.String),
 });
+
+export const queueSchema = Schema.Struct({ sends: list(sendSchema) });
 
 export const inputResultSchema = Schema.Struct({
   agent: Schema.String,
@@ -203,6 +237,8 @@ export const stoppedAgentSchema = Schema.Struct({
   session: Schema.optional(Schema.String),
   session_name: Schema.optional(Schema.String),
   seen: Schema.String,
+  initiator: Schema.optional(initiatorSchema),
+  labels: Schema.optional(Schema.Record(Schema.String, Schema.String)),
 });
 
 export const stoppedSchema = Schema.Struct({ agents: Schema.Array(stoppedAgentSchema) });
@@ -232,7 +268,7 @@ const tuning = { model: Schema.optional(Schema.String), effort: Schema.optional(
 export const agentKindsSchema = Schema.Struct({
   default: Schema.String,
   installed: list(Schema.String),
-  options: list(Schema.Struct({ kind: Schema.String, efforts: list(Schema.String), ...tuning })),
+  options: list(Schema.Struct({ kind: Schema.String, fixed_model: Schema.optional(Schema.Boolean), efforts: list(Schema.String), ...tuning })),
 });
 
 export const agentModelsSchema = Schema.Struct({

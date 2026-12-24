@@ -7,7 +7,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 
 import { href, routeOf, type Route, type View } from "./route-fragment.ts";
 
-export { href, routeOf, sourceHref, type Route, type View } from "./route-fragment.ts";
+export { href, routeOf, sourceHref, type SourceTarget, type Route, type View } from "./route-fragment.ts";
 
 // close leaves what is open in place of opening it, so back does not return to it.
 export function close(view: View): void {

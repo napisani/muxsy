@@ -212,7 +212,7 @@ function CreateForm({ entered, select, cancelHref, onCheckout, save }: {
       return;
     }
 
-    if (answers.prompt.trim() && answers.effort && !effortsOf(answers, choices, models).includes(answers.effort)) {
+    if (fields.includes("model") && answers.effort && !effortsOf(answers, choices, models).includes(answers.effort)) {
       setSubmitting({ state: "failed", problem: "Check the effort for this model or choose default." });
 
       return;

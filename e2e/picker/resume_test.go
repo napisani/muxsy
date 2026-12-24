@@ -8,6 +8,7 @@ import (
 
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/e2e/agents/fakes"
+	agentsapi "github.com/napisani/muxsy/internal/agents"
 )
 
 // u on a session offers its stopped agents, and resuming one starts a new run
@@ -17,6 +18,9 @@ func TestUResumesASessionsStoppedAgentOnItsConversation(t *testing.T) {
 		kind := fake.Program().Name
 		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
+			if _, ok := fakes.Program(fake).(agentsapi.Resumer); !ok {
+				t.Skip(kind + " cannot be resumed")
+			}
 			s, term := world(t)
 			result := s.Muxsy("agent", "spawn", "--json", "--in", "beta", kind, "hello before stopping")
 			var started api.Spawned

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,7 +23,10 @@ type Tracker struct {
 	agents map[string]*Agent
 	// heard is what Changes last reported of each agent.
 	heard map[string]heard
-	next  uint64
+	// expected is the origin of each reserved launch until its plan is
+	// remembered: the launch can report before then.
+	expected map[string]origin
+	next     uint64
 	// version counts changes; saved is the version last written.
 	version, saved uint64
 }
@@ -93,6 +97,7 @@ func (t *Tracker) Observe(event Event) Observation {
 		}
 		t.next++
 		agent = &Agent{ID: "a" + strconv.FormatUint(t.next, 10), Launch: event.Run, Plan: plan, Kind: event.Agent, Session: event.Session, Pane: event.Pane, Since: t.now()}
+		t.takeExpected(agent)
 		t.agents[agent.ID] = agent
 		created = true
 	}
@@ -106,6 +111,40 @@ func (t *Tracker) Observe(event Event) Observation {
 		return ReportChanged
 	default:
 		return ReportUnchanged
+	}
+}
+
+type origin struct {
+	initiator Initiator
+	labels    Labels
+}
+
+// Expect gives the reserved launch id its initiator and labels, which its
+// run has from its first report, even one that comes before RememberLaunch.
+func (t *Tracker) Expect(id string, initiator Initiator, labels Labels) {
+	if initiator == (Initiator{}) && len(labels) == 0 {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.expected == nil {
+		t.expected = map[string]origin{}
+	}
+	t.expected[id] = origin{initiator: initiator, labels: maps.Clone(labels)}
+}
+
+// Unreserve forgets the origin of a launch that never started.
+func (t *Tracker) Unreserve(id string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	delete(t.expected, id)
+}
+
+// takeExpected gives agent its launch's origin, when it has none of its own.
+func (t *Tracker) takeExpected(agent *Agent) {
+	expected, ok := t.expected[agent.Launch]
+	if ok && agent.Initiator == (Initiator{}) && len(agent.Labels) == 0 {
+		agent.Initiator, agent.Labels = expected.initiator, maps.Clone(expected.labels)
 	}
 }
 
@@ -125,8 +164,12 @@ func (t *Tracker) RememberLaunch(pane mux.PaneID, run string, plan LaunchPlan) {
 	defer t.mu.Unlock()
 	if agent := t.onPane(pane); agent != nil && agent.Launch == run {
 		agent.Plan = &plan
+		if agent.Initiator == (Initiator{}) && len(agent.Labels) == 0 {
+			agent.Initiator, agent.Labels = plan.Initiator, plan.Labels
+		}
 		t.version++
 	}
+	delete(t.expected, run)
 }
 
 // Retire forgets the run that was confirmed exited, without touching a replacement.
@@ -160,7 +203,9 @@ func (t *Tracker) Spawned(id string, kind Kind, pane mux.PaneID) {
 			return
 		}
 	}
-	t.agents[id] = &Agent{ID: id, Launch: id, Kind: kind, Pane: pane, State: Unknown, Source: Started, Since: t.now()}
+	agent := &Agent{ID: id, Launch: id, Kind: kind, Pane: pane, State: Unknown, Source: Started, Since: t.now()}
+	t.takeExpected(agent)
+	t.agents[id] = agent
 	t.version++
 }
 
@@ -211,31 +256,50 @@ func (t *Tracker) Get(id string) (Agent, bool) {
 	return Agent{}, false
 }
 
+// Identified is what a run takes from its durable agent.
+type Identified struct {
+	Identity  string
+	Pinned    bool
+	Initiator Initiator
+	Labels    Labels
+}
+
 // Identify gives the run on pane its durable agent, when that run is still
 // of kind on conversation, and reports whether the run changed. A run new
-// to its agent takes the agent's pin.
-func (t *Tracker) Identify(pane mux.PaneID, kind Kind, conversation, identity string, pinned bool) (string, bool) {
+// to its agent takes the agent's pin, initiator and labels.
+func (t *Tracker) Identify(pane mux.PaneID, kind Kind, conversation string, identified Identified) (string, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	agent := t.onPane(pane)
 	if agent == nil || agent.Kind != kind || agent.Session != conversation {
 		return "", false
 	}
-	if agent.Identity == identity {
-		return agent.ID, false
+	hasOrigin := identified.Initiator != (Initiator{}) || len(identified.Labels) > 0
+	if agent.Identity == identified.Identity {
+		// An identity remembered before its launch was gets its origin from a later report.
+		if !hasOrigin || (agent.Initiator == identified.Initiator && maps.Equal(agent.Labels, identified.Labels)) {
+			return agent.ID, false
+		}
+		agent.Initiator, agent.Labels = identified.Initiator, identified.Labels
+		t.version++
+		return agent.ID, true
 	}
-	agent.Identity = identity
-	if pinned {
+	agent.Identity = identified.Identity
+	if hasOrigin {
+		agent.Initiator, agent.Labels = identified.Initiator, identified.Labels
+	}
+	if identified.Pinned {
 		agent.Pinned = true
 	}
 	t.version++
 	return agent.ID, true
 }
 
-// copyAgent is agent without slices shared with the tracker.
+// copyAgent is agent without slices or maps shared with the tracker.
 func copyAgent(agent *Agent) Agent {
 	copied := *agent
 	copied.Turns, copied.Subagents, copied.Ended = slices.Clone(agent.Turns), slices.Clone(agent.Subagents), slices.Clone(agent.Ended)
+	copied.Labels = maps.Clone(agent.Labels)
 	return copied
 }
 
@@ -370,7 +434,7 @@ func mayBlock(state State) bool {
 	return state == Working || state == Settled || state == Unknown || state == Blocked
 }
 
-// lookEvery spaces the looks at one agent's screen, a tmux call each, far
+// lookEvery spaces the looks at one agent's screen, a multiplexer call each, far
 // inside BlockedAfter.
 const lookEvery = time.Second
 

@@ -31,6 +31,7 @@ func TestRestoreResolvesOnlyThePinnedConversationAndRefusesALiveRun(t *testing.T
 	}
 	tracker := agents.NewTracker(kinds.All(), nil, 0, time.Now)
 	server := &Server{deps: Deps{Agents: tracker, AgentEntries: entries}}
+	server.continuity = server.newContinuity()
 	pane := restore.SavedAgent{Kind: "pi", Conversation: "pair"}
 	if got, err := server.restoreConversation(ctx, pane); err != nil || got != conversation {
 		t.Fatalf("resolved %+v: %v", got, err)

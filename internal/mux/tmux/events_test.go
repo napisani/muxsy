@@ -34,7 +34,11 @@ func TestNotifyRunsOnChangesKeepsTheUsersHooksAndCleansUpAfterItself(t *testing.
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	marker := filepath.Join(dir, "changed")
-	command := []string{"/usr/bin/touch", "-m", marker}
+	touch, err := exec.LookPath("touch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := []string{touch, "-m", marker}
 
 	events, err := mux.EventsOf(backend)
 	if err != nil {
@@ -42,7 +46,8 @@ func TestNotifyRunsOnChangesKeepsTheUsersHooksAndCleansUpAfterItself(t *testing.
 	}
 	// A first Notify from another program path with the same arguments
 	// stands in for a crash that left its entries behind.
-	if _, err := events.Notify(ctx, mux.Change{Command: []string{"/usr/bin/../bin/touch", "-m", marker}}); err != nil {
+	previousPath := filepath.Dir(touch) + "/./" + filepath.Base(touch)
+	if _, err := events.Notify(ctx, mux.Change{Command: []string{previousPath, "-m", marker}}); err != nil {
 		t.Fatal(err)
 	}
 	remove, err := events.Notify(ctx, mux.Change{Command: command})

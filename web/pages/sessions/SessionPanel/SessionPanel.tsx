@@ -1,15 +1,16 @@
 import { SourceLinks } from "../../../components/SourceLinks.tsx";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LOCAL_HOST, type Agent, type Pane, type PullRequest, type Session, type Window } from "../../../api/contracts.ts";
 import { href } from "../../../app/route.ts";
 import { AgentPanel, type Choice } from "../../../components/AgentPanel/AgentPanel.tsx";
 import { StatusIcons } from "../../../components/StateIcon/StateIcon.tsx";
+import { ReadOnly } from "../../../components/Screen/ReadOnly.tsx";
 import { Screen } from "../../../components/Screen/Screen.tsx";
 import { LiveTerminal } from "../../../components/Terminal/LiveTerminal.tsx";
 import { useSeenOnOpen } from "../../../hooks/useSeenOnOpen.ts";
 import { useDaemon } from "../../../hooks/useDaemon.ts";
 import { FeedbackDetails } from "../../../app/Feedback/Feedback.tsx";
-import { useMediaQuery } from "../../../hooks/useWide.ts";
+import { useMediaQuery, useWide } from "../../../hooks/useWide.ts";
 import { lampOf } from "../../../model/lamp.ts";
 import { AgentState, agentsIn, displayName, hostOf, qualified, sessionKey, statusIcons, windowName } from "../../../model/present.ts";
 import styles from "./SessionPanel.module.css";
@@ -152,6 +153,22 @@ function usePaneView(session: Session, window: Window | undefined, paneId: strin
   return { own, agent, chosen, pane, panes, pick };
 }
 
+/** Puts the cursor in the message box of a session a person opens, when its text view shows one. */
+function useTypingReady(opened: boolean) {
+  const panel = useRef<HTMLDivElement>(null);
+  // On a phone the keyboard would cover the session it opened.
+  const wide = useWide();
+  const [ready] = useState(opened && wide);
+
+  useEffect(() => {
+    if (ready) {
+      panel.current?.querySelector<HTMLTextAreaElement>("textarea[id^='reply-']")?.focus({ preventScroll: true });
+    }
+  }, [ready]);
+
+  return panel;
+}
+
 // SessionPanel shows a session, or one of its windows: its agent, the most
 // pressing when it runs several, else the screen of the window.
 export function SessionPanel({ session, opened, window: windowId, pane: paneId, agents, checkoutNotices }: {
@@ -161,17 +178,18 @@ export function SessionPanel({ session, opened, window: windowId, pane: paneId, 
   const { own, agent, chosen, pane, panes, pick } = usePaneView(session, window, paneId, agents, opened);
   const { terminals } = useDaemon();
   const compact = useMediaQuery("(width < 50rem), (height < 32rem)");
-  const changesPane = agent?.pane ?? pane;
-  const changes = changesPane ? href("changes", sessionKey(session), changesPane) : undefined;
+  const sourcePane = agent?.pane ?? pane;
+  const source = sourcePane ? { session: sessionKey(session), pane: sourcePane } : undefined;
   // Only this host's panes stream; another host's screen is polled.
   const live = terminals === true && session.host === LOCAL_HOST && pane !== undefined;
   const preview = useSessionPreview(session, window?.id, chosen?.id, agent === undefined && !live);
   const name = window ? `${displayName(session.name)} · ${windowName(session.host, window, agents)}` : displayName(session.name);
   const known = <SessionFacts session={session} checkoutNotices={checkoutNotices} />;
+  const panel = useTypingReady(opened);
 
   return (
-    <div className={styles.panel}>
-      <FeedbackDetails host={session.host} session={session.id} pane={changesPane} window={windowId} />
+    <div className={styles.panel} ref={panel}>
+      <FeedbackDetails host={session.host} session={session.id} pane={sourcePane} window={windowId} />
       {agent ? null : (
         <header className={compact ? styles.compactHead : styles.head}>
           <StatusIcons icons={statusIcons(session.host, window ? [window] : session.windows, agents)} label="its agents' states" />
@@ -179,9 +197,9 @@ export function SessionPanel({ session, opened, window: windowId, pane: paneId, 
             <h2>{name}</h2>
             {known}
           </div>
-          {compact ? <SessionActions session={session} compact={{ changes }} /> : (
+          {compact ? <SessionActions session={session} compact={{ source }} /> : (
             <div className={styles.actions}>
-              <SourceLinks changes={changes} />
+              <SourceLinks source={source} />
               <SessionActions session={session} />
             </div>
           )}
@@ -200,12 +218,12 @@ export function SessionPanel({ session, opened, window: windowId, pane: paneId, 
             name={name}
             details={known}
             actions={<SessionActions session={session} />}
-            sessionMenu={compact ? (view, marks) => <SessionActions session={session} compact={{ changes, view, marks }} /> : undefined}
+            sessionMenu={compact ? (view, marks) => <SessionActions session={session} compact={{ source, view, marks }} /> : undefined}
             choices={choicesOf(session, own)}
             onPick={pick}
             panes={panes}
             fork={href("fork", qualified(hostOf(agent.host), agent.id))}
-            changes={changes}
+            source={source}
           />
         )
         : (
@@ -213,16 +231,16 @@ export function SessionPanel({ session, opened, window: windowId, pane: paneId, 
             <FeedbackDetails mode={live ? "terminal" : "preview"} />
             {live && pane
               ? <LiveTerminal key={pane} pane={pane} label={`${name}'s terminal`} />
-              : <PreviewOrNote preview={preview} name={name} />}
+              : <PreviewOrNote preview={preview} name={name} host={session.host} />}
           </div>
         )}
     </div>
   );
 }
 
-function PreviewOrNote({ preview, name }: { preview: ReturnType<typeof useSessionPreview>; name: string }) {
+function PreviewOrNote({ preview, name, host }: { preview: ReturnType<typeof useSessionPreview>; name: string; host: string }) {
   if (preview.state === "ready") {
-    return <Screen lines={preview.data} label={`${name}'s screen`} />;
+    return <><Screen lines={preview.data} label={`${name}'s screen`} /><ReadOnly host={host} /></>;
   }
 
   return <p className={styles.note} role="status">{preview.state === "error" ? `Could not read its screen: ${preview.problem}` : "Reading its screen…"}</p>;

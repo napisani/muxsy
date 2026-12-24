@@ -198,6 +198,21 @@ func TestALongReplyShowsItsEndAndHowMuchCameBefore(t *testing.T) {
 	}
 }
 
+// The preview names who started the agent and its labels after its state.
+func TestThePreviewTitleShowsWhoStartedTheAgentAndItsLabels(t *testing.T) {
+	fake := &fakeActions{Remembered: map[string]string{core.SettingPreview: "on"}, Screens: map[string]string{"$1": "$ make"}}
+	claude := api.Agent{
+		ID: "a2", Kind: "claude", Pane: "%2", State: api.AgentSettled, Outcome: api.OutcomeOK,
+		Initiator: &api.Initiator{Kind: api.InitiatorAgent, ID: "g4"}, Labels: map[string]string{"job": "x"},
+	}
+	model := newModelFromSnapshot(api.SessionList{All: []Row{webSession()}, Agents: []api.Agent{claude}}, fake)
+	model.width, model.height = 100, 30
+	model = settle(t, model, model.loadPreview())
+	if content := plain(model.View().Content); !strings.Contains(content, "web › claude finished · by g4 · job=x · terminal") {
+		t.Fatalf("preview:\n%s", content)
+	}
+}
+
 func TestAShortPopupHasNoRoomForThePreview(t *testing.T) {
 	fake := &fakeActions{Remembered: map[string]string{core.SettingPreview: "on"}}
 	model := newModelFromSnapshot(api.SessionList{All: []Row{{Host: api.LocalHost, ID: "$1", Name: "web"}}}, fake)

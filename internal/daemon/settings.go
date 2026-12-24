@@ -8,8 +8,8 @@ import (
 	"github.com/napisani/muxsy/internal/hook"
 )
 
-// PollIntervalSetting is how often the daemon looks for changes tmux's hooks
-// do not report.
+// PollIntervalSetting is how often the daemon looks for changes the
+// multiplexer's change notices do not report.
 var PollIntervalSetting = hook.NewSetting("poll_interval", func(interval seconds) (time.Duration, error) {
 	return time.Duration(float64(interval) * float64(time.Second)), nil
 })

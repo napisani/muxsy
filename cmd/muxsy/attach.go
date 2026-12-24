@@ -15,8 +15,17 @@ import (
 	"github.com/napisani/muxsy/internal/command"
 	"github.com/napisani/muxsy/internal/host"
 	"github.com/napisani/muxsy/internal/mux"
-	"github.com/napisani/muxsy/internal/mux/tmux"
 )
+
+// localAttacher attaches this terminal to sessions of the multiplexer this
+// host's daemon watches, or says why that multiplexer cannot.
+func localAttacher(multiplexer string) (mux.Attacher, error) {
+	newBackend, err := backendFor(multiplexer)
+	if err != nil {
+		return nil, err
+	}
+	return mux.AttacherOf(newBackend(command.Local{}))
+}
 
 // runAttachClient becomes the multiplexer client of a window another host
 // opened onto this one: it tells this host's daemon its pid, which the
@@ -26,13 +35,6 @@ func runAttachClient(env environment, args []string) int {
 		usage(env.stderr)
 		return 2
 	}
-	// A window onto another host attaches a tmux client: Rex has no
-	// terminal client, so a Rex host's sessions open in the Rex app instead.
-	attacher, err := mux.AttacherOf(tmux.New(command.Local{}))
-	if err != nil {
-		_, _ = fmt.Fprintln(env.stderr, err)
-		return 1
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
 	defer cancel()
 	paths, err := apiclient.DefaultPaths()
@@ -41,12 +43,21 @@ func runAttachClient(env environment, args []string) int {
 		client, err = apiclient.Connect(ctx, paths, startDaemon(paths))
 	}
 	var registered api.ClientRegisterResult
+	var hello api.Hello
 	if err == nil {
 		registered, err = client.RegisterClient(ctx, api.ClientRegisterParams{ID: args[1], PID: os.Getpid()})
 		_ = client.Close()
 	}
+	if err == nil {
+		hello, err = apiclient.FetchHello(ctx, paths.Socket())
+	}
 	if err != nil {
 		_, _ = fmt.Fprintf(env.stderr, "muxsy: the daemon on this host is unavailable: %v\n", err)
+		return 1
+	}
+	attacher, err := localAttacher(api.WatchedMultiplexer(hello.Multiplexer))
+	if err != nil {
+		_, _ = fmt.Fprintln(env.stderr, err)
 		return 1
 	}
 	attach, err := attacher.Attach(mux.SessionID(registered.Session))

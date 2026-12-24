@@ -93,13 +93,23 @@ func ctrl(code rune) tea.KeyPressMsg    { return tea.KeyPressMsg(tea.Key{Code: c
 func TestTypingFiltersAndArrowsMoveSelection(t *testing.T) {
 	model := newModel([]Row{{Host: api.LocalHost, ID: "$1", Name: "alpha"}, {Host: api.LocalHost, ID: "$2", Name: "beta"}}, &fakeActions{})
 	updated, _ := model.Update(key("/"))
-	updated, _ = asModel(t, updated).Update(key("b"))
+	updated, lookup := asModel(t, updated).Update(key("b"))
 	model = asModel(t, updated)
 	if model.query != "b" || model.selected.Ref.ID != "$2" {
 		t.Fatalf("query=%q selected=%q", model.query, model.selected.Ref.ID)
 	}
-	updated, _ = model.Update(special(tea.KeyBackspace))
+	if lookup == nil {
+		t.Fatal("filtering to beta did not start its metadata lookup")
+	}
+	finished, ok := lookup().(core.EnrichFinished)
+	if !ok || finished.Ref != local("$2") {
+		t.Fatalf("lookup result=%+v, want beta", finished)
+	}
+	updated, lookup = model.Update(special(tea.KeyBackspace))
 	model = asModel(t, updated)
+	if lookup == nil {
+		t.Fatal("clearing the filter did not start the reselected session's metadata lookup")
+	}
 	updated, _ = model.Update(special(tea.KeyDown))
 	model = asModel(t, updated)
 	if model.selected.Ref.ID != "$2" {

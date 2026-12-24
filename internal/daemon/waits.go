@@ -196,7 +196,7 @@ func (w waiter) outcome(record store.Wait) (store.Answer, error) {
 			return store.Answer{}, fmt.Errorf("send %s is gone", record.Send)
 		}
 		switch {
-		case sent.State == delivery.Dropped:
+		case sent.State == delivery.Dropped, sent.State == delivery.Removed:
 			return store.Answer{Result: api.WaitExited, Agent: sent.Agent, State: string(sent.State), Reason: sent.Reason}, nil
 		case sent.State == delivery.Indeterminate:
 			// Any later turn could be someone else's, so none answers it.

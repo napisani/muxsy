@@ -1,0 +1,5 @@
+{
+  "id": "example.review-tools",
+  "sdk": 1,
+  "entry": "index.ts"
+}

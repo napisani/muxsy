@@ -87,9 +87,10 @@ pane). While the worktree is `setting_up`:
   which polls until setup succeeds before the agent starts.
 - **The agent's first prompt** is an ordinary send, so it waits for the agent.
 
-A failed setup leaves the worktree `setup_failed` and the agent pane a shell.
-`muxsy worktree setup` runs the setup again from any terminal, with `--files`
-to copy the files first. For a fork PR, the worktree record keeps which PR
+A failed setup leaves the worktree `setup_failed`. Its agent panes say why, offer
+a shell to fix it in, and start the agent once a setup succeeds: `muxsy worktree
+setup` runs it again from any terminal, with `--files` to copy the files first.
+Until then the agent's sends are held, and say that the setup failed. For a fork PR, the worktree record keeps which PR
 needs review. It opens only a shell or an explicitly requested agent until
 the user opts into setup, including when it is reopened after a restart.
 

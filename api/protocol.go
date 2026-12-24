@@ -16,7 +16,7 @@ import (
 
 // Current is the protocol this build speaks. Minor versions only add methods
 // and fields; a new major version is refused by peers on another major.
-var Current = Protocol{Major: 3, Minor: 38}
+var Current = Protocol{Major: 3, Minor: 45}
 
 const (
 	// ProtocolHeader carries the caller's protocol, as "major.minor", on every
@@ -86,8 +86,9 @@ type Hello struct {
 	// Host is the daemon's host name; Port its network listener's, or zero.
 	Host string `json:"host"`
 	Port int    `json:"port,omitempty"`
-	// Multiplexer is the one the daemon watches, "tmux" or "rex"; a daemon
-	// before protocol 3.13 leaves it out, and watches tmux.
+	// Multiplexer is the one the daemon watches: "tmux", "rex", or from
+	// 3.40 "zellij" or "wezterm"; a daemon before protocol 3.13 leaves it
+	// out, and watches tmux, which WatchedMultiplexer reads it as.
 	Multiplexer string `json:"multiplexer,omitempty"`
 	// Listen is the network listener's address, host and port, or empty
 	// when it has none (3.14).
@@ -273,3 +274,13 @@ const (
 	WorktreeTimeout  = 30 * time.Minute
 	LifecycleTimeout = 15 * time.Minute
 )
+
+// WatchedMultiplexer is the multiplexer a daemon that advertised the one
+// named watches: a daemon before protocol 3.13 advertises none, and watches
+// tmux.
+func WatchedMultiplexer(advertised string) string {
+	if advertised == "" {
+		return "tmux"
+	}
+	return advertised
+}

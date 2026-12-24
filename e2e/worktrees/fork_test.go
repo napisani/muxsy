@@ -28,6 +28,9 @@ func TestAForkGetsAWorktreeOnTheAgentsLineAndACopyOfItsConversation(t *testing.T
 		program := fake.Program().Name
 		t.Run(program, func(t *testing.T) {
 			t.Parallel()
+			if _, ok := fakes.Program(fake).(agentsapi.Forker); !ok {
+				t.Skip(program + " cannot be forked")
+			}
 			s := sandbox.New(t)
 			root := newRepo(t, s, "")
 			git(t, s, root, "checkout", "-q", "-b", "feature")

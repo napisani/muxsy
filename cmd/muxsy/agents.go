@@ -40,17 +40,22 @@ const maxHookInput = 1 << 20
 // agentEventTimeout bounds a hook: the agent waits for it.
 const agentEventTimeout = time.Second
 
-// runAgentEvent reports one Claude Code or Codex hook to the daemon. The
-// agent waits on it and may show its output, so it prints nothing, always
-// succeeds, and does nothing outside a tmux pane or Rex terminal, or with no
-// daemon running.
+// runAgentEvent reports one command hook, such as Claude Code's or Codex's,
+// to the daemon. The agent waits on it and may show its output, so it prints
+// nothing, always succeeds, and does nothing outside a multiplexer's pane or with
+// no daemon running. A hook another program ran from kind's settings
+// reports that program.
 func runAgentEvent(env environment, args []string) int {
 	pane := api.CallerFrom(os.Getenv).Pane
 	if len(args) != 1 || pane == "" || env.stdin == nil {
 		return 0
 	}
 	kind := agents.Kind(args[0])
-	hooks, ok := kinds.All()[kind].(agents.Hooks)
+	programs := kinds.All()
+	if importer, ok := agents.Importer(programs, kind, os.Getenv); ok {
+		kind = importer
+	}
+	hooks, ok := programs[kind].(agents.Hooks)
 	if !ok {
 		return 0
 	}

@@ -62,6 +62,10 @@ type AgentRequest struct {
 	// Fork starts the agent on a copy of this conversation, leaving it as it
 	// was, when set.
 	Fork *agents.Conversation
+	// Initiator is who asked for the agent, and Labels its labels, which
+	// its identity keeps across runs.
+	Initiator agents.Initiator
+	Labels    agents.Labels
 }
 
 // Created is what Create made or found.

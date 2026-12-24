@@ -1,6 +1,7 @@
 // Package sandbox runs the real muxsy binary for end-to-end tests, each test
 // in a world of its own: its own directories, its own daemon and its own
-// tmux server, which can never be the user's.
+// multiplexer server, tmux's unless the test picks another, which can never
+// be the user's.
 package sandbox
 
 import (
@@ -100,6 +101,9 @@ type Sandbox struct {
 	State   string
 	// Config is the init.lua the daemon loads; WriteConfig creates it.
 	Config string
+	// Multiplexer is the one the daemon watches, tmux unless On picks
+	// another; a tmux server runs beside any, for terminals and viewers.
+	Multiplexer Multiplexer
 	// real runs the user's own agents; see RealAgents.
 	real bool
 
@@ -160,9 +164,13 @@ func Open(options ...Option) (*Sandbox, error) {
 	s := &Sandbox{
 		Root: root, Bin: filepath.Join(root, "bin"), Home: filepath.Join(root, "home"),
 		Runtime: filepath.Join(root, "run"), State: filepath.Join(root, "state"), Config: filepath.Join(root, "init.lua"),
+		Multiplexer: Tmux,
 	}
 	for _, option := range options {
 		option(s)
+	}
+	if err := installed(s.Multiplexer); err != nil {
+		return nil, err
 	}
 	for _, dir := range []string{s.Bin, s.Home, s.State, filepath.Join(root, "tmux")} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -171,8 +179,8 @@ func Open(options ...Option) (*Sandbox, error) {
 	}
 	links := map[string]string{"muxsy": "muxsy"}
 	if !s.real {
-		// The fake binary runs the fake its command name says.
-		for _, name := range fakes.Names() {
+		// The fake binary runs the fake its command says.
+		for _, name := range fakes.Commands() {
 			links[name] = "fake"
 		}
 	}
@@ -186,12 +194,29 @@ func Open(options ...Option) (*Sandbox, error) {
 	if err := os.WriteFile(filepath.Join(s.Bin, "tmux"), []byte(shim), 0o755); err != nil {
 		return nil, err
 	}
+	if err := s.Multiplexer.prepare(s); err != nil {
+		return nil, err
+	}
+	if s.Multiplexer != Tmux {
+		if err := os.WriteFile(s.Config, []byte(s.multiplexerLine()), 0o600); err != nil {
+			return nil, err
+		}
+	}
 	if !s.real {
 		if err := s.installAdapters(); err != nil {
 			return nil, err
 		}
 	}
 	return s, nil
+}
+
+// multiplexerLine is init.lua's choice of the sandbox's multiplexer, which
+// tmux, the default, needs none of.
+func (s *Sandbox) multiplexerLine() string {
+	if s.Multiplexer == Tmux {
+		return ""
+	}
+	return fmt.Sprintf("multiplexer = %q\n", s.Multiplexer.Name())
 }
 
 // installAdapters puts each agent's adapter where the agent loads it, as
@@ -240,13 +265,14 @@ func (s *Sandbox) Env() []string {
 			env = append(env, name+"="+value)
 		}
 	}
-	return env
+	return append(env, s.Multiplexer.env(s)...)
 }
 
-// WriteConfig writes init.lua; a running daemon reloads it within seconds.
+// WriteConfig writes init.lua, after the sandbox's choice of multiplexer; a
+// running daemon reloads it within seconds.
 func (s *Sandbox) WriteConfig(lua string) {
 	s.t.Helper()
-	if err := os.WriteFile(s.Config, []byte(lua), 0o600); err != nil {
+	if err := os.WriteFile(s.Config, []byte(s.multiplexerLine()+lua), 0o600); err != nil {
 		s.t.Fatal(err)
 	}
 }
@@ -272,13 +298,6 @@ func (s *Sandbox) Tmux(args ...string) string {
 		s.t.Fatalf("tmux %s: %v\n%s", strings.Join(args, " "), err, output)
 	}
 	return strings.TrimSpace(string(output))
-}
-
-// NewSession starts a detached session of a fixed size on the private
-// server.
-func (s *Sandbox) NewSession(name string) {
-	s.t.Helper()
-	s.Tmux("new-session", "-d", "-s", name, "-x", "120", "-y", "40")
 }
 
 // Result is a finished muxsy command.
@@ -415,6 +434,7 @@ func (s *Sandbox) closeClients() {
 // process that outlived it.
 func (s *Sandbox) Close() error {
 	_ = s.Command("muxsy", "daemon", "stop").Run()
+	s.Multiplexer.stop(s)
 	_ = s.Command("tmux", "kill-server").Run()
 	leaked := s.leaked()
 	for _, line := range leaked {
@@ -433,7 +453,8 @@ func (s *Sandbox) Close() error {
 // Processes lists the processes running in the sandbox, as "pid command
 // args", known by the runtime directory in their environment.
 func (s *Sandbox) Processes() []string {
-	output, err := exec.Command("ps", "eww", "-ax", "-o", "pid=,command=").Output()
+	// BSD-style options, as procps reads them too.
+	output, err := exec.Command("ps", "ewwax", "-o", "pid=,command=").Output()
 	if err != nil {
 		return nil
 	}

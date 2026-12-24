@@ -7,14 +7,15 @@
 \* Guarded is a multiplexer with guarded writes (tmux): the final screen
 \* check and the paste are one step of the multiplexer (WriteIfShown).
 \* Without it (Rex) they are two calls. RetrySubmitting requeues a Send a
-\* crash left submitting, as Restore must not.
+\* crash left submitting, as Restore must not. RemovalChecked is save refusing
+\* to move a Send a person removed after its worker picked it up.
 EXTENDS Naturals
 
-CONSTANTS RetrySubmitting, Guarded
+CONSTANTS RetrySubmitting, Guarded, RemovalChecked
 
-VARIABLES row, worker, composer, unshown, pastes, pastedOverDraft, pastedOverShownDraft
+VARIABLES row, worker, composer, unshown, pastes, pastedOverDraft, pastedOverShownDraft, removed
 
-vars == <<row, worker, composer, unshown, pastes, pastedOverDraft, pastedOverShownDraft>>
+vars == <<row, worker, composer, unshown, pastes, pastedOverDraft, pastedOverShownDraft, removed>>
 
 Init ==
     /\ row = "Queued"
@@ -24,10 +25,12 @@ Init ==
     /\ pastes = 0
     /\ pastedOverDraft = FALSE
     /\ pastedOverShownDraft = FALSE
+    /\ removed = FALSE
 
 \* hold: the screen shows an empty composer.
 ObserveEmpty ==
     /\ worker = "Check"
+    /\ row \in {"Queued", "Held"}
     /\ composer = "Empty"
     /\ worker' = "Save"
     /\ UNCHANGED <<row, composer, unshown, pastes, pastedOverDraft, pastedOverShownDraft>>
@@ -35,9 +38,19 @@ ObserveEmpty ==
 \* typeIn: save Submitting before anything reaches the pane.
 SaveSubmitting ==
     /\ worker = "Save"
-    /\ row' = "Submitting"
-    /\ worker' = "Recheck"
+    /\ IF removed /\ RemovalChecked
+       THEN /\ worker' = "Done"
+            /\ UNCHANGED row
+       ELSE /\ row' = "Submitting"
+            /\ worker' = "Recheck"
     /\ UNCHANGED <<composer, unshown, pastes, pastedOverDraft, pastedOverShownDraft>>
+
+\* Remove: a person takes a waiting Send off the queue, in one ledger update.
+Remove ==
+    /\ row \in {"Queued", "Held"}
+    /\ row' = "Removed"
+    /\ removed' = TRUE
+    /\ UNCHANGED <<worker, composer, unshown, pastes, pastedOverDraft, pastedOverShownDraft>>
 
 \* A person types a key: the agent has it, the screen does not show it yet.
 TypeKey ==
@@ -114,14 +127,17 @@ Crash ==
 \* Restore: submitting becomes indeterminate, held is queued again.
 Recover ==
     /\ worker = "Down"
-    /\ IF row \in {"Queued", "Held"} \/ RetrySubmitting
+    /\ IF row = "Removed"
+       THEN /\ worker' = "Done"
+            /\ UNCHANGED row
+       ELSE IF row \in {"Queued", "Held"} \/ RetrySubmitting
        THEN /\ row' = "Queued"
             /\ worker' = "Check"
        ELSE /\ row' = "Indeterminate"
             /\ worker' = "Done"
     /\ UNCHANGED <<composer, unshown, pastes, pastedOverDraft, pastedOverShownDraft>>
 
-Next ==
+Step ==
     \/ ObserveEmpty
     \/ SaveSubmitting
     \/ TypeKey
@@ -135,9 +151,15 @@ Next ==
     \/ Crash
     \/ Recover
 
+Next ==
+    \/ Step /\ UNCHANGED removed
+    \/ Remove
+
 Spec == Init /\ [][Next]_vars
 
 NoDuplicatePaste == pastes <= 1
+\* Nothing of a Send a person removed is ever typed.
+NoRemovedPaste == removed => pastes = 0
 \* A Send never lands in a draft the screen shows.
 NoPasteOverShownDraft == ~pastedOverShownDraft
 \* A Send never lands in a draft at all, drawn or not.

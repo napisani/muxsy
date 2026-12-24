@@ -23,8 +23,10 @@ The decision is separate from the grade: a low-fit idea can still be worth explo
 
 | Card | Fit | Question to investigate |
 |---|---:|---|
-| A11 | 3 | **Show delegated runs together.** Can Muxsy record the parent at explicit delegation time so the person can jump straight to the child asking for help? |
-| A14 | 4 | **Try one prompt with several models.** Would a client command that opens an isolated worktree per attempt and reports each launch result be enough? |
+| A11 | 3 | **Show delegated runs together.** Each agent now records its initiator, and `agent list --initiator` finds what one started. What remains is a client view that groups an agent's children under it, so the person can jump straight to the child asking for help. |
+
+A14 (try one prompt with several models) is now planned under
+[Orchestration](#orchestration) as one prompt to several agents.
 
 ### Pass and undecided
 
@@ -46,26 +48,103 @@ verified execution sequence and private before/after snapshots. If a turn is
 missing, explain the gap instead of showing a shorter range. See the
 [Last N turns tech spec](specs/last-n-turns.md). Recording is deferred.
 
-### Restart on an empty context
+### Stop, interrupt and restart on an empty context (deferred)
 
-Same session, directory, worktree and agent kind, but a new conversation, for
-an agent that has piled up context you are done with. Asks first when the
-agent is working. An agent identity is one conversation (ADR 0036), so the
-fresh run is a new identity; the old one stays stopped and resumable. From
-agent-deck (`T`) and agent-manager (`R`).
+Stop ends a running agent's process to free memory, leaving its identity
+stopped and resumable. Restart on an empty context starts a new conversation
+in the same pane, a new identity, with the old one stopped and resumable.
+Interrupt cancels a turn. From agent-deck (`D`, `T`) and agent-manager
+(`x`/`X`, `R`).
 
-### Stop an agent but keep its row
+Deferred because each types keys into a live agent: an interrupt, a dialog's
+cancel, the agent's quit keys. That is safe only with a guarded write, which
+checks the screen and types in one step, and only tmux has one. A feature
+that works on tmux alone is a poor fit for muxsy.
 
-Ends a running agent's process to free memory, gracefully as restart quits
-it, leaving its identity stopped and resumable. Stopped agents are already
-listed and resumed (`agent.stopped`, `agent.resume`); this is the stop
-action. From agent-deck (`D`) and agent-manager (`x`/`X`).
+- **Rex:** a spike (December 2026) found a Rex script can read a pane and
+  type into it, but 1.4 to 2.7% of read, check and write sequences met a
+  changed screen under load, and Rex has no lock, conditional write or
+  content revision. Revisit when Rex offers a conditional write on a
+  terminal (a `write_if` taking the expected cursor and lines, or an
+  `if_revision` on writes) and a way to relaunch a kept pane. Only
+  `internal/mux/rex` would change: it would implement `mux.Guarded` and
+  `mux.PaneRestarter`.
+- **Other multiplexers:** WezTerm, Zellij and herdr offer no check and write
+  in one step either. WezTerm keeps an internal content sequence number a
+  small upstream change could expose.
+- **Starting design when it returns:** stop interrupts the turn, then quits;
+  each agent's package implements one pure step function, screen in and next
+  keys out, replacing `agents.Quitter`, and the core runs a short guarded
+  loop. A stop may cancel a dialog, never choose an option (amending ADR
+  0020). Messages still queued are dropped with the reason "agent stopped".
+  The pane drops to a shell in the agent's directory, and a resume or wake
+  reopens there while that shell is idle. A fresh restart takes one agent and
+  carries its labels, initiator and pin. After a daemon restart, a stop whose
+  process is gone is done and one whose process lives is failed, never typed
+  again. Idle stopping is an automation a person writes with a `muxsy.stop`
+  function, not a default.
 
 ### Agents name their own sessions
 
 A `session_rename` MCP tool and `muxsy session rename`. A session spawned
 without a name gets a placeholder, and its first prompt asks the agent to
 rename it after the feature it is working on. From agent-manager.
+
+## Orchestration
+
+Each agent records its initiator and labels, selectors filter `agent list`
+and `agent stopped`, and a send can wake a stopped identity (ADRs 0037,
+0038). These build on that. Fit uses the T3 audit's scale; size is S, M or L.
+
+### Wait on several agents (fit 3, M)
+
+Wait for any or all of the agents a selector names, on any host, in one
+call. The calling host fans out to each owning host's existing wait and keeps
+one durable record. Members are fixed when the call is made and listed in the
+answer. An unreachable host is retried until the wait's deadline, then its
+members answer `unreachable`. A question from any member ends the wait with
+every member's state, as a wait on one agent does.
+
+### One prompt to several agents (fit 3, M)
+
+The create and fork flows in the picker, web and CLI take a list of
+variants (kind, model, effort) and one prompt. Each variant starts with a
+shared job label, optionally in its own worktree from one commit so their
+edits cannot collide. One wait on the label collects them, and their replies
+show side by side, with diff sizes for worktrees. `muxsy agent explore` is
+the CLI form. No new daemon method. Needs waiting on several agents.
+
+### Conversation search (fit 3, L)
+
+A transcript reader for each of Claude Code, Codex and Pi feeds a full-text
+index in muxsy's database, caught up hourly in the background and again
+before each search. Results join muxsy's own facts (host, directory, repo,
+branch, initiator, labels) by kind and conversation, and cover conversations
+muxsy never saw. Resuming or forking such a result first records it as an
+agent identity. The readers follow each agent's transcript format, so an
+agent upgrade can need a reader change.
+
+### Fork to another host (fit 2, L)
+
+Fork a stopped conversation onto a linked host. The source commits
+uncommitted work to a private ref, bundles the line with git and sends it,
+with the transcript, over the daemons' link; the target makes a worktree from
+the bundle and starts the agent through the fork path. A copy, never a move:
+the original stays stopped. Agents keep absolute paths in their transcripts,
+and hosts can differ in agent versions, MCP servers and secrets.
+
+### Edit an agent's labels
+
+Labels are set when an agent is spawned or forked. Setting and removing them
+later, as for an agent started by hand, would be one more method.
+
+### Headless workers over ACP
+
+Workers an orchestrator starts could run headless over the Agent Client
+Protocol, whose cancel, permission and resume calls work on any multiplexer.
+muxsy would then show those conversations itself, Claude would run on the
+Agent SDK rather than the Claude Code CLI, and the agent seam would gain a
+second kind of program. A change of direction; it needs its own design.
 
 ## Talking to agents
 
@@ -128,6 +207,42 @@ The open design question is how a new browser learns to trust the host and
 how that trust renews without manual certificate copying. Pairing and revocation
 still control access; encryption must not enable a listener, require a public
 relay, or silently fall back to plaintext when trust fails.
+
+### Rex's unguarded writes
+
+On Rex, delivering a message and answering a dialog (`agent.input`) check the
+screen and then type in a separate call. The Rex spike measured 1 to 3% of
+such writes meeting a changed screen while the screen changed every 20 ms;
+an idle or waiting agent rarely changes in that gap. Undecided: refuse dialog
+answers on Rex until it has a conditional write, so a key never lands on a
+dialog nobody saw, or keep them and document the race in the user guide.
+
+### kitty as a multiplexer
+
+kitty has no sessions but OS windows, and its remote control (`kitten @ ls`)
+gives each window's pid, directory and kitty session name, so an OS window
+could be a muxsy session and a tab a window. It needs a display even
+started hidden, which the container tests would give it with Xvfb, and it
+quits with its last OS window, so an empty host has no server to ask
+([ADR 0039](adr/0039-zellij-and-wezterm-are-multiplexers-too.md)).
+
+### What Zellij and WezTerm leave out
+
+Zellij's and WezTerm's backends have the floor, sessions and splitting
+([ADR 0039](adr/0039-zellij-and-wezterm-are-multiplexers-too.md)). Each
+further group needs something of its program first:
+
+- **Change events.** `zellij --session NAME events` streams one session's
+  changes, so a Zellij backend would follow one stream per session, joining
+  each as it appears; a boot id would then name each session's server run.
+  WezTerm's CLI has no events.
+- **Switching clients.** `zellij action switch-session` moves the client it
+  runs in, not one the daemon names; WezTerm switches workspace only from its
+  Lua config.
+- **Guarded writes** and **terminal streams**: `zellij subscribe` streams a
+  pane's screen, which a stream could start from.
+- **Spawning into a session nobody shows** on Zellij, once a new tab no
+  longer takes its size from the attached clients.
 
 ### Link restored sessions to their worktrees
 

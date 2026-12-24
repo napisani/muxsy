@@ -6,10 +6,12 @@ import (
 	"regexp"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/napisani/muxsy/internal/agents"
 	"github.com/napisani/muxsy/internal/agents/agentstest"
 	"github.com/napisani/muxsy/internal/agents/pi"
+	"github.com/napisani/muxsy/internal/mux"
 )
 
 var program = pi.Program{}
@@ -36,6 +38,25 @@ func TestPiSequencesFromTheSpike(t *testing.T) {
 			_, states := agentstest.Replay(program, test.events...)
 			agentstest.Expect(t, states, test.want...)
 		})
+	}
+}
+
+func TestSettledPiWithAnUnrecognizedEditorStaysSettled(t *testing.T) {
+	now := time.Now()
+	a := agents.Agent{State: agents.Settled, Since: now, Outcome: agents.OK}
+	if err := a.Mark(agents.MarkSettle, now, time.Time{}, now); err != nil {
+		t.Fatal(err)
+	}
+	view := mux.ParseView("Custom editor\n> ", 2, 1)
+	a.Look(program, view, now, now)
+	later := now.Add(agents.BlockedAfter)
+	a.Look(program, view, later, later)
+	if a.Attention(later).Status != agents.StatusSettled || program.Composer(view).Deliverable() {
+		t.Fatalf("unrecognized editor: %+v", a)
+	}
+	a.Apply(program, agents.Event{Event: "ui_prompt_start"}, later)
+	if a.Attention(later).Status != agents.StatusNeedsYou {
+		t.Fatal("settling hid a reported question")
 	}
 }
 

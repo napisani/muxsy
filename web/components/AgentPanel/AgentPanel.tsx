@@ -1,3 +1,4 @@
+import type { SourceTarget } from "../../app/route.ts";
 import { SourceLinks } from "../SourceLinks.tsx";
 import type { ReactNode } from "react";
 import { LOCAL_HOST, type Agent } from "../../api/contracts.ts";
@@ -5,17 +6,20 @@ import { useAgentScreen } from "../../hooks/useAgentScreen.ts";
 import { useDaemon } from "../../hooks/useDaemon.ts";
 import { useNow } from "../../hooks/useNow.ts";
 import { hostCapabilities } from "../../model/capabilities.ts";
-import { AgentState, ago, asking, hostOf, stateText } from "../../model/present.ts";
+import { AgentState, ago, asking, hostOf, originText, stateText } from "../../model/present.ts";
 import { AnnotationWorkspace } from "../Annotations/AnnotationWorkspace.tsx";
 import { Icon } from "../Icon/Icon.tsx";
 import { Marks } from "../Marks/Marks.tsx";
 import { StateIcon } from "../StateIcon/StateIcon.tsx";
+import { ReadOnly } from "../Screen/ReadOnly.tsx";
 import { Screen } from "../Screen/Screen.tsx";
 import { LiveTerminal } from "../Terminal/LiveTerminal.tsx";
 import styles from "./AgentPanel.module.css";
 import { AgentViewSwitch } from "./AgentViewSwitch.tsx";
 import { LastReply } from "./LastReply.tsx";
 import { Reply } from "./Reply.tsx";
+import { Queue } from "../Queue/Queue.tsx";
+import { WidgetBeside } from "../../extensions/Widgets/WidgetBeside.tsx";
 import { FeedbackDetails } from "../../app/Feedback/Feedback.tsx";
 import { useAgentView, type AgentViewSurface } from "./useAgentView.ts";
 import { useLastReply } from "./useLastReply.ts";
@@ -28,7 +32,7 @@ export type Choice = { agent: Agent; label: string };
 // AgentPanel is one agent, in a terminal view and a text view. details are
 // what the page holding it adds under its name, such as its session's facts;
 // actions are the controls the page adds beside the agent's own.
-export function AgentPanel({ agent, address, name, surface, next, details, actions, sessionMenu, choices = [], onPick, fork, changes, panes }: {
+export function AgentPanel({ agent, address, name, surface, next, details, actions, sessionMenu, choices = [], onPick, fork, source, panes }: {
   agent: Agent;
   address: string;
   name: string;
@@ -40,7 +44,7 @@ export function AgentPanel({ agent, address, name, surface, next, details, actio
   choices?: readonly Choice[];
   onPick?: (id: string) => void;
   fork?: string;
-  changes?: string;
+  source?: SourceTarget;
   /** Switches to the other panes of the agent's window. */
   panes?: ReactNode;
 }) {
@@ -68,21 +72,24 @@ export function AgentPanel({ agent, address, name, surface, next, details, actio
         <div className={styles.title}>
           <h2>{name}</h2>
           <p>{[agent.kind, stateText(agent), age, host !== LOCAL_HOST ? host : undefined].filter(Boolean).join(" · ")}</p>
+          {originText(agent) ? <p className={styles.origin}>{originText(agent)}</p> : null}
           {details}
         </div>
         {sessionMenu ? sessionMenu(view, marks) : (
           <>
-            {surface === "sessions" ? <AgentViewSwitch {...view} className={styles.modes} /> : null}
             <div className={styles.actions}>
               <div className={styles.marks}>
-                <SourceLinks changes={changes} className={styles.fork} />
+                {surface === "sessions" ? <AgentViewSwitch {...view} /> : null}
+                <SourceLinks source={source} className={styles.fork} />
                 {next ? (
                   <a className={styles.fork} href={next.href} aria-label={`Next waiting: ${next.name} · ${next.kind}`}>
                     Next waiting <Icon name="chevron" />
                   </a>
                 ) : null}
-                {marks}
-                {actions}
+                <div className={styles.tools}>
+                  {marks}
+                  {actions}
+                </div>
               </div>
             </div>
           </>
@@ -102,9 +109,11 @@ export function AgentPanel({ agent, address, name, surface, next, details, actio
         )
         : null}
       <div className={styles.body}>
-        {mode === "terminal"
-          ? <TerminalView live={live} pane={agent.pane} screen={screen} label={label} waiting={waiting} policy={policy} view={view} />
-          : <TextView terminal={() => view.select("terminal")} agent={agent} address={address} waiting={waiting} screen={screen} policy={policy} />}
+        <WidgetBeside agent={agent} address={address} source={source} room={mode === "text"}>
+          {mode === "terminal"
+            ? <TerminalView live={live} host={host} pane={agent.pane} screen={screen} label={label} waiting={waiting} policy={policy} view={view} />
+            : <TextView terminal={() => view.select("terminal")} agent={agent} address={address} waiting={waiting} screen={screen} policy={policy} />}
+        </WidgetBeside>
       </div>
     </div>
   );
@@ -139,7 +148,7 @@ function TextView({ agent, address, waiting, screen, policy, terminal }: {
     : <p className={styles.note}>{unavailable}</p>;
 
   return (
-    <AnnotationWorkspace address={address} composer={composer}>
+    <AnnotationWorkspace address={address} composer={<><Queue address={address} />{composer}</>}>
       <LastReply
         address={canAnnotate ? address : undefined}
         text={reply.state === "ready" ? reply.data : ""}
@@ -177,11 +186,12 @@ function ReplyNote({ state, agent, retry, terminal }: { state: string; agent: Ag
 }
 
 // TerminalView is the pane live where it streams, else its polled screen.
-function TerminalView({ live, pane, screen, label, waiting, policy, view }: {
+function TerminalView({ live, host, pane, screen, label, waiting, policy, view }: {
   waiting: boolean;
   policy: ReturnType<typeof hostCapabilities>;
   view: ReturnType<typeof useAgentView>;
   live: boolean;
+  host: string;
   pane: string;
   screen: ReturnType<typeof useAgentScreen>;
   label: string;
@@ -195,7 +205,7 @@ function TerminalView({ live, pane, screen, label, waiting, policy, view }: {
       <Screen lines={screen.data.lines} label={`${label}'s screen`} />
       {waiting && policy?.agent_answer !== false
         ? <button className={styles.answerLink} type="button" onClick={() => view.select("text")}>Answer in Text</button>
-        : null}
+        : <ReadOnly host={host} onMessage={policy?.agent_send === false ? undefined : () => view.select("text")} />}
     </>;
   }
 

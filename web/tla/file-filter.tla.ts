@@ -1,4 +1,4 @@
-import { fuzzy } from "../pages/changes/fileNavigation.ts";
+import { fuzzy } from "../model/source/fileNavigation.ts";
 
 type Query = "" | "Abc" | "aba" | "aa" | "ba";
 

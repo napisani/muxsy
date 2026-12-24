@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { AgentSkill } from "../../api/contracts.ts";
 import type { FieldIds } from "../Form/Field.tsx";
-import { submitOnEnter } from "../Form/submitOnEnter.ts";
+import { composingKey, submitOnEnter } from "../Form/submitOnEnter.ts";
 import styles from "./PromptInput.module.css";
 import { matchingSkills, useSkills, type SkillTarget } from "./useSkills.ts";
 
@@ -26,6 +26,11 @@ function skillToken(text: string, caret: number | undefined) {
 
   return { query, start: caret - query.length - 1, end };
 }
+
+/** A prompt is new text for an agent: browsers and password managers have nothing to fill in. Spelling is still marked. */
+const noSuggestions = {
+  autoComplete: "off", autoCorrect: "off", writingsuggestions: "false", "data-1p-ignore": "true", "data-lpignore": "true",
+};
 
 /** Edits a prompt and inserts a skill's native command without submitting it. */
 export function PromptInput({ id, describedBy, value, onChange, target, className, rows, placeholder, enterKeyHint, readOnly }: FieldIds & {
@@ -112,7 +117,7 @@ export function PromptInput({ id, describedBy, value, onChange, target, classNam
   }
 
   function keys(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.nativeEvent.isComposing || composing) {
+    if (composingKey(event) || composing) {
       return;
     }
 
@@ -154,6 +159,7 @@ export function PromptInput({ id, describedBy, value, onChange, target, classNam
   return (
     <div className={styles.editor}>
       <textarea
+        {...noSuggestions}
         ref={box}
         id={id}
         className={className}

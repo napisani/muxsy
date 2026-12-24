@@ -20,8 +20,8 @@ worth an ADR; a new port needs only a comment saying what it decouples.
 
 | Seam | Interface | Implementations | Kept honest by |
 | --- | --- | --- | --- |
-| [Multiplexer](#multiplexer) | `mux.Backend` + optional groups | `mux/tmux`, `mux/rex`; `mux/muxtest` (tests) | each knows only its multiplexer; `muxtest.Contract`, which all three pass; compile-time assertions |
-| [Agent programs](#agent-programs) | `agents.Program` + optional interfaces | `agents/claude`, `codex`, `pi` | the registry in `agents/kinds`; `e2e/agents` fakes registry and `TestEveryProgramMuxsyStartsHasAFake`; fidelity tests |
+| [Multiplexer](#multiplexer) | `mux.Backend` + optional groups | `mux/tmux`, `mux/rex`, `mux/zellij`, `mux/wezterm`; `mux/muxtest` (tests) | each knows only its multiplexer; `muxtest.Contract`, which all pass, and `muxtest.Drive` for each real one; compile-time assertions |
+| [Agent programs](#agent-programs) | `agents.Program` + optional interfaces | `agents/claude`, `codex`, `devin` (two kinds), `pi` | the registry in `agents/kinds`; `e2e/agents` fakes registry and `TestEveryProgramMuxsyStartsHasAFake`; fidelity tests |
 | [Source control](#source-control) | `vcs.VCS` | `vcs/git` | `internal/vcs/git/boundary_test.go`: nothing else runs git |
 | [Store](#store) | the repositories of `internal/store` | `store/sqlite` | `internal/store/boundary_test.go`: nothing else imports `database/sql` or the driver |
 | [Layout snapshots](#layout-snapshots) | `restore.Snapshots` | `store/sqlite` (`Layouts`) | `restore` holds no multiplexer id; the daemon depends on the interface only |
@@ -35,9 +35,12 @@ worth an ADR; a new port needs only a comment saying what it decouples.
 ### Multiplexer
 
 `internal/mux` is everything muxsy asks of a terminal multiplexer
-([ADR 0007](../adr/0007-tmux-behind-a-multiplexer-seam.md)). `internal/mux/tmux`
-and `internal/mux/rex` implement it; init.lua's `multiplexer` picks a host's
-([ADR 0028](../adr/0028-rex-is-a-second-multiplexer-picked-per-host.md)).
+([ADR 0007](../adr/0007-tmux-behind-a-multiplexer-seam.md)). `internal/mux/tmux`,
+`internal/mux/rex`, `internal/mux/zellij` and `internal/mux/wezterm` implement
+it; init.lua's `multiplexer` picks a host's
+([ADR 0028](../adr/0028-rex-is-a-second-multiplexer-picked-per-host.md),
+[ADR 0039](../adr/0039-zellij-and-wezterm-are-multiplexers-too.md)). Zellij
+and WezTerm provide the floor, sessions and splitting only.
 
 - **The floor**, `mux.Backend`, is what every multiplexer must do: `Snapshot`
   (the server's `mux.Topology`: sessions, their windows and their panes, each
@@ -64,25 +67,42 @@ and `internal/mux/rex` implement it; init.lua's `multiplexer` picks a host's
   | `BootID` | `BootIDOf` | telling a restarted server from the old one, for hooks and for pinning the saved layout |
   | `PaneRecovery` | type assertion | guarded retry, shell or dismissal of a failed managed launch |
   | `ClientKeeper` | `KeeperOf` | keeping clients attached when a session dies |
+  | `SessionNamer` | `StoredName` | a session's name as the multiplexer will keep it, which claiming a free name compares; tmux rewrites `.` and `:` |
   | `Terminals` | `TerminalsOf` | streaming a pane to the browser's live terminal and typing into it: tmux through a control-mode client, Rex through its data connection. A stream is never one of `Clients`; it sizes its pane's window only while the browser types (`Fit`) |
   | `Guarded` | `GuardedOf` | writing to a pane only while it shows the screen the caller read, checked and written in one step of the multiplexer: delivery's paste and `agent.input`. tmux evaluates an `if-shell -F` condition on the cursor and on each distinct line's row; Rex has none, and those writes go unguarded |
 
+- **What muxsy decides from the seam.** Whether a host saves and restores
+  layouts is `mux.Restorable`: a multiplexer that brings its own sessions back
+  declares `Caps.RestoresItself` (Rex), and one with no boot id or no
+  sessions of split panes cannot have its layouts pinned or rebuilt (Zellij,
+  WezTerm); the refusal says which. `mux.NoClient` is the `ClientID` of no
+  terminal, which no multiplexer names one. Code outside `internal/mux` and
+  the composition root (`cmd/muxsy/multiplexer.go`) never names a
+  multiplexer, nor branches on which one a host runs: it asks `Caps`, a
+  group's function or these, and compares multiplexers only as names, as
+  telling another host's from its own. `api.CallerFrom` and
+  `api.CallerVariables`, the client contract, are the one other place that
+  names them.
 - **Rules.** Nothing outside `internal/mux/<name>` knows that multiplexer's
   commands, formats or option names, nor where its executable is. No shell strings cross the seam. Durable state lives in the store. tmux uses a pane-local launch ID and PID
   only as a replacement guard, never to reconstruct a launch.
 - **Adding one.** Write `internal/mux/<name>` implementing `Backend` and
   whichever groups it can, declare them in `Caps`, add `var _ mux.Backend =
-  (*Backend)(nil)`, run `muxtest.Contract` against it on a private server,
-  and add it to `backendFor` and init.lua's `multiplexer` in
-  `cmd/muxsy/multiplexer.go`. A feature missing a group fails with
+  (*Backend)(nil)`, run `muxtest.Contract` and, with sessions and splitting,
+  `muxtest.Drive` against it on a private server, and add it to `backendFor`
+  and init.lua's `multiplexer` in `cmd/muxsy/multiplexer.go`. Add it to the
+  e2e sandbox's `Multiplexers` and to `e2e/multiplexers/Dockerfile`, so
+  `make e2e-multiplexers` runs the end-to-end matrix on it. A feature missing a group fails with
   `ErrUnsupported`. Keep `mux/muxtest` implementing every group and passing
   `muxtest.Contract` as tmux does, since the daemon's tests run on it: a
   behaviour the contract does not check, muxtest may simplify. Two parts of
   the seam live outside it, and another multiplexer must meet them: the
   calling pane, and the multiplexer it is in, come from `$TMUX_PANE`, else
-  `$REX_BLOCK` (`api.CallerFrom`, Pi's extension), so an agent reports from a
-  pane only where such a variable names it, and a daemon refuses a caller of
-  another multiplexer; and the multiplexer's boot id and events are what pinning a layout
+  `$ZELLIJ_SESSION_NAME` and `$ZELLIJ_PANE_ID`, else `$REX_BLOCK`, else
+  `$WEZTERM_PANE` (`api.CallerFrom`, Pi's extension), so an agent reports from
+  a pane only where such a variable names it, `Process` must name the pane's
+  root exactly, since a report is believed only from under it, and a daemon
+  refuses a caller of another multiplexer; and the multiplexer's boot id and events are what pinning a layout
   and prompt refreshes need.
 - **What the topology must hold.** `Snapshot` builds the `mux.Topology` in
   whatever way the multiplexer's commands allow. A session's `Created`
@@ -103,6 +123,7 @@ and `internal/mux/rex` implement it; init.lua's `multiplexer` picks a host's
 | `Reporter` | required | fold one report into the agent's state: begin and end turns, wait on approvals and questions, exit |
 | `Prompt` | required | from a screen `View`, whether a message can be typed: idle, a draft, a dialog |
 | `Replies` | required | the latest answer, read from the program's session file |
+| `DialogReporter` | optional | a program reports its own questions between turns, so an unrecognized editor is not a question |
 | `Adapter` | required | the hooks or extension, printed by `muxsy agent adapter` |
 | `Hooks` | optional | a command hook's stdin as a report, for `muxsy internal agent-event` |
 | `ScreenWatcher` | optional | what reports leave out, read from the screen, labelled as screen-sourced |
@@ -114,6 +135,8 @@ and `internal/mux/rex` implement it; init.lua's `multiplexer` picks a host's
 | `SetupChecker` | optional | for `muxsy doctor`, whether its own config files report to muxsy and register its MCP server |
 | `Resumer` | optional | its command rewritten to resume a conversation (`agents.Conversation`: its session id and session file), for restore; `agents.CanResume` asks whether it can |
 | `Forker` | optional | its command rewritten to start a copy of a conversation in a directory, after putting in place what it needs to find it there, for a fork |
+| `HookImporter` | optional | whether a hook written for another program, run with this environment, was its run, with its own payload: `agent-event` reports it as this program's |
+| `ScreenOnly` | optional | it reports nothing: its `ScreenWatcher` runs its turns and its pane's process stands for it as a caller ([ADR 0039](../adr/0039-a-program-that-reports-nothing-is-followed-from-its-screen.md)) |
 
 - **Rules.** Agent-specific knowledge (event names, tool names, screen text,
   session-file formats) lives only in that agent's package. Code elsewhere asks
@@ -123,7 +146,10 @@ and `internal/mux/rex` implement it; init.lua's `multiplexer` picks a host's
   1. Write `internal/agents/<name>` with its adapter file and recordings of the
      real program in `testdata`, and add a line to `internal/agents/kinds`.
   2. Write `e2e/agents/<name>` implementing `agents.Agent` (its fake, adapter
-     path, MCP arguments, recorded states), and add it to `e2e/agents/fakes`.
+     path, MCP arguments, recordings and recorded states), and add it to
+     `e2e/agents/fakes`. The fake binary runs the fake whose command, the
+     program's `Launcher`, its arguments start with, so two kinds can share
+     an executable, as `devin` and `devin --cloud` do.
      `TestEveryProgramMuxsyStartsHasAFake` fails until this exists.
   3. `e2e/agents/fidelity_test.go` checks the fake reads as the recording.
   4. Document installation in the [user guide](../user-guide.md#agent-state).

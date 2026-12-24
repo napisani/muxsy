@@ -81,7 +81,7 @@ func (m Model) View() tea.View {
 	if len(hostStyles) > 0 {
 		hostWidth = hostColumnWidth(visible, now)
 	}
-	sessionWidth, projectWidth, prWidth := tableWidths(m.sessionCells(entries), visible, listWidth, stateWidth, jumpWidth, hostWidth)
+	sessionWidth, projectWidth, prWidth, hostWidth := tableWidths(m.sessionCells(entries), visible, listWidth, stateWidth, jumpWidth, hostWidth)
 	widths := columnWidths{state: stateWidth, jump: jumpWidth, host: hostWidth, session: sessionWidth, project: projectWidth, pr: prWidth, total: listWidth}
 	lines = append(lines, styles.Heading.Render(renderColumnsWithPR("", "STATE", "JUMP", "HOST", "SESSION", "PROJECT", "PR", widths)))
 
@@ -307,7 +307,7 @@ func (m Model) categoryChooser(width int) string {
 	return strings.Join(parts, "")
 }
 
-func tableWidths(cells []string, rows []api.Session, terminalWidth, stateWidth, jumpWidth, hostWidth int) (sessionWidth, projectWidth, prWidth int) {
+func tableWidths(cells []string, rows []api.Session, terminalWidth, stateWidth, jumpWidth, hostWidth int) (sessionWidth, projectWidth, prWidth, host int) {
 	sessionWidth, projectWidth, prWidth = lipgloss.Width("SESSION"), lipgloss.Width("PROJECT"), lipgloss.Width("PR")
 	for _, cell := range cells {
 		sessionWidth = max(sessionWidth, lipgloss.Width(cell))
@@ -328,16 +328,15 @@ func tableWidths(cells []string, rows []api.Session, terminalWidth, stateWidth, 
 	if prWidth > sessionWidth {
 		prWidth = sessionWidth
 	}
-	availableSession := terminalWidth - 1 - stateWidth - jumpWidth - projectWidth - prWidth - 5
+	available := terminalWidth - stateWidth - jumpWidth - prWidth - 6
 	if hostWidth > 0 {
-		availableSession -= hostWidth + 1
+		available--
 	}
-	if availableSession < 1 {
-		availableSession = 1
-	}
-	if sessionWidth > availableSession {
-		sessionWidth = availableSession
-	}
+	// Keep a recognizable fragment of each label, sharing spare space.
+	metadata := max(available-sessionWidth, 0)
+	host = min(hostWidth, max(4, metadata/2, metadata-projectWidth))
+	projectWidth = min(projectWidth, max(4, metadata-host))
+	sessionWidth = min(sessionWidth, max(1, available-host-projectWidth))
 	return
 }
 

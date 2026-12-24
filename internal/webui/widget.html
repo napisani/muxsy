@@ -1,0 +1,113 @@
+<!doctype html><meta charset="utf-8">
+<script>
+addEventListener("message", function connect(event) {
+  if (event.source !== parent || !event.ports[0] || typeof event.data !== "string") return;
+  removeEventListener("message", connect);
+  // The widget shares these globals and can replace any of them, so the parts that
+  // guard the port are taken before it runs, and messages are joined as text.
+  const port = event.ports[0];
+  const html = event.data;
+  const post = port.postMessage.bind(port);
+  const { apply, getOwnPropertyDescriptor } = Reflect;
+  const dataOf = getOwnPropertyDescriptor(MessageEvent.prototype, "data").get;
+  const { stringify } = JSON;
+  const Pending = Promise;
+  const now = performance.now.bind(performance);
+  // While an event runs, window.event names it and its port. Widget code runs after.
+  const later = setTimeout.bind(window);
+  const subscribers = new Set();
+  const waiting = new Map();
+  let snapshot;
+  let version;
+  let writing;
+  let id = 0;
+  const notify = (method, params) => post('{"jsonrpc":"2.0","method":"' + method + '"' + (params ? ',"params":' + params : "") + "}");
+  const request = (method, params) => new Pending(resolve => {
+    const next = ++id;
+    waiting.set(next, resolve);
+    post('{"jsonrpc":"2.0","id":' + next + ',"method":"' + method + '","params":' + params + "}");
+  });
+
+  // One message for each click or key press. A press starts one, and the click or
+  // change it leads to belongs to it; a click alone comes from assistive technology.
+  let allowed = false;
+  let pressed = false;
+  let touched = 0;
+
+  window.muxsy = Object.freeze({
+    onSnapshot(listener) {
+      subscribers.add(listener);
+      if (snapshot) listener(snapshot);
+      return () => subscribers.delete(listener);
+    },
+    setState(value) {
+      if (version === undefined || writing || !value || typeof value !== "object" || Array.isArray(value)) return Promise.resolve(false);
+      let body;
+      try { body = stringify(value); } catch {}
+      if (typeof body !== "string" || body.length > 19000) return Promise.resolve(false);
+      const written = request("muxsy/state", '{"expected":' + version + ',"value":' + body + "}");
+      writing = id;
+      return written;
+    },
+    send(text) {
+      if (!allowed || now() - touched > 5000) return Promise.resolve(false);
+      allowed = false;
+      return request("ui/message", '{"role":"user","content":[{"type":"text","text":' + stringify(`${text}`) + "}]}");
+    }
+  });
+
+  function receive(data) {
+    if (data.method === "ui/notifications/tool-result") {
+      snapshot = data.params.structuredContent;
+      version = snapshot.version;
+      for (const listener of subscribers) listener(snapshot);
+      return;
+    }
+    const resolve = waiting.get(data.id);
+    waiting.delete(data.id);
+    resolve?.(Boolean(data.result));
+  }
+
+  port.onmessage = (message) => {
+    const data = apply(dataOf, message, []);
+    if (data.id === 0) {
+      if (data.result) notify("ui/notifications/initialized");
+      return;
+    }
+    if (data.id === writing) writing = undefined;
+    later(() => receive(data));
+  };
+  post('{"jsonrpc":"2.0","id":0,"method":"ui/initialize","params":{"protocolVersion":"2026-01-26","appInfo":{"name":"muxsy-widget","version":"1"},"appCapabilities":{}}}');
+
+  let reports = 0;
+  const report = (error) => {
+    if (++reports <= 20) notify("muxsy/error", '{"error":' + stringify(`${error}`.slice(0, 500)) + "}");
+  };
+  const press = (event) => {
+    if (event.isTrusted && !event.repeat) {
+      allowed = pressed = true;
+      touched = now();
+    }
+  };
+
+  later(() => {
+    document.open();
+    // document.open() drops every listener, so these go on before the widget's.
+    addEventListener("pointerdown", press, true);
+    addEventListener("keydown", press, true);
+    addEventListener("click", (event) => {
+      if (!event.isTrusted) return;
+      // Clicking a label clicks its field at once; that is still the same click.
+      if (!pressed && now() - touched > 100) allowed = true;
+      pressed = false;
+      touched = now();
+    }, true);
+    addEventListener("change", (event) => { if (event.isTrusted) touched = now(); }, true);
+    addEventListener("error", ({ message, lineno }) => { if (message) report(message + (lineno ? " (line " + lineno + ")" : "")); });
+    addEventListener("unhandledrejection", ({ reason }) => report("Unhandled rejection: " + reason));
+    addEventListener("securitypolicyviolation", ({ violatedDirective, blockedURI }) => report("Blocked by the sandbox: " + violatedDirective + " " + blockedURI));
+    document.write(html);
+    document.close();
+  });
+});
+</script>

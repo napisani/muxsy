@@ -61,10 +61,21 @@ export function useAnswers() {
     });
   }
 
-  function edit(key: string, question: string, text: string) {
-    if (state.value.get(key)?.state !== "sending") {
-      put(key, text ? { question, text, state: "editing" } : undefined);
+  function edit(key: string, question: string, text: string, reuse = false) {
+    const draft = state.value.get(key);
+
+    if (draft?.state === "sending") {
+      return;
     }
+
+    // Typing must not approve a changed screen or retry an uncertain delivery.
+    if (text && draft?.text && !reuse) {
+      put(key, { ...draft, text });
+
+      return;
+    }
+
+    put(key, text ? { question, text, state: "editing" } : undefined);
   }
 
   function submit(key: string, address: string, question: string, hash: string) {

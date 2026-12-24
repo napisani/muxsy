@@ -260,10 +260,16 @@ func (s Spawner) inNewWorktree(ctx context.Context, request Request) (Result, er
 func (s Spawner) Start(starts []worktrees.AgentStart, makePanes worktrees.PaneMaker) ([]worktrees.Started, []string, error) {
 	var warnings []string
 	launches := make([]worktrees.Launch, 0, len(starts))
+	unreserve := func() {
+		for _, launch := range launches {
+			s.Agents.Unreserve(launch.ID)
+		}
+	}
 	for _, start := range starts {
 		launch, launchWarnings, err := s.launch(start)
 		warnings = append(warnings, launchWarnings...)
 		if err != nil {
+			unreserve()
 			return nil, warnings, err
 		}
 		launches = append(launches, launch)
@@ -273,6 +279,7 @@ func (s Spawner) Start(starts []worktrees.AgentStart, makePanes worktrees.PaneMa
 		err = fmt.Errorf("%d agent panes were made for %d agents", len(panes), len(launches))
 	}
 	if err != nil {
+		unreserve()
 		return nil, warnings, err
 	}
 	started := make([]worktrees.Started, 0, len(launches))
@@ -281,7 +288,7 @@ func (s Spawner) Start(starts []worktrees.AgentStart, makePanes worktrees.PaneMa
 		send, startedWarnings := s.started(launch, panes[index], start)
 		s.Agents.RememberLaunch(panes[index], launch.ID, agents.LaunchPlan{
 			Dir: start.Dir, Tuning: start.Tuning, Resume: start.Resume, Fork: start.Fork,
-			Worktree: start.Worktree, FirstSend: send,
+			Worktree: start.Worktree, FirstSend: send, Initiator: start.Initiator, Labels: start.Labels,
 		})
 		warnings = append(warnings, startedWarnings...)
 		started = append(started, worktrees.Started{Agent: launch.ID, Pane: panes[index], Send: send})
@@ -348,15 +355,12 @@ func (s Spawner) launch(start worktrees.AgentStart) (worktrees.Launch, []string,
 	if registrar, ok := program.(agents.MCPServer); ok && len(s.MCP.Command) > 0 {
 		launch = append(slices.Clone(launch), registrar.MCPArgs(s.MCP.Command, s.MCP.Env)...)
 	}
-	if len(launch) == 1 {
-		// tmux runs a lone argument through a shell; a managed agent must own its pane.
-		launch = []string{"env", "--", launch[0]}
-	}
 	vetoed := SpawnCreating.Fire(s.Hooks, Subject{Kind: kind, Session: session, Dir: dir})[0]
 	if vetoed.Veto != "" {
 		return worktrees.Launch{}, vetoed.Warnings, &hook.VetoError{Reason: vetoed.Veto}
 	}
 	id := s.Agents.Reserve()
+	s.Agents.Expect(id, start.Initiator, start.Labels)
 	env := map[string]string{}
 	maps.Copy(env, start.Env)
 	env[mux.AgentEnv] = id
@@ -392,7 +396,7 @@ func (s Spawner) started(launch worktrees.Launch, pane mux.PaneID, start worktre
 // Kinds are the agents this host can start, by kind, and the one it starts
 // by default: init.lua's default_agent, else the first installed. A
 // configured default counts as installed though this daemon's PATH lacks it:
-// tmux, whose PATH may differ, starts it.
+// the multiplexer, whose PATH may differ, starts it.
 func (s Spawner) Kinds() (installed []agents.Kind, preferred agents.Kind) {
 	for _, kind := range slices.Sorted(maps.Keys(s.Programs)) {
 		command, err := s.command(kind, s.Programs[kind])

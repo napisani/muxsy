@@ -73,9 +73,21 @@ func TestSetChangesWhatListsShowAndASwitchClearsTheAlert(t *testing.T) {
 	ids := shortIDs(t, client)
 
 	for _, set := range []api.SessionSetParams{
-		{Session: ids["alpha"], Setting: "category", Value: "PR"},
-		{Session: "testhost/beta", Setting: "alert", Value: "build failed"},
-		{Session: "local/" + ids["beta"], Setting: "category", Value: "Parked"},
+		{
+			Session: ids["alpha"],
+			Setting: "category",
+			Value:   "PR",
+		},
+		{
+			Session: "testhost/beta",
+			Setting: "alert",
+			Value:   "build failed",
+		},
+		{
+			Session: "local/" + ids["beta"],
+			Setting: "category",
+			Value:   "Parked",
+		},
 	} {
 		if err := client.SetSession(ctx, set); err != nil {
 			t.Fatalf("%+v: %v", set, err)

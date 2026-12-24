@@ -84,7 +84,7 @@ func TestAnAgentStartsInANewSessionWithItsIDAndFirstPromptQueued(t *testing.T) {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
 	created := f.backend.Created[0]
-	if created.Name != "fix" || created.Dir != dir || !slices.Equal(created.Command, []string{"env", "--", "claude"}) || created.Env["MUXSY_AGENT"] != "a1" {
+	if created.Name != "fix" || created.Dir != dir || !slices.Equal(created.Command, []string{"claude"}) || created.Env["MUXSY_AGENT"] != "a1" {
 		t.Fatalf("created=%+v", created)
 	}
 	agent, ok := f.tracker.Get("a1")
@@ -206,7 +206,7 @@ func TestAnAgentWhoseProgramTakesAnMCPServerPerRunGetsMuxsy(t *testing.T) {
 	if command := f.backend.Created[0].Command; len(command) != 3 || command[1] != "--mcp-config" {
 		t.Fatalf("claude=%q", command)
 	}
-	if command := f.backend.Created[1].Command; !slices.Equal(command, []string{"env", "--", "pi"}) {
+	if command := f.backend.Created[1].Command; !slices.Equal(command, []string{"pi"}) {
 		t.Fatalf("pi=%q", command)
 	}
 }

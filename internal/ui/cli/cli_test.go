@@ -28,13 +28,19 @@ func TestAgentRowsNameAnotherHostsAgentAndSessionWithItsHost(t *testing.T) {
 			{Host: "supermicro", Name: "homelab", Windows: []api.Window{{Panes: []api.Pane{{ID: "%3"}}}}},
 		},
 		Agents: []api.Agent{
-			{ID: "a1", Identity: "g2", Kind: "pi", Pane: "%3", State: api.AgentWorking, Source: "hook"},
-			{ID: "a1", Host: "supermicro", Kind: "claude", Pane: "%3", State: api.AgentSettled, Outcome: api.OutcomeOK, Source: "hook"},
+			{
+				ID: "a1", Identity: "g2", Kind: "pi", Pane: "%3", State: api.AgentWorking, Source: "hook",
+				Initiator: &api.Initiator{Kind: api.InitiatorAgent, ID: "g1"}, Labels: map[string]string{"role": "worker", "job": "x"},
+			},
+			{
+				ID: "a1", Host: "supermicro", Kind: "claude", Pane: "%3", State: api.AgentSettled, Outcome: api.OutcomeOK, Source: "hook",
+				Initiator: &api.Initiator{Kind: api.InitiatorPerson},
+			},
 		},
 	})
 	want := []string{
-		"a1\tpi\tweb\t%3\tworking\thook\tg2",
-		"supermicro/a1\tclaude\tsupermicro/homelab\t%3\tsettled/ok\thook\t",
+		"a1\tpi\tweb\t%3\tworking\thook\tg2\tg1\tjob=x,role=worker",
+		"supermicro/a1\tclaude\tsupermicro/homelab\t%3\tsettled/ok\thook\t\tperson\t",
 	}
 	if !reflect.DeepEqual(lines, want) {
 		t.Fatalf("lines = %#v, want %#v", lines, want)

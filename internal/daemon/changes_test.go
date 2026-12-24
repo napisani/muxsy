@@ -42,9 +42,21 @@ func TestDiffAgentNeverSubstitutesAnotherRun(t *testing.T) {
 		params api.SessionDiffParams
 		runs   []agents.Agent
 	}{
-		{name: "run belongs to another pane", params: api.SessionDiffParams{Pane: "%1", Agent: "a2"}, runs: []agents.Agent{other, pi}},
-		{name: "selected run disappeared", params: api.SessionDiffParams{Pane: "%2", Agent: "missing"}, runs: []agents.Agent{other}},
-		{name: "recovered run hasn't reported yet", params: api.SessionDiffParams{Pane: "%1"}, runs: []agents.Agent{{ID: "a1", Pane: "%1", Session: "saved", PID: 12, Restored: true}}},
+		{
+			name:   "run belongs to another pane",
+			params: api.SessionDiffParams{Pane: "%1", Agent: "a2"},
+			runs:   []agents.Agent{other, pi},
+		},
+		{
+			name:   "selected run disappeared",
+			params: api.SessionDiffParams{Pane: "%2", Agent: "missing"},
+			runs:   []agents.Agent{other},
+		},
+		{
+			name:   "recovered run hasn't reported yet",
+			params: api.SessionDiffParams{Pane: "%1"},
+			runs:   []agents.Agent{{ID: "a1", Pane: "%1", Session: "saved", PID: 12, Restored: true}},
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if _, ok := diffAgent(test.runs, test.params); ok {

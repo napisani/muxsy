@@ -6,14 +6,17 @@ import (
 	"github.com/napisani/muxsy/internal/agents"
 	"github.com/napisani/muxsy/internal/agents/claude"
 	"github.com/napisani/muxsy/internal/agents/codex"
+	"github.com/napisani/muxsy/internal/agents/devin"
 	"github.com/napisani/muxsy/internal/agents/pi"
 )
 
 // All are the agent programs muxsy knows.
 func All() agents.Programs {
 	return agents.Programs{
-		claude.Kind: claude.Program{},
-		codex.Kind:  codex.Program{},
-		pi.Kind:     pi.Program{},
+		claude.Kind:     claude.Program{},
+		codex.Kind:      codex.Program{},
+		devin.Kind:      devin.Program{},
+		devin.CloudKind: devin.Cloud{},
+		pi.Kind:         pi.Program{},
 	}
 }

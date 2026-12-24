@@ -45,6 +45,28 @@
   padding: 5px var(--gutter) 0;
 }
 
+.filter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--field-height);
+  gap: 6px;
+}
+
+.refresh {
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  background: var(--color-well);
+}
+
+.notice {
+  grid-column: 1 / -1;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
 .bar {
   display: flex;
   padding-bottom: 2px;

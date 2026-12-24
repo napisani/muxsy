@@ -18,6 +18,26 @@ import (
 
 var testStyles = theme.CatppuccinMocha().Styles()
 
+func TestNamesOutlastHostAndProject(t *testing.T) {
+	const name = "review-payments-reconciliation"
+	const host = "lengthy-build-server"
+	list := inboxList()
+	list.All[0].Name, list.All[0].Host, list.Agents[0].Host = name, host, host
+	list.All[0].Metadata.Project = "payments-reconciliation"
+	model := newModelFromSnapshot(list, &fakeActions{})
+	model.width, model.height = 74, 22
+	for _, page := range []string{"Sessions", "Inbox"} {
+		content := plain(model.View().Content)
+		if !strings.Contains(content, name) || strings.Contains(content, host) {
+			t.Errorf("%s did not prioritize Session: %s", page, content)
+		}
+		if page == "Inbox" && !strings.Contains(content, "…/a%1") {
+			t.Fatalf("the abbreviated host hid the run ID: %s", content)
+		}
+		model, _ = keys(t, model, key("I"))
+	}
+}
+
 func TestViewPlacesFilterAboveExplicitColumns(t *testing.T) {
 	row, agent := withAgent(Row{Host: api.LocalHost, ID: "$1", Name: "alpha"}, "%1", api.AgentSettled, api.OutcomeOK)
 	model := newModelWithAgents([]Row{row}, []api.Agent{agent}, &fakeActions{})
@@ -85,7 +105,7 @@ func TestStateIsTheLeftmostDataColumn(t *testing.T) {
 }
 
 func TestMetadataColumnsNeverExceedLongestSessionName(t *testing.T) {
-	sessionWidth, projectWidth, prWidth := tableWidths([]string{"short"}, []Row{{Name: "short", Metadata: api.Metadata{Project: "project-name-far-too-long", PullRequest: api.PullRequest{Number: 123456}}}}, 80, 5, 6, 0)
+	sessionWidth, projectWidth, prWidth, _ := tableWidths([]string{"short"}, []Row{{Name: "short", Metadata: api.Metadata{Project: "project-name-far-too-long", PullRequest: api.PullRequest{Number: 123456}}}}, 80, 5, 6, 0)
 	if projectWidth > sessionWidth || prWidth > sessionWidth {
 		t.Fatalf("widths session=%d project=%d pr=%d", sessionWidth, projectWidth, prWidth)
 	}
@@ -129,10 +149,26 @@ func TestPullRequestDisplayUsesNerdFontStatusIcons(t *testing.T) {
 		pr   api.PullRequest
 		want string
 	}{
-		{name: "open", pr: api.PullRequest{Number: 7, State: "OPEN"}, want: " #7"},
-		{name: "draft", pr: api.PullRequest{Number: 7, State: "OPEN", Draft: true}, want: " #7"},
-		{name: "merged", pr: api.PullRequest{Number: 7, State: "MERGED"}, want: " #7"},
-		{name: "closed", pr: api.PullRequest{Number: 7, State: "CLOSED"}, want: " #7"},
+		{
+			name: "open",
+			pr:   api.PullRequest{Number: 7, State: "OPEN"},
+			want: " #7",
+		},
+		{
+			name: "draft",
+			pr:   api.PullRequest{Number: 7, State: "OPEN", Draft: true},
+			want: " #7",
+		},
+		{
+			name: "merged",
+			pr:   api.PullRequest{Number: 7, State: "MERGED"},
+			want: " #7",
+		},
+		{
+			name: "closed",
+			pr:   api.PullRequest{Number: 7, State: "CLOSED"},
+			want: " #7",
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if got := pullRequestDisplay(test.pr, ""); got != test.want {
@@ -149,9 +185,24 @@ func TestPullRequestDisplayIncludesCheckAndReviewStatus(t *testing.T) {
 		review api.ReviewStatus
 		want   string
 	}{
-		{name: "passing and approved", checks: api.ChecksPassing, review: api.ReviewApproved, want: " #7 C✓ R✓"},
-		{name: "failing and changes requested", checks: api.ChecksFailing, review: api.ReviewChangesRequested, want: " #7 C✗ R!"},
-		{name: "pending and review required", checks: api.ChecksPending, review: api.ReviewRequired, want: " #7 C… R?"},
+		{
+			name:   "passing and approved",
+			checks: api.ChecksPassing,
+			review: api.ReviewApproved,
+			want:   " #7 C✓ R✓",
+		},
+		{
+			name:   "failing and changes requested",
+			checks: api.ChecksFailing,
+			review: api.ReviewChangesRequested,
+			want:   " #7 C✗ R!",
+		},
+		{
+			name:   "pending and review required",
+			checks: api.ChecksPending,
+			review: api.ReviewRequired,
+			want:   " #7 C… R?",
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			pr := api.PullRequest{Number: 7, State: "OPEN", Checks: test.checks, Review: test.review}
@@ -194,10 +245,26 @@ func TestPullRequestStatusColors(t *testing.T) {
 		pr    api.PullRequest
 		style lipgloss.Style
 	}{
-		{name: "open", pr: api.PullRequest{State: "OPEN"}, style: testStyles.PullRequest.Open},
-		{name: "draft", pr: api.PullRequest{State: "OPEN", Draft: true}, style: testStyles.PullRequest.Draft},
-		{name: "merged", pr: api.PullRequest{State: "MERGED"}, style: testStyles.PullRequest.Merged},
-		{name: "closed", pr: api.PullRequest{State: "CLOSED"}, style: testStyles.PullRequest.Closed},
+		{
+			name:  "open",
+			pr:    api.PullRequest{State: "OPEN"},
+			style: testStyles.PullRequest.Open,
+		},
+		{
+			name:  "draft",
+			pr:    api.PullRequest{State: "OPEN", Draft: true},
+			style: testStyles.PullRequest.Draft,
+		},
+		{
+			name:  "merged",
+			pr:    api.PullRequest{State: "MERGED"},
+			style: testStyles.PullRequest.Merged,
+		},
+		{
+			name:  "closed",
+			pr:    api.PullRequest{State: "CLOSED"},
+			style: testStyles.PullRequest.Closed,
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if got := pullRequestStyle(test.pr, testStyles).GetForeground(); !reflect.DeepEqual(got, test.style.GetForeground()) {
@@ -213,12 +280,36 @@ func TestCheckAndReviewIndicatorColors(t *testing.T) {
 		text  string
 		style lipgloss.Style
 	}{
-		{name: "checks passing", text: "C✓", style: testStyles.Success},
-		{name: "checks pending", text: "C…", style: testStyles.Warning},
-		{name: "checks failing", text: "C✗", style: testStyles.Error},
-		{name: "review approved", text: "R✓", style: testStyles.Success},
-		{name: "review required", text: "R?", style: testStyles.Warning},
-		{name: "changes requested", text: "R!", style: testStyles.Error},
+		{
+			name:  "checks passing",
+			text:  "C✓",
+			style: testStyles.Success,
+		},
+		{
+			name:  "checks pending",
+			text:  "C…",
+			style: testStyles.Warning,
+		},
+		{
+			name:  "checks failing",
+			text:  "C✗",
+			style: testStyles.Error,
+		},
+		{
+			name:  "review approved",
+			text:  "R✓",
+			style: testStyles.Success,
+		},
+		{
+			name:  "review required",
+			text:  "R?",
+			style: testStyles.Warning,
+		},
+		{
+			name:  "changes requested",
+			text:  "R!",
+			style: testStyles.Error,
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var text string

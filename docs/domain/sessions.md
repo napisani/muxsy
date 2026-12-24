@@ -1,6 +1,7 @@
 # Sessions
 
-A **Session** is a session of one Host's multiplexer, tmux or Rex, addressed
+A **Session** is a session of one Host's multiplexer, tmux, Rex, Zellij or
+WezTerm (a workspace), addressed
 by the short id its host's daemon minted (`s4`), by its name, or either after
 `host/` for another host's (`supermicro/web`). The daemon keeps what the
 multiplexer does not: the short id and the session's settings.
@@ -82,7 +83,9 @@ do not run for it; an agent it starts runs the `spawn.creating` and
 
 - A short id is never reused on a host. It is tied to tmux's session id and
   creation time, so a later session that reuses tmux's id gets a new short id;
-  Rex never reuses a session id.
+  Rex never reuses a session id. Zellij and WezTerm are the exception: a
+  session's id is its name, with no creation time, so a session made again
+  under a removed one's name takes its short id and settings.
 - A session's daemon is the only one that creates, changes or removes it;
   other hosts forward the call.
 - Removal never leaves the asking client on a dead session, and never kills a

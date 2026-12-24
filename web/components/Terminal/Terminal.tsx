@@ -151,6 +151,22 @@ export function Terminal({ pane, label }: { pane: string; label: string }) {
       updateAway();
     };
 
+    // An oversized grid and xterm's history are consecutive parts of one scroll.
+    const panGrid = (event: WheelEvent) => {
+      const { viewportY, baseY } = term.buffer.active;
+
+      if (event.ctrlKey || event.deltaY === 0 || viewportY < baseY || (fitting && term.modes.mouseTrackingMode !== "none")) {
+        return;
+      }
+
+      const remaining = outer.scrollHeight - outer.clientHeight - outer.scrollTop;
+
+      if (event.deltaY < 0 ? outer.scrollTop > 0 : remaining > 0) {
+        event.stopPropagation();
+      }
+    };
+
+    outer.addEventListener("wheel", panGrid, { capture: true, passive: true });
     outer.addEventListener("scroll", scrolled, { passive: true });
     const bufferScroll = term.onScroll(updateAway);
 
@@ -239,6 +255,7 @@ export function Terminal({ pane, label }: { pane: string; label: string }) {
     return () => {
       cancelFont();
       cancelRefit?.();
+      outer.removeEventListener("wheel", panGrid, true);
       outer.removeEventListener("scroll", scrolled);
       resized.disconnect();
       bufferScroll.dispose();

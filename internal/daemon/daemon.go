@@ -151,8 +151,10 @@ type Deps struct {
 	// RelayProblem is why hosts init.lua lists are not linked, or empty.
 	RelayProblem func() string
 	// Web serves the configured browser builds; nil serves none.
-	Web     http.Handler
-	WebApps []api.WebApp
+	Web           http.Handler
+	WebApps       []api.WebApp
+	ManagePlugins func(api.PluginParams) (api.PluginStatus, error)
+	WidgetSource  string
 	// Multiplexer is the one init.lua names now, which the daemon watches
 	// only once it restarts; nil checks nothing.
 	Multiplexer func() string
@@ -181,6 +183,7 @@ type Server struct {
 	continuity  *continuity
 	intent      feedbackInbox
 
+	widgets widgetStore
 	reviews reviewCache
 	replies replyCache
 	moments moments
@@ -256,12 +259,16 @@ func New(deps Deps) *Server {
 		s.peers = deps.Relay
 	}
 	s.methods = routes
-	s.continuity = &continuity{server: s}
+	s.continuity = s.newContinuity()
 	if deps.Layouts != nil {
 		s.layouts = restore.NewSaver(deps.Layouts, layoutSettle)
 	}
 	s.automations = s.newAutomations()
 	s.refresher = &refresher{trigger: make(chan struct{}, 1), interval: interval, refresh: s.refresh, poll: s.keepHooks}
+	if deps.Deliverer != nil {
+		deps.Deliverer.LookAgain(s.Refresh)
+		deps.Deliverer.Starting(s.awaitedSetup)
+	}
 	if deps.Worktrees != nil {
 		deps.Worktrees.SetSessions(s.WorktreeSessions())
 	}
@@ -285,6 +292,7 @@ func (s *Server) refresh() {
 	s.hub.mu.Lock()
 	previous := s.hub.current
 	s.hub.mu.Unlock()
+	s.widgets.prune(list.All, read)
 	s.hub.publish(list, api.Diff(previous, list))
 	s.noteMoments(list)
 	s.keepLayout()
@@ -382,11 +390,16 @@ func (s *Server) keepHooks(ctx context.Context) {
 	boot, err := booted.BootID(ctx)
 	s.hooks.mu.Lock()
 	defer s.hooks.mu.Unlock()
+	if err == nil {
+		if err := s.widgets.restore(widgetCacheDir(s.socket), boot); err != nil {
+			s.deps.Logger.Warn("daemon.widgets", "err", err.Error())
+		}
+	}
 	if err != nil || boot == s.hooks.boot {
 		return
 	}
-	// A notice the multiplexer does not end with its server, such as Rex's
-	// event stream, would otherwise run beside the new one.
+	// A notice the multiplexer does not end with its server, such as a
+	// stream the daemon follows, would otherwise run beside the new one.
 	if s.hooks.remove != nil {
 		if err := s.hooks.remove(ctx); err != nil {
 			s.deps.Logger.Warn("daemon.hooks", "err", err.Error())
@@ -751,7 +764,7 @@ func (s *Server) switchSession(ctx context.Context, params api.SessionSwitchPara
 	if s.relayed(host.Name(params.Host)) {
 		return s.switchRemote(ctx, params)
 	}
-	// tmux ids are per server: another host's would name a session here.
+	// Session ids are per server: another host's would name a session here.
 	if params.Host != "" && params.Host != api.LocalHost && params.Host != string(s.deps.Self) {
 		return &api.Error{Code: api.CodeUnknownHost, Message: fmt.Sprintf("%s is not in the hosts list", params.Host)}
 	}
@@ -776,7 +789,7 @@ func (s *Server) switchSession(ctx context.Context, params api.SessionSwitchPara
 	if err := s.deps.Sessions.clearAlert(ctx, mux.SessionID(params.Session)); err != nil {
 		s.deps.Logger.Warn("daemon.clear_alert", "session", string(params.Session), "err", err.Error())
 	}
-	if s.byPerson(ctx, nil) {
+	if s.callerOf(ctx, nil).person() {
 		s.seenOnSwitch(params.Session, params.Window)
 	}
 	return nil
@@ -841,13 +854,13 @@ func (s *Server) listAfterRemoval(_ context.Context, _ api.SessionRemoveParams, 
 }
 
 // removeSession hands the caller's client to the most recent listed Session
-// when it shows the target. The caller's row is a copy that a rename or a tmux
-// restart can outdate, so only a listed Session still under the caller's name
-// is removed; one no longer listed is already gone.
+// when it shows the target. The caller's row is a copy that a rename or a
+// multiplexer restart can outdate, so only a listed Session still under the
+// caller's name is removed; one no longer listed is already gone.
 func (s *Server) removeSession(ctx context.Context, params api.SessionRemoveParams) (api.Removed, error) {
 	// A removal another host forwards names no client here to move, and a
 	// caller no client shows has none to move either.
-	client := lifecycle.NoClient
+	client := mux.NoClient
 	if params.Caller != (api.Caller{}) {
 		switcher, err := mux.SwitcherOf(s.deps.Backend)
 		if err != nil {
@@ -855,7 +868,7 @@ func (s *Server) removeSession(ctx context.Context, params api.SessionRemovePara
 		}
 		client, err = s.client(ctx, switcher, params.Caller)
 		if errors.Is(err, mux.ErrNoClient) {
-			client = lifecycle.NoClient
+			client = mux.NoClient
 		} else if err != nil {
 			return api.Removed{}, err
 		}
@@ -879,7 +892,7 @@ func (s *Server) removeSession(ctx context.Context, params api.SessionRemovePara
 			s.saveLayout(boot, len(current.All) == 1 && len(result.Current.All) == 0)
 		}
 		removed := wireRemoved(result)
-		if params.Caller.Session == target.ID && client != lifecycle.NoClient {
+		if params.Caller.Session == target.ID && client != mux.NoClient {
 			removed.Client = string(client)
 		}
 		return removed, nil

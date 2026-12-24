@@ -37,7 +37,7 @@ import (
 func runDaemonFor(t *testing.T, backend *muxtest.Backend) apiclient.Paths {
 	t.Helper()
 	backend.Multiplexer = "tmux"
-	for _, name := range []string{"TMUX", "TMUX_PANE", "REX_BLOCK", "REX_CLIENT"} {
+	for _, name := range []string{"TMUX", "TMUX_PANE", "REX_BLOCK", "REX_CLIENT", "ZELLIJ_SESSION_NAME", "ZELLIJ_PANE_ID", "WEZTERM_PANE"} {
 		t.Setenv(name, "")
 	}
 	return serveDeps(t, daemontest.Deps(t, backend, nil))
@@ -427,9 +427,34 @@ func TestAgentEventReportsAHookAndStaysSilent(t *testing.T) {
 	}
 }
 
+// Devin runs the hooks in Claude Code's settings as well as its own, with its
+// own payloads: in its pane, a Claude hook reports Devin.
+func TestAClaudeHookDevinRunsReportsDevin(t *testing.T) {
+	deps := daemontest.Deps(t, muxtest.New(muxtest.Session("$1", "alpha")), nil)
+	serveDeps(t, deps)
+	t.Setenv("MUXSY_AGENT", "")
+	t.Setenv("TMUX_PANE", "%$1")
+	t.Setenv("DEVIN_PROJECT_DIR", "/repo")
+	env, stderr := testEnv(&fakeTmux{})
+	payload := `{"hook_event_name":"UserPromptSubmit","session_id":"keen-salary","prompt_id":"p1"}`
+	if code := runWith([]string{"internal", "agent-event", "claude"}, withStdin(t, env, payload)); code != 0 || stderr.Len() != 0 {
+		t.Fatalf("exit=%d stderr=%q", code, stderr.String())
+	}
+	if tracked := deps.Agents.Agents(); len(tracked) != 1 || tracked[0].Kind != "devin" || tracked[0].State != agents.Working {
+		t.Fatalf("Devin's run of a Claude hook made agents %+v", tracked)
+	}
+	// Its own hook for the same prompt is the same turn of the same agent.
+	if code := runWith([]string{"internal", "agent-event", "devin"}, withStdin(t, env, payload)); code != 0 {
+		t.Fatalf("exit=%d", code)
+	}
+	if tracked := deps.Agents.Agents(); len(tracked) != 1 || tracked[0].Kind != "devin" || tracked[0].Starts != 1 {
+		t.Fatalf("agents=%+v", tracked)
+	}
+}
+
 func TestAdapterPrintsEachAgentsFile(t *testing.T) {
 	env, stderr := testEnv(&fakeTmux{})
-	for _, name := range []string{"claude", "codex"} {
+	for _, name := range []string{"claude", "codex", "devin"} {
 		var stdout bytes.Buffer
 		env.stdout = &stdout
 		var settings struct {

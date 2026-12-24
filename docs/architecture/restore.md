@@ -7,6 +7,9 @@ and [ADR 0022](../adr/0022-restore-is-a-command-and-starts-only-what-initlua-lis
 A Rex host's daemon has no `Layouts` and saves nothing: Rex restores its own
 sessions, and `restore.run` and `restore.discard` are refused there
 ([ADR 0028](../adr/0028-rex-is-a-second-multiplexer-picked-per-host.md)).
+Nor does a Zellij or WezTerm host's: neither names a run of its server, which
+a pinned layout needs
+([ADR 0039](../adr/0039-zellij-and-wezterm-are-multiplexers-too.md)).
 
 ## What is saved
 

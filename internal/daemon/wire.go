@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -10,6 +11,7 @@ import (
 	"github.com/napisani/muxsy/internal/enrich"
 	"github.com/napisani/muxsy/internal/hook"
 	"github.com/napisani/muxsy/internal/repoconfig"
+	"github.com/napisani/muxsy/internal/store"
 	"github.com/napisani/muxsy/internal/vcs"
 	"github.com/napisani/muxsy/internal/worktrees"
 
@@ -116,6 +118,7 @@ func wireAgents(tracked []agents.Agent, now time.Time) []api.Agent {
 		attention := agent.Attention(now)
 		wired = append(wired, api.Agent{
 			ID: agent.ID, Identity: agent.Identity, Host: string(agent.Host), Kind: string(agent.Kind), Session: agent.Session, Pane: string(agent.Pane), PID: agent.PID,
+			Initiator: wireInitiator(agent.Initiator), Labels: maps.Clone(agent.Labels),
 			State: api.AgentState(agent.State), Outcome: api.AgentOutcome(agent.Outcome), Source: string(agent.Source), Since: agent.Since, Restored: agent.Restored,
 			Attention: &api.Attention{
 				Status: api.AttentionStatus(attention.Status), Reason: api.AttentionReason(attention.Reason), ReturnedAt: attention.ReturnedAt,
@@ -129,7 +132,8 @@ func wireAgents(tracked []agents.Agent, now time.Time) []api.Agent {
 func wireSend(send delivery.Send) api.Send {
 	return api.Send{
 		ID: send.ID, Agent: send.Agent, Pane: string(send.Pane), Kind: string(send.Kind), Text: send.Text,
-		State: string(send.State), Reason: send.Reason, From: send.From, Created: send.Created, Updated: send.Updated,
+		State: string(send.State), Reason: send.Reason, From: send.From, Message: cmp.Or(send.Message, send.Text),
+		Via: send.Via, Widget: send.Widget, Automation: send.Cause, Created: send.Created, Updated: send.Updated,
 	}
 }
 
@@ -137,14 +141,14 @@ func wireSender(sender *delivery.Sender) *api.Sender {
 	if sender == nil {
 		return nil
 	}
-	return &api.Sender{ID: sender.ID, Kind: sender.Kind, Session: sender.Session, Host: sender.Host}
+	return &api.Sender{ID: sender.ID, Kind: sender.Kind, Session: sender.Session, Host: sender.Host, Identity: sender.Identity}
 }
 
 func senderOf(sender *api.Sender) *delivery.Sender {
 	if sender == nil {
 		return nil
 	}
-	return &delivery.Sender{ID: sender.ID, Kind: sender.Kind, Session: sender.Session, Host: sender.Host}
+	return &delivery.Sender{ID: sender.ID, Kind: sender.Kind, Session: sender.Session, Host: sender.Host, Identity: sender.Identity}
 }
 
 func wireCreated(created lifecycle.Created) api.Created {
@@ -193,11 +197,11 @@ func filterOf(filter api.AuditFilter) audit.Filter {
 }
 
 func wireGitFacts(facts vcs.State) api.GitFacts {
-	return api.GitFacts{RemoteURL: facts.RemoteURL, Branch: facts.Line, UpstreamRemote: facts.UpstreamRemote, UpstreamRef: facts.UpstreamRef}
+	return api.GitFacts{RemoteURL: facts.RemoteURL, Branch: facts.Line, UpstreamRemote: facts.UpstreamRemote, UpstreamRef: facts.UpstreamRef, DefaultBranch: facts.DefaultLine}
 }
 
 func gitFactsOf(facts api.GitFacts) vcs.State {
-	return vcs.State{RemoteURL: facts.RemoteURL, Line: facts.Branch, UpstreamRemote: facts.UpstreamRemote, UpstreamRef: facts.UpstreamRef}
+	return vcs.State{RemoteURL: facts.RemoteURL, Line: facts.Branch, UpstreamRemote: facts.UpstreamRemote, UpstreamRef: facts.UpstreamRef, DefaultLine: facts.DefaultBranch}
 }
 
 func wireReview(review comparison.Review, host, selection, handle string) api.Review {
@@ -438,8 +442,13 @@ func wireAgentKinds(installed []agents.Kind, preferred agents.Kind, options []ap
 }
 
 // wireAgentOptions are a kind's general efforts and init.lua's defaults.
-func wireAgentOptions(kind agents.Kind, efforts []agents.Effort, defaults agents.Tuning) api.AgentOptions {
-	return api.AgentOptions{Kind: string(kind), Efforts: wireEfforts(efforts), AgentTuning: wireTuning(defaults)}
+func wireAgentOptions(kind agents.Kind, program agents.Program, defaults agents.Tuning) api.AgentOptions {
+	tuner, ok := program.(agents.Tuner)
+	options := api.AgentOptions{Kind: string(kind), FixedModel: !ok, AgentTuning: wireTuning(defaults)}
+	if ok {
+		options.Efforts = wireEfforts(tuner.Efforts())
+	}
+	return options
 }
 
 func wireAgentSkills(skills []agents.Skill, at time.Time) api.AgentSkills {
@@ -612,4 +621,18 @@ func wireSearch(result searchResult) api.SessionSearch {
 		matches[i] = api.FileMatch{Path: hit.path, Line: hit.line, Text: hit.text}
 	}
 	return api.SessionSearch{Matches: matches, Skipped: result.skipped, Truncated: result.truncated}
+}
+
+func wireStopped(entry store.AgentEntry) api.StoppedAgent {
+	return api.StoppedAgent{
+		ID: entry.Short, Kind: string(entry.Kind), Dir: entry.Dir, Session: entry.Session, SessionName: entry.SessionName, Seen: entry.Seen,
+		Initiator: wireInitiator(entry.Initiator), Labels: maps.Clone(entry.Labels),
+	}
+}
+
+func wireInitiator(initiator agents.Initiator) *api.Initiator {
+	if initiator == (agents.Initiator{}) {
+		return nil
+	}
+	return &api.Initiator{Kind: string(initiator.Kind), ID: initiator.ID}
 }

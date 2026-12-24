@@ -1,7 +1,7 @@
 # Agents
 
-muxsy tracks the coding agents running in tmux panes (Claude Code, Codex,
-Pi), turns what they report into one state per agent, types messages into
+muxsy tracks the coding agents running in multiplexer panes (Claude Code, Codex,
+Devin, Pi), turns what they report into one state per agent, types messages into
 them safely, waits on their turns, starts new ones, and serves all of it to
 agents themselves over MCP. The states, sends and waits are defined in
 [`../domain/agents.md`](../domain/agents.md).
@@ -9,7 +9,7 @@ agents themselves over MCP. The states, sends and waits are defined in
 ```mermaid
 flowchart LR
   subgraph pane["agent's pane"]
-    agent["claude / codex / pi"] --> adapter["hooks → muxsy internal agent-event<br/>or Pi's extension"]
+    agent["claude / codex / devin / pi"] --> adapter["hooks → muxsy internal agent-event<br/>or Pi's extension"]
   end
   adapter --> |"POST /v1/agent<br/>(unix socket)"| ev["serveAgentEvents"]
   ev --> tracker["agents.Tracker"]
@@ -26,8 +26,11 @@ flowchart LR
 ## Agent programs
 
 An agent program is a package under `internal/agents/` (`claude`, `codex`,
-`pi`) implementing the interfaces in `internal/agents/program.go`, registered
-in `internal/agents/kinds`:
+`devin`, `pi`) implementing the interfaces in `internal/agents/program.go`,
+registered in `internal/agents/kinds`. A package may hold more than one kind:
+`devin` is Devin's CLI running here (`devin`) and driving a Devin Cloud
+session (`devin-cloud`, started as `devin --cloud`), which share its screen
+reading.
 
 | Interface | Required | Answers |
 | --- | --- | --- |
@@ -45,6 +48,8 @@ in `internal/agents/kinds`:
 | `ModelLister` | optional | the models it can start on, each with its efforts when it says, by running its program; `agents.ModelCatalog` keeps each list six hours and lists again the first time it is needed after that |
 | `SetupChecker` | optional | for `muxsy doctor`, from its own config files: its adapter installed and current, muxsy's MCP server registered, settings muxsy needs |
 | `SkillLister` | optional | filesystem skill metadata and the text to insert, without starting the agent |
+| `HookImporter` | optional | whether a hook written for another program was run by this one, as Devin runs Claude Code's |
+| `ScreenOnly` | optional | that it reports nothing, so its `ScreenWatcher` follows its turns and its pane's process stands for it ([ADR 0039](../adr/0039-a-program-that-reports-nothing-is-followed-from-its-screen.md)) |
 
 Nothing outside these packages names an agent. A new agent is a package and
 a line in `kinds`, plus its fake in `e2e/agents` (a test fails until both
@@ -74,6 +79,13 @@ Muxsy scans these directories:
   including its on-disk `.system` skills. Codex 0.172.0 recognizes the
   `.codex/skills` compatibility path; the catalog does not scan Codex's
   documented admin directory, `/etc/codex/skills`.
+- [Devin](https://docs.devin.ai/cli/extensibility/skills/overview), as
+  `devin skills paths` lists them in 3000.18.2: project `.devin/skills`,
+  `.cognition/skills` and `.agents/skills`, and `~/.config/devin/skills`,
+  `~/.config/cognition/skills` (`$XDG_CONFIG_HOME` moves both) and
+  `~/.agents/skills`, inserted as `/name`. The skills Devin imports from other
+  programs' directories are left to those programs' lists. `devin-cloud` has
+  none here: its skills are on its own machine.
 
 Muxsy checks project paths from the working directory up to its Git checkout
 root, or only at the working directory outside Git. This is a filesystem
@@ -86,18 +98,31 @@ list. A refresh cannot be overwritten by a scan that began earlier.
 
 ## Reports
 
-Claude Code and Codex hooks run `muxsy internal agent-event <kind>`, which
-reads the hook's stdin, makes a report with the `Hooks` interface, and posts
-it to `/v1/agent` on the daemon's socket. Pi's extension posts the same JSON
+Claude Code, Codex and Devin hooks run `muxsy internal agent-event <kind>`,
+which reads the hook's stdin, makes a report with the `Hooks` interface, and
+posts it to `/v1/agent` on the daemon's socket. Pi's extension posts the same JSON
 line itself. Pi queues reports in its terminal UI, sends them in order with
 one second per request, and drains the queue on session shutdown. The worker
 owns its socket requests; a daemon that does not answer never stalls a turn.
 The extension is bundled with Effect and embedded in Muxsy, so installing it
 through `muxsy agent adapter pi` requires no npm packages on the Pi host.
 
-A report names the pane (`$TMUX_PANE`, else `$REX_BLOCK`), the agent's own
+A report names the pane (`$TMUX_PANE`, else Zellij's `$ZELLIJ_SESSION_NAME:terminal_$ZELLIJ_PANE_ID`, else `$REX_BLOCK`, else `$WEZTERM_PANE`), the agent's own
 session ID, its PID and the event, with a turn ID, tool, working directory,
 transcript path and reply when the event carries them.
+
+Devin also runs the hooks in Claude Code's settings, muxsy's among them, with
+its own payloads. `agent-event` asks every `HookImporter` whether it ran a hook
+written for another kind (Devin sets `DEVIN_PROJECT_DIR` for each hook it
+runs), and reports that hook as the importer's, read by its `Hooks`, so a
+Devin pane shows Devin, through Claude Code's hooks alone if need be. Devin
+runs none of the Claude Code hooks for its session's start; a report of the
+same turn from both sets counts once. A Devin Cloud session runs its hooks on its own machine, so
+`devin-cloud` reports nothing: its `ScreenWatcher` starts a turn when the
+screen shows it busy and ends it when the status line is drawn under the
+latest prompt, and a new latest prompt already ended is a turn begun and
+ended between two reads. Its answer is read from below that prompt. muxsy
+follows only one it started, since only those it has a record of.
 
 `serveAgentEvents` believes a report only when the process that connected
 runs inside the pane it names: it compares the connecting process's ancestry
@@ -123,9 +148,25 @@ and the Session (short ID and name), latest run and time of the last
 report. The time moves at most once a minute, so reports do not rewrite the
 row. A report from a pane without a directory takes the pane's.
 
-The daemon gives the reporting run the entry's short ID as its `identity`
-(`Tracker.Identify`); a run new to an identity takes its pin. A mark that
-pins or unpins a run with an identity is kept on the entry.
+The daemon's `continuity` module (`internal/daemon/continuity.go`) owns
+identities: `observe` remembers each admitted report's conversation and gives
+the reporting run the entry's short ID as its `identity` (`Tracker.Identify`);
+a run new to an identity takes its pin, initiator and labels. A mark that pins or unpins a run with an identity is kept on the
+entry.
+
+An entry also keeps the initiator and labels of the run that first reported
+it ([ADR 0038](../adr/0038-agents-carry-an-initiator-and-labels.md)). A
+spawn, fork or worktree agent records them in its `AgentRequest`, and
+`Spawner.Start` reserves the launch with them (`Tracker.Expect`), so a run
+that reports before its launch is remembered already has them, then saves
+them in the launch plan. The run shows them until it has an identity. The
+initiator comes from `callerOf`: this host's calling agent, an agent a paired
+host names in `from`, that host, a command the daemon ran, or a person. An
+automation's own spawn names the automation. A spawn or fork's `Prepare`
+adds the calling agent's labels under the call's own before routing, since
+the host that starts the agent cannot read another host's agents. A resume
+and a retried launch carry the entry's or the plan's, and a later sighting
+fills them in only on an entry that has none.
 
 `agent.stopped` lists recent entries no live run has open, computed from
 the tracker at the time of the call, not stored. `agent.resume`, an
@@ -137,8 +178,14 @@ whether a conversation runs, is starting or is stopped, and resumes one,
 one decision at a time. A resumed run counts as live for its conversation
 until it reports, since a new run has no conversation in the tracker before
 then; a continuing automation's prompt goes to the live or starting run, or
-becomes the resumed run's first prompt. The `agent.resume` route refuses
-agent and hook callers before routing. An automation keeps the identity it
+becomes the resumed run's first prompt. A send naming an identity takes
+the same path: `continuity.reach` delivers to the live or starting run, and
+resumes a stopped one only when the send says `wake`. Restart and restore ask
+it whether another run has a conversation open. One decision runs at a time,
+and a caller whose call has ended stops waiting for its turn. `agent.stopped`
+pages through the 7-day window until it has 50 matches. Anyone may resume
+([ADR 0037](../adr/0037-agents-may-bring-back-a-stopped-agent.md)). An
+automation keeps the identity it
 continues, and the run it last prompted, in its state; until that run's
 report names the identity, the entry's `last_run` finds it.
 
@@ -177,8 +224,13 @@ from elapsed time or a missing turn.
 
 Recovery locks pane input and refuses an in-progress delivery. The backend
 checks the session, dead flag and launch/PID stamp in the same tmux command
-queue as replacement or dismissal. Last-pane dismissal goes through session
-removal with that conditional close in place of an unconditional kill.
+queue as replacement or dismissal. tmux 3.8 clears `pane_pid` on exit.
+For managed launches and guarded restarts, a pane option remembers the PID.
+A global `pane-created` hook updates it on respawn without changing the
+launch stamp, so even a replacement that has already exited invalidates
+the old recovery. Without that hook the guard requires tmux's own PID.
+Last-pane dismissal goes through session removal with that conditional
+close in place of an unconditional kill.
 Retry goes through the spawner again, with a fresh launch ID. Only the
 delivery ledger can authorize a requested first prompt: the original send
 must be dropped and match launch, pane and program. The new send retains
@@ -206,7 +258,10 @@ its automation cause, not the old send ID.
   knowledge beyond its `Prompt`. An agent whose screen (text and cursor)
   stood still for `BlockedAfter` (10 s) while working, or which shows a
   dialog, or no composer once it has reported, between turns, is `Blocked`,
-  remembering the state it was in. Each program redraws a spinner or a timer
+  remembering the state it was in. For a `DialogReporter` such as Pi, a
+  missing composer between turns still prevents a paste but does not
+  indicate a question. Its extension reports questions directly.
+  Each program redraws a spinner or a timer
   while it works, so a still screen means it waits on something no hook
   named. A turn's block ends when the screen moves by itself; a block between
   turns when the composer is back with no dialog, whether the screen moved or
@@ -261,8 +316,8 @@ the daemon runs, where the call arrives and where it is applied, as
 version; `Changes: true` refreshes the list. A person's `session.switch`
 (`seenOnSwitch`, the agents in the window it shows), `agent.send` and
 `agent.input` (as of the moment of the answer) mark the agent seen through
-`Tracker.MarkSeen` and `Tracker.Mark`, when `byPerson` says the call is a
-person's at this socket: not an agent's, not a hook's or automation's, and not
+`Tracker.MarkSeen` and `Tracker.Mark`, when the caller is a person at this
+socket (`caller.person`): not an agent's, not a hook's or automation's, and not
 over the network. The relay passes a peer's attention on,
 dropping one whose status it does not know. `present.Inbox`
 (`internal/ui/present/inbox.go`) is the one grouping and ordering every client
@@ -284,13 +339,23 @@ shares.
    screen only (`mux.Guarded`), holding the send if the screen changed, waits
    100 ms so Enter is not read as part of the paste, and presses Enter.
 4. It confirms within 10 s that the agent began a turn: `submitted`.
-   Otherwise the send is `indeterminate` and never typed again. An earlier
+   Until then it asks the daemon to read the agents again each second
+   (`Deliverer.LookAgain`), since an agent followed from its screen is seen
+   starting only when its screen is read. Otherwise the send is `indeterminate` and never typed again. An earlier
    send that may have reached the agent (indeterminate, or left `submitting`
    by a daemon that could not restore it) holds later sends for the same
    agent until the agent's start and ended-turn counts have both passed
    those saved with it. The ledger keeps that send while the agent is tracked, including
    across restart.
 5. A send to an agent that left is `dropped`.
+
+A held send to an agent that has shown no prompt says what it waits for: its
+worktree's setup (`Deliverer.Starting`), or after two minutes, that it has not
+started.
+
+`Queue` lists what an agent has yet to take, and `Remove` lets a person take a
+send off it until step 3 saves `submitting`. The worker reads a send before it
+saves a move, so `save` refuses to move one removed in between.
 
 A send to an agent observed waiting on someone (`State.Asking`: an approval,
 a question or `blocked`) is held. On tmux the final check and the paste are
@@ -316,10 +381,17 @@ loop guard reads back through `CauseOf`.
 
 ### Who is sending
 
-The daemon tells which agent made a call from the connecting process, never
-from the call's params (`callerAgent`): the nearest agent among the process's
-ancestors. A forwarded call names its agent in `from`, believed only on a
-paired peer's connection (`peerSender`). A message from an agent is wrapped
+The daemon tells who made a call in one place, `Server.callerOf`
+(`internal/daemon/provenance.go`), from the connection and the connecting
+process, never from the call's params. It finds this host's calling agent,
+the nearest agent among the process's ancestors, an agent of a `ScreenOnly`
+program being the process its pane runs; the agent a paired peer's
+daemon names in `from`, believed only on a peer's connection; the pairing; and
+whether a command this daemon ran made the call. Each use asks it its own
+question: the sender for envelopes and the audit log, whether an agent or a
+command muxsy ran is behind a dialog answer or a mark, whether a person made
+the call at this socket, the initiator of an agent it starts, and the `from` a
+forwarded call carries. A message from an agent is wrapped
 in an envelope (`delivery.Envelope`) naming the sender and saying how to
 answer, between fences carrying a token the sender cannot know.
 

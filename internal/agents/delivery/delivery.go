@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -37,13 +38,17 @@ const (
 	Indeterminate State = "indeterminate"
 	// Dropped never reached the agent and never will.
 	Dropped State = "dropped"
+	// Removed was taken off the queue by a person before any of it was typed.
+	Removed State = "removed"
 )
 
 // Pending reports whether the send still waits to be delivered.
 func (s State) Pending() bool { return s == Queued || s == Held }
 
 // Done reports whether the send's delivery is over, however it went.
-func (s State) Done() bool { return s == Submitted || s == Indeterminate || s == Dropped }
+func (s State) Done() bool {
+	return s == Submitted || s == Indeterminate || s == Dropped || s == Removed
+}
 
 // Send is one message for one agent.
 type Send struct {
@@ -56,6 +61,12 @@ type Send struct {
 	Reason string      `json:"reason,omitempty"`
 	// From is the agent that sent it, empty for a person.
 	From string `json:"from,omitempty"`
+	// Message is what its sender wrote, when Text wraps it in more.
+	Message string `json:"message,omitempty"`
+	// Via is what a person sent it through, such as a widget's title.
+	Via string `json:"via,omitempty"`
+	// Widget is the id of the widget Via names.
+	Widget string `json:"widget,omitempty"`
 	// Cause names the automation that sent it, so the turn it starts does
 	// not trigger that automation again.
 	Cause   string    `json:"cause,omitempty"`
@@ -98,8 +109,14 @@ const (
 	// recheck is how often held sends look at their agent again, since a
 	// draft cleared or a dialog closed raises no event.
 	recheck = time.Second
+	// slowStart is how long an agent may take to show its prompt before its
+	// sends stop calling it starting.
+	slowStart = 2 * time.Minute
 	// keptDone is how long finished sends stay for send-status and waits.
 	keptDone = 24 * time.Hour
+	// keptDropped is how long a send its agent never took stays for a person
+	// to recover, as long as agent.stopped lists the agent.
+	keptDropped = 7 * 24 * time.Hour
 )
 
 // Deliverer runs delivery.
@@ -115,6 +132,10 @@ type Deliverer struct {
 	step func(stage string, send Send) error
 	// confirmTimeout is how long a typed send may go unconfirmed.
 	confirmTimeout time.Duration
+	// look asks for the agents to be read again; see LookAgain.
+	look func()
+	// starting says what a launched agent still waits for; see Starting.
+	starting func(agents.Agent) string
 
 	mu         sync.Mutex
 	working    map[mux.PaneID]bool
@@ -227,7 +248,11 @@ func (d *Deliverer) WhileIdle(agent agents.Agent, change func() error) error {
 
 func (d *Deliverer) prune(ledger *Ledger, now time.Time) {
 	maps.DeleteFunc(ledger.Sends, func(_ string, send Send) bool {
-		if !send.State.Done() || now.Sub(send.Updated) <= keptDone {
+		kept := keptDone
+		if send.State == Dropped {
+			kept = keptDropped
+		}
+		if !send.State.Done() || now.Sub(send.Updated) <= kept {
 			return false
 		}
 		if send.State == Indeterminate {
@@ -253,6 +278,45 @@ func (d *Deliverer) Get(id string) (Send, bool) {
 		}
 	}
 	return send, ok
+}
+
+// Queue is what an agent has yet to take, oldest first: sends waiting or
+// being typed, and those that may have reached it or never did, until a turn
+// settles the doubt or a person removes them.
+func (d *Deliverer) Queue(id string) []Send {
+	agent, tracked := d.agents.Get(id)
+	var queue []Send
+	for _, send := range d.book.Ledger().Sends {
+		settled := send.State == Submitted || send.State == Removed || send.State == Indeterminate && tracked && turnSince(agent, send)
+		if send.Agent == id && !settled {
+			queue = append(queue, send)
+		}
+	}
+	slices.SortFunc(queue, func(a, b Send) int { return compareIDs(a.ID, b.ID) })
+	return queue
+}
+
+// Remove takes a send off the queue. One already being typed, or that may
+// have landed, stays: removing its record would not take back its text.
+func (d *Deliverer) Remove(id string) (Send, error) {
+	var removed Send
+	err := d.book.Update(func(ledger *Ledger) error {
+		send, ok := ledger.Sends[id]
+		switch {
+		case !ok:
+			return fmt.Errorf("send %s: %w", id, errGone)
+		case !send.State.Pending() && send.State != Dropped && send.State != Removed:
+			return fmt.Errorf("send %s is %s: too late to remove it", id, send.State)
+		}
+		send.State, send.Reason, send.Updated = Removed, "", d.now()
+		ledger.Sends[id], removed = send, send
+		return nil
+	})
+	if err != nil {
+		return Send{}, err
+	}
+	d.wake(removed.Pane)
+	return removed, nil
 }
 
 // CauseOf is the automation whose send was the last typed into the agent
@@ -344,7 +408,7 @@ func (d *Deliverer) work(pane mux.PaneID) {
 		if !ok {
 			return
 		}
-		if err := d.deliver(send); err != nil {
+		if err := d.deliver(send); err != nil && !errors.Is(err, errRemoved) {
 			if !errors.Is(err, errHeld) {
 				d.logger.Warn("delivery.stopped", "send", send.ID, "err", err.Error())
 			}
@@ -447,7 +511,7 @@ func (d *Deliverer) hold(agent agents.Agent) (string, mux.View) {
 	case composer.Dialog:
 		return "a dialog is on screen", mux.View{}
 	case !composer.Found && agent.State == agents.Unknown:
-		return "the agent is starting", mux.View{}
+		return d.notStarted(agent), mux.View{}
 	case !composer.Found:
 		return "no composer on screen", mux.View{}
 	case composer.Draft:
@@ -456,6 +520,30 @@ func (d *Deliverer) hold(agent agents.Agent) (string, mux.View) {
 		return "the agent is busy", mux.View{}
 	}
 	return "", view
+}
+
+// notStarted is why an agent that has reported nothing shows no prompt.
+func (d *Deliverer) notStarted(agent agents.Agent) string {
+	d.mu.Lock()
+	starting := d.starting
+	d.mu.Unlock()
+	if starting != nil {
+		if reason := starting(agent); reason != "" {
+			return reason
+		}
+	}
+	if !agent.Since.IsZero() && d.now().Sub(agent.Since) > slowStart {
+		return "the agent has not started; its pane may say why"
+	}
+	return "the agent is starting"
+}
+
+// Starting sets starting, which says what an agent muxsy launched waits for
+// before it runs, such as its worktree's setup, or nothing.
+func (d *Deliverer) Starting(starting func(agents.Agent) string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.starting = starting
 }
 
 // composer reads the composer of an agent of kind; muxsy finds none on the
@@ -547,7 +635,10 @@ func (d *Deliverer) finishAttempt(send Send, state State, reason, stage string) 
 // agent still looks settled, so the next send would be typed into this turn.
 func (d *Deliverer) confirmed(send Send) bool {
 	deadline := d.now().Add(d.confirmTimeout)
-	for {
+	d.mu.Lock()
+	look := d.look
+	d.mu.Unlock()
+	for polls := 1; ; polls++ {
 		if agent, ok := d.agents.Get(send.Agent); ok && (agent.Starts > send.Starts || agent.State == agents.Working) {
 			return true
 		}
@@ -555,7 +646,24 @@ func (d *Deliverer) confirmed(send Send) bool {
 			return false
 		}
 		time.Sleep(confirmPoll)
+		if look != nil && polls%lookEvery == 0 {
+			look()
+		}
 	}
+}
+
+// lookEvery is how many confirmation polls pass between asks to read the
+// agents again: about a second.
+const lookEvery = int(time.Second / confirmPoll)
+
+// LookAgain sets look, which asks for the agents to be read again. A typed
+// send not yet seen to start a turn calls it about once a second: an agent
+// followed from its screen alone is seen starting only when its screen is
+// read, which the daemon otherwise does once a poll.
+func (d *Deliverer) LookAgain(look func()) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.look = look
 }
 
 // move saves send in state, then runs the test step for stage.
@@ -570,11 +678,17 @@ func (d *Deliverer) move(send Send, state State, reason, stage string) error {
 // errGone is a send no longer in the ledger.
 var errGone = errors.New("the send is gone")
 
+// errRemoved is a send a person removed after its worker picked it up.
+var errRemoved = errors.New("the send was removed")
+
 func (d *Deliverer) save(send Send, state State, reason string) error {
 	return d.book.Update(func(ledger *Ledger) error {
 		current, ok := ledger.Sends[send.ID]
 		if !ok {
 			return fmt.Errorf("send %s: %w", send.ID, errGone)
+		}
+		if current.State == Removed {
+			return errRemoved
 		}
 		current.State, current.Reason, current.Updated = state, reason, d.now()
 		current.Starts, current.Settles, current.TurnsEnded = send.Starts, send.Settles, send.TurnsEnded

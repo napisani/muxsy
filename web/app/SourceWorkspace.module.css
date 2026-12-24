@@ -1,0 +1,39 @@
+.heading { flex: 1; min-width: 0; color: var(--color-text-strong); font-size: var(--text-lg); }
+.extension { min-height: 0; min-width: 0; overflow: auto; }
+
+.page {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+.composer { padding: 0 var(--gutter); background: var(--color-panel); border-block-start: 1px solid var(--color-rule); }
+.composer:not(:has(.waiting)) { padding-top: 4px; }
+.waiting { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--color-text-muted); font-size: var(--text-xs); }
+.waiting a { display: inline-flex; align-items: center; min-height: var(--control-height); color: var(--color-primary); white-space: nowrap; }
+.recovery {
+  max-height: 40dvh;
+  overflow: auto;
+  flex-basis: 100%;
+  min-width: 0;
+  padding: 6px var(--gutter);
+  border-inline-start: 2px solid var(--color-ask-edge);
+  font-size: var(--text-sm);
+}
+.recovery summary { cursor: pointer; color: var(--color-primary); }
+.recovery textarea {
+  width: 100%;
+  margin-top: 6px;
+  resize: vertical;
+  background: var(--color-well);
+  border: 1px solid var(--color-rule-strong);
+  color: var(--color-text);
+  font: var(--text-sm) var(--font-mono);
+}
+
+@media (width < 50rem), (height < 32rem) {
+  .page { --gutter: 8px; }
+}

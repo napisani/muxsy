@@ -171,7 +171,7 @@ func (f CreateForm) Fields() []Field {
 	if !f.prompt.Empty() {
 		fields = append(fields, FieldAgent)
 	}
-	if !f.prompt.Empty() && f.agentKind() != "" {
+	if !f.prompt.Empty() && f.agentKind() != "" && !f.options().FixedModel {
 		fields = append(fields, FieldModel)
 		if len(f.efforts()) > 0 {
 			fields = append(fields, FieldEffort)
@@ -518,7 +518,10 @@ func (f CreateForm) Request() (CreateRequest, error) {
 		Host: host.Host, Name: strings.TrimSpace(f.name), Prompt: strings.TrimSpace(f.prompt.Text()),
 	}
 	if request.Prompt != "" {
-		request.Kind, request.Model, request.Effort = f.agentKind(), f.model, f.effort
+		request.Kind = f.agentKind()
+		if !f.options().FixedModel {
+			request.Model, request.Effort = f.model, f.effort
+		}
 		if request.Kind == "" {
 			if host.AgentProblem != "" {
 				return request, fmt.Errorf("%w: %s", ErrNoAgent, host.AgentProblem)

@@ -7,6 +7,41 @@ daemon serves on its network listener. Its conventions are in
 [`web/AGENTS.md`](../../web/AGENTS.md); its look is in `PRODUCT.md` and the
 surface brief under `.impeccable/`.
 
+A serving daemon with `web.plugin_source` watches the operator's trusted
+source tree. [Native web plugins](../web-plugins.md) are immutable modules
+built in the daemon by esbuild ([ADR 0042](../adr/0042-the-daemon-builds-plugins-itself.md)),
+not executable files read from that tree.
+Only the local operator can change selection through `web.plugins`; paired
+browsers read status and reconcile the registry while live. A new registry
+keeps the tab's draft owner. A render boundary resets with its contribution.
+If the source root becomes unreadable, the daemon retains its selections
+and logs the outage and recovery once each.
+
+The owning daemon caches each active widget under the OS temporary directory,
+keyed by daemon socket and user. It checks the multiplexer boot and Session
+identity before reuse. Widget writes fail until the cache is ready for a
+live multiplexer. Explicit saves export source only to `web.widget_source`
+(default: the state directory's `widgets/`). The picker switches between
+the Session's widgets or opens a saved one, empty, when none is open from it.
+`WidgetBeside` shows the newest beside an agent's text view, or as a link where
+there is no room, until its `widgets_hidden` setting holds that revision.
+The library never loads a native module or changes the widget's sandbox.
+
+The Widgets view keeps selection, refresh, instance details and Save on one
+row on desktop. Phones split the controls across two rows to keep full-size
+touch targets. The view polls the owning daemon by generation while mounted. Each
+instance revision gets a fresh opaque sandbox and a private MessagePort.
+Only a fixed bootstrap is served over HTTP, with its own restrictive CSP;
+the document arrives on mount, never in a URL or a same-origin HTML asset.
+The parent enforces `frame-src 'self'` on frame navigation. The sandbox
+blocks subresource fetches. Don't put credentials in widget input or state.
+The injected helper handles the MCP Apps initialize, initialized, tool-result
+and message subset, plus muxsy/state with compare-and-set. This is not a
+general MCP Apps host. `ui/message` queues a Send to the agent shown with the
+widget; the bootstrap allows one for each trusted click or key press ([ADR 0043](../adr/0043-a-click-in-a-widget-sends.md)).
+`muxsy/error` carries what the document hit to `widget.report`.
+See [Session widgets](../../README.md#session-widgets).
+
 The browser bundles Inter for menus, labels and prose and JetBrains Mono
 for code, diffs and terminal output. Both ship as Latin WOFF2 subsets;
 system fonts cover other scripts and an installed Meslo Nerd Font can
@@ -99,7 +134,9 @@ six failed opens, and interrupts pending work when the view closes. Another
 host's panes stay polled.
 The pane is drawn at its own size with the font scaled to fit, from 13px down
 to 7px, then scrolling sideways, and pinned to its end until the person scrolls
-up. Keys go to the pane only once the person clicks or taps the terminal, or
+up. On a grid taller than the frame, wheel scrolling reveals the rest
+of the grid before scrolling xterm history. A program tracking the mouse
+while typing retains its own wheel handling. Keys go to the pane only once the person clicks or taps the terminal, or
 presses Type, which focuses it within the tap so a phone opens its keyboard.
 While they type, the pane is fitted to the panel at 13px (12px on a phone) and
 fitted again when the panel resizes; stopping, or leaving, gives the size back.
@@ -139,7 +176,11 @@ through its exact `returned_at` on navigation, not on previews or subsequent
 list updates. Settle, snooze for an hour and pin each undo themselves. In compact Inbox views
 **More** groups settle, snooze, pin and fork. In compact Sessions, **Changes**
 stays in the header beside **Session actions**, a single popover for the
-view switch, agent marks, fork and session controls.
+view switch, agent marks, fork and session controls. On desktop the view
+switch and source links stay visible; **Agent** groups the marks and fork,
+while **Session** groups category and removal. The refresh button beside
+the Sessions filter updates metadata across all sessions. **Stopped here**
+opens a bounded list of previous runs without displacing the active pane.
 The Inbox’s **+** link opens the shared New session form. Its route carries
 an explicit selection’s host and a return address for Cancel. While the form is
 open, each host has its own in-memory answers. Switching hosts reloads the
@@ -180,10 +221,11 @@ sort stick to the top while the rows scroll. Inbox and Sessions both use
 subdivides the attention sections without changing their priority and is
 remembered in the browser client's settings.
 Names are drawn without the
-private-use characters only a Nerd Font has (`displayName`). A row's second line says
-where the session is (another host, its project and branch) and what its
-agents do, with `stateWord`'s "unconfirmed" for one not heard from since the
-daemon restarted; the open agent spells that out. A session whose host is
+private-use characters only a Nerd Font has (`displayName`). Inbox and Sessions share labelled program glyphs,
+project and branch text, and pull request, check and review marks. Only rows
+with extra information need a second line. Inbox links and actions use the
+same visible Session as the row, even when a hidden Session shares its pane.
+A session whose host is
 offline says when it was last seen. The header lists every host's link by
 name on a wide screen and as "1 of 3 hosts online" that opens the list on a
 narrow one; a down host's dot is hollow and the host says "offline".
@@ -226,7 +268,8 @@ answer by itself. Answer drafts live above the routes in memory, separate
 from messages and annotations. A draft belongs to one agent run, waiting
 state, timestamp and screen hash. A screen change requires explicit reuse.
 The input receipt survives a switch to the message composer. If typing or
-Enter fails, keep the text for review. Never retry it automatically or
+Enter fails, keep the text for review. A screen change gates submission,
+not local editing. Editing alone never confirms reuse. Never retry it automatically or
 convert it to an `agent.send` when the agent stops waiting.
 
 ## Developer feedback
@@ -249,6 +292,54 @@ enforcing the rate and inbox limits. The receipt records the receiving
 daemon's build separately from the build seen when the report was opened.
 It never forwards a report to a selected
 peer, sends it to an agent or serves inbox contents to the browser.
+
+## Source workspace
+
+Inbox and Sessions pass a source target (qualified Session, Pane and optional
+originating run) to both links. The lazy `app/SourceWorkspace.tsx` resolves the
+target, Back link and recipient once for Files and Changes. A link from Inbox
+never switches to another run in the same pane. Drafts live above navigation;
+a lost or read-only recipient leaves annotated messages available to copy.
+
+Switching readers hides the visited sibling with React Activity. This keeps
+its local state and releases its effects. `hooks/source/` binds typed reads
+to the existing daemon connection. Files owns its paged directory tree and
+live search; Changes owns its comparison handle and in-memory tree. They
+share controls in `components/Source/` and parsing in `model/source/`.
+Selection accepts line points directly. Only the default rows use `rowEvents.ts`
+to map gutter markup to those points. The active panel handles Find file
+and supplies its list width when a feedback report opens.
+
+## Registered source views
+
+The regular build includes Files and Changes via `plugins/bundled.ts`.
+The unbundled build refuses direct imports from either plugin. Both pass
+through the same SDK and registry as [native additions](../web-plugins.md)
+([ADR 0040](../adr/0040-web-plugin-trust.md)). Each exports
+a declarative SDK 1 definition. Namespaced IDs identify views; `muxsy.files`
+and `muxsy.changes` retain their short fragments. Other views use
+`#/extension/<session>/<pane>/<run-or-empty>/<id>[/<comparison>]`. The workspace supplies
+Back, a bound target and a composer. A side view shares space with the last
+reply on wide screens and takes the page on phones.
+
+`extensions/contracts.ts` defines the public props. A plugin imports only
+`@muxsy/sdk`, React, Effect and its own modules. The registry rejects duplicate
+IDs, unsupported SDK versions, invalid part owners and competing replacements
+before publishing. Parts use the owner's ID, local name and SDK contract;
+`Original` bypasses the registry. A failed replacement falls back to the
+default. Action components mount in the target menu or annotation editor.
+Keep work in React effects scoped to the mount; never send from a selection
+action. The editor and draft outlive the contributed button.
+
+`web/examples/review-tools/` is a separate consumer, not installed by default.
+It replaces just the Changes tree, proposes annotation text and shows two
+embedded readers without navigating away. `extensions/registry.test.tsx`
+mounts it with the real bundled definitions. `make test-web-plugins`
+builds the unbundled client into a separate directory and embeds it in the
+sandbox binary. The browser suite installs both readers from source and
+exercises its Files, Changes and annotations journeys. A separate test
+opens an empty host, installs Files, then Changes, then review-tools with
+an unsent draft and annotation in the same tab.
 
 ## Changes
 
@@ -347,12 +438,13 @@ message names the path and live worktree range, not the checkout identity.
 Diff annotations retain the original before/after range and use the old
 path for the before side of a rename. Send includes the range and PR
 provenance without the daemon handle. It appends the excerpts and annotations to one ordinary `agent.send`
-message. A queued send keeps the full draft in the tab while the page
-checks its receipt with `agent.send_status`. The draft clears only on
-confirmed submission. Dropped or unclear sends keep the draft; the page
-does not retry them. If the agent or pane goes away, the Changes page
-offers the original message for copying without sending it to a replacement
-agent. If the session still exists, the return link opens it directly.
+message. The draft clears once the
+daemon has queued it, and the message then shows above the box from
+`agent.queue`, with whatever else waits for that agent. `model/messageQueue.ts`
+reads the queue each second for agents on screen and those with messages
+waiting. Taking a message back restores its annotations. If the agent leaves
+before it goes, the pane's source views show the whole message as undelivered,
+without sending it to a replacement agent. If the session still exists, the return link opens it directly.
 Text answers still go through the existing answer flow without attachments.
 Changes doesn't offer an answer box or send annotations while the agent
 waits for an answer.

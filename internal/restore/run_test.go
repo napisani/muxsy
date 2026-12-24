@@ -160,10 +160,27 @@ func TestRestoreReleasesOnlyConversationsKnownNotToBeRunning(t *testing.T) {
 		veto, failCreate, failBuild, failCleanup bool
 		wantAttempts                             int
 	}{
-		{name: "veto before any pane", veto: true, wantAttempts: 2},
-		{name: "session never created", failCreate: true, wantAttempts: 2},
-		{name: "half-made session removed", failBuild: true, wantAttempts: 2},
-		{name: "half-made session still live", failBuild: true, failCleanup: true, wantAttempts: 1},
+		{
+			name:         "veto before any pane",
+			veto:         true,
+			wantAttempts: 2,
+		},
+		{
+			name:         "session never created",
+			failCreate:   true,
+			wantAttempts: 2,
+		},
+		{
+			name:         "half-made session removed",
+			failBuild:    true,
+			wantAttempts: 2,
+		},
+		{
+			name:         "half-made session still live",
+			failBuild:    true,
+			failCleanup:  true,
+			wantAttempts: 1,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			backend := muxtest.New()

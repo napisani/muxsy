@@ -47,7 +47,7 @@ type screens struct {
 func (c *Core) Mode() Mode {
 	_, answering := c.Answer()
 	switch {
-	case c.form != nil:
+	case c.creating.form != nil:
 		return ModeCreateForm
 	case c.forking != nil:
 		return ModeForkForm
@@ -228,7 +228,7 @@ func (c *Core) FollowUp(event Event) Task {
 	switch ev := event.(type) {
 	case ChoicesLoaded:
 		// The host's agents arriving can show the model field.
-		return c.formModels()
+		return c.creating.models()
 	case AnswerRead, AnswerSent:
 		return c.NextAnswer()
 	case AutomationsChanged:

@@ -13,6 +13,7 @@ import (
 
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/e2e/agents/fakes"
+	agentsapi "github.com/napisani/muxsy/internal/agents"
 )
 
 func TestRRestartsAnIdleAgentOnTheSameConversationInTheSamePane(t *testing.T) {
@@ -20,6 +21,10 @@ func TestRRestartsAnIdleAgentOnTheSameConversationInTheSamePane(t *testing.T) {
 		kind := fake.Program().Name
 		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
+			_, resumes := fakes.Program(fake).(agentsapi.Resumer)
+			if _, quits := fakes.Program(fake).(agentsapi.Quitter); !resumes || !quits {
+				t.Skip(kind + " cannot be restarted")
+			}
 			s, term, root := repoWorld(t)
 			result := s.Muxsy("agent", "spawn", "--json", "--dir", root, "--worktree", "restart-demo", kind, "hello before restart")
 			var started api.Spawned

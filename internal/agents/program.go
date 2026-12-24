@@ -24,6 +24,12 @@ type Prompt interface {
 	Composer(view mux.View) Composer
 }
 
+// DialogReporter identifies programs that report their own questions even
+// between turns. A missing editor alone does not imply a dialog.
+type DialogReporter interface {
+	ReportsDialogs()
+}
+
 // Replies reads the agent's latest answer from its session file.
 type Replies interface {
 	LastReply(path string) (string, error)
@@ -71,6 +77,36 @@ type Screen struct {
 	// Composer is the text in the agent's composer, where an interrupted
 	// prompt may be put back.
 	Composer string
+	// Turn is the latest prompt as the screen draws it, and Reply the answer
+	// drawn below it, for a program that reports nothing: a turn begun and
+	// ended between two reads still changes Turn.
+	Turn, Reply string
+}
+
+// ScreenOnly is a program that reports nothing, which muxsy follows from its
+// screen alone (its ScreenWatcher), and only when muxsy starts it: an agent
+// of it is the process its pane runs, since no report names its own.
+type ScreenOnly interface {
+	ScreenOnly()
+}
+
+// HookImporter is a program that also runs the hooks other programs'
+// settings configure, passing them its own payloads, as Devin runs Claude
+// Code's: such a hook reports this program, read as its own.
+type HookImporter interface {
+	// RanHook reports whether a hook run with getenv was run by this program.
+	RanHook(getenv func(string) string) bool
+}
+
+// Importer is the kind of the program of programs that ran a hook written
+// for kind, run with getenv; false when kind's own program ran it.
+func Importer(programs Programs, kind Kind, getenv func(string) string) (Kind, bool) {
+	for other, program := range programs {
+		if importer, ok := program.(HookImporter); ok && other != kind && importer.RanHook(getenv) {
+			return other, true
+		}
+	}
+	return "", false
 }
 
 // Launcher starts the agent, for `muxsy agent spawn`.

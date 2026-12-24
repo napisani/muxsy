@@ -1,11 +1,63 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { Effect } from "effect";
 import { expect, it, vi } from "vitest";
+import { routeOf } from "../app/route-fragment.ts";
+import { RegistryContext, collect } from "../extensions/registry.ts";
+import { session } from "../model/fixtures.ts";
+import { InboxPage } from "../pages/inbox/InboxPage.tsx";
+import changes from "../plugins/changes/index.ts";
+import files from "../plugins/files/index.ts";
 import { Reply } from "../components/AgentPanel/Reply.tsx";
 import { AnnotationDrafts } from "../components/Annotations/Drafts.tsx";
 import { DaemonContext } from "../hooks/useDaemon.ts";
 import { CreatePage } from "../pages/new/CreatePage.tsx";
 import { MockDaemon } from "./MockDaemon.ts";
 import { previewList } from "./data.ts";
+
+it("shows the agent, project, pull request and checks in the Inbox row", () => {
+  render(<DaemonContext value={new MockDaemon(0)}><AnnotationDrafts><InboxPage /></AnnotationDrafts></DaemonContext>);
+  const row = within(screen.getByRole("link", { name: /Checkout accessibility/ }));
+
+  expect(row.getByRole("img", { name: "claude" })).toBeTruthy();
+  expect(row.getByText("#142")).toBeTruthy();
+  expect(row.getByRole("img", { name: "checks pending" })).toBeTruthy();
+  expect(row.getByText(/storefront · checkout-a11y/)).toBeTruthy();
+});
+
+it("keeps Inbox actions on the displayed session when a hidden session shares the pane", () => {
+  const list = previewList(0);
+  const registry = collect([files, changes]);
+
+  if (!registry.ok) {
+    throw new Error(registry.problem);
+  }
+
+  const shown = session("search");
+  const hidden = session("hidden", { hidden: true, windows: shown.windows });
+  const store = new MockDaemon(0, { ...list, all: [...list.all, hidden] });
+  render(<DaemonContext value={store}>
+    <RegistryContext value={registry.registry}>
+      <AnnotationDrafts><InboxPage selected="search" /></AnnotationDrafts>
+    </RegistryContext>
+  </DaemonContext>);
+  expect(screen.getByRole("heading", { name: "Search results layout" })).toBeTruthy();
+
+  for (const name of ["Changes", "Files"]) {
+    const link = screen.getByRole("link", { name });
+    expect(routeOf(link.getAttribute("href") ?? "")).toMatchObject({
+      selected: "local/s-search", pane: "%search", fromAgent: "search",
+    });
+  }
+});
+
+it("says that another host's terminal is read-only, and offers its message box", async () => {
+  const store = new MockDaemon(0);
+  Effect.runSync(store.setSetting("inbox_view", "terminal"));
+  render(<DaemonContext value={store}><AnnotationDrafts><InboxPage selected="studio/docs" /></AnnotationDrafts></DaemonContext>);
+  expect(await screen.findByText(/To type in this terminal, open muxsy on studio/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Message the agent" }));
+  expect(await screen.findByRole("textbox", { name: /^Message / })).toBeTruthy();
+});
 
 it("requires deliberate reuse when a waiting screen changes, even for the same agent", () => {
   const store = new MockDaemon(0);
@@ -25,15 +77,21 @@ it("requires deliberate reuse when a waiting screen changes, even for the same a
   rerender(view("second"));
   const answer = screen.getByRole("button", { name: "Answer" });
   expect(answer).toHaveProperty("disabled", true);
-  expect(screen.getByRole("textbox")).toHaveProperty("readOnly", true);
+  expect(screen.getByRole("textbox")).toHaveProperty("readOnly", false);
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "choice two" } });
+  expect(answer).toHaveProperty("disabled", true);
+  rerender(view(""));
+  expect(screen.getByRole("textbox")).toHaveProperty("readOnly", false);
+  expect(answer).toHaveProperty("disabled", true);
+  rerender(view("second"));
   fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
   expect(call).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Reuse answer" }));
   expect(answer).toHaveProperty("disabled", false);
-  expect(screen.getByRole("textbox")).toHaveProperty("value", "choice");
+  expect(screen.getByRole("textbox")).toHaveProperty("value", "choice two");
   rerender(view("third", false));
   expect(screen.getByRole("textbox")).toHaveProperty("value", "");
-  expect(screen.getByText("choice")).toBeTruthy();
+  expect(screen.getByText("choice two")).toBeTruthy();
   expect(call).not.toHaveBeenCalled();
 });
 

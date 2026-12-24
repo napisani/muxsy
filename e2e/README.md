@@ -37,6 +37,7 @@ go test -count=1 ./orchestrate/   # spawning, messaging and waiting on agents
 go test -count=1 ./worktrees/     # making, setting up, merging and removing worktrees
 go test -count=1 ./agents/        # the fakes' screens and hooks match the recorded real programs
 go test -count=1 ./hosts/         # other hosts, over ssh and mosh
+go test -count=1 ./multiplexers/  # once per multiplexer installed here
 
 go test -count=1 -run TestEscapeClosesThePickerWhereItWas ./picker/   # one test
 go test -count=1 ./cli/ -run TestScripts/session                      # one CLI script
@@ -47,14 +48,15 @@ go test -count=1 ./cli/ -run TestScripts/session                      # one CLI 
 | all | Go, tmux, git |
 | picker | the tui-test engine, downloaded on first use |
 | web | the page built (`make web`, which `make e2e` runs); Playwright's Chromium, downloaded on first use |
-| orchestrate, agents | Node 22.18 or later, for the Pi fake |
+| orchestrate, agents, multiplexers | Node 22.18 or later, for the Pi fake |
+| multiplexers | each multiplexer it runs; `make e2e-multiplexers` runs them all in Docker |
 | hosts | Docker running; skipped without it |
 | hosts, mosh test | `mosh` on `PATH`: `nix shell nixpkgs#mosh -c go test -count=1 ./hosts/` |
 
 ### The real agents
 
-`conformance/` runs the same scenarios against the real Claude Code, Codex
-and Pi, in your home directory with your logins and adapters. It costs
+`conformance/` runs the same scenarios against the real Claude Code, Codex,
+Devin, Devin Cloud and Pi, in your home directory with your logins and adapters. It costs
 inference, so it runs only when asked:
 
 ```sh
@@ -70,7 +72,7 @@ will not do that for you, since it changes your Codex settings.
 
 | Directory | What it is |
 | --- | --- |
-| `sandbox/` | Each test's own world: the built binary, private directories, a tmux server, a daemon, and a check that nothing outlives the test |
+| `sandbox/` | Each test's own world: the built binary, private directories, a multiplexer server (tmux unless `sandbox.On` picks another), a daemon, and a check that nothing outlives the test |
 | `tui/` | A real terminal running a tmux client, driven by [tui-test](https://github.com/microsoft/tui-test) |
 | `remote/` | Another host: a container with sshd, tmux, git, mosh and a Linux muxsy |
 | `agents/` | What the tests know of each agent program, and the fakes that stand in for them |
@@ -83,6 +85,7 @@ will not do that for you, since it changes your Codex settings.
 | `orchestrate/` | Agent flows, run once for each agent program |
 | `worktrees/` | Repos and worktrees: trust, layouts, setup, removal, merges, pull requests (a fake `gh`) |
 | `hosts/` | Linking to another host, its sessions, and windows onto it |
+| `multiplexers/` | The daemon, CLI and fake agents once per multiplexer, and the image (`Dockerfile`, `run.sh`) that holds them all |
 | `conformance/` | The real agents, when asked |
 
 Each test package's `TestMain` calls `sandbox.Main`, which builds muxsy and
@@ -106,6 +109,10 @@ from `sandbox.New(t)`.
   answers: `[slow 3s]` works three seconds, `[ask]` asks approval (Enter
   approves, Escape denies), `[question]` asks a question, `[fail]` fails the
   turn; anything else gets `ok: ` and the prompt's first line.
+- **Multiplexers:** run a test once per multiplexer with
+  `sandbox.EachMultiplexer(t, func(t, s) {...})`, and make, remove and show
+  sessions there with `s.NewSession`, `s.KillSession` and `s.Show` rather
+  than one multiplexer's commands.
 - **Other hosts:** `remote.Start(t, s, "name")` starts a container that `s`
   reaches over ssh as `name`. List it in `init.lua`'s `hosts` with
   `s.WriteConfig`.

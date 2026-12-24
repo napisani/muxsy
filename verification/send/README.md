@@ -9,8 +9,9 @@ a draft the screen shows from one it does not yet. The delivery policy is in
 
 | Configuration | Result |
 | --- | --- |
-| `Recovery.cfg` | Pass: no duplicate paste, and no paste into a draft the screen shows, on a multiplexer with guarded writes. |
+| `Recovery.cfg` | Pass: no duplicate paste, nothing of a removed Send typed, and no paste into a draft the screen shows, on a multiplexer with guarded writes. |
 | `RetryOnCrash.cfg` | Breaks: if `Restore` requeued a `submitting` Send, a crash after the paste would paste it again. |
+| `UncheckedRemoval.cfg` | Breaks: if `save` moved a Send a person removed after its worker picked it up, it would be typed. |
 | `UnguardedPaste.cfg` | Finding, on Rex: the final check and the paste are two calls; a draft drawn between them meets the paste. |
 | `DraftSafety.cfg` | Finding, everywhere: a key the agent has read and not yet drawn is invisible to any screen check, and the paste lands after it. |
 

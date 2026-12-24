@@ -133,6 +133,9 @@ type Program struct {
 	Resume    func(args []string) (id, transcript string)
 	QuitText  string
 	QuitCtrlD int
+	// Think is how long a turn shows itself working before it does anything
+	// its prompt asks, as a cloud session's does while its machine starts.
+	Think time.Duration
 }
 
 // Session is one run of a fake.
@@ -407,6 +410,12 @@ func (s *Session) TurnID() string {
 }
 
 func (s *Session) turn(turn, prompt string) {
+	select {
+	case <-time.After(s.program.Think):
+	case <-s.interrupts:
+		s.interrupt(turn)
+		return
+	}
 	directives := directive.FindAllStringSubmatch(prompt, -1)
 	wait := 300 * time.Millisecond
 	chose, ran := "", ""
@@ -441,12 +450,7 @@ func (s *Session) turn(turn, prompt string) {
 	select {
 	case <-time.After(wait):
 	case <-s.interrupts:
-		s.program.Report(s, Event{Name: EventInterrupt, Turn: turn})
-		s.mu.Lock()
-		s.State = Idle
-		s.mu.Unlock()
-		s.program.Interrupted(s)
-		s.draw()
+		s.interrupt(turn)
 		return
 	}
 	for _, found := range directives {
@@ -469,6 +473,16 @@ func (s *Session) turn(turn, prompt string) {
 	s.program.Record(s, "assistant", reply)
 	s.program.Report(s, Event{Name: EventReply, Turn: turn, Reply: reply})
 	s.finish()
+}
+
+// interrupt ends turn as Escape does.
+func (s *Session) interrupt(turn string) {
+	s.program.Report(s, Event{Name: EventInterrupt, Turn: turn})
+	s.mu.Lock()
+	s.State = Idle
+	s.mu.Unlock()
+	s.program.Interrupted(s)
+	s.draw()
 }
 
 // dialog shows asked as a dialog of state, reports event unless it is none,

@@ -104,11 +104,30 @@ func TestPanesWithNoRectanglesComeBackAsAnEvenRowAsGiven(t *testing.T) {
 func TestATreeThatDoesNotHoldEachPaneOnceIsNotUsed(t *testing.T) {
 	panes := []Pane{at("p", 0, 0, 40, 24), at("q", 41, 0, 39, 24)}
 	for name, tree := range map[string]Layout{
-		"a pane left out":     {Pane: "p"},
-		"an unknown pane":     {Horizontal: true, Percent: 30, First: &Layout{Pane: "p"}, Second: &Layout{Pane: "z"}},
-		"a pane twice":        {Horizontal: true, Percent: 30, First: &Layout{Pane: "p"}, Second: &Layout{Pane: "p"}},
-		"half a split":        {Horizontal: true, Percent: 30, First: &Layout{Pane: "p"}},
-		"a leaf with a split": {Pane: "p", Horizontal: true, First: &Layout{Pane: "p"}, Second: &Layout{Pane: "q"}},
+		"a pane left out": {Pane: "p"},
+		"an unknown pane": {
+			Horizontal: true,
+			Percent:    30,
+			First:      &Layout{Pane: "p"},
+			Second:     &Layout{Pane: "z"},
+		},
+		"a pane twice": {
+			Horizontal: true,
+			Percent:    30,
+			First:      &Layout{Pane: "p"},
+			Second:     &Layout{Pane: "p"},
+		},
+		"half a split": {
+			Horizontal: true,
+			Percent:    30,
+			First:      &Layout{Pane: "p"},
+		},
+		"a leaf with a split": {
+			Pane:       "p",
+			Horizontal: true,
+			First:      &Layout{Pane: "p"},
+			Second:     &Layout{Pane: "q"},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			layout := Window{Panes: panes, Tree: &tree}.Layout()

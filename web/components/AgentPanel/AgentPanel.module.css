@@ -93,9 +93,19 @@
   font-size: var(--text-sm);
 }
 
-.modes {
-  grid-column: 1 / -1;
-  justify-self: start;
+.title .origin {
+  color: var(--color-text-faint);
+}
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.panel:not(.inbox) .tools {
+  margin-inline-start: auto;
 }
 
 .viewSwitch {
@@ -425,16 +435,6 @@
   color: var(--color-text-strong);
 }
 
-@container (min-width: 25rem) {
-  .head {
-    grid-template-columns: 1.5rem minmax(0, 1fr) auto;
-  }
-
-  .modes {
-    grid-column: 3;
-  }
-}
-
 @container (min-width: 34rem) {
   .actions {
     grid-column: 2 / -1;
@@ -443,8 +443,7 @@
 
 @media (max-width: 767px) {
   /* The close button sits over the header, not the action rows. */
-  .head .title,
-  .modes {
+  .head .title {
     margin-inline-end: var(--touch);
   }
 }

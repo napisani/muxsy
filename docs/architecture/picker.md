@@ -71,7 +71,11 @@ pull request number or GitHub URL for that repo. **New session** calls
 `repo.open` to reuse a matching checkout or make a separate worktree without
 switching another checkout. **New worktree** branches off the source tip
 without tracking it; the named branch must not already exist. A source
-checkout's warnings appear in a confirmation view before switching.
+checkout's warnings appear in a confirmation view before switching. The
+create flow (`core/createflow.go`) owns the open form and what it has asked
+the daemon: each host's repos and agents, and the chosen agent's models. It
+takes only the open form's answers, so a form reopened or closed refuses an
+earlier one's late answers; the core keeps only its busy rules.
 
 New, Fork, and Reply use the same `Prompt` editor and skill suggestions.
 Typing `/` at a word boundary asks `agent.skills` once for that prompt's

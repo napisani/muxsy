@@ -6,7 +6,7 @@ import (
 	"github.com/napisani/muxsy/internal/mux"
 )
 
-// Viewer is the tmux client a host window attached through.
+// Viewer is the multiplexer client a host window attached through.
 type Viewer struct {
 	// PID is the client's process.
 	PID int

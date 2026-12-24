@@ -91,9 +91,21 @@ func TestAggregateChecks(t *testing.T) {
 		want   github.CheckStatus
 	}{
 		{name: "none", want: github.ChecksNone},
-		{name: "passing", checks: []checkRollup{{Conclusion: "SUCCESS"}, {State: "SUCCESS"}}, want: github.ChecksPassing},
-		{name: "pending", checks: []checkRollup{{Conclusion: "SUCCESS"}, {Status: "IN_PROGRESS"}}, want: github.ChecksPending},
-		{name: "failing takes precedence", checks: []checkRollup{{Status: "IN_PROGRESS"}, {Conclusion: "FAILURE"}}, want: github.ChecksFailing},
+		{
+			name:   "passing",
+			checks: []checkRollup{{Conclusion: "SUCCESS"}, {State: "SUCCESS"}},
+			want:   github.ChecksPassing,
+		},
+		{
+			name:   "pending",
+			checks: []checkRollup{{Conclusion: "SUCCESS"}, {Status: "IN_PROGRESS"}},
+			want:   github.ChecksPending,
+		},
+		{
+			name:   "failing takes precedence",
+			checks: []checkRollup{{Status: "IN_PROGRESS"}, {Conclusion: "FAILURE"}},
+			want:   github.ChecksFailing,
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if got := aggregateChecks(test.checks); got != test.want {

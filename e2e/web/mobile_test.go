@@ -431,25 +431,32 @@ func TestNarrowPhoneKeepsDetailNamesAndActionsReadable(t *testing.T) {
 	tap(t, trigger)
 	expectSideBySide(t, page.Role(playwright.AriaRoleButton, "Text"), page.Role(playwright.AriaRoleButton, "Terminal"))
 	expectSideBySide(t, page.Role(playwright.AriaRoleButton, "Settle"), page.Role(playwright.AriaRoleButton, "Snooze 1h"))
-	page.ExpectVisible(page.Playwright().GetByLabel("Category"), "session category")
-	refresh := page.Role(playwright.AriaRoleButton, "Refresh all session metadata")
-	menuItem, err := refresh.BoundingBox()
+	category := page.Playwright().GetByLabel("Category")
+	page.ExpectVisible(category, "session category")
+	menu := page.Role(playwright.AriaRoleGroup, "Session actions")
+	refresh := menu.GetByRole(*playwright.AriaRoleButton, playwright.LocatorGetByRoleOptions{Name: "Refresh all session metadata"})
+	expect := playwright.NewPlaywrightAssertions(5000)
+	if err := expect.Locator(refresh).ToHaveCount(0); err != nil {
+		t.Fatal(err)
+	}
+	menuItem, err := category.BoundingBox()
 	if err != nil || menuItem == nil || menuItem.X < 0 || menuItem.X+menuItem.Width > float64(phone.Width) {
 		t.Fatalf("the session menu is not fully visible: item=%+v, error=%v", menuItem, err)
 	}
 	tap(t, page.Role(playwright.AriaRoleButton, "Remove…"))
 	page.Press("Escape")
-	expect := playwright.NewPlaywrightAssertions(5000)
-	if err := expect.Locator(refresh).ToBeHidden(); err != nil {
+	if err := expect.Locator(category).ToBeHidden(); err != nil {
 		t.Fatal(err)
 	}
 	tap(t, trigger)
 	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Remove…"), "dismissed confirmation")
 	tap(t, page.Role(playwright.AriaRoleButton, "Text"))
-	if err := expect.Locator(refresh).ToBeHidden(); err != nil {
+	if err := expect.Locator(category).ToBeHidden(); err != nil {
 		t.Fatal(err)
 	}
 	page.ExpectRoute(sessionRoute(t, s, name))
+	page.Goto("#/sessions")
+	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Refresh all session metadata"), "list refresh")
 }
 
 func expectMajority(t *testing.T, content playwright.Locator, viewportHeight int) {

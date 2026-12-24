@@ -61,6 +61,9 @@ func TuneArgs(kind Kind, program Program, tuning Tuning, models []Model) ([]stri
 	}
 	efforts := EffortsFor(program, models, tuning.Model)
 	if tuning.Effort != "" && !Takes(program, models, tuning.Model, tuning.Effort) {
+		if len(efforts) == 0 {
+			return nil, fmt.Errorf("%s %w: it takes no effort, not %q", kind, ErrCannotTune, tuning.Effort)
+		}
 		names := make([]string, 0, len(efforts))
 		for _, effort := range efforts {
 			names = append(names, string(effort))

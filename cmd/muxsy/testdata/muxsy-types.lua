@@ -82,6 +82,8 @@
 
 ---@class (exact) muxsy.webui.Config
 ---@field default_web_ui? boolean
+---@field plugin_source? string
+---@field widget_source? string
 ---@field apps? table<string, string>
 
 ---@class (exact) muxsy.host.hostEntry

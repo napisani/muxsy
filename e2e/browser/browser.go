@@ -6,7 +6,6 @@ package browser
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -58,9 +57,12 @@ func Main(m *testing.M) {
 }
 
 func run(m *testing.M) (int, error) {
-	// The daemon serves the page built into it, which make web builds.
-	if _, err := os.Stat(filepath.Join(sandbox.ModuleRoot(), "internal", "webui", "dist", "index.html")); err != nil {
-		return 0, errors.New("the web page is not built; run make web in pub/muxsy first")
+	build, target := "dist", "web"
+	if os.Getenv("MUXSY_E2E_UNBUNDLED") == "1" {
+		build, target = "unbundled", "test-web-plugins"
+	}
+	if _, err := os.Stat(filepath.Join(sandbox.ModuleRoot(), "internal", "webui", build, "index.html")); err != nil {
+		return 0, fmt.Errorf("run make %s in pub/muxsy: %w", target, err)
 	}
 	options := &playwright.RunOptions{Browsers: []string{"chromium"}, OnlyInstallShell: true, Verbose: false}
 	if err := playwright.Install(options); err != nil {

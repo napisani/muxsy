@@ -21,13 +21,14 @@ _Avoid_: machine, server, remote (as a noun)
 **Multiplexer**:
 The terminal multiplexer a Host runs, reached through the `mux` seam: a small
 required floor (snapshot of the Topology, spawn, close, paste, submit, capture, view, preview,
-process) plus optional groups declared in its Caps. tmux and Rex implement
-it; init.lua's `multiplexer` picks a Host's, tmux unless it says rex. One
-Backend speaks to one multiplexer server; muxsy watches tmux's default server
-or the user's Rex server, and another would be a second Backend with its own
-instance id. Another Host's Sessions open only from a Host of the same
+process) plus optional groups declared in its Caps. tmux, Rex, Zellij and
+WezTerm implement it; init.lua's `multiplexer` picks a Host's, tmux unless it
+names another. One Backend speaks to one multiplexer server; muxsy watches
+tmux's default server, the user's Rex server, the Zellij sessions in its
+socket directory or the WezTerm that `wezterm cli` reaches, and another would
+be a second Backend with its own instance id. Another Host's Sessions open only from a Host of the same
 multiplexer.
-_Avoid_: tmux or Rex (outside their `internal/mux` packages), backend (as a domain noun)
+_Avoid_: tmux, Rex, Zellij or WezTerm (outside their `internal/mux` packages), backend (as a domain noun)
 
 **Terminal stream**:
 One pane streamed live to the browser client, which types into it: the
@@ -236,16 +237,33 @@ hides a listed Session, or cancels a creation or removal. The Hooks after it
 do not run.
 
 **Agent**:
-A coding agent (Pi, Claude Code or Codex) running in a Pane, known from the
-reports of its adapter, with an id such as `a3`. A Pane has at most one: the
+A coding agent (Pi, Claude Code, Codex or Devin) running in a Pane, known from the
+reports of its adapter, or from its screen for one that reports nothing, with
+an id such as `a3`. A Pane has at most one: the
 outermost agent process in it. Each is one run of an Agent Identity.
 
 **Agent Identity**:
 One conversation of one Program on its Host, with an id such as `g3`, that
 every Agent reporting that conversation belongs to. It outlives them: one no
 Agent runs is stopped, and resuming it starts a new Agent on the
-conversation, in the Session its last one ran in. A person's pin carries over.
+conversation, in the Session its last one ran in. A person's pin, its
+Initiator and its Labels carry over.
 _Avoid_: thread, session (a multiplexer's)
+
+**Initiator**:
+Who started an Agent Identity's first run: a person, another agent by its
+identity, an Automation, or a peer Host. Found from the calling process,
+never from what a call says.
+_Avoid_: parent, owner
+
+**Label**:
+A `key=value` tag on an Agent Identity, set when it is spawned or forked.
+An agent that starts another passes its Labels on.
+_Avoid_: tag, group
+
+**Selector**:
+A set of Agents named by ids, Labels and Initiator, each field narrowing the
+set.
 
 **Failed Launch**:
 A managed agent process that exited unsuccessfully and left its Pane for
@@ -270,7 +288,8 @@ then by when they last returned (`present.Inbox`). A view, not a stored record:
 an Agent is in it while it runs.
 
 **Program**:
-An agent program muxsy knows (Claude Code, Codex, Pi), named by its Kind.
+An agent program muxsy knows (Claude Code, Codex, Devin, Devin Cloud, Pi),
+named by its Kind.
 Each is one package implementing small interfaces: how its reports fold into
 state, how its prompt reads, where its last reply is, and its adapter. Only
 the registry names them.
@@ -326,10 +345,14 @@ Repo File's, else `init.lua`'s, else one pane for the agent.
 
 **Send**:
 A message queued for an Agent, with an id such as `m4`, moving through queued,
-held, submitting and on to submitted, indeterminate or dropped. Never typed
-twice. An indeterminate Send, or one a stopped daemon left submitting, holds
+held, submitting and on to submitted, indeterminate or dropped. A person can
+remove one until muxsy begins typing it. Never typed twice. An indeterminate Send, or one a stopped daemon left submitting, holds
 later Sends to the same Agent until it has begun and ended a turn since.
 _Avoid_: delivery, message (for the record)
+
+**Queue**:
+An Agent's Sends that have yet to reach it, oldest first, whoever sent them: a
+person typing, a Widget, a plugin, another Agent or an Automation.
 
 **Comparison**:
 The two sides of a review in one checkout. A worktree comparison holds
@@ -340,6 +363,20 @@ the owning Host until it expires. A diff shows what changed between the sides.
 **Published PR** holds the fork point and pushed head fixed. **PR + local**
 uses the local revision's fork point with the published base and a live
 checkout that contains the pushed head.
+
+**Native web plugin**:
+Trusted browser code selected by the Host serving the web page. A source
+revision identifies the files used for a build. An artifact identifies the
+compiled bytes. A paired browser can keep a working registration when loading
+the selected artifact fails.
+
+**Widget**:
+A sandboxed HTML document and JSON data in a Session. Its owning Host shares
+instance state across paired browsers for the life of that Session, including
+across daemon restarts. Saving retains only the reusable definition. Opening
+a saved one opens an empty instance. A person's click in a Widget can queue a
+Send to the Agent shown with it. That Send names the Widget, so any Agent in the
+Session can answer by updating it.
 
 **Annotation**:
 A note in the web client's draft for an Agent, anchored to selected reply

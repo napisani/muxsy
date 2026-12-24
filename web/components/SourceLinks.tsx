@@ -1,12 +1,16 @@
-import { routeOf, sourceHref } from "../app/route.ts";
+import { TargetActions } from "../extensions/Mount.tsx";
+import { useRegistry } from "../extensions/registry.ts";
+import { viewHref, type SourceTarget } from "../app/route-fragment.ts";
 
-export function SourceLinks({ changes, className }: { changes?: string; className?: string }) {
-  if (!changes) {
+export function SourceLinks({ source, className }: { source?: SourceTarget; className?: string }) {
+  const { views } = useRegistry();
+
+  if (!source) {
     return null;
   }
 
   return <>
-    <a className={className} href={changes}>Changes</a>
-    <a className={className} href={sourceHref("files", routeOf(changes))}>Files</a>
+    {[...views].map(([id, view]) => <a key={id} className={className} href={viewHref(id, source)}>{view.title}</a>)}
+    <TargetActions target={source} />
   </>;
 }
