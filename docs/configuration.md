@@ -257,7 +257,8 @@ ui_config = {
 
 The built-in UIs read these on open or reconnect. For options written in
 Lua, Lua wins over remembered choices at that point. Changing a preference
-in the UI still works during the current connection.
+in the UI still works during the current connection. In the web UI, `view` and
+`inbox_view` set how a session you haven't opened in that browser starts.
 
 | Client | Supported Lua fields |
 |---|---|

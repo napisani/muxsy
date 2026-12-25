@@ -64,6 +64,7 @@ func TestWebWatchesTrustedPluginsAndKeepsLastWorkingView(t *testing.T) {
 		t.Fatal(err)
 	}
 	version("Tools one")
+	page.Click(playwright.AriaRoleButton, "More")
 	page.Click(playwright.AriaRoleLink, "Tools one")
 	page.Expect("Mounted")
 	version("Tools two")
@@ -81,12 +82,16 @@ func TestWebWatchesTrustedPluginsAndKeepsLastWorkingView(t *testing.T) {
 	page.Goto("#/settings")
 	page.Expect(`build: index.ts:1:16: Unexpected ")"`)
 	page.Goto(route)
+	page.Click(playwright.AriaRoleButton, "More")
 	page.Expect("Tools one")
+	page.Press("Escape")
 	write("index.ts", `throw new Error("setup failed");export default {id:"example.demo",sdk:1}`)
 	page.Goto("#/settings")
 	page.Expect("Load failed.")
 	page.Goto(route)
+	page.Click(playwright.AriaRoleButton, "More")
 	page.Expect("Tools one")
+	page.Press("Escape")
 	action("disable")
 	page.ExpectGone("Tools one")
 	if err := playwright.NewPlaywrightAssertions(5000).Locator(page.Role(playwright.AriaRoleTextbox, "Message claude")).ToHaveValue("Unsent"); err != nil {
@@ -94,6 +99,7 @@ func TestWebWatchesTrustedPluginsAndKeepsLastWorkingView(t *testing.T) {
 	}
 	version("Tools three")
 	action("enable")
+	page.Click(playwright.AriaRoleButton, "More")
 	page.Expect("Tools three")
 	if _, err := page.Playwright().Evaluate(`()=>{ location.search = "?safe=1"; }`); err != nil {
 		t.Fatal(err)

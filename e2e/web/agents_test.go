@@ -74,6 +74,30 @@ func TestOpeningASessionAcknowledgesOnlyItsDisplayedResult(t *testing.T) {
 	wait(api.AttentionUnread, api.AttentionIdle)
 }
 
+func TestWideSessionKeepsTheAgentHeaderCompact(t *testing.T) {
+	t.Parallel()
+	s, root := repoWorld(t, "")
+	s.ReviewSession(root)
+	const name = "review-widget-layout"
+	if _, err := s.Client().Spawn(t.Context(), api.SpawnParams{Kind: "pi", Name: name, Dir: root, Prompt: "review the header"}); err != nil {
+		t.Fatal(err)
+	}
+	lastReply(t, s, name, "ok: review the header")
+	if _, err := s.Client().RefreshMetadata(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	page := browser.Open(t, s, browser.Size{Width: 1882, Height: 868}, sessionRoute(t, s, name))
+	page.Click(playwright.AriaRoleButton, "Text")
+	page.ExpectIn(page.Role(playwright.AriaRoleRegion, "Last reply"), "ok: review the header", "agent output")
+	header := page.Playwright().Locator("header").Filter(playwright.LocatorFilterOptions{Has: page.Role(playwright.AriaRoleHeading, name)})
+	page.ExpectIn(header, "Open the pull request", "session metadata")
+	box, err := header.BoundingBox()
+	if err != nil || box == nil || box.Height > 56 {
+		t.Fatalf("wide agent header crowds out the reply: %+v (%v)", box, err)
+	}
+	page.ExpectVisible(header.GetByRole(*playwright.AriaRoleImg, playwright.LocatorGetByRoleOptions{Name: "pi", Exact: playwright.Bool(true)}), "the Pi glyph")
+}
+
 // The open agent shows its live terminal, or its last reply rendered alone.
 func TestTheTerminalAndTextViewsShowTheAgent(t *testing.T) {
 	t.Parallel()
@@ -88,8 +112,8 @@ func TestTheTerminalAndTextViewsShowTheAgent(t *testing.T) {
 	if err := playwright.NewPlaywrightAssertions(2000).Locator(page.Role(playwright.AriaRoleButton, "Pin")).ToBeHidden(); err != nil {
 		t.Fatal(err)
 	}
-	page.Click(playwright.AriaRoleButton, "Agent actions")
-	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Pin"), "the agent menu")
+	page.Click(playwright.AriaRoleButton, "Session actions")
+	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Pin"), "the agent's marks")
 	page.ExpectVisible(page.Link("Fork…"), "the fork action")
 	page.Press("Escape")
 	expect := playwright.NewPlaywrightAssertions(10_000)
@@ -126,7 +150,6 @@ func TestInboxDefaultsToTheSelectedAgentsLastReplyAndKeepsItsOwnView(t *testing.
 	page.Expect("ok: a different response")
 	page.ExpectGone("ok: say hello")
 
-	page.Click(playwright.AriaRoleButton, "Inbox view options")
 	page.Click(playwright.AriaRoleButton, "Terminal")
 	page.ExpectIn(page.Role(playwright.AriaRoleRegion, "claude in second's terminal"), "-- INSERT --", "the selected agent's terminal")
 	s.Eventually(5*time.Second, func() (bool, string) {
@@ -135,7 +158,6 @@ func TestInboxDefaultsToTheSelectedAgentsLastReplyAndKeepsItsOwnView(t *testing.
 	})
 	page.Reload()
 	page.ExpectIn(page.Role(playwright.AriaRoleRegion, "claude in second's terminal"), "-- INSERT --", "the remembered Inbox terminal view")
-	page.Click(playwright.AriaRoleButton, "Inbox view options")
 	page.Click(playwright.AriaRoleButton, "Text")
 	page.Expect("ok: a different response")
 	page.Goto(sessionRoute(t, s, "second"))
@@ -248,7 +270,6 @@ func TestAQuestionIsAnsweredFromTheLiveTerminal(t *testing.T) {
 	id := spawnWaiting(t, s, "asker", "pick a file [question]", api.AgentAwaitingInput)
 	page := browser.Open(t, s, browser.Desktop, "#/inbox/"+id)
 	page.ExpectVisible(page.Role(playwright.AriaRoleImg, "asking a question").First(), "the asking icon")
-	page.Click(playwright.AriaRoleButton, "Inbox view options")
 	page.Click(playwright.AriaRoleButton, "Terminal")
 	terminal := page.Role(playwright.AriaRoleRegion, "claude in asker's terminal")
 	page.ExpectIn(terminal, "1. probe.txt", "the question")
@@ -269,7 +290,6 @@ func TestABlockedAgentIsAnsweredFromTheLiveTerminal(t *testing.T) {
 	id := spawnWaiting(t, s, "deployer", "deploy it [dialog]", api.AgentBlocked)
 	page := browser.Open(t, s, browser.Desktop, "#/inbox/"+id)
 	page.ExpectVisible(page.Role(playwright.AriaRoleImg, "waiting on something on its screen").First(), "the blocked icon")
-	page.Click(playwright.AriaRoleButton, "Inbox view options")
 	page.Click(playwright.AriaRoleButton, "Terminal")
 	terminal := page.Role(playwright.AriaRoleRegion, "claude in deployer's terminal")
 	page.ExpectIn(terminal, "1. staging", "the dialog")
@@ -403,25 +423,31 @@ func TestAnAgentIsPinnedSnoozedAndSettledFromThePage(t *testing.T) {
 		return api.Attention{}
 	}
 
-	page.Click(playwright.AriaRoleButton, "Pin")
+	mark := func(name string) {
+		t.Helper()
+		page.Click(playwright.AriaRoleButton, "Agent actions")
+		page.Click(playwright.AriaRoleButton, name)
+		page.Press("Escape")
+	}
+	mark("Pin")
 	s.Eventually(10*time.Second, func() (bool, string) { return attention().Pinned, "done is not pinned" })
 	page.ExpectVisible(page.Role(playwright.AriaRoleImg, "pinned"), "the pin on its row")
-	page.Click(playwright.AriaRoleButton, "Unpin")
+	mark("Unpin")
 	s.Eventually(10*time.Second, func() (bool, string) { return !attention().Pinned, "done is still pinned" })
 
-	page.Click(playwright.AriaRoleButton, "Snooze 1h")
+	mark("Snooze 1h")
 	s.Eventually(10*time.Second, func() (bool, string) {
 		return status(t, s, "done") == api.AttentionSnoozed, "done is " + string(status(t, s, "done"))
 	})
 	page.Expect("Show 1 snoozed or settled")
-	page.Click(playwright.AriaRoleButton, "End snooze")
+	mark("End snooze")
 	s.Eventually(10*time.Second, func() (bool, string) { return status(t, s, "done") != api.AttentionSnoozed, "done is still snoozed" })
 
-	page.Click(playwright.AriaRoleButton, "Settle")
+	mark("Settle")
 	s.Eventually(10*time.Second, func() (bool, string) {
 		return status(t, s, "done") == api.AttentionSettled, "done is " + string(status(t, s, "done"))
 	})
-	page.Click(playwright.AriaRoleButton, "Unsettle")
+	mark("Unsettle")
 	s.Eventually(10*time.Second, func() (bool, string) { return status(t, s, "done") != api.AttentionSettled, "done is still settled" })
 }
 

@@ -1,6 +1,6 @@
 import {
-  AlongsideButton, DESKTOP, FeedbackButton, FilePicker, FileSplit, FilterGroup, PartMount, ReplyAside, TABLET,
-  alongsideAgent, displayName, fileKeys, fileKinds, sourceHref, sourceStyles as styles, type Anchor,
+  FeedbackButton, FilePicker, FileSplit, FilterGroup, PartMount, TABLET,
+  fileKeys, fileKinds, sourceHref, sourceStyles as styles, type Anchor,
   type FileKind, type Session, type ViewProps as Props, useAnnotationTools, useMediaQuery, useNoteCounts,
   useSourcePanel, useViewAvailable,
   useFindPaths, useKindCounts, useRoot, useSearch, type Checkout,
@@ -99,7 +99,24 @@ function useWorktree(session: Session, pane: string, revision: number, kinds: re
   return { read, data, source, filtered };
 }
 
-export function Files({ session, target, route, address, back, alongside: shown }: Props) {
+/** Beside the list, the session's own header has its name and its other views. */
+function FilesHeading({ compact, back, target, name }: { compact: boolean; back: string; target: Props["target"]; name: string }) {
+  const changes = useViewAvailable("muxsy.changes");
+
+  return <>
+    {compact ? <>
+      <a className={styles.button} href={back}>Back</a>
+      {changes ? <a className={styles.button} href={sourceHref("changes", target)}>Changes</a> : null}
+      <FeedbackButton compactOnly />
+    </> : null}
+    <div className={`${styles.title} ${styles.live}`}>
+      <h1 className={compact ? undefined : "visually-hidden"}>Files</h1>
+      <span>{compact ? `Live worktree · ${name}` : "Live worktree"}</span>
+    </div>
+  </>;
+}
+
+export function Files({ session, target, route, address, back, wide }: Props) {
   const tools = useAnnotationTools();
   const [revision, setRevision] = useState(0);
   const [picker, setPicker] = useState(false);
@@ -107,7 +124,6 @@ export function Files({ session, target, route, address, back, alongside: shown 
   const [kinds, setKinds] = useState<readonly FileKind[]>(fileKinds);
   const [browse, setBrowse] = useState<Props["route"]>();
   const compact = !useMediaQuery(TABLET);
-  const wide = useMediaQuery(DESKTOP);
   const { read, data, source, filtered } = useWorktree(session, target.pane, revision, kinds);
   const [positions] = useState(() => new Map<string, { page: number; top: number }>());
 
@@ -116,11 +132,9 @@ export function Files({ session, target, route, address, back, alongside: shown 
   const listing = !path || browse === route;
   const filesOpen = !compact || listing;
   const notes = useNoteCounts(address, "file", source?.checkout);
-  const changes = useViewAvailable("muxsy.changes");
-  const alongside = alongsideAgent(shown, wide, address);
 
   const panel = useSourcePanel(data ? () => setPicker(true) : undefined, {
-    files: filesOpen, alongside: Boolean(alongside), search, filtering: kinds.length !== fileKinds.length, fileSelected: Boolean(path),
+    files: filesOpen, search, filtering: kinds.length !== fileKinds.length, fileSelected: Boolean(path),
   });
 
   function pick(file: string, line?: number) {
@@ -130,21 +144,16 @@ export function Files({ session, target, route, address, back, alongside: shown 
     location.hash = sourceHref("files", target, file, line);
   }
 
-  return <div {...panel.root} className={styles.review} data-files={filesOpen} data-alongside={Boolean(alongside)}>
+  return <div {...panel.root} className={styles.review} data-files={filesOpen}>
     <header className={styles.toolbar}>
-      <a className={styles.button} href={back}>Back</a>
-      {changes ? <a className={styles.button} href={sourceHref("changes", target)}>Changes</a> : null}
-      <FeedbackButton compactOnly />
-      <div className={`${styles.title} ${styles.live}`}><h1>Files</h1><span>Live worktree · {session.name}</span></div>
+      <FilesHeading compact={compact} back={back} target={target} name={session.name} />
       {compact && path ? <button type="button" aria-expanded={listing} onClick={() => setBrowse(listing ? undefined : route)}>{listing ? "Back to file" : "Browse"}</button> : null}
-      <AlongsideButton shown={shown} wide={wide} agent={address} />
       <button type="button" className={styles.quickOpen} disabled={!data} onClick={() => setPicker(true)}>Find file…</button>
       <button type="button" onClick={() => setRevision(revision + 1)}>Refresh</button>
     </header>
     {!read ? <p className={styles.note} role="status">Reading worktree…</p> : null}
     {read && "problem" in read ? <p className={styles.problem} role="status">{read.problem}</p> : null}
     {source && filtered && data ? <div key={source.checkout} className={styles.workspace}>
-      <ReplyAside agent={alongside} name={displayName(session.name)} view="files" />
       <FileSplit label="Worktree files" list={panel.list} tree={!search} active={!compact} wide={wide} files={
         <>
           <div className={styles.selectorHead}>

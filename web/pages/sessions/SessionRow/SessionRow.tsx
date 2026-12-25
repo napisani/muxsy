@@ -1,10 +1,10 @@
 import { Freshness, LOCAL_HOST, type Agent, type Session } from "../../../api/contracts.ts";
 import { Icon } from "../../../components/Icon/Icon.tsx";
+import { ListRow } from "../../../components/ListRow/ListRow.tsx";
 import { AgentGlyph, StatusIcons } from "../../../components/StateIcon/StateIcon.tsx";
 import { useNow } from "../../../hooks/useNow.ts";
 import { ago, agentsIn, displayName, paneProgram, projectBranch, sessionKey, stateText, statusIcons, windowName } from "../../../model/present.ts";
 import { href } from "../../../app/route.ts";
-import { PrMarks } from "../PrMarks/PrMarks.tsx";
 import styles from "./SessionRow.module.css";
 
 function detail(session: Session, agents: readonly Agent[], now: number): string {
@@ -45,8 +45,10 @@ function detail(session: Session, agents: readonly Agent[], now: number): string
   return parts.join(" · ");
 }
 
-export function SessionRow({ session, agents, unfolded, selected, window: openWindow, onToggleWindows }: {
+export function SessionRow({ session, to, agents, unfolded, selected, window: openWindow, onToggleWindows }: {
   session: Session;
+  /** Where the row leads. */
+  to: string;
   agents: readonly Agent[];
   unfolded: boolean;
   // selected is whether the session is open; window, which of its windows.
@@ -55,34 +57,23 @@ export function SessionRow({ session, agents, unfolded, selected, window: openWi
   onToggleWindows: () => void;
 }) {
   const own = agentsIn(session.host, session.windows, agents);
-  const pr = session.metadata.pull_request;
   const now = useNow();
   const said = detail(session, own, now);
   const windows = `windows-${session.host}-${session.short_id ?? session.id}`;
   const key = sessionKey(session);
   const name = displayName(session.name);
 
+  const fold = session.windows.length > 1
+    ? <button type="button" className={styles.fold} aria-expanded={unfolded} aria-controls={windows} onClick={onToggleWindows}>
+      <span className={unfolded ? styles.chevronOpen : styles.chevron}><Icon name="chevron" size="sm" /></span>
+      <span className="visually-hidden">{unfolded ? "Hide" : "Show"} the {session.windows.length} windows of {name}</span>
+    </button>
+    : null;
+
   return (
-    <li className={[styles.row, selected && !openWindow && styles.selected].filter(Boolean).join(" ")}>
-      <div className={styles.head}>
-        {session.windows.length > 1
-          ? (
-            <button type="button" className={styles.fold} aria-expanded={unfolded} aria-controls={windows} onClick={onToggleWindows}>
-              <span className={unfolded ? styles.chevronOpen : styles.chevron}><Icon name="chevron" size="sm" /></span>
-              <span className="visually-hidden">{unfolded ? "Hide" : "Show"} the {session.windows.length} windows of {name}</span>
-            </button>
-          )
-          : null}
-        <a className={styles.link} href={href("sessions", key)} aria-current={selected && !openWindow ? "true" : undefined}>
-          <StatusIcons icons={statusIcons(session.host, session.windows, agents)} label={own.map((agent) => stateText(agent)).join(", ")} />
-          <span className={styles.identity}>
-            {Array.from(new Set(own.map((agent) => agent.kind)), (kind) => <AgentGlyph key={kind} kind={kind} />)}
-            <span className={styles.name} title={name}>{name}</span>
-          </span>
-          <span className={styles.meta}>{pr.found && pr.number ? <PrMarks pr={pr} /> : null}</span>
-          {said ? <span className={styles.detail} title={said}>{said}</span> : null}
-        </a>
-      </div>
+    <ListRow href={to} selected={selected && !openWindow} name={name} pr={session.metadata.pull_request} detail={said} fold={fold}
+      icon={<StatusIcons icons={statusIcons(session.host, session.windows, agents)} label={own.map((agent) => stateText(agent)).join(", ")} />}
+      glyphs={Array.from(new Set(own.map((agent) => agent.kind)), (kind) => <AgentGlyph key={kind} kind={kind} />)}>
       {unfolded
         ? (
           <ul id={windows} className={styles.windows} aria-label={`Windows of ${name}`}>
@@ -106,6 +97,6 @@ export function SessionRow({ session, agents, unfolded, selected, window: openWi
           </ul>
         )
         : null}
-    </li>
+    </ListRow>
   );
 }

@@ -1,16 +1,21 @@
-import { SourceLinks } from "../../../components/SourceLinks.tsx";
 import { useEffect, useRef, useState } from "react";
 import { LOCAL_HOST, type Agent, type Pane, type PullRequest, type Session, type Window } from "../../../api/contracts.ts";
 import { href } from "../../../app/route.ts";
-import { AgentPanel, type Choice } from "../../../components/AgentPanel/AgentPanel.tsx";
-import { StatusIcons } from "../../../components/StateIcon/StateIcon.tsx";
+import type { SourceTarget } from "../../../app/route.ts";
+import { AgentFacts, AgentPanel, type Choice } from "../../../components/AgentPanel/AgentPanel.tsx";
+import { ForkLink } from "../../../components/AgentPanel/ForkLink.tsx";
+import { useAgentView } from "../../../components/AgentPanel/useAgentView.ts";
+import { Marks } from "../../../components/Marks/Marks.tsx";
+import type { OpenSection } from "../../../components/SessionHeader/section.ts";
+import { SessionHeader } from "../../../components/SessionHeader/SessionHeader.tsx";
+import { AgentGlyph, StateIcon, StatusIcons } from "../../../components/StateIcon/StateIcon.tsx";
 import { ReadOnly } from "../../../components/Screen/ReadOnly.tsx";
 import { Screen } from "../../../components/Screen/Screen.tsx";
 import { LiveTerminal } from "../../../components/Terminal/LiveTerminal.tsx";
 import { useSeenOnOpen } from "../../../hooks/useSeenOnOpen.ts";
 import { useDaemon } from "../../../hooks/useDaemon.ts";
 import { FeedbackDetails } from "../../../app/Feedback/Feedback.tsx";
-import { useMediaQuery, useWide } from "../../../hooks/useWide.ts";
+import { TABLET, useMediaQuery } from "../../../hooks/useWide.ts";
 import { lampOf } from "../../../model/lamp.ts";
 import { AgentState, agentsIn, displayName, hostOf, qualified, sessionKey, statusIcons, windowName } from "../../../model/present.ts";
 import styles from "./SessionPanel.module.css";
@@ -40,18 +45,12 @@ function choicesOf(session: Session, agents: readonly Agent[]): Choice[] {
   });
 }
 
-// facts are what the picker shows of a session, spelled out.
+// facts are what the picker shows of a session after its project and pull request, spelled out.
 function facts(session: Session): string[] {
   const pr: PullRequest = session.metadata.pull_request;
   const found: string[] = [];
 
-  if (session.metadata.project) {
-    found.push(session.metadata.branch ? `${session.metadata.project} · ${session.metadata.branch}` : session.metadata.project);
-  }
-
   if (pr.found && pr.number) {
-    found.push(`#${pr.number} ${pr.draft ? "draft" : (pr.state ?? "open").toLowerCase()}`);
-
     if (pr.checks) {
       found.push(`checks ${pr.checks}`);
     }
@@ -72,18 +71,20 @@ function facts(session: Session): string[] {
   return found;
 }
 
-export function SessionFacts({ session, checkoutNotices }: { session: Session; checkoutNotices?: readonly string[] }) {
+/** A session's project, pull request and windows, after whatever the header says first. */
+export function SessionFacts({ session }: { session: Session }) {
   const pr = session.metadata.pull_request;
+  const { project, branch } = session.metadata;
 
-  return (
-    <>
-      <p className={styles.facts}>
-        {facts(session).join(" · ")}
-        {pr.found && pr.url ? <> · <a href={pr.url} target="_blank" rel="noreferrer">Open the pull request</a></> : null}
-      </p>
-      {checkoutNotices ? [...new Set(checkoutNotices)].map((notice) => <p className={styles.checkoutNote} key={notice} role="status">{notice}</p>) : null}
-    </>
-  );
+  const link = pr.found && pr.number && pr.url
+    ? <a href={pr.url} target="_blank" rel="noreferrer">#{pr.number} {pr.draft ? "draft" : (pr.state ?? "open").toLowerCase()}<span className="visually-hidden"> Open the pull request</span></a>
+    : null;
+
+  return <>
+    {project ? ` · ${branch ? `${project} · ${branch}` : project}` : null}
+    {link ? <> · {link}</> : null}
+    {facts(session).map((fact) => ` · ${fact}`)}
+  </>;
 }
 
 // shownPane is the active pane of window, or of the window session shows.
@@ -157,7 +158,7 @@ function usePaneView(session: Session, window: Window | undefined, paneId: strin
 function useTypingReady(opened: boolean) {
   const panel = useRef<HTMLDivElement>(null);
   // On a phone the keyboard would cover the session it opened.
-  const wide = useWide();
+  const wide = useMediaQuery(TABLET);
   const [ready] = useState(opened && wide);
 
   useEffect(() => {
@@ -171,71 +172,67 @@ function useTypingReady(opened: boolean) {
 
 // SessionPanel shows a session, or one of its windows: its agent, the most
 // pressing when it runs several, else the screen of the window.
-export function SessionPanel({ session, opened, window: windowId, pane: paneId, agents, checkoutNotices }: {
-  session: Session; opened: boolean; window?: string; pane?: string; agents: readonly Agent[]; checkoutNotices?: readonly string[];
+export function SessionPanel({ session, opened, window: windowId, pane: paneId, agents, checkoutNotices, section }: {
+  session: Session; opened: boolean; window?: string; pane?: string; agents: readonly Agent[]; checkoutNotices?: readonly string[]; section?: OpenSection;
 }) {
   const window = session.windows.find((candidate) => candidate.id === windowId);
-  const { own, agent, chosen, pane, panes, pick } = usePaneView(session, window, paneId, agents, opened);
-  const { terminals } = useDaemon();
-  const compact = useMediaQuery("(width < 50rem), (height < 32rem)");
-  const sourcePane = agent?.pane ?? pane;
-  const source = sourcePane ? { session: sessionKey(session), pane: sourcePane } : undefined;
-  // Only this host's panes stream; another host's screen is polled.
-  const live = terminals === true && session.host === LOCAL_HOST && pane !== undefined;
-  const preview = useSessionPreview(session, window?.id, chosen?.id, agent === undefined && !live);
+  const view = usePaneView(session, window, paneId, agents, opened && !section);
+  const roomy = useMediaQuery(TABLET);
+  const panel = useTypingReady(opened && !section);
   const name = window ? `${displayName(session.name)} · ${windowName(session.host, window, agents)}` : displayName(session.name);
-  const known = <SessionFacts session={session} checkoutNotices={checkoutNotices} />;
-  const panel = useTypingReady(opened);
+  const pane = view.agent?.pane ?? view.pane;
 
   return (
     <div className={styles.panel} ref={panel}>
-      <FeedbackDetails host={session.host} session={session.id} pane={sourcePane} window={windowId} />
-      {agent ? null : (
-        <header className={compact ? styles.compactHead : styles.head}>
-          <StatusIcons icons={statusIcons(session.host, window ? [window] : session.windows, agents)} label="its agents' states" />
-          <div className={styles.title}>
-            <h2>{name}</h2>
-            {known}
-          </div>
-          {compact ? <SessionActions session={session} compact={{ source }} /> : (
-            <div className={styles.actions}>
-              <SourceLinks source={source} />
-              <SessionActions session={session} />
-            </div>
-          )}
-        </header>
-      )}
-      <LaunchRecovery key={sessionKey(session)} session={session} window={window} />
-      <StoppedHere session={session} />
-      {agent ? null : panes}
-      {agent
-        ? (
-          <AgentPanel
-            key={agent.id}
-            surface="sessions"
-            agent={agent}
-            address={qualified(hostOf(agent.host), agent.id)}
-            name={name}
-            details={known}
-            actions={<SessionActions session={session} />}
-            sessionMenu={compact ? (view, marks) => <SessionActions session={session} compact={{ source, view, marks }} /> : undefined}
-            choices={choicesOf(session, own)}
-            onPick={pick}
-            panes={panes}
-            fork={href("fork", qualified(hostOf(agent.host), agent.id))}
-            source={source}
-          />
-        )
-        : (
-          <div className={styles.body}>
-            <FeedbackDetails mode={live ? "terminal" : "preview"} />
-            {live && pane
-              ? <LiveTerminal key={pane} pane={pane} label={`${name}'s terminal`} />
-              : <PreviewOrNote preview={preview} name={name} host={session.host} />}
-          </div>
-        )}
+      <FeedbackDetails host={session.host} session={session.id} pane={pane} window={windowId} />
+      {roomy || !section
+        ? <PanelHeader session={session} name={name} agent={view.agent} pane={pane} agents={agents} window={window} section={section?.id} notices={checkoutNotices} opened={opened} />
+        : null}
+      {section ? section.view : <Chat session={session} window={window} name={name} shown={view} source={pane ? { session: sessionKey(session), pane } : undefined} />}
     </div>
   );
+}
+
+function PanelHeader({ session, name, agent, pane, agents, window, section, notices, opened }: {
+  session: Session; name: string; agent?: Agent; pane?: string; agents: readonly Agent[]; window?: Window; section?: string; notices?: readonly string[]; opened: boolean;
+}) {
+  const view = useAgentView("sessions", sessionKey(session));
+  const address = agent ? qualified(hostOf(agent.host), agent.id) : undefined;
+
+  return <SessionHeader name={name} agent={agent} address={address} view={view} section={section} opened={opened}
+    chat={href("sessions", sessionKey(session), windowHolding(session, pane)?.id, pane)}
+    source={pane ? { session: sessionKey(session), pane } : undefined}
+    icons={agent ? <><StateIcon agent={agent} /><AgentGlyph kind={agent.kind} /></> : <StatusIcons icons={statusIcons(session.host, window ? [window] : session.windows, agents)} label="its agents' states" />}
+    notices={notices ? [...new Set(notices)].map((notice) => <p className={styles.checkoutNote} key={notice} role="status">{notice}</p>) : null}
+    actions={<SessionActions session={session}>{agent && address ? <><Marks agent={agent} address={address} /><ForkLink agent={agent} /></> : null}</SessionActions>}>
+    {agent ? <AgentFacts agent={agent} /> : "No agent"}<SessionFacts session={session} />
+  </SessionHeader>;
+}
+
+function Chat({ session, window, name, shown: { own, agent, chosen, pane, panes, pick }, source }: {
+  session: Session; window?: Window; name: string; shown: ReturnType<typeof usePaneView>; source?: SourceTarget;
+}) {
+  const { terminals } = useDaemon();
+  // Only this host's panes stream; another host's screen is polled.
+  const live = terminals === true && session.host === LOCAL_HOST && pane !== undefined;
+  const preview = useSessionPreview(session, window?.id, chosen?.id, agent === undefined && !live);
+
+  return <>
+    <LaunchRecovery key={sessionKey(session)} session={session} window={window} />
+    <StoppedHere session={session} />
+    {agent
+      ? <AgentPanel key={agent.id} surface="sessions" agent={agent} address={qualified(hostOf(agent.host), agent.id)} name={name}
+        choices={choicesOf(session, own)} onPick={pick} panes={panes} source={source} />
+      : <>
+        {panes}
+        <div className={styles.body}>
+          <FeedbackDetails mode={live ? "terminal" : "preview"} />
+          {live && pane
+            ? <LiveTerminal key={pane} pane={pane} label={`${name}'s terminal`} />
+            : <PreviewOrNote preview={preview} name={name} host={session.host} />}
+        </div>
+      </>}
+  </>;
 }
 
 function PreviewOrNote({ preview, name, host }: { preview: ReturnType<typeof useSessionPreview>; name: string; host: string }) {

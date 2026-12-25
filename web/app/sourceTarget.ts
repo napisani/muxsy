@@ -3,7 +3,7 @@ import { comparisonSchema, type Agent, type Comparison, type Session, type Sessi
 import type { Draft, Drafts } from "../components/Annotations/draftContext.ts";
 import { hostCapabilities } from "../model/capabilities.ts";
 import { AgentState, asking, hostOf, qualified, sessionKey } from "../model/present.ts";
-import { href, routeOf, sourceHref, type Route, type SourceTarget } from "./route-fragment.ts";
+import { href, routeOf, sourceHref, viewHref, type Route, type SourceTarget } from "./route-fragment.ts";
 
 const comparisonOf = Schema.decodeUnknownOption(comparisonSchema);
 
@@ -49,6 +49,22 @@ function recover(route: Route, drafts: Drafts["drafts"], recipient?: string): Re
 
       return source.selected === route.selected && source.pane === route.pane;
     }));
+}
+
+/** The link back to a view a session was left on, for the agent whose row it is, or nothing once the view or its pane is gone. */
+export function resumeHref(left: string, session: Session, views: Pick<ReadonlyMap<string, unknown>, "has">, agent?: { pane: string; fromAgent: string }): string | undefined {
+  const route = routeOf(left);
+  const id = route.extension ?? `muxsy.${route.view}`;
+  const pane = agent?.pane ?? route.pane;
+
+  if (!pane || !views.has(id) || !session.windows.some((window) => window.panes.some((candidate) => candidate.id === pane))) {
+    return undefined;
+  }
+
+  const target = { session: sessionKey(session), pane, fromAgent: agent?.fromAgent, comparison: Option.getOrUndefined(comparisonOf(route.comparison)) };
+
+  // Changes keeps its own open file, which may no longer be the one the link named.
+  return route.view === "files" ? sourceHref("files", target, route.path, route.line) : viewHref(id, target);
 }
 
 /** A link to a run must never acquire the new occupant of the same pane. */

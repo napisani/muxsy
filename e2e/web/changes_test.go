@@ -233,7 +233,7 @@ func TestWebExpandsUnchangedLinesInline(t *testing.T) {
 	if err := page.Playwright().GetByTitle("z-last.md").Click(); err != nil {
 		t.Fatal(err)
 	}
-	page.ExpectIn(patch, "different file", "the remaining untracked file after refresh")
+	page.ExpectIn(page.Role(playwright.AriaRoleArticle, "z-last.md"), "different file", "the remaining untracked file, still in the continuous review")
 }
 
 func TestWebReviewRequiresRefreshAfterDaemonRestart(t *testing.T) {
@@ -340,7 +340,7 @@ func TestWebChangesFilesToggleIsIndependentOfSession(t *testing.T) {
 	need := playwright.NewPlaywrightAssertions(5000)
 	page.ExpectVisible(files, "files by default")
 	page.Click(playwright.AriaRoleButton, "Session alongside")
-	page.ExpectVisible(page.Role(playwright.AriaRoleComplementary, "Session alongside changes"), "the session")
+	page.ExpectVisible(page.Role(playwright.AriaRoleComplementary, "Session alongside"), "the session")
 	page.ExpectVisible(files, "files beside the session")
 	page.Click(playwright.AriaRoleButton, "Files (2)")
 	if err := need.Locator(files).ToBeHidden(); err != nil {

@@ -8,7 +8,7 @@
 .marks button {
   min-height: var(--control-height);
   padding: 0 8px;
-  border: 1px solid var(--color-rule);
+  border: 1px solid var(--color-rule-strong);
   border-radius: var(--radius-md);
   background: none;
   color: var(--color-text-muted);
@@ -17,7 +17,7 @@
 }
 
 .marks button:hover:not(:disabled) {
-  border-color: var(--color-rule-strong);
+  border-color: var(--color-text-faint);
   color: var(--color-text-strong);
 }
 
@@ -31,31 +31,15 @@
   font-size: var(--text-xs);
 }
 
-.menu {
-  width: fit-content;
-  max-width: calc(100% - 16px);
-  padding: 6px;
-  border: 1px solid var(--color-rule-strong);
-  border-radius: var(--radius-md);
-  background: var(--color-raised);
-}
-
 .help {
   flex-basis: 100%;
   max-width: 36ch;
-  padding: 4px;
   color: var(--color-text-muted);
   font-size: var(--text-xs);
 }
 
 @media (pointer: coarse) and (width >= 48rem) {
-  .marks, .marks .menu { gap: 10px 12px; }
-}
-
-.menu:popover-open {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+  .marks { gap: 10px 12px; }
 }
 
 @media (width < 48rem) {

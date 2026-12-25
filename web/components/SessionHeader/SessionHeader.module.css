@@ -1,0 +1,189 @@
+/* Two rows, or one where the pane is wide enough for everything. */
+.header {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  padding-inline: 8px;
+  border-bottom: 1px solid var(--color-rule);
+}
+
+.identity {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 40px;
+}
+
+.identity > * { flex: none; }
+
+.identity > .title {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+}
+
+.title h2 {
+  flex: 0 1 auto;
+  overflow: hidden;
+  color: var(--color-text-strong);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.facts {
+  flex: 1 2 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.facts a { color: inherit; }
+.facts a:hover { color: var(--color-text-strong); }
+
+.actions {
+  display: flex;
+  grid-area: 1 / 2;
+  align-items: center;
+  justify-content: end;
+  gap: 4px;
+  /* A sheet's own buttons sit in this corner. */
+  margin-inline-end: calc(var(--sheet-close, 0px) + var(--feedback-space, 0px));
+}
+
+.tabs {
+  display: flex;
+  grid-area: 2 / 1 / auto / -1;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tabs > :is(a, button) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.tabs > :is(a, button):hover { color: var(--color-text-strong); }
+.tabs > :is(a, button):focus-visible { outline-offset: -2px; }
+
+.tabs > :is([aria-pressed="true"], [aria-current="page"]) {
+  border-bottom-color: var(--color-primary);
+  color: var(--color-text-strong);
+  font-weight: 600;
+}
+
+.more::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin: -3px 2px 0;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+
+.icon,
+.action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: var(--control-height);
+  min-height: var(--control-height);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.icon { padding: 0; }
+
+:is(.icon, .action):hover,
+.action:has(+ :popover-open) {
+  background: var(--color-raised);
+  color: var(--color-text-strong);
+}
+
+.icon:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(--color-primary); }
+.back { display: inline-flex; transform: rotate(180deg); }
+
+.menu {
+  width: max-content;
+  min-width: 11rem;
+  max-width: min(19rem, 100% - 16px);
+  padding: 6px;
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-raised);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+}
+
+.menu > :is(a, button) {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--control-height);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  text-align: start;
+  text-decoration: none;
+}
+
+.menu > :is(a, button):hover:not(:disabled) { background: var(--color-well); color: var(--color-text-strong); }
+.menu > [aria-current="page"] { color: var(--color-primary); }
+
+@container (width < 40rem) {
+  .identity { padding-block: 6px 2px; }
+  .identity > .title { display: block; }
+  .title :is(h2, .facts) { overflow: visible; overflow-wrap: anywhere; white-space: normal; }
+}
+
+@container (width >= 72rem) {
+  .header { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .identity { min-height: 44px; }
+  .tabs { grid-area: 1 / 2; align-self: stretch; }
+  .actions { grid-column: 3; }
+  .tabs > :is(a, button) { min-height: 44px; }
+}
+
+@media (width < 48rem) {
+  .tabs > :is(a, button) { min-width: var(--touch); min-height: var(--touch); justify-content: center; }
+}
+
+@media (pointer: coarse) and (width >= 48rem) {
+  .actions, .tabs { gap: 12px; }
+}

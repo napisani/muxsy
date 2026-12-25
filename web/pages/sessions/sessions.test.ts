@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import fixture from "../../../internal/ui/picker/core/testdata/order.json";
 import { sessionSchema } from "../../api/contracts.ts";
 import { session } from "../../model/fixtures.ts";
-import { matches, nextSort, parseSort, resolveCategory, sortRows, visibleRows } from "./sessions.ts";
+import { matches, parseSort, resolveCategory, sortRows, visibleRows } from "./sessions.ts";
 
 const pr = (number: number) => ({ pull_request: { found: true, number } });
 
@@ -42,8 +42,6 @@ describe("sessions", () => {
   });
 
   it("cycles the sort and reads an unknown one as recency", () => {
-    expect(nextSort("recency")).toBe("branch");
-    expect(nextSort("pr-number")).toBe("recency");
     expect(parseSort("PR-Number")).toBe("pr-number");
     expect(parseSort("bogus")).toBe("recency");
   });

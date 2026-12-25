@@ -48,11 +48,9 @@ export { FilterGroup } from "../components/Source/FilterGroup.tsx";
 
 export { FileSplit } from "../components/Source/FileSplit.tsx";
 
-export { alongsideAgent, type SessionAlongside } from "../components/Source/alongside.ts";
-
-export { AlongsideButton, ReplyAside } from "../components/Source/ReplyAside.tsx";
-
 export { mountEffect, useRunEffect } from "../hooks/effectTasks.ts";
+
+export { useSessionChoice, useSessionSwitch } from "../hooks/useSessionLayout.ts";
 
 export { usePageKeys } from "../hooks/usePageKeys.ts";
 

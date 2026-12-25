@@ -1,15 +1,35 @@
 import { Effect } from "effect";
 import { useState } from "react";
-import { LOCAL_HOST, Method, widgetTemplateSchema } from "../../api/contracts.ts";
+import { LOCAL_HOST, Method, widgetTemplateSchema, type Session, type Widget } from "../../api/contracts.ts";
 import { useRunEffect } from "../../hooks/effectTasks.ts";
 import { useDaemon, useDaemonStore } from "../../hooks/useDaemon.ts";
-import { qualified } from "../../model/present.ts";
+import { useSessionChoice } from "../../hooks/useSessionLayout.ts";
+import { qualified, sessionKey } from "../../model/present.ts";
 import type { ViewProps } from "../contracts.ts";
 import { newestWidget } from "./newest.ts";
 import { useWidgets } from "./useWidgets.ts";
 import { WidgetFrame } from "./WidgetFrame.tsx";
 import { WidgetPicker } from "./WidgetPicker.tsx";
 import styles from "./Widgets.module.css";
+
+/** The widget to show: the one chosen, else the newest. */
+function useChosen(session: Session, items: readonly Widget[] | undefined) {
+  const newest = newestWidget(items ?? []);
+  const [selected, select] = useState<string>();
+  // What was chosen last time holds until an agent opens or updates another.
+  const [left, leave] = useSessionChoice(sessionKey(session), "widget");
+  const [lastChosen, newestThen] = left?.split(" ") ?? [];
+  // A widget someone opens or updates while another is chosen stays in the list.
+  const chosen = selected ?? (newestThen === newest?.id ? lastChosen : undefined);
+
+  return {
+    current: items?.find((item) => item.id === chosen) ?? newest,
+    choose: (id: string) => {
+      select(id);
+      leave(`${id} ${newest?.id}`);
+    },
+  };
+}
 
 export default function Widgets({ session, target, address }: ViewProps) {
   const store = useDaemonStore();
@@ -18,10 +38,8 @@ export default function Widgets({ session, target, address }: ViewProps) {
   const { host } = session;
   const key = session.short_id ?? session.id;
   const { items, problem, refresh } = useWidgets(session);
-  const [selected, select] = useState<string>();
+  const { current, choose } = useChosen(session, items);
   const [saved, setSaved] = useState("");
-  // A widget someone opens or updates while another is chosen stays in the list.
-  const current = items?.find((item) => item.id === selected) ?? newestWidget(items ?? []);
 
   if (problem) {
     return <p role="status">{problem}</p>;
@@ -42,10 +60,10 @@ export default function Widgets({ session, target, address }: ViewProps) {
   }
 
   return <div className={styles.panel}>
-    <WidgetPicker items={items} current={current?.id} onSelect={select}
+    <WidgetPicker items={items} current={current?.id} onSelect={choose}
       local={local ? { session: key, pane: target.pane, run: agent?.id } : undefined}
       onOpen={(id) => {
-        select(id);
+        choose(id);
         refresh();
       }} />
     {local && current && !current.template

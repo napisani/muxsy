@@ -14,10 +14,6 @@ export function parseSort(value: string | undefined): SortOrder {
   return cycle.find((order) => order === lower) ?? SortOrder.recency;
 }
 
-export function nextSort(order: SortOrder): SortOrder {
-  return cycle[(cycle.indexOf(order) + 1) % cycle.length] ?? SortOrder.recency;
-}
-
 export const sortLabel = {
   [SortOrder.recency]: "Recent",
   [SortOrder.branch]: "Branch",

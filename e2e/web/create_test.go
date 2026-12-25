@@ -20,9 +20,7 @@ import (
 func openForm(t *testing.T, s *sandbox.Sandbox) *browser.Page {
 	t.Helper()
 	page := browser.Open(t, s, browser.Desktop, "#/sessions")
-	if err := page.Link("+ New").Click(); err != nil {
-		t.Fatal(err)
-	}
+	page.Click(playwright.AriaRoleLink, "New session")
 	page.ExpectRoute("#/new")
 	page.ExpectVisible(page.Role(playwright.AriaRoleHeading, "New session"), "the form")
 	return page
@@ -255,6 +253,7 @@ func TestForkingAnAgentOpensTheCopy(t *testing.T) {
 		t.Fatalf("the source's first turn: %s%s", waited.Stdout, waited.Stderr)
 	}
 	page := browser.Open(t, s, browser.Desktop, "#/inbox/"+source.Agent)
+	page.Click(playwright.AriaRoleButton, "Session actions")
 	if err := page.Link("Fork…").Click(); err != nil {
 		t.Fatal(err)
 	}

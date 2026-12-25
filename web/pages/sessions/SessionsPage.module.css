@@ -1,18 +1,8 @@
-/* The tabs, filter and sort stay put while the rows scroll beneath them. */
-.toolbar {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--color-ground);
-  border-bottom: 1px solid var(--color-rule);
-}
-
 .tabs {
   display: flex;
   gap: 20px;
   padding: 0 var(--gutter);
   overflow-x: auto;
-  border-bottom: 1px solid var(--color-rule);
   scrollbar-width: none;
 }
 
@@ -41,58 +31,6 @@
   font-weight: 400;
 }
 
-.tools {
-  padding: 5px var(--gutter) 0;
-}
-
-.filter {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--field-height);
-  gap: 6px;
-}
-
-.refresh {
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--color-rule);
-  border-radius: var(--radius-md);
-  color: var(--color-text-muted);
-  background: var(--color-well);
-}
-
-.notice {
-  grid-column: 1 / -1;
-  font-size: var(--text-sm);
-  color: var(--color-text-muted);
-  overflow-wrap: anywhere;
-}
-
-.bar {
-  display: flex;
-  padding-bottom: 2px;
-  justify-content: space-between;
-  align-items: center;
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-}
-
-.barActions {
-  display: inline-flex;
-  gap: 4px;
-}
-
-.sort {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: var(--control-height);
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-}
-
 .rows {
   display: flex;
   flex-direction: column;
@@ -104,8 +42,7 @@
 }
 
 @media (width < 48rem) {
-  .tab,
-  .sort {
+  .tab {
     min-width: var(--touch);
   }
 }

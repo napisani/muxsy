@@ -12,6 +12,8 @@ const paths = {
   sessions: <><path d="M8 6h13M8 12h13M8 18h13" /><circle cx="4" cy="6" r="1" /><circle cx="4" cy="12" r="1" /><circle cx="4" cy="18" r="1" /></>,
   automations: <path d="M13 3 5 14h6l-1 7 8-11h-6z" />,
   settings: <><path d="m10 3 .5-1h3l.5 2 2 .9 2-.8 2 2-1 2 .9 2 2.1.5v3l-2.1.5-.9 2 1 2-2 2-2-.9-2 .8-.5 2h-3l-.5-2-2-.8-2 .9-2-2 1-2-.9-2-2.1-.5v-3l2.1-.5.9-2-1-2 2-2 2 .8L10 4z" /><circle cx="12" cy="12" r="3.5" /></>,
+  sidebar: <><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M9.5 4v16" /></>,
+  alongside: <><path d="M2.5 4.5h12.5v11H9l-4 4v-4H2.5z" /><path d="M20 3.5v17" /></>,
   plus: <path d="M12 5v14M5 12h14" />,
   search: <><circle cx="11" cy="11" r="6" /><path d="m20 20-4.5-4.5" /></>,
   refresh: <path d="M20 10a8 8 0 1 0-.8 6M20 4v6h-6" />,

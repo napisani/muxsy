@@ -1,13 +1,11 @@
-import type { SourceTarget } from "../../../app/route.ts";
-import { SourceLinks } from "../../../components/SourceLinks.tsx";
 import { type ReactNode, useId, useState } from "react";
 import { Effect, Schema } from "effect";
 import { LIFECYCLE_TIMEOUT_MS, Method, removedSchema, type Session } from "../../../api/contracts.ts";
-import { AgentViewSwitch } from "../../../components/AgentPanel/AgentViewSwitch.tsx";
-import type { useAgentView } from "../../../components/AgentPanel/useAgentView.ts";
+import { HelpButton } from "../../../app/HelpButton.tsx";
 import { Icon } from "../../../components/Icon/Icon.tsx";
 import { close } from "../../../app/route.ts";
 import { useRunEffect } from "../../../hooks/effectTasks.ts";
+import { TABLET, useMediaQuery } from "../../../hooks/useWide.ts";
 import type { CallProblem } from "../../../api/rpc.ts";
 import { useDaemon, useDaemonStore } from "../../../hooks/useDaemon.ts";
 import { displayName, hostOf, qualified } from "../../../model/present.ts";
@@ -18,36 +16,10 @@ type Outcome = { state: "idle" } | { state: "busy"; what: string } | { state: "d
 
 class RemovalProblem extends Schema.TaggedError<RemovalProblem>()("RemovalProblem", { message: Schema.String }) {}
 
-type MenuProps = {
-  source?: SourceTarget;
-  view?: ReturnType<typeof useAgentView>;
-  marks?: ReactNode;
-};
-
-function SessionMenu({ source, view, marks, onClose, children, compact }: MenuProps & { compact: boolean; onClose: () => void; children: ReactNode }) {
+/** The session's menu. children are the controls of the agent shown in it. */
+export function SessionActions({ session, children, onRemoved = () => close("sessions") }: { session: Session; children?: ReactNode; onRemoved?: () => void }) {
   const id = useId();
-
-  return (
-    <div className={compact ? styles.toolbar : styles.manage}>
-      {source ? <div className={styles.views}><SourceLinks source={source} /></div> : null}
-      <button type="button" aria-label="Session actions" title="Session actions" popoverTarget={id}>
-        <Icon name="sliders" />{compact ? null : "Session"}
-      </button>
-      <div className={styles.popover} id={id} popover="auto" onToggle={(event) => {
-        if (event.newState === "closed") {
-          onClose();
-        }
-      }}>
-        {view ? <AgentViewSwitch {...view} popoverTarget={id} /> : null}
-        <div className={styles.agent}><h3>Agent</h3>{marks}</div>
-        <h3>Session</h3>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-export function SessionActions({ session, compact, onRemoved = () => close("sessions") }: { session: Session; compact?: MenuProps; onRemoved?: () => void }) {
+  const compact = !useMediaQuery(TABLET);
   const store = useDaemonStore();
   const { list } = useDaemon();
   const [outcome, setOutcome] = useState<Outcome>({ state: "idle" });
@@ -98,7 +70,14 @@ export function SessionActions({ session, compact, onRemoved = () => close("sess
     : <button type="button" className={styles.remove} disabled={busy} onClick={() => setConfirming(true)}>Remove…</button>;
 
   return <>
-    <SessionMenu {...compact} compact={Boolean(compact)} onClose={() => setConfirming(false)}>
+    <button type="button" className={styles.open} aria-label="Session actions" title="Session actions" popoverTarget={id}><Icon name="sliders" /></button>
+    <div className={styles.popover} id={id} popover="auto" onToggle={(event) => {
+      if (event.newState === "closed") {
+        setConfirming(false);
+      }
+    }}>
+      {children ? <div className={styles.agent}><h3>Agent</h3>{children}</div> : null}
+      <h3>Session</h3>
       <div className={styles.row} role="group" aria-label="Session actions">
         {tabs.length > 1
           ? (
@@ -111,8 +90,9 @@ export function SessionActions({ session, compact, onRemoved = () => close("sess
           )
           : null}
         {removal}
+        {compact ? <HelpButton /> : null}
       </div>
-    </SessionMenu>
+    </div>
     {outcome.state === "idle"
       ? null
       : (

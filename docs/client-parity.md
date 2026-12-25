@@ -9,9 +9,9 @@ The test names below omit `Test`. **P** = [picker PTY tests](../e2e/picker/picke
 | Find and open a session | Fuzzy filter → Enter; P `ThePickerSwitchesTheClientToTheChosenSession` | Filter → session link; S `TheFilterNarrowsTheSessionsAndOneOpens` |
 | Open a particular window | Expand session → Enter; P `AWindowRowSwitchesToThatWindow` | Expand session → window link; S `AWindowRowOpensThatWindow` |
 | Change category | `m` → category; P `ASessionMovesToAnotherCategoryAndItsTab` | Session → Category; S same test |
-| Remember sort and category | `s`, category tabs; P `TheSortOrderAndTabAreRememberedForTheNextLaunch` | Sort button, tabs; S same test |
+| Remember sort and category | `s`, category tabs; P `TheSortOrderAndTabAreRememberedForTheNextLaunch` | Session view options → Sort by, tabs; S same test |
 | See a session alert | Session row; P `ASessionsAlertShowsInThePicker` | Session row; S `ASessionsAlertShowsOnThePage` |
-| Refresh project/PR metadata across sessions | `M` and updates from another client; P `RefreshingAndOpeningTheSelectedPullRequest` | Sessions list → Refresh all session metadata; S same test |
+| Refresh project/PR metadata across sessions | `M` and updates from another client; P `RefreshingAndOpeningTheSelectedPullRequest` | Session view options → Refresh all session metadata; S same test |
 | Open the PR | `o` opens the selected URL via gh; P `RefreshingAndOpeningTheSelectedPullRequest` | Open the pull request link; S same test checks the URL without contacting GitHub |
 | Recover a failed managed agent | Sessions → `u` → retry, open shell or dismiss; [`CreateRecoversAnUnsentPrompt`](../e2e/picker/recovery_test.go) | Session → same actions; C `WebRecoversAnUnsentPrompt`. Both offer a separate retry with the first prompt only for proven non-delivery. |
 | Resume a stopped agent | Sessions → `u` → resume the agent; [`UResumesASessionsStoppedAgentOnItsConversation`](../e2e/picker/resume_test.go) for each agent program | Inbox → Stopped agents → Resume, or a session's Stopped here; [`AStoppedAgentResumesFromTheInbox`](../e2e/web/resume_test.go). Both start a new run of the same agent ID on its conversation. |
@@ -26,7 +26,7 @@ The test names below omit `Test`. **P** = [picker PTY tests](../e2e/picker/picke
 | Start from a PR | Create → Pull request; P `PickerShowsForkReviewInstructionsBeforeSwitching` | New → Start from Pull request; C `BrowserShowsHowToSetUpAForkPullRequest` checks the instructions for the created checkout |
 | Choose the host to create on | Create → host; [hosts E2E](../e2e/hosts/hosts_test.go) `ThePickerCreatesASessionOnAnotherHostAndSwitchesToIt` | New → Host; C `BrowserCreatesOnlyOnTheSelectedHost` verifies the remote session exists and no local session was created |
 | Start an agent with a prompt | Create → Prompt; P `APromptStartsTheDefaultAgentInTheNewSession` | New → Prompt; C same test. Both tests read Pi's actual launch arguments for the selected non-default model and effort |
-| Fork an agent | `F` → fork form; [picker skills E2E](../e2e/picker/skills_test.go) submits the fork, switches to the copy and checks its first reply without changing the original's last reply | Agent → Fork; C `ForkingAnAgentOpensTheCopy` |
+| Fork an agent | `F` → fork form; [picker skills E2E](../e2e/picker/skills_test.go) submits the fork, switches to the copy and checks its first reply without changing the original's last reply | Session actions → Fork; C `ForkingAnAgentOpensTheCopy` |
 | Complete a skill name | `/` plus any part of the name in New, Reply or Fork; [picker skills E2E](../e2e/picker/skills_test.go) | Prompt suggestions; [browser skills E2Es](../e2e/web/skills_test.go) |
 | See running agent status | Session rows; P `ThePickerShowsItsSessionsAgentsAsTheyWork` | Session rows; A `ThePageShowsItsSessionsAgentsAsTheyWork` |
 | Inspect a pane or last reply | Preview, `t` for text; P `ThePreviewShowsTheTerminalOrTheAgentsReply` | Agent → Terminal / Text; A `TheTerminalAndTextViewsShowTheAgent` |

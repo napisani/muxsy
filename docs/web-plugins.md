@@ -47,9 +47,10 @@ export function Demo({ session }: ViewProps) {
 }
 ```
 
-Open the Session and choose **Demo**. The page around it has Back and
-**Session alongside**, which shows the agent's last reply beside any view on a
-wide screen. Add a selection action, replace a part with access to its original,
+Open the Session and choose **More → Demo**. It opens in the session's own
+frame, where **Session alongside** shows the agent's last reply beside any view
+on a wide screen. The `wide` prop says whether there is room for a list and two
+columns of code. Add a selection action, replace a part with access to its original,
 or use two readers together as in [review-tools](../web/examples/review-tools/).
 The [SDK](../web/extensions/sdk.ts) and [contracts](../web/extensions/contracts.ts)
 define the interfaces. Add an editor path alias for `@muxsy/sdk` to that
@@ -68,6 +69,9 @@ A plugin can do what the page can, without a change to muxsy:
   whose label says what it sends.
 - `useWidgets(session)` follows the Session's [widgets](../README.md#session-widgets).
   An agent can hand a plugin structured input in a widget's `data`. Decode it.
+- `useSessionChoice(sessionKey(session), "example.demo.tab")` and
+  `useSessionSwitch` keep a choice for each session in this browser, so the view
+  reopens as it was left.
 
 Start calls in an event or a mounted effect, with `useRunEffect` or `mountEffect`:
 

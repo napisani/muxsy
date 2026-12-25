@@ -173,24 +173,38 @@ picker's fixture (`internal/ui/present/testdata/icons.json`); the browser
 draws the corresponding SVG with a text label. Opening a session or Inbox item or choosing an agent acknowledges only
 the displayed unread or failed result. `useSeenOnOpen` sends `agent.mark`
 through its exact `returned_at` on navigation, not on previews or subsequent
-list updates. Settle, snooze for an hour and pin each undo themselves. In compact Inbox views
-**More** groups settle, snooze, pin and fork. In compact Sessions, **Changes**
-stays in the header beside **Session actions**, a single popover for the
-view switch, agent marks, fork and session controls. On desktop the view
-switch and source links stay visible; **Agent** groups the marks and fork,
-while **Session** groups category and removal. The refresh button beside
-the Sessions filter updates metadata across all sessions. **Stopped here**
-opens a bounded list of previous runs without displacing the active pane.
+list updates.
+
+An open session has one header, `SessionHeader`, whatever its list and
+whichever view shows: the list and **Session alongside** toggles, state, name and facts, the views as
+tabs, then menus. Text, Terminal, Changes, Files and Widgets each have a tab.
+Views and actions that plugins add share **More**, so the row does not grow
+with them. **Session actions** holds the agent's fork, the session's category
+and its removal. Settle, snooze for an hour and pin each undo themselves; they
+are under **Agent** in Inbox, whose list they sort, and in Session actions
+elsewhere. The header fits its pane, not the window: one row from 72rem, else
+the tabs take a second. **Stopped here** opens a bounded list of previous runs
+without displacing the active pane.
+
+`useSessionLayout` keeps how each session was left in browser storage, for the
+200 changed last. `SessionHeader` records an opened session's view, mode and
+**Session alongside** as it shows them, so a choice made in one session never
+changes another. `useResume` turns the recorded view into the row's link on a
+desktop screen. Rows elsewhere, and links to a waiting agent, open the chat.
+
+`ListToolbar` and `ListRow` draw both lists: a filter, **New session** and an
+options menu above rows of the same shape. Sessions adds category tabs, and
+its options hold the sort order, every session's windows and a metadata
+refresh for all sessions.
 The Inbox’s **+** link opens the shared New session form. Its route carries
 an explicit selection’s host and a return address for Cancel. While the form is
 open, each host has its own in-memory answers. Switching hosts reloads the
 choices; a missing checkout never falls back to the home directory.
-Inbox view options beside search also holds **Mark all seen** and **Settle all**.
+Inbox view options holds grouping, **Mark all seen** and **Settle all**.
 Both snapshot the filtered rows and issue up to four `agent.mark` calls at a
 time, with the same eligibility fixture as the picker. A failed mark does
 not cancel the others.
-An open session offers remove, after a confirm, its category and a refresh
-of metadata across all sessions. Restore is on **Settings** (`#/settings`),
+Removing a session asks for a confirm. Restore is on **Settings** (`#/settings`),
 reachable from the header even with no session rows. Sessions unfolds
 every session's windows at once. Sessions' New opens the picker's create form
 (`#/new`, rules in `pages/new/createForm.ts` from `core.CreateForm`), with a
@@ -229,15 +243,18 @@ A session whose host is
 offline says when it was last seen. The header lists every host's link by
 name on a wide screen and as "1 of 3 hosts online" that opens the list on a
 narrow one; a down host's dot is hollow and the host says "offline".
-The Inbox follows the [responsive web guidelines](responsive-web.md). At
-50rem wide and 32rem tall it puts an 18rem list beside the detail; from
-75rem the list widens with the window. Smaller windows show the list or
-the routed detail full screen, with **Back to Inbox**. Focusing the default
-agent's composer selects that agent in the URL so rotation keeps the same
-detail mounted. The Inbox restores list scroll and focus when returning from
-compact detail. Sessions and Automations still use `Split`: side by side
-from 768px and a `Sheet` on narrower screens. The app's tabs move from the
-bottom into the header at 768px and hide during full-screen Inbox detail.
+Inbox, Sessions and Automations follow the [responsive web
+guidelines](responsive-web.md) through `Split`. At 50rem wide and 32rem tall it
+puts the list beside what is open, with a handle that drags or takes the arrow
+keys. The list's width and whether it is hidden are browser settings
+(`list_width`, `list_hidden`) that hold for every list. Changes, Files and
+plugin views open inside the same frame, and take the list's space below 75rem.
+On smaller windows Inbox and the source views fill the page, with a way back,
+and a session rises as a `Sheet`. Focusing the default agent's composer selects
+that agent in the URL so rotation keeps the same detail mounted. The Inbox
+restores list scroll and focus when returning from compact detail. The app's
+tabs move from the bottom into the header at 768px and hide during full-screen
+detail.
 The app shell fits the visible viewport when a software keyboard shrinks it
 without resizing the layout viewport. Inbox and Changes give scrolling to
 their content panes, not to `main` or the document.
@@ -251,8 +268,9 @@ preview instead of a writable terminal.
 
 ## An open agent
 
-The Inbox-wide Text/Terminal switch uses `inbox_view` (Text by default),
-separate from Sessions' `view` (Terminal by default). The modes are mutually
+Each session keeps its Text/Terminal choice. A session not opened before starts
+with the last one made: `inbox_view` in Inbox (Text by default), separate from
+`view` in Sessions (Terminal by default). The modes are mutually
 exclusive in both views. Text renders the last reply as markdown
 (`agent.read` with `last_reply`, every 2 s) and keeps the composer below
 the output scroller. While the agent waits, the full visible pane appears
@@ -319,8 +337,10 @@ through the same SDK and registry as [native additions](../web-plugins.md)
 a declarative SDK 1 definition. Namespaced IDs identify views; `muxsy.files`
 and `muxsy.changes` retain their short fragments. Other views use
 `#/extension/<session>/<pane>/<run-or-empty>/<id>[/<comparison>]`. The workspace supplies
-Back, a bound target and a composer. A side view shares space with the last
-reply on wide screens and takes the page on phones.
+a bound target and a composer. **Session alongside**, in the header, shows the
+agent's last reply beside any of them on a desktop screen. The
+`session_alongside` setting is the last choice, for sessions not opened before.
+`wide` tells a view whether it has room for a list and two columns of code.
 
 `extensions/contracts.ts` defines the public props. A plugin imports only
 `@muxsy/sdk`, React, Effect and its own modules. The registry rejects duplicate
@@ -360,8 +380,8 @@ non-ignored untracked changes. Published reads use only the pinned versions.
 A compact window alternates between a searchable file list (with an optional
 tree) and one unified diff. Wider layouts start each review with the tree
 beside the diff. Only **Files** toggles that sidebar. Compact navigation
-doesn't change the sidebar choice when resizing. On desktop the reader
-can show split code or the agent's last reply alongside a unified diff.
+doesn't change the sidebar choice when resizing. With room, the reader shows
+split code.
 
 Each file gets one row with a change mark, a file-kind icon, and a checkmark
 if viewed. The row names those states for screen readers and keeps a full-size

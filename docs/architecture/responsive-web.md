@@ -52,12 +52,11 @@ mouse, and keyboard support are independent of layout width.
 ## Inbox behavior
 
 - **Text is the default.** Keep one Inbox-wide Text/Terminal preference,
-  separate from Sessions. Put the switch in Inbox view options beside search.
-  When the list is hidden, show it beside Back to Inbox instead. In Text,
+  separate from Sessions. They are the first tabs of the session header. In Text,
   show the selected agent's last reply; keep questions and the answer
   workflow available for waiting agents.
 - **The row opens the detail.** One tap opens the agent directly and hides
-  the list on compact screens. Put the marks above the output. Below
+  the list on compact screens. Put the marks in the header's Agent menu. Below
   48rem keep 44px targets. At tablet and desktop widths use 28px actions,
   32px fields, list rows starting at 28px and 26px file rows. Pointer type determines
   touch interactions, not the density of the layout.

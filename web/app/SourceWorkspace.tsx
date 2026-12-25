@@ -1,8 +1,8 @@
-import { DESKTOP, useMediaQuery } from "../hooks/useWide.ts";
-import { AlongsideButton, ReplyAside } from "../components/Source/ReplyAside.tsx";
-import { alongsideAgent } from "../components/Source/alongside.ts";
+import { DESKTOP, TABLET, useMediaQuery } from "../hooks/useWide.ts";
+import { useAlongside } from "../components/SessionHeader/useAlongside.ts";
+import { ReplyAside } from "../components/Source/ReplyAside.tsx";
 import type { ViewProps } from "../extensions/contracts.ts";
-import { Activity, useState } from "react";
+import { Activity, useLayoutEffect, useRef, useState } from "react";
 import { Reply } from "../components/AgentPanel/Reply.tsx";
 import { Queue, Undelivered } from "../components/Queue/Queue.tsx";
 import { AnnotationWorkspace } from "../components/Annotations/AnnotationWorkspace.tsx";
@@ -39,28 +39,78 @@ function Unsent({ source: { session, target, recipient, recovery } }: { source: 
   </>;
 }
 
+/** On a small screen a plugin's view has the page to itself, so it needs a way back and a name. */
 function ExtensionPage({ id, model }: { id: string; model: ViewProps }) {
   const { views } = useRegistry();
   const view = views.get(id);
-  const wide = useMediaQuery(DESKTOP);
-  const alongside = alongsideAgent(model.alongside, wide, model.address);
+  const compact = !useMediaQuery(TABLET);
 
-  if (!view) {
-    return <ViewMount id={id} model={model} />;
-  }
-
-  return <div className={sourceStyles.review} data-alongside={Boolean(alongside)}>
-    <header className={sourceStyles.toolbar}>
+  return <div className={sourceStyles.review}>
+    {compact && view ? <header className={sourceStyles.toolbar}>
       <a className={sourceStyles.button} href={model.back}>Back</a>
       <h1 className={styles.heading}>{view.title}</h1>
-      <AlongsideButton shown={model.alongside} wide={wide} agent={model.address} />
       <FeedbackButton compactOnly />
-    </header>
-    <div className={sourceStyles.workspace}>
-      <ReplyAside agent={alongside} name={model.session.name} view={view.title} />
-      <div className={styles.extension}><ViewMount id={id} model={model} /></div>
-    </div>
+    </header> : null}
+    <div className={styles.extension}><ViewMount id={id} model={model} /></div>
   </div>;
+}
+
+/** The agent to show beside the view, once the person asked for it on a screen with room. */
+function useAlongsideAgent(session: string, address: string | undefined) {
+  const { on } = useAlongside(session);
+  const room = useMediaQuery(DESKTOP);
+
+  return on && room ? address : undefined;
+}
+
+/** Whether an element has room for a list and two columns of code. taken is the share of it something else has. */
+function useRoom(taken: number) {
+  const element = useRef<HTMLDivElement>(null);
+  const [rems, setRems] = useState(0);
+
+  useLayoutEffect(() => {
+    const node = element.current;
+
+    if (!node) {
+      return;
+    }
+
+    const measure = () => setRems(Math.floor(node.clientWidth / parseFloat(getComputedStyle(document.documentElement).fontSize)));
+    const observer = new ResizeObserver(measure);
+    measure();
+    observer.observe(node);
+
+    return () => observer.disconnect();
+  }, []);
+
+  return { element, wide: rems * (1 - taken) >= 56 };
+}
+
+type Recipient = Extract<Extract<ResolvedSource, { kind: "ready" }>["recipient"], { address: string }>;
+
+function Composer({ run }: { run: Recipient }) {
+  return <div className={styles.composer}>
+    <Queue address={run.address} />
+    {run.kind === "asking"
+      ? <p className={styles.waiting}><span>Answer before sending annotations.</span><a href={href("inbox", run.address)}>Answer agent</a></p>
+      : <Reply address={run.address} agent={run.agent} waiting={false} />}
+  </div>;
+}
+
+/** The last route to a file. The Files tab names none: coming from another view, it returns to the one that was open. */
+function useFileRoute(route: Route) {
+  const [seen, setSeen] = useState<Route>();
+  const [fileRoute, setFileRoute] = useState<Route>();
+
+  if (seen !== route) {
+    setSeen(route);
+
+    if (route.view === "files" && (route.path || !fileRoute || seen?.view === "files")) {
+      setFileRoute(route);
+    }
+  }
+
+  return fileRoute;
 }
 
 function SourceViews({ source, route }: { source: Extract<ResolvedSource, { kind: "ready" }>; route: Route }) {
@@ -69,39 +119,31 @@ function SourceViews({ source, route }: { source: Extract<ResolvedSource, { kind
   const { views } = useRegistry();
   const files = route.view === "files";
   const extension = route.view === "extension";
-  const [fileRoute, setFileRoute] = useState<Route>();
-  const [showSession, setShowSession] = useState(false);
-  const alongside = { on: showSession, toggle: () => setShowSession(!showSession) };
-
-  if (files && fileRoute !== route) {
-    setFileRoute(route);
-  }
+  const fileRoute = useFileRoute(route);
+  const alongside = useAlongsideAgent(target.session, run?.address);
+  const { element, wide } = useRoom(alongside ? 0.28 : 0);
 
   const filesHref = views.has("muxsy.files") ? sourceHref("files", target, fileRoute?.path, fileRoute?.line) : undefined;
-  const shared = { session, target, address: run?.address, back, alongside, filesHref };
+  const shared = { session, target, address: run?.address, back, wide, filesHref };
 
-  const body = <>
-    <Activity mode={route.view === "changes" ? "visible" : "hidden"}>
-      <ViewMount id="muxsy.changes" model={{ ...shared, route: route.view === "changes" ? route : {} }} />
-    </Activity>
-    {fileRoute ? <Activity mode={files ? "visible" : "hidden"}>
-      <ViewMount id="muxsy.files" model={{ ...shared, route: fileRoute }} />
-    </Activity> : null}
-    {extension ? <ExtensionPage id={route.extension ?? ""} model={{ ...shared, route }} /> : null}
-  </>;
+  const body = <div className={styles.body} data-alongside={Boolean(alongside)}>
+    {alongside ? <ReplyAside agent={alongside} /> : null}
+    <div className={styles.view}>
+      <Activity mode={route.view === "changes" ? "visible" : "hidden"}>
+        <ViewMount id="muxsy.changes" model={{ ...shared, route: route.view === "changes" ? route : {} }} />
+      </Activity>
+      {fileRoute ? <Activity mode={files ? "visible" : "hidden"}>
+        <ViewMount id="muxsy.files" model={{ ...shared, route: fileRoute }} />
+      </Activity> : null}
+      {extension ? <ExtensionPage id={route.extension ?? ""} model={{ ...shared, route }} /> : null}
+    </div>
+  </div>;
 
-  const composer = run && run.kind !== "readOnly" ? <div className={styles.composer}>
-    <Queue address={run.address} />
-    {run.kind === "asking"
-      ? <p className={styles.waiting}><span>Answer before sending annotations.</span><a href={href("inbox", run.address)}>Answer agent</a></p>
-      : <Reply address={run.address} agent={run.agent} waiting={false} />}
-  </div> : null;
-
-  return <div className={styles.page}>
-    <FeedbackDetails host={session.host} session={session.id} pane={target.pane} agent={run?.agent.id} />
+  return <div className={styles.page} ref={element}>
+    <FeedbackDetails host={session.host} session={session.id} pane={target.pane} agent={run?.agent.id} alongside={Boolean(alongside)} />
     <Unsent source={source} />
-    {run && composer
-      ? <AnnotationWorkspace key={run.address} address={run.address} composer={composer}>{body}</AnnotationWorkspace>
+    {run && run.kind !== "readOnly"
+      ? <AnnotationWorkspace key={run.address} address={run.address} session={target.session} composer={<Composer run={run} />}>{body}</AnnotationWorkspace>
       : body}
   </div>;
 }

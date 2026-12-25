@@ -5,7 +5,7 @@ import { Split } from "../../components/Split/Split.tsx";
 import { useDaemon } from "../../hooks/useDaemon.ts";
 import { useNow } from "../../hooks/useNow.ts";
 import { FeedbackDetails } from "../../app/Feedback/Feedback.tsx";
-import { useWide } from "../../hooks/useWide.ts";
+import { TABLET, useMediaQuery } from "../../hooks/useWide.ts";
 import { AutomationDetail } from "./AutomationDetail/AutomationDetail.tsx";
 import { hostGroups, lastText, matches, nextText, sourceLabel, stateLabel, trigger } from "./automations.ts";
 import styles from "./AutomationsPage.module.css";
@@ -17,7 +17,7 @@ export function AutomationsPage({ selected }: { selected?: string }) {
   const [listed, reload] = useAutomations();
   const now = useNow();
   const { self } = useDaemon();
-  const wide = useWide();
+  const wide = useMediaQuery(TABLET);
   const [query, setQuery] = useState("");
   const deferred = useDeferredValue(query);
 
@@ -90,5 +90,5 @@ export function AutomationsPage({ selected }: { selected?: string }) {
     </>
   );
 
-  return <Split list={listing} detail={detail} label={address ?? "Automation"} onClose={() => close("automations")} />;
+  return <Split list={listing} listLabel="Automations list" detail={detail} label={address ?? "Automation"} compact={{ as: "sheet", onClose: () => close("automations") }} />;
 }

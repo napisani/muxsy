@@ -1,0 +1,92 @@
+/* Stays put while the rows scroll beneath it. */
+.toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--color-ground);
+  border-bottom: 1px solid var(--color-rule);
+}
+
+.controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 4px;
+  padding: 6px var(--gutter);
+}
+
+.controls > p {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.controls > [role="alert"] { color: var(--color-danger); }
+
+.button {
+  display: grid;
+  place-items: center;
+  width: var(--field-height);
+  min-height: var(--field-height);
+  padding: 0;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--color-text-muted);
+}
+
+.button:is(:hover, [data-active="true"]),
+.button:has(+ :popover-open) {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.options {
+  width: max-content;
+  max-width: min(20rem, 100% - 16px);
+  padding: 6px;
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-raised);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+}
+
+.options label,
+.options button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--control-height);
+  gap: 8px;
+  padding: 0 8px;
+}
+
+.options label { cursor: pointer; }
+.options input { accent-color: var(--color-primary); }
+
+.options select {
+  flex: 1;
+  min-height: var(--control-height);
+  padding: 0 8px;
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-panel);
+}
+
+.options button {
+  justify-content: space-between;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  font-weight: 600;
+  text-align: start;
+}
+
+.options button:hover:not(:disabled) { background: var(--color-well); }
+.options button:disabled { color: var(--color-text-faint); cursor: default; }
+.options button span { font-weight: 400; }
+
+@media (pointer: coarse) and (width >= 48rem) {
+  .options:popover-open { display: grid; gap: 8px; }
+}

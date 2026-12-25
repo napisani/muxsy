@@ -2,7 +2,6 @@ import type { ComponentType } from "react";
 import type { Comparison, FilePage, Session } from "../api/contracts.ts";
 import type { Route, SourceTarget } from "../app/route-fragment.ts";
 import type { DiffAnchor, FileAnchor } from "../components/Annotations/annotation.ts";
-import type { SessionAlongside } from "../components/Source/alongside.ts";
 import type { FileChange, Viewed } from "../model/source/changeModel.ts";
 import type { Checkout } from "../hooks/source/useFiles.ts";
 import type { FileReading } from "../hooks/source/useFileReading.ts";
@@ -14,7 +13,8 @@ export type ViewProps = {
   address?: string;
   back: string;
   route: Pick<Route, "path" | "line">;
-  alongside: SessionAlongside;
+  /** Whether the view has room for a list beside two columns of code. */
+  wide: boolean;
   filesHref?: string;
 };
 

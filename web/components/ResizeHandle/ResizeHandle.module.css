@@ -1,0 +1,25 @@
+.handle {
+  width: 9px;
+  display: grid;
+  place-items: center;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  background: var(--color-panel);
+  border-inline: 1px solid var(--color-rule);
+  outline-offset: -2px;
+}
+
+.handle::after {
+  content: "";
+  width: 3px;
+  height: 36px;
+  border-radius: var(--radius-sm);
+  background: var(--color-text-faint);
+}
+
+.handle:is(:hover, :focus-visible, :active)::after { background: var(--color-primary); }
+
+@media (pointer: coarse) {
+  .handle { width: 24px; }
+}

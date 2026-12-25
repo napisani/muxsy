@@ -1,5 +1,5 @@
-import type { PullRequest } from "../../../api/contracts.ts";
-import { Icon } from "../../../components/Icon/Icon.tsx";
+import type { PullRequest } from "../../api/contracts.ts";
+import { Icon } from "../Icon/Icon.tsx";
 import styles from "./PrMarks.module.css";
 
 function stateOf(pr: PullRequest): "open" | "draft" | "merged" | "closed" {

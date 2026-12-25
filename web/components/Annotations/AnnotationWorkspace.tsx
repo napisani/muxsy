@@ -71,9 +71,9 @@ function AnnotationEditor({ editor, onSave, onClose }: { editor: Editor; onSave:
   </dialog>;
 }
 
-export function AnnotationWorkspace({ address, children, composer }: { address: string; children: ReactNode; composer: ReactNode }) {
+export function AnnotationWorkspace({ address, session, children, composer }: { address: string; session?: string; children: ReactNode; composer: ReactNode }) {
   const draft = useAnnotationDraft(address);
-  const inboxView = useAgentView("inbox");
+  const inboxView = useAgentView("inbox", session);
   const [editor, setEditor] = useState<Editor>();
   const [expanded, setExpanded] = useState(false);
   const restore = useRef<HTMLElement | null>(null);

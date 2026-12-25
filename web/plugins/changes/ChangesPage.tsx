@@ -1,12 +1,12 @@
 import {
-  DESKTOP, Delta, FeedbackButton, FeedbackDetails, FilePicker, FileSplit, HelpButton, PartMount, ReplyAside,
-  TABLET, alongsideAgent, comparisonSchema, describeFile, displayName, emptyFilters, fuzzy, hunkStops, isViewed,
+  Delta, FeedbackButton, FeedbackDetails, FilePicker, FileSplit, HelpButton, PartMount,
+  TABLET, comparisonSchema, describeFile, displayName, emptyFilters, fuzzy, hunkStops, isViewed,
   matchingFiles, mountEffect, sourceHref, sourceStyles as styles, type DiffAnchor,
-  type DiffCheckout as Checkout, type FileChange, type Filters, type Session, type SessionAlongside,
+  type DiffCheckout as Checkout, type FileChange, type Filters, type Session,
   type SessionChanges, type SourceTarget, type ViewProps, type Viewed, useAnnotationTools, useMediaQuery,
   useNoteCounts, useRunEffect, useSourcePanel, useViewAvailable,
   useChanges, type ChangesSource, type Load,
-  useFileReading, type FileReading,
+  useFileReading, type FileReading, sessionKey, useSessionChoice, useSessionSwitch,
 } from "@muxsy/sdk";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Effect, Option, Schema } from "effect";
@@ -33,7 +33,7 @@ function saveViewed(key: string, viewed: Viewed) {
   );
 }
 
-type ReviewProps = ChangesSource & { path?: string; agent?: string; base: SessionChanges; target: SourceTarget; heading: ReactNode; refresh: ReactNode; alongside: SessionAlongside };
+type ReviewProps = ChangesSource & { path?: string; agent?: string; base: SessionChanges; target: SourceTarget; heading: ReactNode; refresh: ReactNode; wide: boolean };
 
 type ReaderProps = ChangesSource & {
   jump?: DiffAnchor;
@@ -262,26 +262,26 @@ function useReviewNavigation({ files, currentPath, continuous, jump, select, onP
   return { closed, setClosed, edge, stream, pick, moveHunk, toggleFile };
 }
 
-function useReviewState({ agent, base, compact, tools, viewedKey }: {
-  agent?: string; compact: boolean; base: ReviewProps["base"]; tools: ReturnType<typeof useAnnotationTools>; viewedKey: string;
+function useReviewState({ session, agent, base, compact, tools, viewedKey }: {
+  session: string; agent?: string; compact: boolean; base: ReviewProps["base"]; tools: ReturnType<typeof useAnnotationTools>; viewedKey: string;
 }) {
   const target = tools?.jump?.kind === "diff" ? tools.jump : undefined;
   const jump = target?.reviewKey === base.review.key ? target : undefined;
   const otherComparison = target !== jump;
   const [savedFilters, setFilters] = useState<Filters>(emptyFilters);
   const filters = jump ? emptyFilters : savedFilters;
-  const [requested, setRequested] = useState<string>();
+  const [requested, setRequested] = useSessionChoice(session, "changes.file");
   const [viewed, setViewed] = useState<Viewed>(() => new Map());
 
   useLayoutEffect(() => mountEffect(readViewed(viewedKey).pipe(Effect.map(setViewed))), [viewedKey]);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useSessionSwitch(session, "changes.files", true);
   const [compactListOpen, setCompactListOpen] = useState(false);
   const filesOpen = compact ? !jump && compactListOpen : sidebarOpen;
   const setFilesOpen = compact ? setCompactListOpen : setSidebarOpen;
-  const [wrap, setWrap] = useState(true);
-  const [split, setSplit] = useState(true);
-  const [allFiles, setAllFiles] = useState(false);
-  const [contrast, setContrast] = useState(false);
+  const [wrap, setWrap] = useSessionSwitch(session, "changes.wrap", true);
+  const [split, setSplit] = useSessionSwitch(session, "changes.split", true);
+  const [allFiles, setAllFiles] = useSessionSwitch(session, "changes.continuous", false);
+  const [contrast, setContrast] = useSessionSwitch(session, "changes.contrast", false);
   const [picker, setPicker] = useState(false);
   const filesButton = useRef<HTMLButtonElement>(null);
   const [positions] = useState(() => new Map<string, number>());
@@ -317,8 +317,7 @@ function activeFilters(filters: Filters) {
   return Object.entries(active).filter(([, value]) => Boolean(value)).map(([key]) => key).join(", ");
 }
 
-function Review({ session, pane, agent, base, target, heading, refresh, path, alongside: shown }: ReviewProps) {
-  const wide = useMediaQuery(DESKTOP);
+function Review({ session, pane, agent, base, target, heading, refresh, path, wide: full }: ReviewProps) {
   const compact = !useMediaQuery(TABLET);
   const tools = useAnnotationTools();
   const run = useRunEffect();
@@ -326,7 +325,7 @@ function Review({ session, pane, agent, base, target, heading, refresh, path, al
 
   const { filters, setFilters, requested, setRequested, viewed, setViewed, filesOpen, setFilesOpen, setCompactListOpen, wrap, setWrap, split, setSplit,
     allFiles, setAllFiles, contrast, setContrast, picker, setPicker, filesButton, positions, notes, jump, otherComparison, handlePick } =
-    useReviewState({ agent, base, compact, tools, viewedKey });
+    useReviewState({ session: sessionKey(session), agent, base, compact, tools, viewedKey });
 
   useLayoutEffect(() => {
     if (path) {
@@ -339,8 +338,6 @@ function Review({ session, pane, agent, base, target, heading, refresh, path, al
   const review = useReviewFiles({ session, pane, base, path }, filters, viewed, notes, jump?.path ?? requested);
   const { total, files, current, emptyNote, searchProblem, unsearched } = review;
   const missing = otherComparison || (jump && jump.path !== current?.path);
-  const alongside = alongsideAgent(shown, wide, agent);
-  const full = wide && !alongside;
   const continuous = full && allFiles;
   const currentIndex = files.findIndex((file) => file === current);
   const currentPath = current?.path;
@@ -351,7 +348,7 @@ function Review({ session, pane, agent, base, target, heading, refresh, path, al
   });
 
   const panel = useSourcePanel(files.length ? () => setPicker(true) : undefined, {
-    files: filesOpen, alongside: Boolean(alongside), continuous, wrap, diff: full && split ? "split" : "unified",
+    files: filesOpen, continuous, wrap, diff: full && split ? "split" : "unified",
     contrast, visibleFiles: files.length, totalFiles: total.length, filePosition: currentIndex + 1, filters: activeFilters(filters),
     comparison: base.review.comparison, loading: "ready",
   });
@@ -388,16 +385,14 @@ function Review({ session, pane, agent, base, target, heading, refresh, path, al
     };
   }
 
-  return <div {...panel.root} className={styles.review} data-files={filesOpen} data-alongside={Boolean(alongside)} data-contrast={contrast}>
+  return <div {...panel.root} className={styles.review} data-files={filesOpen} data-contrast={contrast}>
     <ReviewToolbar listId={panel.list.id} compact={compact} next={compact && unviewed ? () => pick(unviewed.path) : undefined} heading={heading} refresh={refresh} review={review} missing={Boolean(missing)} filesButton={filesButton} filesOpen={filesOpen}
       onFiles={toggleFiles} contrast={contrast} onContrast={() => setContrast(!contrast)}
-      showAlongside={wide && Boolean(agent)} alongside={Boolean(alongside)} onAlongside={shown.toggle}
       canSplit={full} split={split} onSplit={() => setSplit(!split)} wrap={wrap} onWrap={() => setWrap(!wrap)}>
       <ReviewMode wide={full} continuous={continuous} files={files} unviewed={unviewed}
         onPicker={() => setPicker(true)} onContinuous={() => setAllFiles(!allFiles)} onCollapse={setClosed} onPick={pick} />
     </ReviewToolbar>
     <div className={styles.workspace}>
-      <ReplyAside agent={alongside} name={displayName(session.name)} view="changes" />
       <FileSplit label="Changed files" list={panel.list} active={!compact && filesOpen} wide={full} files={
         <FileSelector compact={compact} files={files} total={total} active={current?.path} filters={filters} viewed={viewed} notes={notes} onFilter={(next) => { tools?.clearJump(); setFilters(next); }} onPick={pick} searchProblem={searchProblem} unsearched={unsearched} />
       }>
@@ -456,11 +451,10 @@ type ToolbarProps = {
   heading: ReactNode; refresh: ReactNode; contrast: boolean; onContrast: () => void;
   review: ReturnType<typeof useReviewFiles>; missing: boolean;
   filesButton: RefObject<HTMLButtonElement | null>; filesOpen: boolean; onFiles: () => void;
-  showAlongside: boolean; alongside: boolean; onAlongside: () => void;
   canSplit: boolean; split: boolean; onSplit: () => void; wrap: boolean; onWrap: () => void; children: React.ReactNode;
 };
 
-function ReviewToolbar({ listId, compact, next, heading, refresh, contrast, onContrast, review, missing, filesButton, filesOpen, onFiles, showAlongside, alongside, onAlongside, canSplit, split, onSplit, wrap, onWrap, children }: ToolbarProps) {
+function ReviewToolbar({ listId, compact, next, heading, refresh, contrast, onContrast, review, missing, filesButton, filesOpen, onFiles, canSplit, split, onSplit, wrap, onWrap, children }: ToolbarProps) {
   const id = useId();
 
   return <header className={styles.toolbar}>
@@ -469,7 +463,6 @@ function ReviewToolbar({ listId, compact, next, heading, refresh, contrast, onCo
       aria-expanded={compact ? filesOpen : undefined} aria-pressed={compact ? undefined : filesOpen}>
       {compact && filesOpen ? "Back to diff" : `Files (${review.files.length})`}
     </button>
-    {showAlongside ? <button type="button" aria-pressed={alongside} onClick={onAlongside}>Session alongside</button> : null}
     {canSplit ? <button type="button" onClick={onSplit}>{split ? "Use unified" : "Use split"}</button> : null}
     {children}
     <button type="button" popoverTarget={id} aria-label="More review options">More</button>
@@ -528,13 +521,17 @@ function ChangesHeading({ back, backToAgent, session, target, base, filesHref }:
 }) {
   const pull = base.kind === "ready" ? base.data.review.pull : undefined;
   const name = displayName(session.name);
+  // Beside the list, the session's own header has its name and its other views.
+  const compact = !useMediaQuery(TABLET);
 
   return <>
-    <a className={styles.button} href={back} aria-label={backToAgent ? "Back to Inbox" : "Back to session"}>Back</a>
-    {filesHref ? <a className={styles.button} href={filesHref}>Files</a> : null}
-    <FeedbackButton compactOnly />
+    {compact ? <>
+      <a className={styles.button} href={back} aria-label={backToAgent ? "Back to Inbox" : "Back to session"}>Back</a>
+      {filesHref ? <a className={styles.button} href={filesHref}>Files</a> : null}
+      <FeedbackButton compactOnly />
+    </> : null}
     <div className={styles.title}>
-      <h1>Changes</h1>
+      <h1 className={compact ? undefined : "visually-hidden"}>Changes</h1>
       <select aria-label="Comparison" value={target.comparison} onChange={(event) => {
         const mode = parseComparison(event.target.value);
 
@@ -546,12 +543,12 @@ function ChangesHeading({ back, backToAgent, session, target, base, filesHref }:
         <option value="published">Published PR</option>
         <option value="pr-local">PR + local</option>
       </select>
-      <span title={name}>{pull ? `#${pull.number} → ${pull.base_line} · ` : ""}{name}</span>
+      <span title={name}>{[pull ? `#${pull.number} → ${pull.base_line}` : undefined, compact ? name : undefined].filter(Boolean).join(" · ")}</span>
     </div>
   </>;
 }
 
-export function Changes({ session, target, address, back, route: { path }, filesHref, alongside }: ViewProps) {
+export function Changes({ session, target, address, back, route: { path }, filesHref, wide }: ViewProps) {
   const backToAgent = Boolean(target.fromAgent && address);
   const { pane, comparison: mode } = target;
   const [revision, setRevision] = useState(0);
@@ -560,7 +557,7 @@ export function Changes({ session, target, address, back, route: { path }, files
   const refresh = <button type="button" disabled={base.kind === "ready" && base.refreshing} onClick={() => setRevision(revision + 1)}>{base.kind === "ready" && base.refreshing ? "Refreshing…" : "Refresh"}</button>;
 
   const review = base.kind === "ready"
-    ? <Review path={path} heading={heading} refresh={refresh} key={base.data.review.key} session={session} pane={pane} agent={address} base={base.data} target={target} alongside={alongside} />
+    ? <Review path={path} heading={heading} refresh={refresh} key={base.data.review.key} session={session} pane={pane} agent={address} base={base.data} target={target} wide={wide} />
     : null;
 
   return <>

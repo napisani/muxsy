@@ -27,6 +27,8 @@ FORM: Switchboard lamps, fifth of my ordered list after a steered re-roll; seed:
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
 
+FRAME: Inbox and Sessions share one frame at tablet width and up: list, drag handle, session. The list hides from the session header, and its width and state hold everywhere. One header serves every view of a session: identity, underlined tabs (Text, Terminal, Changes, Files, Widgets, More for plugins), then text menus. Inbox differs only by its attention sections and its Agent menu. Icon toggles at the left (list, Session alongside) are primary while on. The list is global; every other view choice belongs to its session and returns with it. New per-session features join a tab, More or a menu, never the row itself.
+
 ## Unresolved
 - Light theme: not required now.
 - Browser terminal attach: out of scope.

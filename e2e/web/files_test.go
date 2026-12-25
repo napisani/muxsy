@@ -216,24 +216,21 @@ func TestWebFilesShowsTheSessionAlongsideAndKeepsTheChoiceInChanges(t *testing.T
 	page := browser.Open(t, s, browser.Desktop, "#/inbox/"+spawned.Agent)
 	page.Click(playwright.AriaRoleLink, "Files")
 	need := playwright.NewPlaywrightAssertions(5000)
-	filesAside := page.Role(playwright.AriaRoleComplementary, "Session alongside files")
-	if err := need.Locator(filesAside).ToBeHidden(); err != nil {
+	aside := page.Role(playwright.AriaRoleComplementary, "Session alongside")
+	if err := need.Locator(aside).ToBeHidden(); err != nil {
 		t.Fatal(err)
 	}
 	page.Click(playwright.AriaRoleButton, "Session alongside")
-	page.ExpectIn(filesAside, "ok: review the guide", "the last reply beside the file tree")
+	page.ExpectIn(aside, "ok: review the guide", "the last reply beside the file tree")
 	page.Click(playwright.AriaRoleLink, "Changes")
-	page.ExpectVisible(page.Role(playwright.AriaRoleComplementary, "Session alongside changes"), "the choice carried over to Changes")
+	page.ExpectVisible(page.Role(playwright.AriaRoleRegion, "File diff"), "Changes")
+	page.ExpectVisible(aside, "the choice carried over to Changes")
 	page.Goto("#/inbox/" + spawned.Agent)
 	page.Click(playwright.AriaRoleLink, "Widgets")
-	widgetsAside := page.Role(playwright.AriaRoleComplementary, "Session alongside Widgets")
-	if err := need.Locator(widgetsAside).ToBeHidden(); err != nil {
-		t.Fatalf("a page opened afresh starts without the session, like Files: %v", err)
-	}
+	page.Expect("No widgets yet")
+	page.ExpectIn(aside, "ok: review the guide", "the choice holds beside every view")
 	page.Click(playwright.AriaRoleButton, "Session alongside")
-	page.ExpectIn(widgetsAside, "ok: review the guide", "the same toggle beside a plugin view")
-	page.Click(playwright.AriaRoleButton, "Session alongside")
-	if err := need.Locator(widgetsAside).ToBeHidden(); err != nil {
+	if err := need.Locator(aside).ToBeHidden(); err != nil {
 		t.Fatal(err)
 	}
 }

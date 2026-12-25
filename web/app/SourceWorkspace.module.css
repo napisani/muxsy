@@ -1,5 +1,8 @@
 .heading { flex: 1; min-width: 0; color: var(--color-text-strong); font-size: var(--text-lg); }
-.extension { min-height: 0; min-width: 0; overflow: auto; }
+.extension { display: flex; flex-direction: column; grid-row: 2; min-height: 0; min-width: 0; overflow: auto; }
+.body { display: grid; flex: 1; grid-template-rows: minmax(0, 1fr); min-width: 0; min-height: 0; }
+.body[data-alongside="true"] { grid-template-columns: minmax(16rem, 28%) minmax(0, 1fr); }
+.view { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 
 .page {
   display: flex;

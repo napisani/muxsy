@@ -84,15 +84,6 @@ func TestPhoneInboxOpensAFullScreenAgentWithExclusiveViews(t *testing.T) {
 	if err := expect.Locator(terminal).ToBeHidden(); err != nil {
 		t.Fatal(err)
 	}
-	tap(t, page.Role(playwright.AriaRoleButton, "Inbox view options"))
-	if err := expect.Locator(text).ToHaveAttribute("aria-pressed", "true"); err != nil {
-		t.Fatal(err)
-	}
-	expectSideBySide(t, text, terminal)
-	tap(t, text)
-	if err := expect.Locator(terminal).ToBeHidden(); err != nil {
-		t.Fatal(err)
-	}
 	row := page.Link("agent")
 	tap(t, row)
 	page.ExpectRoute("#/inbox/" + id)
@@ -112,7 +103,7 @@ func TestPhoneInboxOpensAFullScreenAgentWithExclusiveViews(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tap(t, page.Role(playwright.AriaRoleButton, "More agent actions"))
+	tap(t, page.Role(playwright.AriaRoleButton, "Agent actions"))
 	tap(t, page.Role(playwright.AriaRoleButton, "Pin"))
 	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Unpin"), "the pin action in More")
 	page.Press("Escape")
@@ -141,7 +132,7 @@ func TestPhoneInboxOpensAFullScreenAgentWithExclusiveViews(t *testing.T) {
 		t.Fatal(err)
 	}
 	page.ExpectIn(reply, "ok: send from the Inbox", "the detail reopened from history")
-	tap(t, page.Link("Inbox"))
+	tap(t, page.Role(playwright.AriaRoleLink, "Back to Inbox"))
 	page.ExpectVisible(row, "the Inbox list after using Back to Inbox")
 }
 
@@ -236,28 +227,28 @@ func TestTabletSwitchingToTerminalAndBackKeepsScrollInTheOutput(t *testing.T) {
 	prompt := strings.Repeat("Long tablet reply. ", 220) + "Last line."
 	id := spawn(t, s, "agent", prompt)
 	lastReply(t, s, "agent", "ok: "+prompt)
-	s.Tmux("resize-window", "-x", "200", "-y", "120", "-t", "agent")
 	page := browser.Open(t, s, browser.Size{Width: 834, Height: 700, Phone: true}, "#/inbox/"+id)
 	reply := page.Role(playwright.AriaRoleRegion, "Reply text")
 	live := page.Role(playwright.AriaRoleRegion, "claude in agent's terminal")
 	draft := page.Role(playwright.AriaRoleTextbox, "Message claude")
-	options := page.Role(playwright.AriaRoleButton, "Inbox view options")
 	page.ExpectIn(reply, "Last line.", "the long reply")
 	page.Fill("Message claude", "keep this draft")
 
 	for _, size := range []struct {
 		width, height int
-		split         bool
-	}{{834, 700, true}, {1024, 520, true}, {720, 470, false}} {
+	}{{834, 700}, {1024, 520}, {720, 470}} {
 		if err := page.Playwright().SetViewportSize(size.width, size.height); err != nil {
 			t.Fatal(err)
-		}
-		if size.split {
-			tap(t, options)
 		}
 		tap(t, page.Role(playwright.AriaRoleButton, "Terminal"))
 		page.Expect("Live · select Type to use the pane")
 		page.ExpectIn(live, "Long tablet reply.", "the tall terminal")
+		// The last round's typing fitted the pane to the page, and releasing that may come late.
+		s.Eventually(10*time.Second, func() (bool, string) {
+			s.Tmux("resize-window", "-x", "200", "-y", "120", "-t", "agent")
+			tall, err := live.Evaluate(`el => el.scrollHeight > el.clientHeight + 1`, nil)
+			return err == nil && tall == true, "the terminal is not taller than its frame"
+		})
 		expectLocalScroll(t, live)
 		tap(t, page.Role(playwright.AriaRoleButton, "Type"))
 		keys := page.Role(playwright.AriaRoleGroup, "Keys")
@@ -275,9 +266,6 @@ func TestTabletSwitchingToTerminalAndBackKeepsScrollInTheOutput(t *testing.T) {
 		}
 		if fits, err := keys.Evaluate(`el => el.getBoundingClientRect().bottom <= visualViewport.offsetTop + visualViewport.height + 1`, nil); err != nil || fits != true {
 			t.Fatalf("%d×%d: terminal keys fall outside the viewport above the keyboard: %v (%v)", size.width, size.height, fits, err)
-		}
-		if size.split {
-			tap(t, options)
 		}
 		tap(t, page.Role(playwright.AriaRoleButton, "Text"))
 		if _, err := page.Playwright().Evaluate(`() => {
@@ -328,7 +316,7 @@ func TestLandscapeAgentActionsStayByTheirButton(t *testing.T) {
 	s := world(t, "")
 	id := spawnReplied(t, s)
 	page := browser.Open(t, s, browser.Size{Width: 844, Height: 390, Phone: true}, "#/inbox/"+id)
-	more := page.Role(playwright.AriaRoleButton, "More agent actions")
+	more := page.Role(playwright.AriaRoleButton, "Agent actions")
 	tap(t, more)
 	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Pin"), "the agent actions")
 	anchored, err := more.Evaluate(`button => {
@@ -421,7 +409,7 @@ func TestNarrowPhoneKeepsDetailNamesAndActionsReadable(t *testing.T) {
 	page := browser.Open(t, s, phone, "#/inbox/"+id)
 
 	expectUnclippedHeading(t, page.Role(playwright.AriaRoleHeading, name))
-	tap(t, page.Role(playwright.AriaRoleButton, "More agent actions"))
+	tap(t, page.Role(playwright.AriaRoleButton, "Agent actions"))
 	expectSideBySide(t, page.Role(playwright.AriaRoleButton, "Settle"), page.Role(playwright.AriaRoleButton, "Snooze 1h"))
 
 	page.Goto(sessionRoute(t, s, name))
@@ -450,12 +438,10 @@ func TestNarrowPhoneKeepsDetailNamesAndActionsReadable(t *testing.T) {
 	}
 	tap(t, trigger)
 	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Remove…"), "dismissed confirmation")
-	tap(t, page.Role(playwright.AriaRoleButton, "Text"))
-	if err := expect.Locator(category).ToBeHidden(); err != nil {
-		t.Fatal(err)
-	}
+	page.Press("Escape")
 	page.ExpectRoute(sessionRoute(t, s, name))
 	page.Goto("#/sessions")
+	tap(t, page.Role(playwright.AriaRoleButton, "Session view options"))
 	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Refresh all session metadata"), "list refresh")
 }
 

@@ -1,18 +1,20 @@
 import { Effect, Schema } from "effect";
 import { useDeferredValue, useState } from "react";
-import { LIFECYCLE_TIMEOUT_MS, Method, type Session } from "../../api/contracts.ts";
+import { LIFECYCLE_TIMEOUT_MS, Method, type Session, type SessionList } from "../../api/contracts.ts";
 import { close, href } from "../../app/route.ts";
-import { Icon } from "../../components/Icon/Icon.tsx";
-import { ListFilter } from "../../components/ListFilter/ListFilter.tsx";
+import { ListOptions, ListToolbar } from "../../components/ListToolbar/ListToolbar.tsx";
+import { useResume } from "../../components/SessionHeader/useResume.ts";
+import type { OpenSection } from "../../components/SessionHeader/section.ts";
 import { Split } from "../../components/Split/Split.tsx";
 import { useRunEffect } from "../../hooks/effectTasks.ts";
 import { useDaemon, useDaemonStore } from "../../hooks/useDaemon.ts";
 import { FeedbackDetails } from "../../app/Feedback/Feedback.tsx";
-import { useWide } from "../../hooks/useWide.ts";
+import { TABLET, useMediaQuery } from "../../hooks/useWide.ts";
 import { displayName, sessionKey } from "../../model/present.ts";
 import { SessionPanel } from "./SessionPanel/SessionPanel.tsx";
 import { SessionRow } from "./SessionRow/SessionRow.tsx";
-import { categoriesOf, nextSort, parseSort, resolveCategory, sortLabel, visibleRows } from "./sessions.ts";
+import { SortOrder } from "../../model/preferences.ts";
+import { categoriesOf, parseSort, resolveCategory, sortLabel, visibleRows } from "./sessions.ts";
 import styles from "./SessionsPage.module.css";
 
 // countByTab is how many visible sessions each category tab holds.
@@ -32,7 +34,11 @@ function countByTab(sessions: readonly Session[], tabs: readonly string[]): Map<
 const SETTING_SORT = "sort";
 const SETTING_CATEGORY = "category";
 
-function MetadataRefresh() {
+function SessionViewOptions({ sort, onSort, fold }: {
+  sort: SortOrder; onSort: (order: string) => void;
+  /** Whether every session with several windows shows them. */
+  fold?: { all: boolean; toggle: () => void };
+}) {
   const store = useDaemonStore();
   const run = useRunEffect();
   const [busy, setBusy] = useState(false);
@@ -58,55 +64,36 @@ function MetadataRefresh() {
   }
 
   return <>
-    <button type="button" className={styles.refresh} title="Refresh all session metadata" aria-label="Refresh all session metadata" disabled={busy} onClick={refresh}>
-      <Icon name="refresh" />
-    </button>
-    {message ? <p className={styles.notice} role="status">{message}</p> : null}
+    <ListOptions label="Session view options" active={sort !== SortOrder.recency || Boolean(fold?.all)}>
+      <label>Sort by
+        <select value={sort} onChange={(event) => onSort(event.target.value)}>
+          {Object.entries(sortLabel).map(([order, label]) => <option key={order} value={order}>{label}</option>)}
+        </select>
+      </label>
+      {fold ? <label><input type="checkbox" checked={fold.all} onChange={fold.toggle} />Show every window</label> : null}
+      <button type="button" disabled={busy} onClick={refresh}>Refresh all session metadata</button>
+    </ListOptions>
+    {message ? <p role="status">{message}</p> : null}
   </>;
 }
 
-function ListBar({ count, foldable, allUnfolded, onFoldAll, sort, onSort }: {
-  count: number;
-  foldable: boolean;
-  allUnfolded: boolean;
-  onFoldAll: () => void;
-  sort: string;
-  onSort: () => void;
-}) {
-  return (
-    <div className={styles.bar}>
-      <span role="status">{count} {count === 1 ? "session" : "sessions"}</span>
-      <span className={styles.barActions}>
-        <a className={styles.sort} href={href("new")}>+ New</a>
-        {foldable
-          ? <button type="button" className={styles.sort} aria-pressed={allUnfolded} onClick={onFoldAll}>{allUnfolded ? "Fold all" : "Unfold all"}</button>
-          : null}
-        <button type="button" className={styles.sort} aria-label={`${sort}: change the sort order`} onClick={onSort}>
-          <Icon name="sort" size="sm" />
-          {sort}
-        </button>
-      </span>
-    </div>
-  );
-}
-
-export function SessionsPage({ selected, window, pane, checkoutNotices }: { selected?: string; window?: string; pane?: string; checkoutNotices?: readonly string[] }) {
-  const store = useDaemonStore();
-  const run = useRunEffect();
-  const { list, settings } = useDaemon();
-  const wide = useWide();
+/** The categories, filter and rows, and what each is set to. */
+function useSessionList(list: SessionList | undefined) {
+  const { settings } = useDaemon();
   const [query, setQuery] = useState("");
-  const deferredQuery = useDeferredValue(query);
-  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
-
-  if (!list) {
-    return <p className={styles.empty} role="status">Connecting to the daemon…</p>;
-  }
-
-  const tabs = categoriesOf(list.categories);
+  const deferred = useDeferredValue(query);
+  const tabs = categoriesOf(list?.categories ?? []);
   const tab = resolveCategory(tabs, settings[SETTING_CATEGORY]);
   const order = parseSort(settings[SETTING_SORT]);
-  const rows = visibleRows(list.all, tabs, tab, deferredQuery, order);
+
+  return { query, setQuery, deferred, tabs, tab, order, rows: visibleRows(list?.all ?? [], tabs, tab, deferred, order) };
+}
+
+function Listing({ list, shown, current, window }: { list: SessionList; shown: ReturnType<typeof useSessionList>; current?: string; window?: string }) {
+  const store = useDaemonStore();
+  const run = useRunEffect();
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+  const { query, setQuery, deferred, tabs, tab, order, rows } = shown;
   const counts = countByTab(list.all, tabs);
 
   const toggle = (key: string) =>
@@ -120,63 +107,41 @@ export function SessionsPage({ selected, window, pane, checkoutNotices }: { sele
       return next;
     });
 
-  // A wide screen always shows a session: the one asked for, else the first.
-  const asked = selected ? list.all.find((session) => sessionKey(session) === selected) : undefined;
-  const current = asked ?? (wide && !selected ? rows[0] : undefined);
-  let detail = null;
-
-  if (current) {
-    detail = <SessionPanel key={[sessionKey(current), window, pane].join(" ")} session={current} opened={Boolean(asked)}
-      {...(asked ? { window, pane } : {})} agents={list.agents} checkoutNotices={checkoutNotices} />;
-  } else if (selected || wide) {
-    detail = <p className={styles.empty}>{selected ? "That session is gone." : "No sessions here."}</p>;
-  }
-
   // foldable are the shown sessions whose windows the row folds, as the
   // picker's every-session's-windows key unfolds them all.
   const foldable = rows.filter((session) => session.windows.length > 1).map((session) => sessionKey(session));
+  const resume = useResume();
   const allUnfolded = foldable.length > 0 && foldable.every((key) => unfolded.has(key));
 
-  const listing = (
+  return (
     <>
-      <FeedbackDetails filtering={Boolean(deferredQuery)} rows={rows.length} unfolded={unfolded.size} />
+      <FeedbackDetails filtering={Boolean(deferred)} rows={rows.length} unfolded={unfolded.size} />
       <h1 className="visually-hidden">Sessions</h1>
-      <div className={styles.toolbar}>
-      {tabs.length > 1
-        ? (
-          <nav className={styles.tabs} aria-label="Categories">
-            {tabs.map((name) => (
-              <button
-                key={name}
-                type="button"
-                className={styles.tab}
-                aria-pressed={name === tab}
-                onClick={() => run(store.setSetting(SETTING_CATEGORY, name).pipe(Effect.ignore))}
-              >
-                {name}
-                <span className={styles.count}>{counts.get(name) ?? 0}</span>
-              </button>
-            ))}
-          </nav>
-        )
-        : null}
-      <div className={styles.tools}>
-        <div className={styles.filter}>
-          <ListFilter label="Filter sessions" placeholder="Name, PR or host" query={query} onChange={setQuery} />
-          <MetadataRefresh />
-        </div>
-        <ListBar
-          count={rows.length}
-          foldable={foldable.length > 0}
-          allUnfolded={allUnfolded}
-          onFoldAll={() => setUnfolded(allUnfolded ? new Set() : new Set(foldable))}
-          sort={sortLabel[order]}
-          onSort={() => run(store.setSetting(SETTING_SORT, nextSort(order)).pipe(Effect.ignore))}
-        />
-      </div>
-      </div>
+      <ListToolbar filter="Filter sessions" query={query} onQuery={setQuery} newHref={href("new")}
+        options={<SessionViewOptions sort={order} onSort={(next) => run(store.setSetting(SETTING_SORT, next).pipe(Effect.ignore))}
+          fold={foldable.length > 0 ? { all: allUnfolded, toggle: () => setUnfolded(allUnfolded ? new Set() : new Set(foldable)) } : undefined} />}>
+        {tabs.length > 1
+          ? (
+            <nav className={styles.tabs} aria-label="Categories">
+              {tabs.map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  className={styles.tab}
+                  aria-pressed={name === tab}
+                  onClick={() => run(store.setSetting(SETTING_CATEGORY, name).pipe(Effect.ignore))}
+                >
+                  {name}
+                  <span className={styles.count}>{counts.get(name) ?? 0}</span>
+                </button>
+              ))}
+            </nav>
+          )
+          : null}
+      </ListToolbar>
+      <p className="visually-hidden" role="status">{rows.length} {rows.length === 1 ? "session" : "sessions"}</p>
       {rows.length === 0
-        ? <p className={styles.empty}>{deferredQuery ? `No session in ${tab || "this list"} matches “${deferredQuery}”.` : `No sessions in ${tab || "this list"}.`}</p>
+        ? <p className={styles.empty}>{deferred ? `No session in ${tab || "this list"} matches “${deferred}”.` : `No sessions in ${tab || "this list"}.`}</p>
         : (
           <ul className={styles.rows}>
             {rows.map((session) => {
@@ -186,10 +151,11 @@ export function SessionsPage({ selected, window, pane, checkoutNotices }: { sele
                 <SessionRow
                   key={key}
                   session={session}
+                  to={resume(href("sessions", key), session)}
                   agents={list.agents}
                   unfolded={unfolded.has(key)}
-                  selected={current !== undefined && sessionKey(current) === key && (wide || asked !== undefined)}
-                  window={asked ? window : undefined}
+                  selected={current === key}
+                  window={window}
                   onToggleWindows={() => toggle(key)}
                 />
               );
@@ -198,6 +164,36 @@ export function SessionsPage({ selected, window, pane, checkoutNotices }: { sele
         )}
     </>
   );
+}
 
-  return <Split list={listing} detail={detail} label={current ? displayName(current.name) : "Session"} onClose={() => close("sessions")} />;
+/** section is another view of the session, open in place of its chat. */
+export function SessionsPage({ selected, window, pane, checkoutNotices, section }: {
+  selected?: string; window?: string; pane?: string; checkoutNotices?: readonly string[]; section?: OpenSection;
+}) {
+  const { list } = useDaemon();
+  const wide = useMediaQuery(TABLET);
+  const shown = useSessionList(list);
+
+  if (!list) {
+    return <p className={styles.empty} role="status">Connecting to the daemon…</p>;
+  }
+
+  // A wide screen always shows a session: the one asked for, else the first.
+  const asked = selected ? list.all.find((session) => sessionKey(session) === selected) : undefined;
+  const current = asked ?? (wide && !selected ? shown.rows[0] : undefined);
+  let detail = null;
+
+  if (current) {
+    detail = <SessionPanel key={[sessionKey(current), window, pane].join(" ")} session={current} opened={Boolean(asked)}
+      {...(asked ? { window, pane } : {})} agents={list.agents} checkoutNotices={checkoutNotices} section={section} />;
+  } else if (section) {
+    detail = section.view;
+  } else if (selected || wide) {
+    detail = <p className={styles.empty}>{selected ? "That session is gone." : "No sessions here."}</p>;
+  }
+
+  const listing = <Listing list={list} shown={shown} current={current && sessionKey(current)} window={asked ? window : undefined} />;
+
+  return <Split list={listing} listLabel="Sessions list" detail={detail} label={current ? displayName(current.name) : "Session"} hideable={Boolean(current)} crowded={Boolean(section)}
+    compact={section ? { as: "page" } : { as: "sheet", onClose: () => close("sessions") }} />;
 }

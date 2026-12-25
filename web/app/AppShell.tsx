@@ -56,7 +56,8 @@ function HostStatus({ hosts }: { hosts: readonly Host[] }) {
   );
 }
 
-export function AppShell({ view, inboxDetail, children }: { view: View; inboxDetail: boolean; children: ReactNode }) {
+/** within is the list the open view belongs to, as Changes opened from Inbox does. */
+export function AppShell({ view, within, inboxDetail, children }: { view: View; within: View; inboxDetail: boolean; children: ReactNode }) {
   const daemon = useDaemon();
   const summary = summarize(daemon.list, daemon.self);
   const shell = useRef<HTMLDivElement>(null);
@@ -99,7 +100,7 @@ export function AppShell({ view, inboxDetail, children }: { view: View; inboxDet
   const nav = (
     <nav className={styles.nav} aria-label="Views">
       {visibleTabs.map((tab) => (
-        <a key={tab.view} href={href(tab.view)} className={styles.tab} aria-current={tab.view === view ? "page" : undefined}>
+        <a key={tab.view} href={href(tab.view)} className={styles.tab} aria-current={tab.view === within ? "page" : undefined}>
           <Icon name={tab.icon} />
           <span>{tab.label}</span>
           {tab.view === "inbox" && summary.needsYou > 0

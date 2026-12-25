@@ -32,7 +32,7 @@
 .options p { overflow-wrap: anywhere; }
 .title span, .path { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .path { direction: rtl; text-align: left; }
-.path, .selectorHead h2, .session h2 { color: var(--color-text-strong); font-size: var(--text-sm); font-weight: 600; }
+.path, .selectorHead h2 { color: var(--color-text-strong); font-size: var(--text-sm); font-weight: 600; }
 .path { font-family: var(--font-mono); }
 .button { display: inline-flex; align-items: center; justify-content: center; }
 .options {
@@ -59,32 +59,6 @@
 }
 :is(.toolbar, .fileHead, .navigation) button[aria-pressed="true"] { color: var(--color-primary); border-color: var(--color-primary); }
 .review button:disabled { opacity: 0.55; cursor: default; }
-
-.divider {
-  width: 12px;
-  display: grid;
-  place-items: center;
-  cursor: col-resize;
-  touch-action: none;
-  user-select: none;
-  background: var(--color-panel);
-  border-inline: 1px solid var(--color-rule);
-  outline-offset: -2px;
-}
-
-.divider::after {
-  content: "";
-  width: 3px;
-  height: 36px;
-  border-radius: var(--radius-sm);
-  background: var(--color-text-faint);
-}
-
-.divider:is(:hover, :focus-visible, :active)::after { background: var(--color-primary); }
-
-@media (pointer: coarse) {
-  .divider { width: 24px; }
-}
 
 .workspace, .fileSplit {
   display: grid;
@@ -358,15 +332,6 @@
 .note, .problem { color: var(--color-text-muted); font-size: var(--text-sm); }
 .note, .problem { padding: 8px var(--gutter); }
 .problem { color: var(--color-danger); }
-.session { display: flex; flex-direction: column; min-height: 0; min-width: 0; gap: 8px; padding: 8px; background: var(--color-panel); }
-
-@media (min-width: 50rem) and (min-height: 32rem) {
-  .session { border-inline-end: 1px solid var(--color-rule); }
-}
-
-@media (min-width: 75rem) and (min-height: 32rem) {
-  .review[data-alongside="true"] > .workspace { grid-template-columns: minmax(14rem, 22%) minmax(0, 1fr); }
-}
 
 
 .navigation { justify-content: center; color: var(--color-text-muted); font-size: var(--text-xs); }

@@ -1087,6 +1087,23 @@ can be copied into a consumer project.
 
 #### Using the bundled UI
 
+Inbox and Sessions open a session the same way. The list is on the left; drag
+its edge to resize it, or use the button at the left of the session's header to
+hide it. Tabs in that header switch between **Text**, **Terminal**,
+**Changes**, **Files** and **Widgets**, with plugin views under **More**. In any
+view but the chat, the speech bubble beside the list button, **Session
+alongside**, shows the agent's last reply beside it. Both icons are highlighted
+while what they show is open.
+**Session actions** forks the agent, sets the category or removes the session.
+In Inbox, **Agent** settles, snoozes or pins it.
+
+The list's width and whether it is hidden are the same for every session. The
+rest belongs to each session: its open view, Text or Terminal, **Session
+alongside**, and how you set up Changes and Widgets. On a desktop screen,
+choosing a session in the list reopens it the way you left it in this browser. On
+smaller screens it opens the chat. A session you haven't opened starts in the
+chat, with your latest choice of Text or Terminal and of **Session alongside**.
+
 The inbox groups agents as the picker's does. Use **Filter agents** to search
 by session name, agent kind or address without changing the group order.
 Select **+** beside Inbox search to open **New session**. **Cancel** returns
@@ -1102,17 +1119,15 @@ Agents with no visible session go under **No session**. The browser
 remembers grouping separately from the terminal picker.
 On a phone, tap an agent to
 open its detail full screen, and use **Back to Inbox** to return. On a roomy
-tablet or desktop, the Inbox shows the list beside the detail. The Inbox-wide
-**Text / Terminal** switch is in **Inbox view options** beside search, or
-beside **Back to Inbox** when the agent fills the screen.
-It defaults to Text and remembers its choice separately from Sessions,
-which defaults to Terminal. Text shows the selected agent's last reply, any
+tablet or desktop, the Inbox shows the list beside the detail. Inbox
+defaults to Text and each session's choice there is separate from its choice in
+Sessions, which defaults to Terminal. Text shows the selected agent's last reply, any
 waiting question in plain text, and an input at the bottom. Terminal shows
 only the pane, without the reply input. Both open at the bottom; scroll up to
 pause, or use **Jump to latest** to follow again. Opening an Inbox item or session, or selecting an agent, marks only the
 result you opened as seen. A split-view preview does not mark anything, and
 new replies stay unread until you open them. Settle, snooze, and pin are
-still available above the output.
+under **Agent**.
 
 In Text, Enter answers what the agent asks or sends a message between turns;
 Shift and Enter adds a new line. Answers apply only to the screen you saw.
@@ -1268,7 +1283,7 @@ reads stay on the original revisions until you refresh or reopen.
 
 Filter the file tree by name, path glob, after-side contents, changed token, file kind, change type, Viewed status, or draft
 annotations. On tablets and desktops, **Files** shows or hides the tree for
-this review. Picking a file or toggling **Session alongside** keeps your choice.
+this session. Picking a file or toggling **Session alongside** keeps your choice.
 On phones, **Files** opens a searchable list; **Tree** groups it by directory.
 Pick a file to return to the diff.
 When the list and diff are side by side, drag the divider left or

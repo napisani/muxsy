@@ -29,14 +29,32 @@ const SourceWorkspace = lazy(() => import("./SourceWorkspace.tsx"));
 
 type CheckoutNotice = { session: Made; messages: string[] };
 
+function listOf({ view, fromAgent }: Route) {
+  if (view === "changes" || view === "files" || view === "extension") {
+    return fromAgent ? "inbox" : "sessions";
+  }
+
+  return view;
+}
+
 function Page({ route, notices, onCheckout }: { route: Route; notices?: string[]; onCheckout: (session: Made, messages: string[]) => void }) {
   switch (route.view) {
     case "sessions":
       return <SessionsPage selected={route.selected} window={route.window} pane={route.pane} checkoutNotices={notices} />;
+
     case "extension":
     case "files":
-    case "changes":
-      return <Suspense fallback={<p role="status">Loading {route.view}…</p>}><SourceWorkspace route={route} /></Suspense>;
+    case "changes": {
+      const section = {
+        id: route.extension ?? `muxsy.${route.view}`,
+        view: <Suspense fallback={<p role="status">Loading {route.view}…</p>}><SourceWorkspace route={route} /></Suspense>,
+      };
+
+      return route.fromAgent
+        ? <InboxPage selected={route.fromAgent} section={section} />
+        : <SessionsPage selected={route.selected} pane={route.pane} section={section} />;
+    }
+
     case "automations":
       return <AutomationsPage selected={route.selected} />;
     case "settings":
@@ -70,7 +88,7 @@ export function App() {
       <RegistryContext value={registration.registry}>
         {connection.state === "unpaired" ? <PairPage /> : (
           <Feedback route={route}>
-            <AppShell view={route.view} inboxDetail={route.view === "inbox" && route.selected !== undefined}>
+            <AppShell view={route.view} within={listOf(route)} inboxDetail={route.view === "inbox" && route.selected !== undefined}>
               <Page route={route} notices={messages} onCheckout={(session, messages) => setNotice({ session, messages })} />
             </AppShell>
           </Feedback>

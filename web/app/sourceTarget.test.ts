@@ -1,8 +1,8 @@
 import { emptyDraft } from "../components/Annotations/draftContext.ts";
 import { expect, it } from "vitest";
 import { agent, list, session } from "../model/fixtures.ts";
-import { resolveSource } from "./sourceTarget.ts";
-import { routeOf, sourceHref } from "./route-fragment.ts";
+import { resolveSource, resumeHref } from "./sourceTarget.ts";
+import { routeOf, sourceHref, viewHref } from "./route-fragment.ts";
 
 const target = { session: "studio/s-web", pane: "%web", fromAgent: "studio/a1" };
 const checkout = session("web", { host: "studio" });
@@ -45,4 +45,22 @@ it("recovers only the original annotated draft when the session is gone or sendi
   expect(resolveSource(route, list({ all: [checkout], agents }), drafts)).toMatchObject({
     kind: "ready", recipient: { kind: "send" }, recovery: [],
   });
+});
+
+it("returns to the view a session was left on, for the agent whose row it is", () => {
+  const views = new Set(["muxsy.changes", "muxsy.files", "muxsy.widgets"]);
+  const own = { pane: "%web", fromAgent: "studio/a2" };
+  const from = { ...target, fromAgent: "studio/a2" };
+  const left = (href: string) => resumeHref(href, checkout, views, own);
+
+  expect(left(sourceHref("files", target, "src/a.ts", 12))).toBe(sourceHref("files", from, "src/a.ts", 12));
+  expect(left(sourceHref("changes", { ...target, comparison: "published" }, "src/a.ts"))).toBe(sourceHref("changes", { ...from, comparison: "published" }));
+  expect(resumeHref(viewHref("muxsy.widgets", target), checkout, views)).toBe(viewHref("muxsy.widgets", { ...target, fromAgent: undefined }));
+});
+
+it("opens the chat once the view a session was left on, or its pane, is gone", () => {
+  const views = new Set(["muxsy.changes"]);
+
+  expect(resumeHref(viewHref("example.gone", target), checkout, views)).toBeUndefined();
+  expect(resumeHref(sourceHref("changes", { ...target, pane: "%closed" }), checkout, views)).toBeUndefined();
 });

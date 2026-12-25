@@ -60,6 +60,7 @@ func TestWebInstallsIndependentReaders(t *testing.T) {
 	page.Click(playwright.AriaRoleButton, "Add annotation")
 	page.Expect("What tests cover second.txt?")
 	page.Goto(route)
+	page.Click(playwright.AriaRoleButton, "More")
 	page.Click(playwright.AriaRoleLink, "Compare files")
 	page.Choose("First file", "first.txt")
 	page.Choose("Second file", "second.txt")

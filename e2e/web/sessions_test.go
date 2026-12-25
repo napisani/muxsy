@@ -86,6 +86,7 @@ func TestRefreshingAndOpeningTheSelectedPullRequest(t *testing.T) {
 	s, root := repoWorld(t, "poll_interval = 1")
 	s.ReviewSession(root)
 	page := browser.Open(t, s, browser.Phone, "#/sessions")
+	page.Click(playwright.AriaRoleButton, "Session view options")
 	page.Click(playwright.AriaRoleButton, "Refresh all session metadata")
 	page.Expect("Refreshed metadata for all sessions.")
 	page.Goto(sessionRoute(t, s, "review"))
@@ -157,8 +158,9 @@ func TestTheSortOrderAndTabAreRememberedForTheNextLaunch(t *testing.T) {
 	t.Parallel()
 	s := world(t, "")
 	page := browser.Open(t, s, browser.Desktop, "#/sessions")
-	page.Click(playwright.AriaRoleButton, "Recent: change the sort order")
-	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Branch: change the sort order"), "the branch sort")
+	page.Click(playwright.AriaRoleButton, "Session view options")
+	page.Choose("Sort by", "Branch")
+	page.Press("Escape")
 	if err := categoryTab(page, "PR").Click(); err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +169,10 @@ func TestTheSortOrderAndTabAreRememberedForTheNextLaunch(t *testing.T) {
 		return err == nil && settings["sort"] == "branch" && settings["category"] == "PR", "web settings: " + strings.Join([]string{settings["sort"], settings["category"]}, ", ")
 	})
 	page.Reload()
-	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Branch: change the sort order"), "the branch sort after a reload")
+	page.Click(playwright.AriaRoleButton, "Session view options")
+	if err := playwright.NewPlaywrightAssertions(5000).Locator(page.Role(playwright.AriaRoleCombobox, "Sort by")).ToHaveValue("branch"); err != nil {
+		t.Fatalf("the branch sort after a reload: %v", err)
+	}
 	if pressed, err := categoryTab(page, "PR").GetAttribute("aria-pressed"); err != nil || pressed != "true" {
 		t.Fatalf("the PR tab is not the one shown after a reload: %q %v", pressed, err)
 	}
@@ -260,7 +265,7 @@ func TestAPaneBesideAnAgentOpensFromTheSessionsPanel(t *testing.T) {
 	if err := panes.GetByRole(*playwright.AriaRoleLink, playwright.LocatorGetByRoleOptions{Name: "claude"}).Click(); err != nil {
 		t.Fatal(err)
 	}
-	page.ExpectVisible(page.Role(playwright.AriaRoleGroup, "View"), "the agent's view switch")
+	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Text"), "the agent's own views")
 }
 
 func TestTallTerminalScrollsThePaneBeforeItsHistory(t *testing.T) {

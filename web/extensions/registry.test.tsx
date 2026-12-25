@@ -25,7 +25,7 @@ const files: Plugin = {
 
 const props: ViewProps = {
   target: { session: "s-test", pane: "%test", comparison: "worktree" },
-  session: session("test"), back: "#/sessions", route: {}, alongside: { on: false, toggle: () => {} },
+  session: session("test"), back: "#/sessions", route: {}, wide: false,
 };
 
 function mount(plugins: Plugin[]) {

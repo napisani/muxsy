@@ -1,32 +1,23 @@
-.row {
-  border-top: 1px solid var(--color-rule);
-}
-
-.row:first-child {
-  border-top-color: transparent;
-}
-
-.head {
-  display: grid;
-  grid-template-columns: max(30px, var(--control-height)) minmax(0, 1fr);
-  align-items: stretch;
-  min-height: var(--control-height);
-  padding-left: 4px;
-}
-
+/* In the gutter, so names line up whether or not a session folds. */
 .fold {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
   display: grid;
   place-items: center;
+  width: var(--gutter);
   padding: 0;
   border: 0;
-  border-radius: var(--radius-sm);
   background: none;
   color: var(--color-text-muted);
 }
 
-.fold:hover {
-  background: var(--color-panel);
-  color: var(--color-text-strong);
+.fold:hover { color: var(--color-text-strong); }
+
+/* A finger needs the whole target, so the row makes room for it. */
+@media (width < 48rem), (pointer: coarse) {
+  .fold { width: var(--touch); }
+  .fold + a { padding-inline-start: var(--touch); }
 }
 
 .chevron,
@@ -39,81 +30,9 @@
   transform: rotate(90deg);
 }
 
-.link {
-  grid-column: 2;
-  display: grid;
-  grid-template-columns: minmax(1.5rem, auto) minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 11px;
-  align-content: center;
-  padding: 2px var(--gutter) 2px 2px;
-  line-height: 1.2;
-  color: inherit;
-  text-decoration: none;
-}
-
-.link > [role="img"] {
-  grid-row: 1 / 3;
-}
-
-@media (width < 48rem) {
-  .link:only-child {
-    grid-column: 1 / -1;
-    padding-left: calc(var(--gutter) - 4px);
-  }
-}
-
-.link:hover {
-  background: var(--color-panel);
-}
-
-/* The open row is set off by a full outline as well as its fill, which is
-   only a shade from the ground. */
-.selected > .head,
-.selected > .head .link:hover {
-  background: var(--color-raised);
-}
-
-.selected > .head {
-  outline: 1px solid var(--color-rule-strong);
-  outline-offset: -1px;
-}
-
-.identity {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  gap: 4px;
-}
-
-.name {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--color-text-strong);
-  font-size: var(--text-md);
-  font-weight: 600;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.meta {
-  grid-column: 3;
-  text-align: right;
-}
-
-.detail {
-  grid-column: 2 / 4;
-  grid-row: 2;
-  overflow: hidden;
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
 /* Windows hang under their session's name, one column in. */
 .windows {
-  padding: 0 0 4px max(34px, calc(var(--control-height) + 4px));
+  padding: 0 0 4px calc(var(--gutter) + 12px);
 }
 
 .window {
@@ -124,7 +43,7 @@
   display: grid;
   grid-template-columns: minmax(1.5rem, auto) minmax(0, 1fr) auto;
   align-items: center;
-  column-gap: 11px;
+  column-gap: 8px;
   min-height: var(--control-height);
   padding: 2px var(--gutter) 2px 2px;
   color: inherit;
