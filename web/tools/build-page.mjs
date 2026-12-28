@@ -99,7 +99,7 @@ const result = await Bun.build({
             loader: "ts",
           }));
           build.onLoad(
-            { filter: /\/plugins\/(files|changes)\// },
+            { filter: /\/plugins\/(files|changes|walkthrough)\// },
             ({ path }) => {
               throw new Error(
                 `The unbundled client cannot import a source plugin: ${path}`,

@@ -2,9 +2,11 @@ import {
   Row,
   anchorDiff,
   contextGap,
+  editedWords,
   hunkStops,
   includesLine,
   lineNumber,
+  pairLines,
   rowEvents,
   sideName,
   sourceStyles as styles,
@@ -17,10 +19,8 @@ import {
   type Line,
   type LinePoint,
   type Markup,
-  type Span,
   useCodeMarkup,
   useLineSelection,
-  wordEdits,
 } from "@muxsy/sdk";
 import {
   useLayoutEffect,
@@ -76,35 +76,24 @@ function Rows({ lines, split, hunk, gutters, markup }: RowsProps) {
     ));
   }
 
-  const paired = lines[0]?.kind === "same" || lines[0]?.kind === "note";
-
-  const before = paired
-    ? lines
-    : lines.filter((line) => line.kind === "deleted");
-
-  const after = paired ? lines : lines.filter((line) => line.kind === "added");
-
-  return Array.from(
-    { length: Math.max(before.length, after.length) },
-    (_, index) => (
-      <div className={styles.pair} key={index}>
-        <Row
-          line={before[index]}
-          side="before"
-          hunk={hunk}
-          gutters={gutters}
-          markup={markup}
-        />
-        <Row
-          line={after[index]}
-          side="after"
-          hunk={hunk}
-          gutters={gutters}
-          markup={markup}
-        />
-      </div>
-    ),
-  );
+  return pairLines(lines).map(({ before, after }, index) => (
+    <div className={styles.pair} key={index}>
+      <Row
+        line={before}
+        side="before"
+        hunk={hunk}
+        gutters={gutters}
+        markup={markup}
+      />
+      <Row
+        line={after}
+        side="after"
+        hunk={hunk}
+        gutters={gutters}
+        markup={markup}
+      />
+    </div>
+  ));
 }
 
 type Expansion = {
@@ -214,31 +203,6 @@ function patchView(hunks: readonly Hunk[], limit: number) {
 
     return [{ heading: hunk.heading, lines, groups: blocks(lines), index }];
   });
-}
-
-function wordMarks(
-  view: ReturnType<typeof patchView>,
-): ReadonlyMap<Line, readonly Span[]> {
-  const result = new Map<Line, readonly Span[]>();
-
-  for (const hunk of view) {
-    for (const block of hunk.groups.filter(({ kind }) => kind === "changes")) {
-      const removed = block.lines.filter(({ kind }) => kind === "deleted");
-      const added = block.lines.filter(({ kind }) => kind === "added");
-
-      for (const [index, left] of removed.entries()) {
-        const right = added[index];
-
-        if (right) {
-          const [oldWords, newWords] = wordEdits(left.text, right.text);
-          result.set(left, oldWords);
-          result.set(right, newWords);
-        }
-      }
-    }
-  }
-
-  return result;
 }
 
 function matchingAnchor(
@@ -489,7 +453,7 @@ export function Patch({
 
   const stops = useMemo(() => hunkStops(canonical.hunks), [canonical.hunks]);
   const path = file.path;
-  const words = useMemo(() => wordMarks(view), [view]);
+  const words = useMemo(() => editedWords(view), [view]);
 
   const { gutters, events, cancel, prompt } = useLineSelection({
     scroll,

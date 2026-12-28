@@ -1,0 +1,30 @@
+.figure { margin: 0; border: 1px solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-panel); overflow: hidden; font: var(--text-sm)/1.5 var(--font-sans); }
+.figure figcaption { display: flex; flex-wrap: wrap; gap: 0 14px; padding: 0 12px; border-bottom: 1px solid var(--color-rule); color: var(--color-text-muted); }
+.figure figcaption :is(button, span) { min-height: var(--control-height); padding: 5px 0; border: 0; border-bottom: 2px solid transparent; background: none; }
+.figure figcaption button[aria-pressed="true"] { color: var(--color-text-strong); border-color: var(--color-primary); }
+.canvas { overflow-x: auto; padding: 14px; }
+.canvas svg { display: block; width: 100%; height: auto; }
+.canvas text { fill: var(--color-text); font-size: 13px; }
+.canvas .name { fill: var(--color-text-strong); font-weight: 600; }
+.canvas .minor { fill: var(--color-text-muted); font-size: 12px; paint-order: stroke; stroke: var(--color-panel); stroke-width: 4px; }
+.link .minor, .box ~ .minor { stroke: none; }
+.canvas .field { font: 12px var(--font-mono); }
+.box { fill: var(--color-well); stroke: var(--color-rule-strong); }
+.box[data-tone="good"] { stroke: var(--color-lamp-done); }
+.box[data-tone="bad"] { stroke: var(--color-danger); }
+.line { fill: none; stroke: var(--color-text-faint); stroke-width: 1.25; }
+.line[data-tone="good"] { stroke: var(--color-lamp-done); }
+.line[data-tone="bad"] { stroke: var(--color-danger); }
+.head { fill: var(--color-text-faint); }
+.divide { stroke: var(--color-rule-strong); }
+.life { stroke: var(--color-rule-strong); stroke-dasharray: 3 4; }
+.current .box { stroke: var(--color-primary); fill: var(--color-ask-tint); }
+.link { cursor: pointer; }
+.link:focus { outline: none; }
+.link:is(:hover, :focus-visible) .box { stroke: var(--color-primary); }
+.link:focus-visible .box { stroke-width: 2.5; }
+.canvas table { width: 100%; border-collapse: collapse; }
+.canvas :is(th, td) { padding: 6px 16px 6px 0; border-bottom: 1px solid var(--color-rule); text-align: start; vertical-align: top; }
+.canvas th { color: var(--color-text-muted); font-weight: 500; }
+.canvas td:first-child { color: var(--color-text-strong); }
+.canvas tr:last-child td { border-bottom: 0; }

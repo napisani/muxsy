@@ -5,6 +5,7 @@
 | [`muxsy-build-tui`](muxsy-build-tui/SKILL.md) | Build a standalone terminal client for the Muxsy daemon. |
 | [`muxsy-build-web-ui`](muxsy-build-web-ui/SKILL.md) | Build and mount a custom browser client. |
 | [`muxsy-manage-config`](muxsy-manage-config/SKILL.md) | Edit a host's `init.lua` or a repo's `.muxsy.lua`. |
+| [`muxsy-walkthrough`](muxsy-walkthrough/SKILL.md) | Walk a person through a change set in the Guide and Annotated diff views. |
 
 To install a builder skill, copy its directory into `.agents/skills/` for
 Pi or Codex, or `.claude/skills/` for Claude Code, in the consumer project.
@@ -19,5 +20,9 @@ Example requests:
   when run inside it."
 - "Build a static Muxsy session board at `/ui/ops/`. Keep it connected across
   daemon restarts and read its title from Lua."
+
+`muxsy-walkthrough` needs only an installed Muxsy, not its source. Copy its
+directory in the same way, into the project or your home directory. It is
+optional: **Ask for walkthrough** in the web client sends the agent the format.
 
 The [client quickstart](../docs/client-quickstart.md) has the runnable examples.

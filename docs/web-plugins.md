@@ -117,8 +117,8 @@ arbitrary script effects.
 
 ## Install the reference packages
 
-The standard build ships Files and Changes. To test or deploy without
-either, run `cd web && bun run build --mode unbundled`, then
+The standard build ships Files, Changes, Guide and Annotated diff. To test or
+deploy without them, run `cd web && bun run build --mode unbundled`, then
 build muxsy from its root with `go build -tags=muxsy_unbundled ./cmd/muxsy`.
 After starting that daemon with the configuration above, copy these packages
 from the muxsy source root into the trusted directory:
@@ -130,7 +130,8 @@ cp -R web/plugins/changes "$plugins/muxsy.changes"
 cp -R web/examples/review-tools "$plugins/example.review-tools"
 ```
 
-On a standard build, copy only review-tools. The package directory must
+Guide and Annotated diff share one directory and come only with the standard
+build. On a standard build, copy only review-tools. The package directory must
 match the ID in plugin.json. Use `make test-web-plugins` for the automated
 version in private sandboxes. It leaves the regular embedded build alone.
 `make e2e` runs this suite alongside the standard browser tests.

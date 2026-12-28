@@ -67,6 +67,12 @@ export { FilePicker } from "../components/Source/FilePicker.tsx";
 
 export { Delta, FileRow } from "../components/Source/FileRow.tsx";
 
+export {
+  GlobFilter,
+  KindFilters,
+  NameFilter,
+} from "../components/Source/FileFilters.tsx";
+
 export { FilterGroup } from "../components/Source/FilterGroup.tsx";
 
 export { FileSplit } from "../components/Source/FileSplit.tsx";
@@ -78,9 +84,13 @@ export {
   useSessionSwitch,
 } from "../hooks/useSessionLayout.ts";
 
+export { useNear } from "../hooks/useNear.ts";
+
 export { usePageKeys } from "../hooks/usePageKeys.ts";
 
 export { useWidgets } from "./Widgets/useWidgets.ts";
+
+export { useChosenWidget } from "./Widgets/useChosenWidget.ts";
 
 export { DESKTOP, TABLET, useMediaQuery } from "../hooks/useWide.ts";
 
@@ -135,8 +145,11 @@ export {
 
 export {
   contextGap,
+  editedWords,
   hunkStops,
+  pairLines,
   wordEdits,
+  type PairedLine,
   type Span,
 } from "../model/source/diffRead.ts";
 

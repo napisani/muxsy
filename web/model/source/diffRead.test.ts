@@ -1,6 +1,13 @@
 import { describe, expect, it } from "bun:test";
 import { describeFile } from "./changeModel.ts";
-import { contextGap, findMatches, hunkStops, wordEdits } from "./diffRead.ts";
+import {
+  contextGap,
+  editedWords,
+  findMatches,
+  hunkStops,
+  pairLines,
+  wordEdits,
+} from "./diffRead.ts";
 
 const file = {
   path: "new.ts",
@@ -25,6 +32,20 @@ describe("reading a comparison", () => {
     expect(hunkStops(diff.hunks)).toEqual([
       { hunk: 0, side: "before", number: 2 },
     ]);
+  });
+
+  it("faces each removed line with the added line that replaced it", () => {
+    const [hunk] = describeFile({
+      ...file,
+      patch: `${index}@@ -1,3 +1,2 @@\n same\n-old one\n-old two\n+new one\n`,
+    }).hunks;
+
+    const lines = hunk?.lines ?? [];
+
+    expect(pairLines(lines).map(({ at }) => at)).toEqual([[0], [1, 3], [2]]);
+    expect([...editedWords([{ lines }]).keys()]).toEqual(
+      [lines[1], lines[3]].filter((line) => line !== undefined),
+    );
   });
 
   it("keeps both expansion directions anchored when a complete patch joins hunks", () => {

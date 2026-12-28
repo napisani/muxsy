@@ -4,7 +4,9 @@ import { useRegistry } from "../extensions/registry.ts";
 import { viewHref, type SourceTarget } from "../app/route-fragment.ts";
 import styles from "./SessionHeader/SessionHeader.module.css";
 
-/** A tab for each of muxsy's own views, and one menu for what plugins add, so the row stays the same length. */
+const tabs = new Set(["muxsy.changes", "muxsy.files", "muxsy.widgets"]);
+
+/** A tab for each of the main views, and one menu for the rest and what plugins add, so the row stays the same length. */
 export function SourceLinks({
   source,
   current,
@@ -19,13 +21,13 @@ export function SourceLinks({
     return null;
   }
 
-  const { own = [], added = [] } = Object.groupBy(views, ([view]) =>
-    view.startsWith("muxsy.") ? "own" : "added",
+  const { main = [], more = [] } = Object.groupBy(views, ([view]) =>
+    tabs.has(view) ? "main" : "more",
   );
 
-  const open = added.find(([view]) => view === current)?.[1].title;
+  const open = more.find(([view]) => view === current)?.[1].title;
 
-  const links = (entries: typeof own) =>
+  const links = (entries: typeof main) =>
     entries.map(([view, { title }]) => (
       <a
         key={view}
@@ -38,8 +40,8 @@ export function SourceLinks({
 
   return (
     <>
-      {links(own)}
-      {added.length || plugins.some(({ action }) => action) ? (
+      {links(main)}
+      {more.length || plugins.some(({ action }) => action) ? (
         <>
           <button
             type="button"
@@ -57,7 +59,7 @@ export function SourceLinks({
             aria-label="More views"
             onClick={(event) => event.currentTarget.hidePopover()}
           >
-            {links(added)}
+            {links(more)}
             <TargetActions target={source} />
           </div>
         </>

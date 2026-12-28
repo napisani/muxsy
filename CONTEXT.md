@@ -391,6 +391,13 @@ with fresh data and state unless that Session already has a copy. A person's cli
 Send to the Agent shown with it. That Send names the Widget, so any Agent in the
 Session can answer by updating it.
 
+**Walkthrough**:
+An agent's explanation of one Comparison, in steps. Each step has notes on the
+lines that decide it, and may have drawings. It is the data of a Widget. The
+Guide reads it step by step; the Annotated diff shows its notes on the lines. A
+note follows its lines when they move and says so when they change.
+_Avoid_: tour, review
+
 **Annotation**:
 A note in the web client's draft for an Agent, anchored to selected reply
 text, lines in a live worktree file, or lines on one side of a diff.

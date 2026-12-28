@@ -29,6 +29,7 @@ import {
   type Viewed,
   useAnnotationTools,
   useMediaQuery,
+  useNear,
   useNoteCounts,
   useRunEffect,
   useSourcePanel,
@@ -422,7 +423,7 @@ function StreamFile({
   onResize: (stream: HTMLElement) => void;
 }) {
   const ref = useRef<HTMLElement>(null);
-  const [near, setNear] = useState(false);
+  const near = useNear(ref);
   const [height, setHeight] = useState(0);
   const active = near || selected;
   const { collapsed } = props;
@@ -434,22 +435,6 @@ function StreamFile({
     }
   });
 
-  useEffect(() => {
-    const article = ref.current;
-
-    if (!article) {
-      return;
-    }
-
-    const observer = new IntersectionObserver(
-      ([entry]) => setNear(Boolean(entry?.isIntersecting)),
-      { rootMargin: "600px" },
-    );
-
-    observer.observe(article);
-
-    return () => observer.disconnect();
-  }, []);
   useEffect(() => {
     const article = ref.current;
 

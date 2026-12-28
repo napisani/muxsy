@@ -202,8 +202,8 @@ An open session has one header, `SessionHeader`, whatever its list and
 whichever view shows: the list and **Session alongside** toggles, state, name
 and facts, the Text/Terminal switch, view tabs and menus. Long names stay on
 one line, with the full name in the heading and its title.
-Views and actions that plugins add share **More**, so the row does not grow
-with them. **Session actions** holds the agent's fork, the session's category
+Guide, Annotated diff and what plugins add share **More**, so the row does not
+grow with them. **Session actions** holds the agent's fork, the session's category
 and its removal. Settle, snooze for an hour and pin each undo themselves; they
 are under **Agent** in Inbox, whose list they sort, and in Session actions
 elsewhere. The header fits its pane, not the window: one row from 72rem, else
@@ -374,8 +374,8 @@ and supplies its list width when a feedback report opens.
 
 ## Registered source views
 
-The regular build includes Files and Changes via `plugins/bundled.ts`.
-The unbundled build refuses imports from either plugin. The page build writes
+The regular build includes Files, Changes and the two walkthrough views via
+`plugins/bundled.ts`. The unbundled build refuses imports from any of them. The page build writes
 `sdk-exports.json` from the emitted SDK module's runtime exports in both modes.
 Both use the same SDK and registry as [native additions](../web-plugins.md)
 ([ADR 0040](../adr/0040-web-plugin-trust.md)). Each exports a declarative SDK 1
@@ -405,6 +405,36 @@ sandbox binary. The browser suite installs both readers from source and
 exercises its Files, Changes and annotations journeys. A separate test
 opens an empty host, installs Files, then Changes, then review-tools with
 an unsent draft and annotation in the same tab.
+
+## Walkthroughs
+
+`plugins/walkthrough/` holds two views, Guide (`muxsy.guide`) and Annotated diff
+(`muxsy.annotated-diff`), over one `Shell`. It finds the Session's widgets whose
+data is a walkthrough, opens the comparison each names and lays out the steps,
+file filters and toolbar. Unlike Files and Changes, they share a directory, so
+neither can be installed on its own.
+
+```text
+agent → widget.open → widget data → useWidgets() → Shell → Guide | Annotated diff
+                                    useChanges() ↗
+```
+
+A walkthrough is a widget's data, and only these views know its format
+([ADR 0047](../adr/0047-a-walkthrough-is-a-widget-that-points-at-lines.md)).
+`walkthrough.ts` decodes it and finds each note's quoted lines in the live diff. A
+note follows its lines to the one place they moved to, or says that they are not
+in the diff; it never points at a guess. Data that does not decode is shown with
+what is wrong, and so, in its place, is a drawing that would leave something out
+(`drawing.ts`). The walkthrough chosen is kept for the session, as the chosen
+widget is (`useChosenWidget`).
+
+**Ask for walkthrough** queues a Send with the pane's agent and reports what the
+queue does with it. The Send holds the whole format (`request.ts`), so an agent
+needs no skill. A test decodes the examples in it and in the
+[`muxsy-walkthrough`](../../skills/muxsy-walkthrough/SKILL.md) skill.
+
+The step being read and the steps reviewed are kept in browser storage by widget
+revision and shared by both views.
 
 ## Changes
 

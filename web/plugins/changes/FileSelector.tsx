@@ -1,6 +1,8 @@
 import {
   FileRow,
-  FilterGroup,
+  GlobFilter,
+  KindFilters,
+  NameFilter,
   PartMount,
   changeKinds,
   emptyFilters,
@@ -8,7 +10,6 @@ import {
   fileKinds,
   fileTree,
   isViewed,
-  parseGlobs,
   sourceStyles as styles,
   type FileChange,
   type Filters,
@@ -179,7 +180,6 @@ export function FileSelector({
   ].filter(Boolean).length;
 
   const viewedCount = total.filter((file) => isViewed(file, viewed)).length;
-  const globProblem = parseGlobs(filters.globs).error;
 
   return (
     <>
@@ -199,38 +199,13 @@ export function FileSelector({
           </button>
         ) : null}
       </div>
-      <label className={styles.search}>
-        <span className="visually-hidden">File name or path</span>
-        <input
-          type="search"
-          value={filters.name}
-          placeholder="Filter by file name or path"
-          onChange={(event) =>
-            onFilter({ ...filters, name: event.target.value })
-          }
-        />
-      </label>
+      <NameFilter filters={filters} onFilter={onFilter} />
       <details className={styles.filters}>
         <summary>
           Filters {count ? <small>({count} active)</small> : null}
         </summary>
         <div className={styles.filterBody}>
-          <label className={styles.search}>
-            Path globs
-            <input
-              value={filters.globs}
-              placeholder="src/**, *.md"
-              aria-invalid={globProblem !== undefined}
-              onChange={(event) =>
-                onFilter({ ...filters, globs: event.target.value })
-              }
-            />
-          </label>
-          {globProblem ? (
-            <p className={styles.problem} role="status">
-              {globProblem}
-            </p>
-          ) : null}
+          <GlobFilter filters={filters} onFilter={onFilter} />
           <label className={styles.search}>
             Contains (regex, smart case)
             <input
@@ -260,22 +235,7 @@ export function FileSelector({
               }
             />
           </label>
-          <FilterGroup
-            title="File kind"
-            options={fileKinds}
-            selected={filters.kinds}
-            count={(kind) => total.filter((file) => file.kind === kind).length}
-            onChange={(kinds) => onFilter({ ...filters, kinds })}
-          />
-          <FilterGroup
-            title="Change type"
-            options={changeKinds}
-            selected={filters.changes}
-            count={(change) =>
-              total.filter((file) => file.change === change).length
-            }
-            onChange={(changes) => onFilter({ ...filters, changes })}
-          />
+          <KindFilters filters={filters} onFilter={onFilter} total={total} />
           <label className={styles.check}>
             <input
               type="checkbox"

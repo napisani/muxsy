@@ -4,43 +4,19 @@ import {
   LOCAL_HOST,
   Method,
   widgetTemplateSchema,
-  type Session,
   type Widget,
 } from "../../api/contracts.ts";
 import { Icon } from "../../components/Icon/Icon.tsx";
 import { useDaemon, useDaemonStore } from "../../hooks/useDaemon.ts";
-import { useSessionChoice } from "../../hooks/useSessionLayout.ts";
 import { qualified, sessionKey } from "../../model/present.ts";
 import type { ViewProps } from "../contracts.ts";
-import { newestWidget } from "./newest.ts";
+import { useChosenWidget } from "./useChosenWidget.ts";
 import { useWidgetAction } from "./useWidgetAction.ts";
 import { useWidgets } from "./useWidgets.ts";
 import { useChatWidget } from "./useChatWidget.ts";
 import { WidgetFrame } from "./WidgetFrame.tsx";
 import { WidgetLibrary } from "./WidgetLibrary.tsx";
 import styles from "./Widgets.module.css";
-
-/** The widget to show: the one chosen, else the newest. */
-function useChosen(session: Session, items: readonly Widget[] | undefined) {
-  const newest = newestWidget(items ?? []);
-  const [selected, select] = useState<string>();
-  // What was chosen last time holds until an agent opens or updates another.
-  const [left, leave] = useSessionChoice(sessionKey(session), "widget");
-  const [lastChosen, newestThen] = left?.split(" ") ?? [];
-
-  // A widget someone opens or updates while another is chosen stays in the list.
-  const chosen =
-    selected ?? (newestThen === newest?.id ? lastChosen : undefined);
-
-  return {
-    newest,
-    current: items?.find((item) => item.id === chosen) ?? newest,
-    choose: (id: string) => {
-      select(id);
-      leave(`${id} ${newest?.id}`);
-    },
-  };
-}
 
 export default function Widgets(props: ViewProps) {
   return <SessionWidgets key={sessionKey(props.session)} {...props} />;
@@ -51,7 +27,7 @@ function SessionWidgets({ session, target, address }: ViewProps) {
   const { host } = session;
   const key = session.short_id ?? session.id;
   const { items, problem, refresh } = useWidgets(session);
-  const { current, newest, choose } = useChosen(session, items);
+  const { current, newest, choose } = useChosenWidget(session, "widget", items);
   const [library, showLibrary] = useState(false);
 
   if (problem) {

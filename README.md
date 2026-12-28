@@ -399,6 +399,21 @@ To supply data, agents can use `muxsy widget --templates` or `widget_templates`
 to find the folder ID, then pass `{"template":"ID","data":{}}`. A Session can
 hold eight widgets.
 
+### Walkthroughs
+
+An agent can walk you through its changes. In a session, open **More**, then
+**Guide**, and choose **Ask for walkthrough**. Say what to cover, or leave it
+empty for the current changes. **Guide** reads the walkthrough step by step with
+the code each note is about; **Annotated diff** shows the same notes on the diff.
+Your place and the steps you mark reviewed carry between them. If the code moves,
+a note follows it. If the noted lines change, the note says so.
+
+An agent needs nothing installed: the request tells it how to write a walkthrough
+and publish it as a [widget](#session-widgets). The optional
+[`muxsy-walkthrough`](skills/muxsy-walkthrough/SKILL.md) skill also covers asking
+for one in chat, and how to write a good one. A walkthrough lasts as long as its
+session and counts toward the session's eight widgets.
+
 ### Message queue
 
 Messages to an agent wait in one queue, whether typed, sent from a widget or

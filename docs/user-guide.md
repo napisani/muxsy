@@ -1215,7 +1215,8 @@ Inbox and Sessions open a session the same way. The list is on the left; drag
 its edge to resize it, or use the button at the left of the session's header to
 hide it. Switch between **Text** and **Terminal** in the header. The selected
 mode is highlighted, and any widget beside it stays in place. The other tabs
-open **Changes**, **Files** and **Widgets**, with plugin views under **More**. In any
+open **Changes**, **Files** and **Widgets**. **More** holds
+[**Guide** and **Annotated diff**](../README.md#walkthroughs) and plugin views. In any
 view but the chat, the speech bubble beside the list button, **Session
 alongside**, shows the agent's last reply beside it. Both icons are highlighted
 while what they show is open.

@@ -150,3 +150,69 @@ export function wordEdits(before: string, after: string): [Span[], Span[]] {
 
   return lengthAt(0, 0) ? [removed, added] : [[], []];
 }
+
+export type PairedLine = { before?: Line; after?: Line; at: readonly number[] };
+
+/** Rows of a split view: unchanged lines face themselves, each removed line faces the added line that replaced it. `at` holds their indexes. */
+export function pairLines(lines: readonly Line[]): PairedLine[] {
+  const rows: PairedLine[] = [];
+  let at = 0;
+
+  while (at < lines.length) {
+    const line = lines[at];
+
+    if (line?.kind === "same" || line?.kind === "note") {
+      rows.push({ before: line, after: line, at: [at] });
+      at++;
+      continue;
+    }
+
+    const removed: number[] = [];
+    const added: number[] = [];
+
+    for (
+      let kind = lines[at]?.kind;
+      kind === "deleted" || kind === "added";
+      kind = lines[at]?.kind
+    ) {
+      (kind === "deleted" ? removed : added).push(at);
+      at++;
+    }
+
+    for (
+      let index = 0;
+      index < Math.max(removed.length, added.length);
+      index++
+    ) {
+      const before = removed[index];
+      const after = added[index];
+
+      rows.push({
+        before: before === undefined ? undefined : lines[before],
+        after: after === undefined ? undefined : lines[after],
+        at: [before, after].filter((entry) => entry !== undefined),
+      });
+    }
+  }
+
+  return rows;
+}
+
+/** The words that differ between each removed line and the added line facing it. */
+export function editedWords(
+  sections: readonly { lines: readonly Line[] }[],
+): ReadonlyMap<Line, readonly Span[]> {
+  const words = new Map<Line, readonly Span[]>();
+
+  for (const { before, after } of sections.flatMap(({ lines }) =>
+    pairLines(lines),
+  )) {
+    if (before?.kind === "deleted" && after?.kind === "added") {
+      const [removed, added] = wordEdits(before.text, after.text);
+      words.set(before, removed);
+      words.set(after, added);
+    }
+  }
+
+  return words;
+}
