@@ -21,9 +21,14 @@ import sourcePlugins from "../plugins/bundled.ts";
 
 const Widgets = lazy(() => import("../extensions/Widgets/Widgets.tsx"));
 
-const bundled: readonly Plugin[] = [...sourcePlugins, {
-  id: "muxsy.widgets", sdk: 1, view: { title: "Widgets", render: Widgets },
-}];
+const bundled: readonly Plugin[] = [
+  ...sourcePlugins,
+  {
+    id: "muxsy.widgets",
+    sdk: 1,
+    view: { title: "Widgets", render: Widgets },
+  },
+];
 
 const SourceWorkspace = lazy(() => import("./SourceWorkspace.tsx"));
 
@@ -37,22 +42,47 @@ function listOf({ view, fromAgent }: Route) {
   return view;
 }
 
-function Page({ route, notices, onCheckout }: { route: Route; notices?: string[]; onCheckout: (session: Made, messages: string[]) => void }) {
+function Page({
+  route,
+  notices,
+  onCheckout,
+}: {
+  route: Route;
+  notices?: string[];
+  onCheckout: (session: Made, messages: string[]) => void;
+}) {
   switch (route.view) {
     case "sessions":
-      return <SessionsPage selected={route.selected} window={route.window} pane={route.pane} checkoutNotices={notices} />;
+      return (
+        <SessionsPage
+          selected={route.selected}
+          window={route.window}
+          pane={route.pane}
+          checkoutNotices={notices}
+        />
+      );
 
     case "extension":
     case "files":
     case "changes": {
       const section = {
         id: route.extension ?? `muxsy.${route.view}`,
-        view: <Suspense fallback={<p role="status">Loading {route.view}…</p>}><SourceWorkspace route={route} /></Suspense>,
+        view: (
+          <Suspense fallback={<p role="status">Loading {route.view}…</p>}>
+            <SourceWorkspace route={route} />
+          </Suspense>
+        ),
       };
 
-      return route.fromAgent
-        ? <InboxPage selected={route.fromAgent} section={section} />
-        : <SessionsPage selected={route.selected} pane={route.pane} section={section} />;
+      return route.fromAgent ? (
+        <InboxPage selected={route.fromAgent} section={section} />
+      ) : (
+        <SessionsPage
+          selected={route.selected}
+          pane={route.pane}
+          section={section}
+        />
+      );
     }
 
     case "automations":
@@ -60,7 +90,13 @@ function Page({ route, notices, onCheckout }: { route: Route; notices?: string[]
     case "settings":
       return <SettingsPage />;
     case "new":
-      return <CreatePage host={route.selected} cancelHref={route.cancelHref} onCheckout={onCheckout} />;
+      return (
+        <CreatePage
+          host={route.selected}
+          cancelHref={route.cancelHref}
+          onCheckout={onCheckout}
+        />
+      );
     case "fork":
       return <ForkPage address={route.selected} />;
     default:
@@ -70,12 +106,31 @@ function Page({ route, notices, onCheckout }: { route: Route; notices?: string[]
 
 export function App() {
   const { connection, list } = useDaemon();
-  const { registration, reports, loaded } = usePlugins(bundled, connection.state === "live");
+
+  const { registration, reports, loaded } = usePlugins(
+    bundled,
+    connection.state === "live",
+  );
+
   const requested = useRoute();
-  const route: Route = requested.view === "inbox" && !anyHostAllows(list, "agent_track") ? { view: "sessions" } : requested;
+
+  const route: Route =
+    requested.view === "inbox" && !anyHostAllows(list, "agent_track")
+      ? { view: "sessions" }
+      : requested;
+
   const [notice, setNotice] = useState<CheckoutNotice>();
-  const selected = route.view === "sessions" && list?.all.find((session) => sessionKey(session) === route.selected);
-  const messages = selected && notice?.session.id === selected.id && notice.session.host === selected.host ? notice.messages : undefined;
+
+  const selected =
+    route.view === "sessions" &&
+    list?.all.find((session) => sessionKey(session) === route.selected);
+
+  const messages =
+    selected &&
+    notice?.session.id === selected.id &&
+    notice.session.host === selected.host
+      ? notice.messages
+      : undefined;
 
   if (!registration.ok) {
     return <p role="alert">{registration.problem}</p>;
@@ -84,16 +139,32 @@ export function App() {
   return (
     <AnnotationDrafts>
       <PluginReports value={reports}>
-      {loaded.map(({ active, css }) => css ? <style key={active}>{css}</style> : null)}
-      <RegistryContext value={registration.registry}>
-        {connection.state === "unpaired" ? <PairPage /> : (
-          <Feedback route={route}>
-            <AppShell view={route.view} within={listOf(route)} inboxDetail={route.view === "inbox" && route.selected !== undefined}>
-              <Page route={route} notices={messages} onCheckout={(session, messages) => setNotice({ session, messages })} />
-            </AppShell>
-          </Feedback>
+        {loaded.map(({ active, css }) =>
+          css ? <style key={active}>{css}</style> : null,
         )}
-      </RegistryContext>
+        <RegistryContext value={registration.registry}>
+          {connection.state === "unpaired" ? (
+            <PairPage />
+          ) : (
+            <Feedback route={route}>
+              <AppShell
+                view={route.view}
+                within={listOf(route)}
+                inboxDetail={
+                  route.view === "inbox" && route.selected !== undefined
+                }
+              >
+                <Page
+                  route={route}
+                  notices={messages}
+                  onCheckout={(session, messages) =>
+                    setNotice({ session, messages })
+                  }
+                />
+              </AppShell>
+            </Feedback>
+          )}
+        </RegistryContext>
       </PluginReports>
     </AnnotationDrafts>
   );

@@ -127,14 +127,12 @@ func TestDevFeedbackSavesTheLayoutAndSelectionBeforeTheDialogOpens(t *testing.T)
 		t.Fatal(err)
 	}
 	if _, err := page.Playwright().Evaluate(`() => {
-		const send = WebSocket.prototype.send;
+		// Frames are encrypted, so read each request as it is serialized.
+		const stringify = JSON.stringify;
 		window.feedbackIDs = [];
-		WebSocket.prototype.send = function(data) {
-			if (typeof data === "string") {
-				const request = JSON.parse(data);
-				if (request.method === "ui.feedback") window.feedbackIDs.push(request.params.id);
-			}
-			return send.call(this, data);
+		JSON.stringify = function(value, ...rest) {
+			if (value?.method === "ui.feedback") window.feedbackIDs.push(value.params.id);
+			return stringify.call(this, value, ...rest);
 		};
 	}`); err != nil {
 		t.Fatal(err)

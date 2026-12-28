@@ -5,32 +5,57 @@ const jsonrpc = Schema.Literal("2.0");
 
 const request = Schema.Union([
   Schema.Struct({
-    jsonrpc, id: Schema.Literal(0), method: Schema.Literal("ui/initialize"),
+    jsonrpc,
+    id: Schema.Literal(0),
+    method: Schema.Literal("ui/initialize"),
     params: Schema.Struct({
-      protocolVersion: Schema.Literal("2026-01-26"), appCapabilities: Schema.Struct({}),
+      protocolVersion: Schema.Literal("2026-01-26"),
+      appCapabilities: Schema.Struct({}),
       appInfo: Schema.Struct({ name: Schema.String, version: Schema.String }),
     }),
   }),
-  Schema.Struct({ jsonrpc, method: Schema.Literal("ui/notifications/initialized") }),
   Schema.Struct({
-    jsonrpc, id: Schema.Int, method: Schema.Literal("muxsy/state"),
-    params: Schema.Struct({ expected: Schema.Int, value: Schema.Record(Schema.String, Schema.Json) }),
+    jsonrpc,
+    method: Schema.Literal("ui/notifications/initialized"),
   }),
-  Schema.Struct({ jsonrpc, method: Schema.Literal("muxsy/error"), params: Schema.Struct({ error: Schema.String }) }),
   Schema.Struct({
-    jsonrpc, id: Schema.Int, method: Schema.Literal("ui/message"),
+    jsonrpc,
+    id: Schema.Int,
+    method: Schema.Literal("muxsy/state"),
+    params: Schema.Struct({
+      expected: Schema.Int,
+      value: Schema.Record(Schema.String, Schema.Json),
+    }),
+  }),
+  Schema.Struct({
+    jsonrpc,
+    method: Schema.Literal("muxsy/error"),
+    params: Schema.Struct({ error: Schema.String }),
+  }),
+  Schema.Struct({
+    jsonrpc,
+    id: Schema.Int,
+    method: Schema.Literal("ui/message"),
     params: Schema.Struct({
       role: Schema.Literal("user"),
-      content: Schema.Tuple([Schema.Struct({ type: Schema.Literal("text"), text: Schema.String })]),
+      content: Schema.Tuple([
+        Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }),
+      ]),
     }),
   }),
 ]);
 
 const bounded = Schema.is(Schema.String.check(Schema.isMaxLength(20_000)));
 
-const decode = Schema.decodeUnknownOption(Schema.fromJsonString(request), { onExcessProperty: "error" });
+const decode = Schema.decodeUnknownOption(Schema.fromJsonString(request), {
+  onExcessProperty: "error",
+});
 
-export type WriteState = (expected: number, value: Widget["state"], done: (success: boolean) => void) => void;
+export type WriteState = (
+  expected: number,
+  value: Widget["state"],
+  done: (success: boolean) => void,
+) => void;
 
 type FrameHost = {
   write: WriteState;
@@ -40,7 +65,11 @@ type FrameHost = {
 };
 
 /** Only the port transferred to this document receives snapshots. Never listen on window. */
-export function connectFrame(port: MessagePort, widget: Widget, { write, send, report }: FrameHost) {
+export function connectFrame(
+  port: MessagePort,
+  widget: Widget,
+  { write, send, report }: FrameHost,
+) {
   let stage: "new" | "starting" | "ready" | "closed" = "new";
   let current = widget;
   let pending = false;
@@ -51,14 +80,21 @@ export function connectFrame(port: MessagePort, widget: Widget, { write, send, r
     if (stage === "ready") {
       const { data, state, version } = next;
 
-      port.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: {
-        content: [], structuredContent: { data, state, version },
-      } });
+      port.postMessage({
+        jsonrpc: "2.0",
+        method: "ui/notifications/tool-result",
+        params: {
+          content: [],
+          structuredContent: { data, state, version },
+        },
+      });
     }
   }
 
   function answer(id: number, success: boolean) {
-    const response = success ? { result: {} } : { error: { code: -32602, message: "Invalid or stale request" } };
+    const response = success
+      ? { result: {} }
+      : { error: { code: -32602, message: "Invalid or stale request" } };
 
     port.postMessage({ jsonrpc: "2.0", id, ...response });
   }
@@ -78,11 +114,20 @@ export function connectFrame(port: MessagePort, widget: Widget, { write, send, r
 
     if (message.method === "ui/initialize" && stage === "new") {
       stage = "starting";
-      port.postMessage({ jsonrpc: "2.0", id: 0, result: {
-        protocolVersion: message.params.protocolVersion, hostInfo: { name: "muxsy", version: "1" },
-        hostCapabilities: { message: { text: {} } }, hostContext: {},
-      } });
-    } else if (message.method === "ui/notifications/initialized" && stage === "starting") {
+      port.postMessage({
+        jsonrpc: "2.0",
+        id: 0,
+        result: {
+          protocolVersion: message.params.protocolVersion,
+          hostInfo: { name: "muxsy", version: "1" },
+          hostCapabilities: { message: { text: {} } },
+          hostContext: {},
+        },
+      });
+    } else if (
+      message.method === "ui/notifications/initialized" &&
+      stage === "starting"
+    ) {
       stage = "ready";
       snapshot(current);
     } else if (message.method === "ui/message" && stage === "ready") {
@@ -110,8 +155,11 @@ export function connectFrame(port: MessagePort, widget: Widget, { write, send, r
     }
   };
 
-  return { snapshot, close: () => {
-    stage = "closed";
-    port.close();
-  } };
+  return {
+    snapshot,
+    close: () => {
+      stage = "closed";
+      port.close();
+    },
+  };
 }

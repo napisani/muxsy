@@ -1,5 +1,7 @@
 # The API is JSON-RPC 2.0 over one WebSocket
 
+HTTP pairing outside the SSH tunnel: superseded by [ADR 0045](0045-noise-for-direct-network-connections.md).
+
 Calls, their answers and pushed events share one WebSocket, in JSON-RPC 2.0. A
 few plain HTTP endpoints serve hello, pairing and tickets. Local clients connect
 over a per-user unix socket (mode 0600). Every daemon also listens on TCP,

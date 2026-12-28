@@ -38,16 +38,21 @@ export function usePinnedScroll<T extends HTMLElement, C>(content: C) {
     const element = ref.current;
 
     if (element) {
-      pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < PINNED_SLACK;
+      pinned.current =
+        element.scrollHeight - element.scrollTop - element.clientHeight <
+        PINNED_SLACK;
       setAway(!pinned.current);
     }
   }, []);
 
-  const jumpTo = useCallback((top: number) => {
-    ref.current?.scrollTo({ top });
-    // A content layout effect can run before the browser dispatches scroll.
-    onScroll();
-  }, [onScroll]);
+  const jumpTo = useCallback(
+    (top: number) => {
+      ref.current?.scrollTo({ top });
+      // A content layout effect can run before the browser dispatches scroll.
+      onScroll();
+    },
+    [onScroll],
+  );
 
   return {
     ref,

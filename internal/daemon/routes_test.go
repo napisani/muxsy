@@ -49,6 +49,41 @@ func TestEveryChangeIsAudited(t *testing.T) {
 	}
 }
 
+func TestOnlyPeopleMayRestoreOrDiscardEvenThroughTheCLI(t *testing.T) {
+	s := &Server{deps: Deps{Self: "here", Agents: agents.NewTracker(kinds.All(), map[string]agents.Agent{
+		"a1": {PID: 4242, State: agents.Settled},
+	}, 1, time.Now)}}
+	local := context.WithValue(t.Context(), peerKey{}, []int{9001, 4242, 1})
+	peer := context.WithValue(t.Context(), pairingKindKey{}, api.PairPeer)
+	for _, method := range []string{api.MethodRestoreRun, api.MethodRestoreDiscard} {
+		for _, test := range []struct {
+			ctx    context.Context
+			params string
+		}{
+			{local, `{}`},
+			{local, `{"host":"elsewhere"}`},
+			{peer, `{"from":{"host":"peer","id":"peer/a1"}}`},
+		} {
+			_, err := routes[method].call(s, test.ctx, json.RawMessage(test.params))
+			var denied *api.Error
+			if !errors.As(err, &denied) || denied.Code != api.CodeAgentCaller {
+				t.Errorf("%s %s: %v", method, test.params, err)
+			}
+		}
+	}
+}
+
+func TestConfigIsLocalEvenForPairedClients(t *testing.T) {
+	ctx := context.WithValue(t.Context(), connectionKey{}, 1)
+	for _, method := range []string{api.MethodConfigShow, api.MethodConfigValidate, api.MethodConfigReload, api.MethodConfigTypes, api.MethodMeshStatus} {
+		_, err := routes[method].call(&Server{}, ctx, nil)
+		var denied *api.Error
+		if !errors.As(err, &denied) || denied.Code != api.CodeForbidden {
+			t.Errorf("%s: %v", method, err)
+		}
+	}
+}
+
 func TestACallForAHostThisDaemonDoesNotLinkIsRefused(t *testing.T) {
 	s := &Server{deps: Deps{Self: "mbp"}}
 	params, _ := json.Marshal(api.RepoListParams{Host: "elsewhere"})

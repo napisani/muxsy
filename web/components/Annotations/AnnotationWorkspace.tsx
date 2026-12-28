@@ -1,5 +1,12 @@
 import { SelectionActions } from "../../extensions/Mount.tsx";
-import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { deliveryBusy } from "../../model/delivery-state.ts";
 import { useAgentView } from "../AgentPanel/useAgentView.ts";
 import { anchorLabel } from "./annotation.ts";
@@ -7,7 +14,15 @@ import { ToolsContext, type Editor, type Tools } from "./annotationTools.ts";
 import { useAnnotationDraft } from "./draftContext.ts";
 import styles from "./Annotations.module.css";
 
-function AnnotationEditor({ editor, onSave, onClose }: { editor: Editor; onSave: (body: string) => void; onClose: (restore?: boolean) => void }) {
+function AnnotationEditor({
+  editor,
+  onSave,
+  onClose,
+}: {
+  editor: Editor;
+  onSave: (body: string) => void;
+  onClose: (restore?: boolean) => void;
+}) {
   const [body, setBody] = useState(editor.body ?? "");
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -24,7 +39,10 @@ function AnnotationEditor({ editor, onSave, onClose }: { editor: Editor; onSave:
     function fitViewport() {
       if (viewport && element) {
         element.style.setProperty("--visible-height", `${viewport.height}px`);
-        element.style.setProperty("--keyboard-inset", `${Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)}px`);
+        element.style.setProperty(
+          "--keyboard-inset",
+          `${Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)}px`,
+        );
       }
     }
 
@@ -41,37 +59,95 @@ function AnnotationEditor({ editor, onSave, onClose }: { editor: Editor; onSave:
     };
   }, []);
 
-  return <dialog ref={dialog} aria-labelledby={id} className={styles.dialog} onCancel={(event) => { event.preventDefault(); onClose(); }}>
-    <form className={styles.editor} onSubmit={(event) => {
-      event.preventDefault();
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby={id}
+      className={styles.dialog}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+    >
+      <form
+        className={styles.editor}
+        onSubmit={(event) => {
+          event.preventDefault();
 
-      if (body.trim()) {
-        onSave(body.trim());
-      }
-    }}>
-      <h2 id={id}>{editor.id === undefined ? "New annotation" : "Edit annotation"}</h2>
-      <div className={styles.preview}>
-        <p>{anchorLabel(editor.anchor)}</p>
-        {editor.anchor.kind !== "text" ? <pre>{editor.anchor.excerpt}</pre> : <blockquote>{editor.anchor.excerpt}</blockquote>}
-      </div>
-      {editor.anchor.kind !== "text" ? <SelectionActions selection={editor.anchor} addNote={(note) => setBody((text) => text ? `${text}\n${note}` : note)} /> : null}
-      {editor.selectRange ? <button type="button" className={styles.range} onClick={() => {
-        onClose(false);
-        editor.selectRange?.(body);
-      }}>Select a line range</button> : null}
-      <div className={styles.label}>
-        <label htmlFor={`${id}-body`}>Annotation</label>
-        <textarea id={`${id}-body`} ref={input} rows={3} value={body} onChange={(event) => setBody(event.currentTarget.value)} />
-      </div>
-      <div className={styles.actions}>
-        <button type="button" onClick={() => onClose()}>Cancel</button>
-        <button type="submit" className={styles.primary} disabled={!body.trim()}>{editor.id === undefined ? "Add annotation" : "Save annotation"}</button>
-      </div>
-    </form>
-  </dialog>;
+          if (body.trim()) {
+            onSave(body.trim());
+          }
+        }}
+      >
+        <h2 id={id}>
+          {editor.id === undefined ? "New annotation" : "Edit annotation"}
+        </h2>
+        <div className={styles.preview}>
+          <p>{anchorLabel(editor.anchor)}</p>
+          {editor.anchor.kind !== "text" ? (
+            <pre>{editor.anchor.excerpt}</pre>
+          ) : (
+            <blockquote>{editor.anchor.excerpt}</blockquote>
+          )}
+        </div>
+        {editor.anchor.kind !== "text" ? (
+          <SelectionActions
+            selection={editor.anchor}
+            addNote={(note) =>
+              setBody((text) => (text ? `${text}\n${note}` : note))
+            }
+          />
+        ) : null}
+        {editor.selectRange ? (
+          <button
+            type="button"
+            className={styles.range}
+            onClick={() => {
+              onClose(false);
+              editor.selectRange?.(body);
+            }}
+          >
+            Select a line range
+          </button>
+        ) : null}
+        <div className={styles.label}>
+          <label htmlFor={`${id}-body`}>Annotation</label>
+          <textarea
+            id={`${id}-body`}
+            ref={input}
+            rows={3}
+            value={body}
+            onChange={(event) => setBody(event.currentTarget.value)}
+          />
+        </div>
+        <div className={styles.actions}>
+          <button type="button" onClick={() => onClose()}>
+            Cancel
+          </button>
+          <button
+            type="submit"
+            className={styles.primary}
+            disabled={!body.trim()}
+          >
+            {editor.id === undefined ? "Add annotation" : "Save annotation"}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
 }
 
-export function AnnotationWorkspace({ address, session, children, composer }: { address: string; session?: string; children: ReactNode; composer: ReactNode }) {
+export function AnnotationWorkspace({
+  address,
+  session,
+  children,
+  composer,
+}: {
+  address: string;
+  session?: string;
+  children: ReactNode;
+  composer: ReactNode;
+}) {
   const draft = useAnnotationDraft(address);
   const inboxView = useAgentView("inbox", session);
   const [editor, setEditor] = useState<Editor>();
@@ -83,61 +159,133 @@ export function AnnotationWorkspace({ address, session, children, composer }: { 
   const enabled = !deliveryBusy(draft.delivery);
   const { jump, clearJump } = draft;
 
-  const tools = useMemo<Tools>(() => ({
-    enabled, jump, clearJump,
-    open: (item, returnFocus) => {
-      if (enabled) {
-        restore.current = returnFocus ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
-        setEditor(item);
-      }
-    },
-  }), [clearJump, enabled, jump]);
+  const tools = useMemo<Tools>(
+    () => ({
+      enabled,
+      jump,
+      clearJump,
+      open: (item, returnFocus) => {
+        if (enabled) {
+          restore.current =
+            returnFocus ??
+            (document.activeElement instanceof HTMLElement
+              ? document.activeElement
+              : null);
+          setEditor(item);
+        }
+      },
+    }),
+    [clearJump, enabled, jump],
+  );
 
   function close(restoreFocus = true) {
     setEditor(undefined);
 
     if (restoreFocus) {
       const target = restore.current;
-      requestAnimationFrame(() => { (target?.getClientRects().length ? target : tray.current)?.focus({ preventScroll: true }); });
+      requestAnimationFrame(() => {
+        (target?.getClientRects().length ? target : tray.current)?.focus({
+          preventScroll: true,
+        });
+      });
     }
   }
 
   const countLabel = `${count} unsent annotation${count === 1 ? "" : "s"}`;
 
-  return <ToolsContext value={tools}>
-    <div className={styles.shell}>
-      <div className={styles.workspace} data-draft={count > 0}>
-        <div className={styles.source}>{children}</div>
-        {count > 0 ? <aside className={styles.tray} ref={tray} tabIndex={-1} aria-label="Draft annotations">
-          <h2 className={styles.trayTitle}>Draft annotations <small>{count} unsent</small></h2>
-          <button type="button" className={styles.toggle} aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}>{countLabel}</button>
-          <ul id={id} className={styles.list} data-expanded={expanded}>
-            {draft.annotations.map((item) => <li key={item.id} className={styles.card}>
-              <a href={item.anchor.href} aria-label={`Go to source: ${anchorLabel(item.anchor)}`} onClick={(event) => {
-                if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
-                  setExpanded(false);
+  return (
+    <ToolsContext value={tools}>
+      <div className={styles.shell}>
+        <div className={styles.workspace} data-draft={count > 0}>
+          <div className={styles.source}>{children}</div>
+          {count > 0 ? (
+            <aside
+              className={styles.tray}
+              ref={tray}
+              tabIndex={-1}
+              aria-label="Draft annotations"
+            >
+              <h2 className={styles.trayTitle}>
+                Draft annotations <small>{count} unsent</small>
+              </h2>
+              <button
+                type="button"
+                className={styles.toggle}
+                aria-expanded={expanded}
+                aria-controls={id}
+                onClick={() => setExpanded(!expanded)}
+              >
+                {countLabel}
+              </button>
+              <ul id={id} className={styles.list} data-expanded={expanded}>
+                {draft.annotations.map((item) => (
+                  <li key={item.id} className={styles.card}>
+                    <a
+                      href={item.anchor.href}
+                      aria-label={`Go to source: ${anchorLabel(item.anchor)}`}
+                      onClick={(event) => {
+                        if (
+                          !event.altKey &&
+                          !event.ctrlKey &&
+                          !event.metaKey &&
+                          !event.shiftKey
+                        ) {
+                          setExpanded(false);
 
-                  if (item.anchor.kind === "text" && inboxView.mode !== "text") {
-                    inboxView.select("text");
-                  }
+                          if (
+                            item.anchor.kind === "text" &&
+                            inboxView.mode !== "text"
+                          ) {
+                            inboxView.select("text");
+                          }
 
-                  draft.jumpTo({ ...item.anchor });
-                }
-              }}>{item.anchor.kind === "text" ? item.anchor.excerpt.replace(/\s+/g, " ").trim() : anchorLabel(item.anchor)}</a>
-              <p>{item.body}</p>
-              <div className={styles.actions}>
-                <button type="button" aria-label={`Edit annotation on ${anchorLabel(item.anchor)}`} disabled={!enabled} onClick={(event) => tools.open(item, event.currentTarget)}>Edit</button>
-                <button type="button" aria-label={`Remove annotation on ${anchorLabel(item.anchor)}`} disabled={!enabled} onClick={() => draft.remove(item.id)}>Remove</button>
-              </div>
-            </li>)}
-          </ul>
-        </aside> : null}
-        <div className={styles.composer}>{composer}</div>
+                          draft.jumpTo({ ...item.anchor });
+                        }
+                      }}
+                    >
+                      {item.anchor.kind === "text"
+                        ? item.anchor.excerpt.replace(/\s+/g, " ").trim()
+                        : anchorLabel(item.anchor)}
+                    </a>
+                    <p>{item.body}</p>
+                    <div className={styles.actions}>
+                      <button
+                        type="button"
+                        aria-label={`Edit annotation on ${anchorLabel(item.anchor)}`}
+                        disabled={!enabled}
+                        onClick={(event) =>
+                          tools.open(item, event.currentTarget)
+                        }
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Remove annotation on ${anchorLabel(item.anchor)}`}
+                        disabled={!enabled}
+                        onClick={() => draft.remove(item.id)}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </aside>
+          ) : null}
+          <div className={styles.composer}>{composer}</div>
+        </div>
       </div>
-    </div>
-    {editor ? <AnnotationEditor editor={editor} onClose={close} onSave={(body) => {
-      draft.save({ anchor: editor.anchor, id: editor.id, body });
-      close();
-    }} /> : null}
-  </ToolsContext>;
+      {editor ? (
+        <AnnotationEditor
+          editor={editor}
+          onClose={close}
+          onSave={(body) => {
+            draft.save({ anchor: editor.anchor, id: editor.id, body });
+            close();
+          }}
+        />
+      ) : null}
+    </ToolsContext>
+  );
 }

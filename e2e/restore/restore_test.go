@@ -28,8 +28,9 @@ type snap struct {
 }
 
 type savedSession struct {
-	Name     string `json:"name"`
-	Category string `json:"category"`
+	Name     string            `json:"name"`
+	Category string            `json:"category"`
+	Labels   map[string]string `json:"labels"`
 	Windows  []struct {
 		Name   string   `json:"name"`
 		Layout paneNode `json:"layout"`
@@ -165,10 +166,11 @@ func TestSessionsWindowsSplitsAndDirectoriesComeBackAfterARestart(t *testing.T) 
 	s.Tmux("select-window", "-t", "web:code")
 	s.Client()
 	muxsy(t, s, "session", "set", "web", "category", "work")
+	muxsy(t, s, "session", "set", "web", "label", "area=ui")
 
 	latest := saves(t, s, "the layout with the sleep", func(layout snap) bool {
 		web, ok := session(layout, "web")
-		return ok && web.Category == "work" && len(web.Windows) == 2 && web.Windows[0].Layout.panes()[0].Program == "sleep"
+		return ok && web.Category == "work" && web.Labels["area"] == "ui" && len(web.Windows) == 2 && web.Windows[0].Layout.panes()[0].Program == "sleep"
 	})
 	if latest.BootID == "" {
 		t.Fatalf("no boot id in %+v", latest)
@@ -197,6 +199,9 @@ func TestSessionsWindowsSplitsAndDirectoriesComeBackAfterARestart(t *testing.T) 
 	report := muxsy(t, s, "restore")
 	if !strings.Contains(report, "restored: web") || !strings.Contains(report, "started sleep in web") {
 		t.Fatalf("restore said:\n%s", report)
+	}
+	if labelled := muxsy(t, s, "session", "list", "--filter", "area=ui"); labelled != "web" {
+		t.Fatalf("sessions labelled area=ui after the restore: %q", labelled)
 	}
 
 	windows := strings.Split(s.Tmux("list-windows", "-t", "web", "-F", "#{window_name}"), "\n")
@@ -264,7 +269,12 @@ func TestRestoreKeepsTheLastOpenSessionsAfterRemoval(t *testing.T) {
 categories = { "default", "work" }
 restore = { programs = { pi = true, sleep = "sleep 601" } }
 `)
-	s.Tmux("new-session", "-d", "-s", "keep", "-n", "tool", "sleep", "600")
+	// A Nix sleep is coreutils' multi-call binary, which macOS reports by that name.
+	sleep := "sleep"
+	if _, err := os.Stat("/bin/sleep"); err == nil {
+		sleep = "/bin/sleep"
+	}
+	s.Tmux("new-session", "-d", "-s", "keep", "-n", "tool", sleep, "600")
 	s.NewSession("closed")
 	s.Client()
 	saves(t, s, "both sessions", func(layout snap) bool {

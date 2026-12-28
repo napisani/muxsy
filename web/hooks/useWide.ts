@@ -9,11 +9,14 @@ export const DESKTOP = "(min-width: 75rem) and (min-height: 32rem)";
 export function useMediaQuery(condition: string): boolean {
   const media = useMemo(() => matchMedia(condition), [condition]);
 
-  const subscribe = useMemo(() => (listener: () => void) => {
-    media.addEventListener("change", listener);
+  const subscribe = useMemo(
+    () => (listener: () => void) => {
+      media.addEventListener("change", listener);
 
-    return () => media.removeEventListener("change", listener);
-  }, [media]);
+      return () => media.removeEventListener("change", listener);
+    },
+    [media],
+  );
 
   return useSyncExternalStore(subscribe, () => media.matches);
 }

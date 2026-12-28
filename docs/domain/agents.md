@@ -61,6 +61,36 @@ stateDiagram-v2
   under the latest prompt, and never awaiting an approval or input, only
   blocked. A restored one is current at its next read.
 
+### Resource samples
+
+A sample belongs to one run. The last request replaces the previous
+sample as a whole, so a response without a measured duration never
+inherits one. A reported zero duration is valid. An empty usage record
+does not prove that a request was free. A context estimate expires on
+a model change, compaction or new response until the program supplies
+another. It estimates occupancy, not the remaining budget before automatic
+compaction. A failure code accompanies an errored outcome, not later work.
+
+### Observed turn timing
+
+The first observed start opens a span until the agent settles with an
+outcome. Overlapping submissions share that span. Tools and questions do
+not reset it. A screen showing a complete turn between reads gives only
+an end. Exit or coming up ready without an outcome discards the open span.
+The last tool is a name, never its arguments or a claim it is still running.
+Selection updates are not progress. The owning host records timestamps;
+clients compute elapsed wall time, not inference time.
+
+### Reported model and reasoning effort
+
+A run can report either value or both. Missing fields preserve the last
+observation, except that a different model invalidates the old effort.
+The first observation of the current combination sets `selection_since`.
+A selection belongs to the run, never the durable identity. Restoring a run
+restores its last observation; a new run starts with neither field. A report
+of just a selection can't confirm restored lifecycle state, end a block,
+advance a Wait or change what needs attention.
+
 ### Agent events
 
 Three moments are told to hooks and automations, at most once each, after
@@ -164,7 +194,7 @@ agent's record and the time, and stores none of it
 ```mermaid
 stateDiagram-v2
   [*] --> Queued
-  Queued --> Held: busy, asking, a draft, or an earlier indeterminate Send with no turn begun and ended since
+  Queued --> Held: busy, asking, a draft, or an earlier indeterminate Send, not dismissed, with no turn begun and ended since
   Held --> Submitting: clear again
   Held --> Queued: the daemon restarted
   Queued --> Submitting: saved before touching the pane
@@ -188,7 +218,8 @@ stateDiagram-v2
   or one a stopped daemon left `submitting`, holds later sends for the same
   agent: a late report cannot tell muxsy
   which send started the turn. The hold lifts once the agent has begun and
-  ended a turn since that send was typed; a rest alone does not lift it. Sends for an agent that goes away are
+  ended a turn since that send was typed, or a person dismisses the send; a rest
+  alone does not lift it. Sends for an agent that goes away are
   dropped, not delivered to a replacement.
 - **From and Cause.** A send records the agent that sent it (`from`, empty for
   a person) and the automation that sent it (`cause`). A message from an agent

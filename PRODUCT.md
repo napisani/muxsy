@@ -57,9 +57,9 @@ seen.
 - The daemon holds every decision (agent state, attention, sends, worktrees).
   The page renders facts and calls methods; it redefines no behavior.
 - Only a person marks agents seen, snoozed, settled or pinned.
-- Stack: React 19 and TypeScript built with Vite, Vitest and oxlint, organized
-  as labrat's web app (pages, components, hooks, colocated pieces) with CSS
-  modules; embedded in the Go binary and built by Nix.
+- Stack: React 19 and TypeScript built with Bun, tested with `bun test` and
+  linted with oxlint. Like Lab Rat, the app organizes pages, components and
+  hooks with colocated CSS modules. Nix builds the page for the Go binary.
 - Undecided: a browser terminal that attaches to a pane; not in scope now.
 
 ## Brand Commitments

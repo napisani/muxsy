@@ -16,6 +16,13 @@ automations, took no message again after a single unconfirmed paste. A new
 agent can take new sends sooner; the old sends are not redirected. A wait reports
 a question apart from a finished turn.
 
+A person may also dismiss an indeterminate send, which releases the hold at
+once. A paste that never landed starts no turn, so without this the queue waits
+until someone types in the pane. It stays `indeterminate` and is never typed
+again. The accepted risk: a report it still owes, arriving after the dismissal,
+could confirm the next send. Agents cannot dismiss, since the judgement rests on
+reading the screen.
+
 The deliverer checks the screen again after saving `submitting` so a draft
 or dialog that appeared during the save holds the message. On a multiplexer
 with guarded writes (tmux), that check and the paste are one step of the

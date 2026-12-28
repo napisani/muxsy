@@ -134,6 +134,45 @@ func TestAutomationDurationOnBothDetailViews(t *testing.T) {
 	}
 }
 
+func TestTokenPlotKeepsTheStackHeightInAPartialCell(t *testing.T) {
+	bar := runBar{value: 43000, output: 9000}
+	if got := plain(bar.cell(4.0/80000, 2, 1)); got != "▅" {
+		t.Fatalf("52k of 80k should fill 2.6 rows, got %q above the two full rows", got)
+	}
+}
+
+func TestPairedAutomationPlotsInspectTheSameRun(t *testing.T) {
+	now := time.Now()
+	fake := automationFake(now)
+	fake.RunsOf["box/deps"] = []api.AutomationRun{
+		{ID: "a", Started: now, Ended: now, Outcome: api.RunDone, AgentWork: &api.AutomationWork{DurationMS: 35 * 60000, Tokens: &api.AutomationTokens{Input: 60000, Output: 12000}}},
+		{ID: "b", Started: now, Ended: now, Outcome: api.RunFailed},
+		{ID: "c", Started: now, Ended: now, Outcome: api.RunDone, AgentWork: &api.AutomationWork{DurationMS: 26000}},
+		{ID: "d", Started: now, Ended: now, Outcome: api.RunDone, AgentWork: &api.AutomationWork{DurationMS: 0, Tokens: &api.AutomationTokens{}}},
+	}
+	model := newModel(nil, fake)
+	model.width, model.height = 100, 30
+	model = openScreen(t, model)
+	check := func(wants ...string) {
+		t.Helper()
+		screen := plain(model.View().Content)
+		for _, want := range wants {
+			if !strings.Contains(screen, want) {
+				t.Fatalf("missing %q:\n%s", want, screen)
+			}
+		}
+	}
+	check("40m │", "20m │", "80k │", "40k │", "0 │", "4/4", "0 tokens (0 in, 0 out)", "×", "—")
+	model, _ = keys(t, model, special(tea.KeyLeft))
+	check("3/4", "Agent time 26s · tokens —")
+	model, _ = keys(t, model, special(tea.KeyLeft))
+	check("2/4", "Agent time — · tokens —")
+	model, _ = keys(t, model, special(tea.KeyLeft))
+	check("1/4", "72000 tokens (60000 in, 12000 out)")
+	model, _ = keys(t, model, key("t"), special(tea.KeyRight))
+	check("2/4", "Agent time — · tokens —")
+}
+
 func TestTheScreensKeysPauseRunAndRemove(t *testing.T) {
 	now := time.Now()
 	fake := automationFake(now)

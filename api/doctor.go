@@ -3,6 +3,25 @@ package api
 // MethodHostCheck is what muxsy doctor asks each host: what it finds wrong
 // with its own setup.
 const MethodHostCheck = "host.check"
+const MethodMeshStatus = "mesh.status"
+
+type MeshStatusParams struct {
+	Host string `json:"host,omitempty"`
+}
+
+type MeshStatus struct {
+	Peers []MeshPeer `json:"peers"`
+}
+
+type MeshPeer struct {
+	Host   string      `json:"host"`
+	Routes []MeshRoute `json:"routes"`
+}
+
+type MeshRoute struct {
+	Destination string `json:"destination"`
+	Status      string `json:"status"`
+}
 
 // CheckProtocol is the protocol a peer needs to take host.check.
 var CheckProtocol = Protocol{Major: 3, Minor: 6}

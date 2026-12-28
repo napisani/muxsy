@@ -7,6 +7,7 @@ import (
 	"maps"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/napisani/muxsy/api"
@@ -28,8 +29,9 @@ type StoreBook struct {
 	store  store.Deliveries
 	agents *agents.Tracker
 
-	mu     sync.Mutex
-	ledger delivery.Ledger
+	mu sync.Mutex
+	// Readers see the last committed ledger even while the next save blocks.
+	ledger atomic.Pointer[delivery.Ledger]
 }
 
 // NewStoreBook resumes from the saved ledger. tracker may be nil.
@@ -38,13 +40,14 @@ func NewStoreBook(ctx context.Context, deliveries store.Deliveries, tracker *age
 	if err != nil {
 		return nil, err
 	}
-	return &StoreBook{store: deliveries, agents: tracker, ledger: ledger}, nil
+	book := &StoreBook{store: deliveries, agents: tracker}
+	book.ledger.Store(&ledger)
+	return book, nil
 }
 
 func (b *StoreBook) Ledger() delivery.Ledger {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return delivery.Ledger{Sends: maps.Clone(b.ledger.Sends), Next: b.ledger.Next}
+	current := b.ledger.Load()
+	return delivery.Ledger{Sends: maps.Clone(current.Sends), Next: current.Next}
 }
 
 // Update has no context to take, since the engine calls it from its own
@@ -52,7 +55,7 @@ func (b *StoreBook) Ledger() delivery.Ledger {
 func (b *StoreBook) Update(change func(*delivery.Ledger) error) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	next := delivery.Ledger{Sends: maps.Clone(b.ledger.Sends), Next: b.ledger.Next}
+	next := b.Ledger()
 	if next.Sends == nil {
 		next.Sends = make(map[string]delivery.Send)
 	}
@@ -70,7 +73,7 @@ func (b *StoreBook) Update(change func(*delivery.Ledger) error) error {
 	if err := b.store.Save(ctx, next, saved); err != nil {
 		return err
 	}
-	b.ledger = next
+	b.ledger.Store(&next)
 	if saved != nil {
 		b.agents.Saved(*saved)
 	}
@@ -331,6 +334,9 @@ func (s *Server) lastReply(agent agents.Agent) (string, error) {
 	}
 	if agent.Reply != "" {
 		return agent.Reply, nil
+	}
+	if agent.SavedReply != "" {
+		return agent.SavedReply, nil
 	}
 	return noReplyYet(s.replies.reply(agent.Transcript, agent.State == agents.Working, time.Now(), program.LastReply))
 }

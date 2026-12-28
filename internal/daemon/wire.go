@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/napisani/muxsy/internal/enrich"
+	"github.com/napisani/muxsy/internal/facets"
 	"github.com/napisani/muxsy/internal/hook"
 	"github.com/napisani/muxsy/internal/repoconfig"
 	"github.com/napisani/muxsy/internal/store"
@@ -37,7 +38,7 @@ import (
 // daemon reaches clients only where these functions say.
 
 func wireList(current snapshot.Snapshot) api.SessionList {
-	list := api.SessionList{All: make([]api.Session, len(current.All)), Categories: current.Categories}
+	list := api.SessionList{All: make([]api.Session, len(current.All)), Categories: current.Categories, Facets: facets.Definitions(current.Categories)}
 	for index, session := range current.All {
 		list.All[index] = wireSession(session)
 	}
@@ -51,8 +52,9 @@ func wireSession(session snapshot.Session) api.Session {
 	wired := api.Session{
 		Host: string(session.Host), Instance: string(session.Instance), ShortID: session.ShortID, ID: session.ID, Name: session.Name,
 		LastAttached: session.LastAttached, Category: session.Category, Alert: session.Alert, Metadata: wireMetadata(session.Metadata),
-		Freshness: api.Freshness(session.Freshness), Hidden: session.Hidden, ScannedAt: session.ScannedAt,
+		Freshness: api.Freshness(session.Freshness), Hidden: session.Hidden, ScannedAt: session.ScannedAt, Labels: session.Labels,
 	}
+	wired.Facets = facets.Session(wired)
 	for _, window := range session.Windows {
 		panes := make([]api.Pane, len(window.Panes))
 		for index, pane := range window.Panes {
@@ -112,21 +114,52 @@ func wirePullRequest(pr github.PullRequest) api.PullRequest {
 	}
 }
 
-func wireAgents(tracked []agents.Agent, now time.Time) []api.Agent {
+func (s *Server) wireAgents(tracked []agents.Agent, now time.Time) []api.Agent {
+	var queued map[string]time.Time
+	if s.deps.Deliverer != nil && len(tracked) > 0 {
+		queued = s.deps.Deliverer.QueuedSince()
+	}
 	var wired []api.Agent
 	for _, agent := range tracked {
 		attention := agent.Attention(now)
+		features := api.AgentFeatures(agents.FeaturesOf(s.deps.AgentPrograms[agent.Kind]))
 		wired = append(wired, api.Agent{
 			ID: agent.ID, Identity: agent.Identity, Host: string(agent.Host), Kind: string(agent.Kind), Session: agent.Session, Pane: string(agent.Pane), PID: agent.PID,
 			Initiator: wireInitiator(agent.Initiator), Labels: maps.Clone(agent.Labels),
+			Features: &features, Resources: wireResources(agent.Resources),
+			Activity: api.AgentActivity{
+				TurnStarted: agent.Activity.TurnStarted, LastStarted: agent.Activity.LastStarted, LastEnded: agent.Activity.LastEnded,
+				LastActivity: agent.Activity.LastActivity, LastTool: snapshot.Printable(agent.Activity.LastTool), ToolAt: agent.Activity.ToolAt,
+				QueuedSince: queued[agent.ID],
+			},
+			Model: agent.Selection.Model, Effort: string(agent.Selection.Effort), SelectionSince: agent.SelectionSince,
 			State: api.AgentState(agent.State), Outcome: api.AgentOutcome(agent.Outcome), Source: string(agent.Source), Since: agent.Since, Restored: agent.Restored,
 			Attention: &api.Attention{
 				Status: api.AttentionStatus(attention.Status), Reason: api.AttentionReason(attention.Reason), ReturnedAt: attention.ReturnedAt,
 				SeenAt: attention.SeenAt, SettledAt: attention.SettledAt, SnoozedUntil: attention.SnoozedUntil, Pinned: attention.Pinned,
 			},
 		})
+		wired[len(wired)-1].Facets = facets.Agent(wired[len(wired)-1])
 	}
 	return wired
+}
+
+func wireResources(r agents.Resources) api.AgentResources {
+	out := api.AgentResources{CompactedAt: r.CompactedAt, Failure: snapshot.Printable(r.Failure)}
+	if r.Window > 0 && !r.ContextAt.IsZero() {
+		out.Context = &api.ContextEstimate{At: r.ContextAt, Window: r.Window, Used: r.Used}
+	}
+	if !r.RequestAt.IsZero() && (r.Timed || r.Usage != (agents.Tokens{})) {
+		out.Request = &api.RequestSample{At: r.RequestAt}
+		if r.Timed {
+			out.Request.DurationMS = &r.DurationMS
+		}
+		if r.Usage != (agents.Tokens{}) {
+			u := api.TokenUsage(r.Usage)
+			out.Request.Usage = &u
+		}
+	}
+	return out
 }
 
 func wireSend(send delivery.Send) api.Send {
@@ -134,6 +167,7 @@ func wireSend(send delivery.Send) api.Send {
 		ID: send.ID, Agent: send.Agent, Pane: string(send.Pane), Kind: string(send.Kind), Text: send.Text,
 		State: string(send.State), Reason: send.Reason, From: send.From, Message: cmp.Or(send.Message, send.Text),
 		Via: send.Via, Widget: send.Widget, Automation: send.Cause, Created: send.Created, Updated: send.Updated,
+		Dismissible: send.State == delivery.Indeterminate && !send.Dismissed,
 	}
 }
 
@@ -549,6 +583,13 @@ func wireRun(run automations.Run) api.AutomationRun {
 	wired := api.AutomationRun{
 		ID: run.ID, Trigger: string(run.Occurrence.Trigger), Due: run.Occurrence.Due, Started: run.Started, Ended: run.Ended,
 		Outcome: api.RunOutcome(run.Outcome), Reason: run.Reason,
+	}
+	if work, ok := run.AgentWork(); ok {
+		wired.AgentWork = &api.AutomationWork{DurationMS: work.DurationMS}
+		if work.Tokens != nil {
+			tokens := api.AutomationTokens(*work.Tokens)
+			wired.AgentWork.Tokens = &tokens
+		}
 	}
 	for _, call := range run.Calls {
 		wired.Calls = append(wired.Calls, api.AutomationCall{Fn: call.Fn, Target: call.Target, Send: call.Send, Exit: call.Exit, Error: call.Error})

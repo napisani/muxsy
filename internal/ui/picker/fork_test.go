@@ -32,6 +32,21 @@ func TestFOpensTheForkFormOnTheRowsAgentAndEscClosesIt(t *testing.T) {
 	}
 }
 
+func TestResumeFieldsKeepPastedModelAndHonorCancel(t *testing.T) {
+	model := newModel([]Row{{Host: api.LocalHost, ID: "$1", Name: "web"}}, &fakeActions{})
+	model.recovery = &recoveryMenu{choices: []recoveryOption{{resume: "g1"}}}
+	model, _ = keys(t, model, special(tea.KeyTab))
+	updated, _ := model.Update(tea.PasteMsg{Content: "provider/model@v1"})
+	model, _ = keys(t, asModel(t, updated), special(tea.KeyTab), key("h"))
+	if got := model.recovery.tuning; got.Model != "provider/model@v1" || got.Effort != "h" {
+		t.Fatalf("tuning=%+v", got)
+	}
+	model, _ = keys(t, model, ctrl('c'))
+	if model.recovery != nil {
+		t.Fatal("cancel left the resume editor open")
+	}
+}
+
 func TestFOnARowWithNoAgentSaysSo(t *testing.T) {
 	model := newModel([]Row{{Host: api.LocalHost, ID: "$1", Name: "web"}}, &fakeActions{})
 	model, _ = keys(t, model, key("F"))

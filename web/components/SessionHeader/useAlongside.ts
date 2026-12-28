@@ -10,7 +10,12 @@ export function useAlongside(session: string) {
   const { settings } = useDaemon();
   const store = useDaemonStore();
   const run = useRunEffect();
-  const [on, set] = useSessionSwitch(session, SETTING, settings[SETTING] === "on");
+
+  const [on, set] = useSessionSwitch(
+    session,
+    SETTING,
+    settings[SETTING] === "on",
+  );
 
   return {
     on,

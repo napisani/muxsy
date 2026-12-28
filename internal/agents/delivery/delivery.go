@@ -67,6 +67,9 @@ type Send struct {
 	Via string `json:"via,omitempty"`
 	// Widget is the id of the widget Via names.
 	Widget string `json:"widget,omitempty"`
+	// Dismissed is a person's word that an indeterminate send no longer
+	// holds its agent; it may still have landed.
+	Dismissed bool `json:"dismissed,omitempty"`
 	// Cause names the automation that sent it, so the turn it starts does
 	// not trigger that automation again.
 	Cause   string    `json:"cause,omitempty"`
@@ -230,7 +233,7 @@ func (d *Deliverer) WhileIdle(agent agents.Agent, change func() error) error {
 		return errors.New("delivery or restart is already in progress in this pane")
 	}
 	for _, send := range d.book.Ledger().Sends {
-		if send.Agent == agent.ID && (send.State.Pending() || (send.State == Indeterminate && !turnSince(agent, send))) {
+		if send.Agent == agent.ID && (send.State.Pending() || (send.State == Indeterminate && !send.Dismissed && !turnSince(agent, send))) {
 			d.mu.Unlock()
 			return fmt.Errorf("send %s is pending or its outcome is unknown", send.ID)
 		}
@@ -280,14 +283,26 @@ func (d *Deliverer) Get(id string) (Send, bool) {
 	return send, ok
 }
 
+// QueuedSince takes one ledger snapshot for the whole agent list.
+func (d *Deliverer) QueuedSince() map[string]time.Time {
+	oldest := make(map[string]time.Time)
+	for _, send := range d.book.Ledger().Sends {
+		if prev := oldest[send.Agent]; send.State.Pending() && (prev.IsZero() || send.Created.Before(prev)) {
+			oldest[send.Agent] = send.Created
+		}
+	}
+	return oldest
+}
+
 // Queue is what an agent has yet to take, oldest first: sends waiting or
 // being typed, and those that may have reached it or never did, until a turn
-// settles the doubt or a person removes them.
+// settles the doubt or a person removes or dismisses them.
 func (d *Deliverer) Queue(id string) []Send {
 	agent, tracked := d.agents.Get(id)
 	var queue []Send
 	for _, send := range d.book.Ledger().Sends {
-		settled := send.State == Submitted || send.State == Removed || send.State == Indeterminate && tracked && turnSince(agent, send)
+		settled := send.State == Submitted || send.State == Removed ||
+			send.State == Indeterminate && (send.Dismissed || tracked && turnSince(agent, send))
 		if send.Agent == id && !settled {
 			queue = append(queue, send)
 		}
@@ -296,8 +311,9 @@ func (d *Deliverer) Queue(id string) []Send {
 	return queue
 }
 
-// Remove takes a send off the queue. One already being typed, or that may
-// have landed, stays: removing its record would not take back its text.
+// Remove takes a send off the queue. One already being typed stays: removing
+// its record would not take back its text. One that may have landed is only
+// dismissed, so it still reads as indeterminate to whoever would resend it.
 func (d *Deliverer) Remove(id string) (Send, error) {
 	var removed Send
 	err := d.book.Update(func(ledger *Ledger) error {
@@ -305,10 +321,14 @@ func (d *Deliverer) Remove(id string) (Send, error) {
 		switch {
 		case !ok:
 			return fmt.Errorf("send %s: %w", id, errGone)
+		case send.State == Indeterminate:
+			send.Dismissed = true
 		case !send.State.Pending() && send.State != Dropped && send.State != Removed:
 			return fmt.Errorf("send %s is %s: too late to remove it", id, send.State)
+		default:
+			send.State, send.Reason = Removed, ""
 		}
-		send.State, send.Reason, send.Updated = Removed, "", d.now()
+		send.Updated = d.now()
 		ledger.Sends[id], removed = send, send
 		return nil
 	})
@@ -342,6 +362,29 @@ func (d *Deliverer) CauseOf(agent string, before, starts uint64) string {
 		return ""
 	}
 	return latest.Cause
+}
+
+// AutomationTurns matches only a confirmed submission's first turn. CauseOf
+// also covers doubtful writes and duplicate rests, neither proof of work.
+func (d *Deliverer) AutomationTurns() map[string]agents.Activity {
+	var turns map[string]agents.Activity
+	for id, send := range d.book.Ledger().Sends {
+		if send.Cause == "" || send.State != Submitted {
+			continue
+		}
+		a, ok := d.agents.Get(send.Agent)
+		span := a.Activity
+		if !ok || a.Pane != send.Pane || a.Kind != send.Kind || a.Settles != send.Settles+1 ||
+			a.TurnsEnded != send.TurnsEnded+1 || span.LastStarts != send.Starts+1 ||
+			span.LastStarted.IsZero() || span.LastStarted.Before(send.Created) || span.LastEnded.Before(span.LastStarted) {
+			continue
+		}
+		if turns == nil {
+			turns = make(map[string]agents.Activity)
+		}
+		turns[id] = span
+	}
+	return turns
 }
 
 // Wake looks at every pane with sends waiting, as when an agent changed.
@@ -461,13 +504,14 @@ func (d *Deliverer) deliver(send Send) error {
 // that may have reached it: indeterminate, or left submitting by a daemon
 // that stopped and could not mark it so. A late report of that one could
 // otherwise confirm send, until the agent has begun and ended a turn since
-// it was typed: the report it may have owed has landed by then.
+// it was typed: the report it may have owed has landed by then. A person may
+// also dismiss it.
 func (d *Deliverer) priorUnclearReason(send Send) string {
 	agent, tracked := d.agents.Get(send.Agent)
 	var latest string
 	for _, earlier := range d.book.Ledger().Sends {
 		unclear := earlier.State == Indeterminate || earlier.State == Submitting
-		if earlier.Agent == send.Agent && unclear && !(tracked && turnSince(agent, earlier)) &&
+		if earlier.Agent == send.Agent && unclear && !earlier.Dismissed && !(tracked && turnSince(agent, earlier)) &&
 			compareIDs(earlier.ID, send.ID) < 0 && compareIDs(earlier.ID, latest) > 0 {
 			latest = earlier.ID
 		}
@@ -475,7 +519,7 @@ func (d *Deliverer) priorUnclearReason(send Send) string {
 	if latest == "" {
 		return ""
 	}
-	return "send " + latest + " may have reached the agent; delivery resumes after a turn starts and ends"
+	return "send " + latest + " may have reached the agent; delivery resumes after a turn starts and ends, or once a person dismisses it"
 }
 
 // turnSince reports whether agent began a turn and ended one after send was
@@ -505,6 +549,10 @@ func (d *Deliverer) hold(agent agents.Agent) (string, mux.View) {
 	if view.InputDisabled {
 		return "pane input is disabled", mux.View{}
 	}
+	// The paste would land, but the mode would take the Enter.
+	if view.InMode {
+		return "the pane is in copy mode", mux.View{}
+	}
 	composer := d.composer(agent.Kind, view)
 	watcher, watches := d.programs[agent.Kind].(agents.ScreenWatcher)
 	switch {
@@ -514,9 +562,11 @@ func (d *Deliverer) hold(agent agents.Agent) (string, mux.View) {
 		return d.notStarted(agent), mux.View{}
 	case !composer.Found:
 		return "no composer on screen", mux.View{}
+	case !composer.Targets(agent.Session):
+		return "the target conversation is not open", mux.View{}
 	case composer.Draft:
 		return "a draft is in the composer", mux.View{}
-	case watches && watcher.ReadScreen(view.Screen).Busy:
+	case composer.Busy || watches && watcher.ReadScreen(view.Screen).Busy:
 		return "the agent is busy", mux.View{}
 	}
 	return "", view
@@ -587,8 +637,12 @@ func (d *Deliverer) typeIn(send Send, agent agents.Agent) error {
 		return err
 	}
 	time.Sleep(pasteSettle)
-	if err := d.backend.Submit(ctx, send.Pane); err != nil {
+	submitted, err := d.submit(ctx, send, agent, d.composer(agent.Kind, seen).Scoped)
+	if err != nil {
 		return d.finishAttempt(send, Indeterminate, "pressing Enter failed: "+err.Error(), "indeterminate")
+	}
+	if !submitted {
+		return d.finishAttempt(send, Indeterminate, "the conversation changed after paste; check the pane for a draft", "indeterminate")
 	}
 	if err := d.check("entered", send); err != nil {
 		return err
@@ -597,6 +651,24 @@ func (d *Deliverer) typeIn(send Send, agent agents.Agent) error {
 		return d.finishAttempt(send, Submitted, "", "submitted")
 	}
 	return d.finishAttempt(send, Indeterminate, "the agent reported no turn starting", "indeterminate")
+}
+
+func (d *Deliverer) submit(ctx context.Context, send Send, agent agents.Agent, scoped bool) (bool, error) {
+	if scoped {
+		view, err := d.backend.View(ctx, send.Pane)
+		if err != nil {
+			return false, err
+		}
+		composer := d.composer(agent.Kind, view)
+		if view.InputDisabled || !composer.Scoped || !composer.Found || !composer.Draft ||
+			composer.Dialog || composer.Busy || !composer.Targets(agent.Session) {
+			return false, nil
+		}
+		if guarded, err := mux.GuardedOf(d.backend); err == nil {
+			return guarded.WriteIfShown(ctx, send.Pane, view, []mux.Input{{Keys: []string{"Enter"}}})
+		}
+	}
+	return true, d.backend.Submit(ctx, send.Pane)
 }
 
 // paste pastes send's text, only onto the screen seen when the multiplexer

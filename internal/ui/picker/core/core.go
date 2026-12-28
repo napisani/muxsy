@@ -32,6 +32,8 @@ type Daemon interface {
 	SendStatus(ctx context.Context, send string) (api.Send, error)
 	// SetCategory stores a Session's Category; empty is the default.
 	SetCategory(ctx context.Context, session api.Session, category string) error
+	// SetLabel sets a label from key=value, or removes it from key=.
+	SetLabel(ctx context.Context, session api.Session, label string) error
 	// Create makes a Session on a Host.
 	Create(ctx context.Context, params api.SessionCreateParams) (api.Created, error)
 	OpenRepo(ctx context.Context, params api.RepoOpenParams) (api.RepoOpened, error)
@@ -124,9 +126,12 @@ type Core struct {
 	deps Deps
 	rows []api.Session
 	// inboxRows are the inbox's rows, kept until the rows or agents change.
-	inboxRows           []present.InboxRow
-	inboxGrouped        bool
-	savingInboxGrouping bool
+	inboxRows []present.InboxRow
+	// facets and views filter and group each list.
+	facets present.Facets
+	views  map[Screen]facetView
+	// viewWrites stores the views' settings in the order they were chosen.
+	viewWrites settingWrites
 	// marking are the agents, by address, whose mark has not answered.
 	marking            map[string]bool
 	hostStates         []api.HostState
@@ -176,7 +181,6 @@ func New(deps Deps, initial api.SessionList, remembered map[string]string) *Core
 	c := &Core{
 		deps:       deps,
 		lookups:    make(map[api.SessionRef]*lookup),
-		tabs:       newTabs(initial.Categories),
 		removals:   make(map[api.SessionRef]struct{}),
 		tags:       make(map[string]string),
 		savedTags:  remembered[SettingTags],
@@ -186,29 +190,28 @@ func New(deps Deps, initial api.SessionList, remembered map[string]string) *Core
 		creating:   createFlow{daemon: deps.Daemon},
 	}
 	c.tags = restoredTags(c.savedTags)
-	c.applyPreferences(remembered)
 	c.replaceRows(initial)
+	c.applyPreferences(remembered)
 	return c
 }
 
 func (c *Core) applyPreferences(settings map[string]string) {
 	c.sortOrder = sortorder.Parse(settings[SettingSort])
-	c.category = c.tabs.Resolve(settings[SettingCategory])
+	c.category = c.tabs.Selected(settings[SettingCategory])
 	c.previewShown = settings[SettingPreview] != "off"
 	c.previewReply = settings[SettingPreviewText] == "agent"
-	c.setInboxGrouping(settings[SettingInboxGrouping] == "on")
+	c.applyFacetPreferences(settings)
 }
 
 // Rows is every visible Session, most recently attached first. Callers must
 // not change it.
 func (c *Core) Rows() []api.Session { return c.rows }
 
-// CategoryRows is the active Category's Sessions in Sort Order; a Session
-// whose Category is unset or unknown belongs to the default Category.
+// CategoryRows is the active tab's Sessions in Sort Order.
 func (c *Core) CategoryRows() []api.Session {
 	rows := make([]api.Session, 0, len(c.rows))
 	for _, row := range c.rows {
-		if c.tabs.Resolve(row.Category) == c.category {
+		if c.categoryOf(row) == c.category {
 			rows = append(rows, row)
 		}
 	}
@@ -216,14 +219,23 @@ func (c *Core) CategoryRows() []api.Session {
 }
 
 // Categories lists the configured Categories in order.
-func (c *Core) Categories() []string { return c.tabs.Names() }
+func (c *Core) Categories() []string { return slices.Clone(c.tabs.names) }
 
 // ActiveCategory is the Category being shown.
 func (c *Core) ActiveCategory() string { return c.category }
 
-// CategoryIndex is the position of the Category named value in Categories;
-// an unset or unknown name is the default Category.
-func (c *Core) CategoryIndex(value string) int { return c.tabs.Index(value) }
+// Tabs includes the read-only fallback only while a visible session needs it.
+func (c *Core) Tabs() []string { return slices.Clone(c.tabs.shown) }
+
+// categoryOf is the tab session is under.
+func (c *Core) categoryOf(session api.Session) string {
+	return c.facets.Of(session.Facets, api.FacetCategory)[0]
+}
+
+// UnknownCategory reports whether session's Category is not configured.
+func (c *Core) UnknownCategory(session api.Session) bool {
+	return c.facets.Unlisted(session.Facets, api.FacetCategory)
+}
 
 func (c *Core) SortOrder() sortorder.Order { return c.sortOrder }
 
@@ -342,10 +354,6 @@ func (c *Core) Apply(event Event) bool {
 		}
 	case SnapshotChanged:
 		c.replaceRows(ev.Current)
-		// A reloaded init.lua can change the tabs; the shown one stays if it
-		// still exists.
-		c.tabs = newTabs(ev.Current.Categories)
-		c.category = c.tabs.Resolve(c.category)
 		if ev.Preferences != nil {
 			c.applyPreferences(ev.Preferences)
 		}
@@ -369,11 +377,6 @@ func (c *Core) Apply(event Event) bool {
 		return c.creating.apply(ev)
 	case PreviewLoaded:
 		c.recordPreview(ev)
-	case InboxGroupingSaved:
-		c.savingInboxGrouping = false
-		if ev.Err == nil {
-			c.setInboxGrouping(ev.Grouped)
-		}
 	case AgentMarked:
 		c.applyMarked(ev)
 	case ReplySent:
@@ -392,7 +395,14 @@ func (c *Core) Apply(event Event) bool {
 }
 
 func (c *Core) replaceRows(current api.SessionList) {
+	c.facets = present.NewFacets(current.Facets)
 	c.setRows(current.Visible())
+	t := newTabs(c.facets, c.rows)
+	if !slices.Equal(t.names, c.tabs.names) {
+		c.CancelChoice()
+	}
+	c.tabs = t
+	c.category = t.Selected(c.category)
 	c.hostStates, c.capabilities = current.HostStates, current.Capabilities
 	c.agents = current.Agents
 	c.paneAgents = present.IndexAgents(c.agents)

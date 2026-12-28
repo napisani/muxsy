@@ -21,7 +21,7 @@ func (db *DB) Sessions() *Sessions { return &Sessions{db} }
 
 var _ store.Sessions = (*Sessions)(nil)
 
-const sessionColumns = "no, instance, mux_id, created, category, alert, remove_blocked, project, pull_request"
+const sessionColumns = "no, instance, mux_id, created, category, alert, remove_blocked, project, pull_request, labels"
 
 func scanSession(row scanner) (store.Session, error) {
 	var (
@@ -30,7 +30,7 @@ func scanSession(row scanner) (store.Session, error) {
 		inst    string
 		muxID   string
 	)
-	err := row.Scan(&no, &inst, &muxID, &session.Created, &session.Category, &session.Alert, &session.RemoveBlocked, &session.Project, &session.PullRequest)
+	err := row.Scan(&no, &inst, &muxID, &session.Created, &session.Category, &session.Alert, &session.RemoveBlocked, &session.Project, &session.PullRequest, &session.Labels)
 	session.ShortID, session.Instance, session.MuxID = shortID(no), mux.InstanceID(inst), mux.SessionID(muxID)
 	return session, err
 }
@@ -168,6 +168,7 @@ func (r *Sessions) Get(ctx context.Context, short string) (store.Session, bool, 
 var sessionColumn = map[store.SessionField]string{
 	store.SessionCategory: "category", store.SessionAlert: "alert", store.SessionRemoveBlocked: "remove_blocked",
 	store.SessionProject: "project", store.SessionPullRequest: "pull_request",
+	store.SessionLabels: "labels",
 }
 
 func (r *Sessions) Set(ctx context.Context, short string, field store.SessionField, value string) error {

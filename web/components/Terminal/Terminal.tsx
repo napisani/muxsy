@@ -8,12 +8,34 @@ import { useEffect, useRef, useState } from "react";
 import { TerminalStream, type TerminalState } from "../../api/terminal.ts";
 import { mountEffect } from "../../hooks/effectTasks.ts";
 import { useDaemonStore } from "../../hooks/useDaemon.ts";
-import { arrowKey, fitFor, fontSizeFor, LINE_HEIGHT, MAX_FONT, withCtrl, type Arrow } from "./keys.ts";
+import {
+  arrowKey,
+  fitFor,
+  fontSizeFor,
+  LINE_HEIGHT,
+  MAX_FONT,
+  withCtrl,
+  type Arrow,
+} from "./keys.ts";
 import styles from "./Terminal.module.css";
 
 const ansiNames = [
-  "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
-  "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue", "brightMagenta", "brightCyan", "brightWhite",
+  "black",
+  "red",
+  "green",
+  "yellow",
+  "blue",
+  "magenta",
+  "cyan",
+  "white",
+  "brightBlack",
+  "brightRed",
+  "brightGreen",
+  "brightYellow",
+  "brightBlue",
+  "brightMagenta",
+  "brightCyan",
+  "brightWhite",
 ] as const;
 
 // themeOf reads the page's tokens, which xterm.js needs as colors.
@@ -62,15 +84,23 @@ function swallowQueries(term: Xterm): IDisposable[] {
     parser.registerCsiHandler({ final: "n" }, swallow),
     parser.registerCsiHandler({ prefix: "?", final: "n" }, swallow),
     parser.registerCsiHandler({ intermediates: "$", final: "p" }, swallow),
-    parser.registerCsiHandler({ prefix: "?", intermediates: "$", final: "p" }, swallow),
+    parser.registerCsiHandler(
+      { prefix: "?", intermediates: "$", final: "p" },
+      swallow,
+    ),
     parser.registerCsiHandler({ final: "t" }, swallow),
     parser.registerCsiHandler({ prefix: ">", final: "q" }, swallow),
     parser.registerCsiHandler({ prefix: "?", final: "u" }, swallow),
     // Focus reports would tell the program the page's focus, not the desk's.
-    parser.registerCsiHandler({ prefix: "?", final: "h" }, (params) => params.length > 0 && params.every((param) => param === 1004)),
+    parser.registerCsiHandler(
+      { prefix: "?", final: "h" },
+      (params) => params.length > 0 && params.every((param) => param === 1004),
+    ),
     parser.registerDcsHandler({ intermediates: "$", final: "q" }, swallow),
     parser.registerDcsHandler({ intermediates: "+", final: "q" }, swallow),
-    ...[4, 10, 11, 12].map((code) => parser.registerOscHandler(code, (data) => data.includes("?"))),
+    ...[4, 10, 11, 12].map((code) =>
+      parser.registerOscHandler(code, (data) => data.includes("?")),
+    ),
   ];
 }
 
@@ -98,7 +128,13 @@ export function Terminal({ pane, label }: { pane: string; label: string }) {
   const store = useDaemonStore();
   const frame = useRef<HTMLDivElement>(null);
   const screen = useRef<HTMLDivElement>(null);
-  const live = useRef<{ term: Xterm; stream: TerminalStream; fitTo: (wanted: boolean) => void } | null>(null);
+
+  const live = useRef<{
+    term: Xterm;
+    stream: TerminalStream;
+    fitTo: (wanted: boolean) => void;
+  } | null>(null);
+
   const ctrlHeld = useRef(false);
   const [state, setState] = useState<TerminalState>({ state: "connecting" });
   const [typing, setTyping] = useState(false);
@@ -115,8 +151,12 @@ export function Terminal({ pane, label }: { pane: string; label: string }) {
     }
 
     const style = getComputedStyle(element);
-    const fallbackFont = style.getPropertyValue("--font-mono-fallback").trim() || "monospace";
-    const fontFamily = style.getPropertyValue("--font-mono").trim() || fallbackFont;
+
+    const fallbackFont =
+      style.getPropertyValue("--font-mono-fallback").trim() || "monospace";
+
+    const fontFamily =
+      style.getPropertyValue("--font-mono").trim() || fallbackFont;
 
     const term = new Xterm({
       theme: themeOf(style),
@@ -147,7 +187,8 @@ export function Terminal({ pane, label }: { pane: string; label: string }) {
     };
 
     const scrolled = () => {
-      framePinned = outer.scrollHeight - outer.scrollTop - outer.clientHeight < 8;
+      framePinned =
+        outer.scrollHeight - outer.scrollTop - outer.clientHeight < 8;
       updateAway();
     };
 
@@ -155,11 +196,17 @@ export function Terminal({ pane, label }: { pane: string; label: string }) {
     const panGrid = (event: WheelEvent) => {
       const { viewportY, baseY } = term.buffer.active;
 
-      if (event.ctrlKey || event.deltaY === 0 || viewportY < baseY || (fitting && term.modes.mouseTrackingMode !== "none")) {
+      if (
+        event.ctrlKey ||
+        event.deltaY === 0 ||
+        viewportY < baseY ||
+        (fitting && term.modes.mouseTrackingMode !== "none")
+      ) {
         return;
       }
 
-      const remaining = outer.scrollHeight - outer.clientHeight - outer.scrollTop;
+      const remaining =
+        outer.scrollHeight - outer.clientHeight - outer.scrollTop;
 
       if (event.deltaY < 0 ? outer.scrollTop > 0 : remaining > 0) {
         event.stopPropagation();
@@ -205,7 +252,13 @@ export function Terminal({ pane, label }: { pane: string; label: string }) {
     };
 
     const typed = term.onData(send);
-    const binary = term.onBinary((data) => stream.typeBytes(Uint8Array.from(data, (character) => character.charCodeAt(0))));
+
+    const binary = term.onBinary((data) =>
+      stream.typeBytes(
+        Uint8Array.from(data, (character) => character.charCodeAt(0)),
+      ),
+    );
+
     // While the person types, the pane is sized to what fits here at a
     // readable font; the panel resizing sizes it again.
     let fitting = false;
@@ -215,11 +268,23 @@ export function Terminal({ pane, label }: { pane: string; label: string }) {
       fitting = wanted;
       const padding = 16;
 
-      if (wanted && (outer.clientWidth <= padding || outer.clientHeight <= padding)) {
+      if (
+        wanted &&
+        (outer.clientWidth <= padding || outer.clientHeight <= padding)
+      ) {
         return;
       }
 
-      stream.fit(wanted ? fitFor(outer.clientWidth - padding, outer.clientHeight - padding, advance, outer.clientWidth < 600 ? 12 : MAX_FONT) : undefined);
+      stream.fit(
+        wanted
+          ? fitFor(
+              outer.clientWidth - padding,
+              outer.clientHeight - padding,
+              advance,
+              outer.clientWidth < 600 ? 12 : MAX_FONT,
+            )
+          : undefined,
+      );
     };
 
     const resized = new ResizeObserver(() => {
@@ -227,7 +292,11 @@ export function Terminal({ pane, label }: { pane: string; label: string }) {
 
       if (fitting) {
         cancelRefit?.();
-        cancelRefit = mountEffect(Effect.sleep(250).pipe(Effect.andThen(Effect.sync(() => fitTo(true)))));
+        cancelRefit = mountEffect(
+          Effect.sleep(250).pipe(
+            Effect.andThen(Effect.sync(() => fitTo(true))),
+          ),
+        );
       }
     });
 
@@ -235,22 +304,26 @@ export function Terminal({ pane, label }: { pane: string; label: string }) {
     live.current = { term, stream, fitTo };
 
     // xterm caches cell measurements, so change its font only after it loads.
-    const cancelFont = mountEffect(Effect.tryPromise(() => document.fonts.load(`400 ${MAX_FONT}px ${fontFamily}`)).pipe(
-      Effect.map((faces) => {
-        if (faces.length === 0) {
-          return;
-        }
+    const cancelFont = mountEffect(
+      Effect.tryPromise(() =>
+        document.fonts.load(`400 ${MAX_FONT}px ${fontFamily}`),
+      ).pipe(
+        Effect.map((faces) => {
+          if (faces.length === 0) {
+            return;
+          }
 
-        term.options.fontFamily = fontFamily;
-        advance = advanceOf(fontFamily);
-        fit();
+          term.options.fontFamily = fontFamily;
+          advance = advanceOf(fontFamily);
+          fit();
 
-        if (fitting) {
-          fitTo(true);
-        }
-      }),
-      Effect.ignore,
-    ));
+          if (fitting) {
+            fitTo(true);
+          }
+        }),
+        Effect.ignore,
+      ),
+    );
 
     return () => {
       cancelFont();
@@ -309,7 +382,13 @@ export function Terminal({ pane, label }: { pane: string; label: string }) {
     live.current?.term.focus();
   };
 
-  const pressArrow = (arrow: Arrow) => press(arrowKey(arrow, live.current?.term.modes.applicationCursorKeysMode ?? false));
+  const pressArrow = (arrow: Arrow) =>
+    press(
+      arrowKey(
+        arrow,
+        live.current?.term.modes.applicationCursorKeysMode ?? false,
+      ),
+    );
 
   const toggleCtrl = () => {
     ctrlHeld.current = !ctrl;
@@ -324,34 +403,82 @@ export function Terminal({ pane, label }: { pane: string; label: string }) {
     <div className={styles.terminal}>
       <div className={styles.bar}>
         <span className={styles.status} role="status">
-          {note ?? (typing ? "Typing into the pane" : "Live · select Type to use the pane")}
+          {note ??
+            (typing
+              ? "Typing into the pane"
+              : "Live · select Type to use the pane")}
         </span>
-        {away ? <button type="button" className={styles.action} onClick={jumpToLatest}>Jump to latest</button> : null}
-        {ended
-          ? <button type="button" className={styles.action} onClick={() => setOpening((count) => count + 1)}>Open again</button>
-          : (
-            <button type="button" className={styles.action} aria-pressed={typing} onClick={typing ? () => setTyping(false) : startTyping}>
-              {typing ? "Stop typing" : "Type"}
-            </button>
-          )}
+        {away ? (
+          <button
+            type="button"
+            className={styles.action}
+            onClick={jumpToLatest}
+          >
+            Jump to latest
+          </button>
+        ) : null}
+        {ended ? (
+          <button
+            type="button"
+            className={styles.action}
+            onClick={() => setOpening((count) => count + 1)}
+          >
+            Open again
+          </button>
+        ) : (
+          <button
+            type="button"
+            className={styles.action}
+            aria-pressed={typing}
+            onClick={typing ? () => setTyping(false) : startTyping}
+          >
+            {typing ? "Stop typing" : "Type"}
+          </button>
+        )}
       </div>
       {/* The Type button is the keyboard's way in; a click on the screen is a pointer's. */}
-      <div ref={frame} className={styles.frame} role="region" aria-label={label} onClick={typing || ended ? undefined : startTyping}>
-        <div ref={screen} className={ended ? styles.endedScreen : styles.screen} />
+      <div
+        ref={frame}
+        className={styles.frame}
+        role="region"
+        aria-label={label}
+        onClick={typing || ended ? undefined : startTyping}
+      >
+        <div
+          ref={screen}
+          className={ended ? styles.endedScreen : styles.screen}
+        />
       </div>
-      {typing && !ended
-        ? (
-          // A key keeps focus in the terminal, so a phone keeps its keyboard up.
-          <div className={styles.keys} role="group" aria-label="Keys" onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()}>
-            <button type="button" onClick={() => press("\u001b")}>Esc</button>
-            <button type="button" onClick={() => press("\t")}>Tab</button>
-            <button type="button" aria-pressed={ctrl} onClick={toggleCtrl}>Ctrl</button>
-            {arrows.map(({ arrow, label: name }) => (
-              <button key={arrow} type="button" aria-label={arrow} onClick={() => pressArrow(arrow)}>{name}</button>
-            ))}
-          </div>
-        )
-        : null}
+      {typing && !ended ? (
+        // A key keeps focus in the terminal, so a phone keeps its keyboard up.
+        <div
+          className={styles.keys}
+          role="group"
+          aria-label="Keys"
+          onPointerDown={(event) => event.preventDefault()}
+          onMouseDown={(event) => event.preventDefault()}
+        >
+          <button type="button" onClick={() => press("\u001b")}>
+            Esc
+          </button>
+          <button type="button" onClick={() => press("\t")}>
+            Tab
+          </button>
+          <button type="button" aria-pressed={ctrl} onClick={toggleCtrl}>
+            Ctrl
+          </button>
+          {arrows.map(({ arrow, label: name }) => (
+            <button
+              key={arrow}
+              type="button"
+              aria-label={arrow}
+              onClick={() => pressArrow(arrow)}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

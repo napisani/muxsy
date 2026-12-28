@@ -29,7 +29,7 @@ func TestAgentRowsNameAnotherHostsAgentAndSessionWithItsHost(t *testing.T) {
 		},
 		Agents: []api.Agent{
 			{
-				ID: "a1", Identity: "g2", Kind: "pi", Pane: "%3", State: api.AgentWorking, Source: "hook",
+				ID: "a1", Identity: "g2", Kind: "pi", Model: "provider/id", Effort: "high", Pane: "%3", State: api.AgentWorking, Source: "hook",
 				Initiator: &api.Initiator{Kind: api.InitiatorAgent, ID: "g1"}, Labels: map[string]string{"role": "worker", "job": "x"},
 			},
 			{
@@ -39,8 +39,8 @@ func TestAgentRowsNameAnotherHostsAgentAndSessionWithItsHost(t *testing.T) {
 		},
 	})
 	want := []string{
-		"a1\tpi\tweb\t%3\tworking\thook\tg2\tg1\tjob=x,role=worker",
-		"supermicro/a1\tclaude\tsupermicro/homelab\t%3\tsettled/ok\thook\t\tperson\t",
+		"a1\tpi\tweb\t%3\tworking\thook\tg2\tg1\tjob=x,role=worker\tprovider/id\thigh",
+		"supermicro/a1\tclaude\tsupermicro/homelab\t%3\tsettled/ok\thook\t\tperson\t\t\t",
 	}
 	if !reflect.DeepEqual(lines, want) {
 		t.Fatalf("lines = %#v, want %#v", lines, want)

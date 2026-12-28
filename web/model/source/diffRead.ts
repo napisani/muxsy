@@ -9,7 +9,12 @@ export type Match = Span & { line: Line; at: number };
 // distinguish that boundary from the end of the file.
 const previewContext = 12;
 
-export function contextGap(lines: readonly Line[], location: "leading" | "middle" | "trailing", complete: boolean, shown: ReadonlyMap<number, number>) {
+export function contextGap(
+  lines: readonly Line[],
+  location: "leading" | "middle" | "trailing",
+  complete: boolean,
+  shown: ReadonlyMap<number, number>,
+) {
   const down = lines[0]?.after;
   const up = lines.at(-1)?.after;
 
@@ -19,10 +24,18 @@ export function contextGap(lines: readonly Line[], location: "leading" | "middle
 
   const earlier = location === "leading";
   const later = location === "trailing";
-  const load = !complete && ((earlier && down > 1) || (later && lines.length >= previewContext));
+
+  const load =
+    !complete &&
+    ((earlier && down > 1) || (later && lines.length >= previewContext));
+
   // A full read can join two hunks. The unchanged lines next to the edits stay put.
   const head = earlier ? 0 : Math.min(lines.length, 3 + (shown.get(down) ?? 0));
-  const tail = later ? 0 : Math.min(lines.length - head, 3 + (shown.get(up) ?? 0));
+
+  const tail = later
+    ? 0
+    : Math.min(lines.length - head, 3 + (shown.get(up) ?? 0));
+
   const hidden = lines.length - head - tail;
 
   if (!load && hidden <= 2) {
@@ -34,7 +47,9 @@ export function contextGap(lines: readonly Line[], location: "leading" | "middle
 
 export function hunkStops(hunks: readonly Hunk[]): LinePoint[] {
   return hunks.flatMap(({ lines }, hunk) => {
-    const first = lines.find((line) => line.kind === "added" || line.kind === "deleted");
+    const first = lines.find(
+      (line) => line.kind === "added" || line.kind === "deleted",
+    );
 
     if (!first) {
       return [];
@@ -57,7 +72,11 @@ export function findMatches(lines: readonly Line[], input: string) {
   }
 
   const escaped = query.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
-  const pattern = new RegExp(escaped, query === query.toLowerCase() ? "giu" : "gu");
+
+  const pattern = new RegExp(
+    escaped,
+    query === query.toLowerCase() ? "giu" : "gu",
+  );
 
   for (const line of lines) {
     if (line.kind === "note") {
@@ -69,7 +88,12 @@ export function findMatches(lines: readonly Line[], input: string) {
         return { matches, truncated: true };
       }
 
-      matches.push({ line, start: match.index, end: match.index + match[0].length, at: matches.length });
+      matches.push({
+        line,
+        start: match.index,
+        end: match.index + match[0].length,
+        at: matches.length,
+      });
     }
   }
 
@@ -96,7 +120,10 @@ export function wordEdits(before: string, after: string): [Span[], Span[]] {
 
   for (let x = left.length - 1; x >= 0; x--) {
     for (let y = right.length - 1; y >= 0; y--) {
-      common[x * width + y] = left[x]?.[0] === right[y]?.[0] ? 1 + lengthAt(x + 1, y + 1) : Math.max(lengthAt(x + 1, y), lengthAt(x, y + 1));
+      common[x * width + y] =
+        left[x]?.[0] === right[y]?.[0]
+          ? 1 + lengthAt(x + 1, y + 1)
+          : Math.max(lengthAt(x + 1, y), lengthAt(x, y + 1));
     }
   }
 

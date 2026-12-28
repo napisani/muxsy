@@ -39,15 +39,26 @@ function Lines({ lines }: { lines: readonly Line[] }) {
     <span key={index}>
       {line.map((segment, at) => (
         // oxlint-disable-next-line react/no-array-index-key
-        <span key={at} {...look(segment.style)}>{segment.text}</span>
+        <span key={at} {...look(segment.style)}>
+          {segment.text}
+        </span>
       ))}
       {"\n"}
     </span>
   ));
 }
 
-export function Screen({ lines, label }: { lines: readonly Line[]; label: string }) {
-  const { ref, onScroll, away, toEnd } = usePinnedScroll<HTMLPreElement, readonly Line[]>(lines);
+export function Screen({
+  lines,
+  label,
+}: {
+  lines: readonly Line[];
+  label: string;
+}) {
+  const { ref, onScroll, away, toEnd } = usePinnedScroll<
+    HTMLPreElement,
+    readonly Line[]
+  >(lines);
 
   return (
     <figure className={styles.screen} aria-label={label}>

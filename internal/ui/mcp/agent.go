@@ -14,13 +14,13 @@ import (
 
 // addAgentTools registers the agent tools, as muxsy agent's commands.
 func addAgentTools(defs *[]toolRegistration, t tools) {
-	addTool(defs, api.MethodSessionList, &sdk.Tool{Name: "agent_list", Description: "List the coding agents running in every host's sessions: each one's id, kind, session and state (working, awaiting_approval, awaiting_input, blocked, settled, unknown, exited; blocked is a dialog on its screen that no report named), with the outcome of its last turn when settled, its identity (g3, the conversation it keeps across runs), who started it (initiator) and its labels. labels and initiator keep only the agents they name: initiator g4 lists the agents identity g4 started, so pass your own identity to find your workers."}, t.agentList)
+	addTool(defs, api.MethodSessionList, &sdk.Tool{Name: "agent_list", Description: "List the coding agents running in every host's sessions: each one's id, kind, session and state (working, awaiting_approval, awaiting_input, blocked, settled, unknown, exited; blocked is a dialog on its screen that no report named), with the outcome of its last turn when settled, its last reported model and reasoning effort when known, its identity (g3, the conversation it keeps across runs), who started it (initiator) and its labels. labels and initiator keep only the agents they name: initiator g4 lists the agents identity g4 started, so pass your own identity to find your workers."}, t.agentList)
 	addTool(defs, api.MethodRead, &sdk.Tool{Name: "agent_read", Description: "Read an agent's screen as text, or with last_reply its latest answer. agent is an id from agent_list, its pane, or a session with one agent; host/id for another host's."}, t.agentRead)
 	addTool(defs, api.MethodSend, &sdk.Tool{Name: "agent_send", Description: "Queue a message for an agent: a run (a3) or an identity (g3), whose running agent gets it; a stopped identity is refused unless wake, which resumes it with the message as its first prompt. It returns a send id and its state, not the agent's reply: the message is typed into the agent's prompt only between turns, when nothing is half-typed there, and is never typed twice. States: queued, held (the agent cannot take it yet: busy, waiting on a person, a draft or starting, as reason says; it goes once that clears, and never answers a dialog), submitting, submitted (typed, and the agent began its turn), indeterminate (typed but no turn began: it may or may not have arrived; never retried, so read the agent's screen before sending again), dropped (the agent is gone). Your message carries an envelope naming you; the receiver answers in its reply. Follow it with agent_wait, then agent_read with last_reply."}, t.agentSend)
 	addTool(defs, api.MethodSendStatus, &sdk.Tool{Name: "agent_send_status", Description: "Where a send stands now: its state, and while held the reason."}, t.agentSendStatus)
 	addTool(defs, api.MethodWait, &sdk.Tool{Name: "agent_wait", Description: "Wait for the turn a send started (send), or an agent's turn by its own id (agent and turn). result is reached (the turn ended; agent_read its last_reply), needs_input (the agent waits on an approval, a question or a dialog, which only a person answers; tell the user which agent waits), exited (its process or pane is gone), timed_out, or pending: each call returns within about 25 seconds, so call again with the wait_id it gave while the result is pending. timeout_seconds bounds the whole wait, 600 by default. A wait on an indeterminate send is an error: no turn is known to be its."}, t.agentWait)
-	addTool(defs, api.MethodAgentModels, &sdk.Tool{Name: "agent_models", Description: "The models an agent kind (claude, codex, devin, devin-cloud or pi) can start on, as its model flag takes them, each with the efforts it takes when the agent says; host asks another linked host. Pass one to agent_spawn's model, and an effort to its effort."}, t.agentModels)
-	addTool(defs, api.MethodSpawn, &sdk.Tool{Name: "agent_spawn", Description: "Start an agent (kind claude, codex, devin, devin-cloud or pi) in a new session, or a window of an existing one (in), in dir (this server's directory by default). worktree puts it in a worktree of dir's repo instead: create makes one (start sets exactly one of new {line, from}, existing {line}, remote {remote, line} or pull_request {number}) and opens its session laid out by the repo, with the agent in its agent pane; existing names one (repo/name, a name, or a path). prompt is its first message, held until the agent is ready, and until the worktree's setup is done; agent_wait on the returned send. host starts it on another linked host, with that host's paths (~ is its home). An untrusted repo is error 1012: ask the user to run muxsy repo trust."}, t.agentSpawn)
+	addTool(defs, api.MethodAgentModels, &sdk.Tool{Name: "agent_models", Description: "List the launch models and efforts an agent kind exposes. Choose a kind from agent_kinds on the target host. Pass a listed model and effort to agent_spawn."}, t.agentModels)
+	addTool(defs, api.MethodSpawn, &sdk.Tool{Name: "agent_spawn", Description: "Start an agent in a new session, or a window of an existing one (in), in dir (this server's directory by default). Choose a kind from agent_kinds on the target host. worktree puts it in a worktree of dir's repo instead: create makes one (start sets exactly one of new {line, from}, existing {line}, remote {remote, line} or pull_request {number}) and opens its session laid out by the repo, with the agent in its agent pane; existing names one (repo/name, a name, or a path). prompt is its first message, held until the agent is ready, and until the worktree's setup is done; agent_wait on the returned send. host starts it on another linked host, with that host's paths (~ is its home). An untrusted repo is error 1012: ask the user to run muxsy repo trust."}, t.agentSpawn)
 	addTool(defs, api.MethodStopped, &sdk.Tool{Name: "agent_stopped", Description: "List a host's agents that no longer run and reported in the last 7 days, newest first, at most 50: each one's identity (g3), kind, directory, last session, who started it and its labels. labels and initiator keep only the agents they name. agent_resume or agent_send with wake starts one again."}, t.agentStopped)
 	addTool(defs, api.MethodResume, &sdk.Tool{Name: "agent_resume", Description: "Start a stopped agent again on its conversation, by its identity (g3, or host/g3 for another host's): in a new window of its last session, or a new session of that name when the session is gone. Refused while the agent still runs. It keeps its labels and initiator. agent_wait on its id for its next turn, or give it work with agent_send."}, t.agentResume)
 	addTool(defs, api.MethodFork, &sdk.Tool{Name: "agent_fork", Description: "Start a new agent of an agent's kind on a copy of its conversation, leaving that agent as it is, on its host. By default the copy gets a new worktree called name, branched from the line the agent has checked out, and that worktree's session; here starts it in a new session in the agent's own directory instead. name defaults to the agent's session's with -fork, or the next free -N; a name the repo already has as a branch is refused. prompt is its first message, held until it is ready; agent_wait on the returned send. Fails when the agent has reported no conversation yet."}, t.agentFork)
@@ -33,14 +33,22 @@ type Agents struct {
 
 // Agent is one listed agent.
 type Agent struct {
-	ID        string            `json:"id" jsonschema:"what agent_send, agent_read and agent_wait take; host/id for another host's"`
-	Identity  string            `json:"identity,omitempty" jsonschema:"the conversation it keeps across runs, which agent_send and agent_resume also take"`
-	Kind      string            `json:"kind"`
-	Session   string            `json:"session,omitempty" jsonschema:"the session it runs in, host/name for another host's"`
-	State     string            `json:"state"`
-	Outcome   string            `json:"outcome,omitempty"`
-	Initiator string            `json:"initiator,omitempty" jsonschema:"who started it: an agent's identity, an automation's address, a host, or person"`
-	Labels    map[string]string `json:"labels,omitempty"`
+	ID             string             `json:"id" jsonschema:"what agent_send, agent_read and agent_wait take; host/id for another host's"`
+	Identity       string             `json:"identity,omitempty" jsonschema:"the conversation it keeps across runs, which agent_send and agent_resume also take"`
+	Kind           string             `json:"kind"`
+	Session        string             `json:"session,omitempty" jsonschema:"the session it runs in, host/name for another host's"`
+	State          string             `json:"state"`
+	Outcome        string             `json:"outcome,omitempty"`
+	Model          string             `json:"model,omitempty" jsonschema:"last model reported by this run; not a launch default"`
+	Effort         string             `json:"effort,omitempty" jsonschema:"last reasoning effort reported for this selection"`
+	Since          time.Time          `json:"since" jsonschema:"when the current state began, including a wait for input"`
+	Restored       bool               `json:"restored,omitempty"`
+	Features       *api.AgentFeatures `json:"features,omitempty" jsonschema:"supported facts and tuning on saved conversations; supported but absent facts are unknown"`
+	Resources      api.AgentResources `json:"resources,omitzero" jsonschema:"native observations; context is estimated and usage and duration cover only the last observed response"`
+	Activity       api.AgentActivity  `json:"activity,omitzero" jsonschema:"observed turn and activity timestamps; queued_since is the oldest waiting send"`
+	SelectionSince *time.Time         `json:"selection_since,omitempty" jsonschema:"when the host first observed this combination"`
+	Initiator      string             `json:"initiator,omitempty" jsonschema:"who started it: an agent's identity, an automation's address, a host, or person"`
+	Labels         map[string]string  `json:"labels,omitempty"`
 }
 
 // ListIn is agent_list's input.
@@ -86,7 +94,13 @@ func agentsOf(list api.SessionList) Agents {
 		if agent.Identity != "" {
 			identity = present.Qualified(agent.Host, agent.Identity)
 		}
+		var since *time.Time
+		if !agent.SelectionSince.IsZero() {
+			since = &agent.SelectionSince
+		}
 		listed.Agents = append(listed.Agents, Agent{
+			Model: agent.Model, Effort: agent.Effort, SelectionSince: since,
+			Since: agent.Since, Restored: agent.Restored, Activity: agent.Activity, Resources: agent.Resources, Features: agent.Features,
 			ID: present.Qualified(agent.Host, agent.ID), Identity: identity, Kind: agent.Kind, Session: session,
 			State: string(agent.State), Outcome: string(agent.Outcome), Initiator: initiatorOf(agent.Initiator), Labels: agent.Labels,
 		})
@@ -118,14 +132,15 @@ type SendIn struct {
 
 // Sent is where a send stands.
 type Sent struct {
-	ID     string `json:"id" jsonschema:"the send id agent_wait and agent_send_status take"`
-	Agent  string `json:"agent"`
-	State  string `json:"state"`
-	Reason string `json:"reason,omitempty"`
+	Created time.Time `json:"created"`
+	ID      string    `json:"id" jsonschema:"the send id agent_wait and agent_send_status take"`
+	Agent   string    `json:"agent"`
+	State   string    `json:"state"`
+	Reason  string    `json:"reason,omitempty"`
 }
 
 func sent(send api.Send) Sent {
-	return Sent{ID: send.ID, Agent: send.Agent, State: send.State, Reason: send.Reason}
+	return Sent{Created: send.Created, ID: send.ID, Agent: send.Agent, State: send.State, Reason: send.Reason}
 }
 
 func (t tools) agentSend(ctx context.Context, _ *sdk.CallToolRequest, in SendIn) (*sdk.CallToolResult, Sent, error) {
@@ -173,7 +188,7 @@ func (t tools) agentWait(ctx context.Context, _ *sdk.CallToolRequest, in WaitIn)
 // ModelsIn is agent_models's input.
 type ModelsIn struct {
 	Host string `json:"host,omitempty" jsonschema:"a linked host to ask; this one by default"`
-	Kind string `json:"kind" jsonschema:"claude, codex, devin, devin-cloud or pi"`
+	Kind string `json:"kind" jsonschema:"agent kind from agent_kinds on the target host"`
 }
 
 func (t tools) agentModels(ctx context.Context, _ *sdk.CallToolRequest, in ModelsIn) (*sdk.CallToolResult, api.AgentModels, error) {
@@ -185,7 +200,7 @@ func (t tools) agentModels(ctx context.Context, _ *sdk.CallToolRequest, in Model
 // SpawnIn is agent_spawn's input.
 type SpawnIn struct {
 	Host     string              `json:"host,omitempty" jsonschema:"a linked host to act on; this one by default"`
-	Kind     string              `json:"kind" jsonschema:"claude, codex, devin, devin-cloud or pi"`
+	Kind     string              `json:"kind" jsonschema:"agent kind from agent_kinds on the target host"`
 	Model    string              `json:"model,omitempty" jsonschema:"the model to start on, as the agent's own --model takes it; the host's default for the kind when empty"`
 	Effort   string              `json:"effort,omitempty" jsonschema:"how hard it reasons, in the agent's own word; agent_models lists each model's"`
 	Name     string              `json:"name,omitempty" jsonschema:"the new session's name"`
@@ -214,6 +229,7 @@ func (t tools) agentSpawn(ctx context.Context, _ *sdk.CallToolRequest, in SpawnI
 
 // ForkIn is agent_fork's input.
 type ForkIn struct {
+	api.AgentTuning
 	Agent  string            `json:"agent" jsonschema:"the agent whose conversation to copy, as agent_list names it"`
 	Name   string            `json:"name,omitempty" jsonschema:"the new worktree's and session's name; the agent's session's with -fork by default"`
 	Here   bool              `json:"here,omitempty" jsonschema:"start in a new session in the agent's own directory instead of a new worktree"`
@@ -223,7 +239,7 @@ type ForkIn struct {
 
 func (t tools) agentFork(ctx context.Context, _ *sdk.CallToolRequest, in ForkIn) (*sdk.CallToolResult, api.Spawned, error) {
 	return call(ctx, t, func(client *apiclient.Client) (api.Spawned, error) {
-		return client.Fork(ctx, api.ForkParams{Agent: in.Agent, Name: in.Name, Here: in.Here, Prompt: in.Prompt, Labels: in.Labels})
+		return client.Fork(ctx, api.ForkParams{AgentTuning: in.AgentTuning, Agent: in.Agent, Name: in.Name, Here: in.Here, Prompt: in.Prompt, Labels: in.Labels})
 	})
 }
 
@@ -282,12 +298,13 @@ func qualifiedName(host, name string) string {
 
 // ResumeIn is agent_resume's input.
 type ResumeIn struct {
+	api.AgentTuning
 	Agent string `json:"agent" jsonschema:"the stopped agent's identity, such as g3, from agent_stopped or agent_list"`
 }
 
 func (t tools) agentResume(ctx context.Context, _ *sdk.CallToolRequest, in ResumeIn) (*sdk.CallToolResult, api.Spawned, error) {
 	return call(ctx, t, func(client *apiclient.Client) (api.Spawned, error) {
-		return client.Resume(ctx, api.ResumeParams{Agent: in.Agent})
+		return client.Resume(ctx, api.ResumeParams{AgentTuning: in.AgentTuning, Agent: in.Agent})
 	})
 }
 

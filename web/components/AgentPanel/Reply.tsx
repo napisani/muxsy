@@ -5,28 +5,51 @@ import { useAnnotationDraft } from "../Annotations/draftContext.ts";
 import { PromptInput } from "../PromptInput/PromptInput.tsx";
 import styles from "./AgentPanel.module.css";
 
-type ReplyProps = { address: string; agent: Agent; waiting: boolean; hash?: string };
+type ReplyProps = {
+  address: string;
+  agent: Agent;
+  waiting: boolean;
+  hash?: string;
+  waitingPane?: string;
+};
 
-function useAnswerBox({ address, agent, waiting, hash }: ReplyProps, draft: ReturnType<typeof useAnnotationDraft>) {
+function useAnswerBox(
+  { address, agent, waiting, hash = "", waitingPane = "" }: ReplyProps,
+  draft: ReturnType<typeof useAnnotationDraft>,
+) {
   const { answers } = draft;
   const key = JSON.stringify([address, agent.session, agent.pane, agent.pid]);
   const question = JSON.stringify([agent.since, agent.state, hash]);
   const answer = answers.drafts.get(key);
   const text = answer?.text ?? "";
-  const sending = answer?.state === "sending";
-  const review = Boolean(text) && !sending && (!waiting || answer?.state === "failed" || (hash && answer?.question !== question));
-  const note = answer?.note ?? (review ? "Question changed. Review your previous answer." : undefined);
+  const state = answer?.state;
+  const sending = state === "sending";
+
+  const review =
+    Boolean(text) &&
+    !sending &&
+    (!waiting || state === "failed" || (hash && answer?.question !== question));
+
+  const note =
+    answer?.note ??
+    (review ? "Question changed. Review your previous answer." : undefined);
+
   const edit = (value: string) => answers.edit(key, question, value);
 
   return {
-    text, review, note, edit,
-    failed: answer?.state === "failed",
+    text,
+    review,
+    note,
+    edit,
+    failed: state === "failed",
     readOnly: sending,
     ready: !sending && hash && !review && text.trim(),
     reuse: () => answers.edit(key, question, text, true),
-    submit: () => answers.submit(key, address, question, hash ?? ""),
+    submit: () => answers.submit(key, address, question, hash, waitingPane),
+    enterHash: answer?.enterHash,
+    enter: () => answers.enter(key, address, hash),
     editMessage: (value: string) => {
-      if (answer?.state === "done") {
+      if (state === "done") {
         edit("");
       }
 
@@ -35,13 +58,46 @@ function useAnswerBox({ address, agent, waiting, hash }: ReplyProps, draft: Retu
   };
 }
 
-function AnswerReview({ box, waiting, hash }: { box: ReturnType<typeof useAnswerBox>; waiting: boolean; hash?: string }) {
-  return <div className={styles.review}>
-    {waiting
-      ? <button type="button" disabled={!hash} onClick={box.reuse}>Reuse answer</button>
-      : <details><summary>Previous answer</summary><p>{box.text}</p></details>}
-    <button type="button" onClick={() => box.edit("")}>Discard answer</button>
-  </div>;
+function AnswerReview({
+  box,
+  waiting,
+  hash,
+}: {
+  box: ReturnType<typeof useAnswerBox>;
+  waiting: boolean;
+  hash?: string;
+}) {
+  if (waiting && hash && box.enterHash === hash) {
+    return (
+      <div className={styles.review}>
+        <button type="button" onClick={box.enter}>
+          Press Enter
+        </button>
+      </div>
+    );
+  }
+
+  if (!box.review) {
+    return null;
+  }
+
+  return (
+    <div className={styles.review}>
+      {waiting ? (
+        <button type="button" disabled={!hash} onClick={box.reuse}>
+          Reuse answer
+        </button>
+      ) : (
+        <details>
+          <summary>Previous answer</summary>
+          <p>{box.text}</p>
+        </details>
+      )}
+      <button type="button" onClick={() => box.edit("")}>
+        Discard answer
+      </button>
+    </div>
+  );
 }
 
 function sendLabel(agent: Agent, waiting: boolean) {
@@ -58,29 +114,50 @@ export function Reply(props: ReplyProps) {
   const box = useAnswerBox(props, draft);
   const text = waiting ? box.text : draft.text;
   const readOnly = waiting ? box.readOnly : deliveryBusy(draft.delivery);
-  const ready = waiting ? box.ready : !readOnly && (text.trim() || draft.annotations.length > 0);
+
+  const ready = waiting
+    ? box.ready
+    : !readOnly && (text.trim() || draft.annotations.length > 0);
+
   const id = `reply-${address}`;
-  const annotations = draft.annotations.length ? "Answers are sent without annotations. Annotations stay in your next-message draft." : undefined;
-  const problem = draft.delivery.state === "failed" ? draft.delivery.problem : undefined;
-  const status = [box.note, waiting ? annotations : problem].filter(Boolean).join(" ");
+
+  const annotations = draft.annotations.length
+    ? "Answers are sent without annotations. Annotations stay in your next-message draft."
+    : undefined;
+
+  const problem =
+    draft.delivery.state === "failed" ? draft.delivery.problem : undefined;
+
+  const status = [box.note, waiting ? annotations : problem]
+    .filter(Boolean)
+    .join(" ");
+
   const failed = box.failed || (!waiting && problem);
 
   return (
-    <form className={styles.reply} onSubmit={(event) => {
-      event.preventDefault();
+    <form
+      className={styles.reply}
+      onSubmit={(event) => {
+        event.preventDefault();
 
-      if (ready) {
-        if (waiting) {
-          box.submit();
-        } else {
-          draft.send();
+        if (ready) {
+          event.currentTarget
+            .querySelector("textarea")
+            ?.focus({ preventScroll: true });
+
+          if (waiting) {
+            box.submit();
+          } else {
+            draft.send();
+          }
         }
-      }
-    }}>
-      {box.review ? <AnswerReview box={box} waiting={waiting} hash={hash} /> : null}
-      <label className="visually-hidden" htmlFor={id}>{waiting ? `Answer ${agent.kind}` : `Message ${agent.kind}`}</label>
+      }}
+    >
+      <AnswerReview box={box} waiting={waiting} hash={hash} />
+      <label className="visually-hidden" htmlFor={id}>
+        {waiting ? `Answer ${agent.kind}` : `Message ${agent.kind}`}
+      </label>
       <PromptInput
-        key={String(waiting)}
         id={id}
         className={styles.input}
         rows={1}
@@ -93,7 +170,12 @@ export function Reply(props: ReplyProps) {
         enterKeyHint="send"
       />
       <div className={styles.replyBar}>
-        <p id={`${id}-helper`} className={failed ? styles.problem : styles.helper} role="status" aria-atomic="true">
+        <p
+          id={`${id}-helper`}
+          className={failed ? styles.problem : styles.helper}
+          role="status"
+          aria-atomic="true"
+        >
           {status ? `${address}: ${status}` : null}
         </p>
         <button type="submit" className={styles.send} disabled={!ready}>

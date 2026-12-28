@@ -28,6 +28,10 @@ type Program struct{}
 //go:embed hooks.json
 var hooks []byte
 
+func (Program) Features() agents.Features {
+	return agents.Features{Model: true, Compaction: true, Failure: true, Effort: true, ConversationTuning: true}
+}
+
 func (Program) Command() []string { return []string{"claude"} }
 
 func (Program) QuitKeys() []string { return []string{"C-d", "C-d"} }
@@ -109,16 +113,20 @@ func (Program) Adapter() []byte { return hooks }
 
 // hook is what Claude Code passes a command hook on stdin.
 type hook struct {
-	Event            string `json:"hook_event_name"`
-	Session          string `json:"session_id"`
-	PromptID         string `json:"prompt_id"`
-	Tool             string `json:"tool_name"`
-	NotificationType string `json:"notification_type"`
-	Source           string `json:"source"`
-	AgentID          string `json:"agent_id"`
-	TranscriptPath   string `json:"transcript_path"`
-	Cwd              string `json:"cwd"`
-	Prompt           string `json:"prompt"`
+	Event            string          `json:"hook_event_name"`
+	Failure          json.RawMessage `json:"error"`
+	Session          string          `json:"session_id"`
+	PromptID         string          `json:"prompt_id"`
+	Tool             string          `json:"tool_name"`
+	NotificationType string          `json:"notification_type"`
+	Source           string          `json:"source"`
+	AgentID          string          `json:"agent_id"`
+	Model            json.RawMessage `json:"model"`
+	ToModel          json.RawMessage `json:"to_model"`
+	Effort           json.RawMessage `json:"effort"`
+	TranscriptPath   string          `json:"transcript_path"`
+	Cwd              string          `json:"cwd"`
+	Prompt           string          `json:"prompt"`
 	// LastMessage is the turn's answer, on Stop: the agent may write it to
 	// its session file only after the hook runs.
 	LastMessage string `json:"last_assistant_message"`
@@ -136,11 +144,42 @@ func (Program) FromHook(stdin []byte) (agents.Event, bool) {
 		Detail: payload.NotificationType + payload.Source, Subagent: payload.AgentID, Transcript: payload.TranscriptPath,
 		Prompt: firstLine(payload.Prompt), Dir: payload.Cwd,
 	}
+	if payload.Event == "PostCompact" {
+		event.Event = agents.ResourceEvent
+		event.Resources.Compacted = true
+		return event, true
+	}
+	if payload.Event == "StopFailure" {
+		var code string
+		if json.Unmarshal(payload.Failure, &code) == nil {
+			event.Resources.Failure = failureCode(code)
+		}
+	}
+	if payload.Event == "PostModelSwitch" {
+		event.Event = agents.SelectionEvent
+		event.Selection.Model = agents.HookModel(payload.ToModel)
+	} else {
+		event.Selection.Model = agents.HookModel(payload.Model)
+	}
+	var effort struct {
+		Level agents.Effort `json:"level"`
+	}
+	if len(payload.Effort) > 0 && json.Unmarshal(payload.Effort, &effort) == nil {
+		event.Selection.Effort = effort.Level
+	}
 	// A subagent's stop carries the subagent's answer, not the turn's.
 	if payload.Event == "Stop" {
 		event.Reply = payload.LastMessage
 	}
 	return event, true
+}
+
+func failureCode(code string) string {
+	switch code {
+	case "rate_limit", "authentication_failed", "oauth_org_not_allowed", "account_on_hold", "billing_error", "invalid_request", "model_not_found", "server_error", "max_output_tokens", "cloud_credential_error":
+		return code
+	}
+	return ""
 }
 
 // firstLine is the start of a prompt, all a screen is matched against; a
@@ -192,6 +231,9 @@ func (Program) Report(a *agents.Agent, event agents.Event) {
 		end(a, event.Turn, agents.OK)
 	case "StopFailure":
 		end(a, event.Turn, agents.Errored)
+		if a.Outcome == agents.Errored && event.Subagent == "" {
+			a.Resources.Failure = failureCode(event.Resources.Failure)
+		}
 	case "SubagentStart":
 		if event.Subagent != "" && !slices.Contains(a.Subagents, event.Subagent) {
 			a.Subagents = append(a.Subagents, event.Subagent)

@@ -3,11 +3,17 @@ import type { DaemonSnapshot } from "../../api/daemonStore.ts";
 import { DESKTOP, TABLET, WIDE } from "../../hooks/useWide.ts";
 import type { Route, View } from "../route.ts";
 
-export type Details = Readonly<Record<string, string | number | boolean | undefined>>;
+export type Details = Readonly<
+  Record<string, string | number | boolean | undefined>
+>;
 
 /** A compact detail sheet makes the rest of the document inert. */
 export function overlayRoot() {
-  return document.querySelector('dialog[open]:not([aria-labelledby="feedback-title"])') ?? document.body;
+  return (
+    document.querySelector(
+      'dialog[open]:not([aria-labelledby="feedback-title"])',
+    ) ?? document.body
+  );
 }
 
 function layout(view: View) {
@@ -16,12 +22,16 @@ function layout(view: View) {
   }
 
   // Sessions and Automations use Split, even in a short landscape window.
-  const split = view === "inbox" || view === "changes" || view === "files" ? TABLET : WIDE;
+  const split =
+    view === "inbox" || view === "changes" || view === "files" ? TABLET : WIDE;
 
   return matchMedia(split).matches ? "tablet" : "phone";
 }
 
-function viewDetails(parts: ReadonlySet<() => Details>, daemon: DaemonSnapshot) {
+function viewDetails(
+  parts: ReadonlySet<() => Details>,
+  daemon: DaemonSnapshot,
+) {
   const details: Record<string, string> = {};
 
   for (const part of parts) {
@@ -32,20 +42,39 @@ function viewDetails(parts: ReadonlySet<() => Details>, daemon: DaemonSnapshot) 
     }
   }
 
-  const session = daemon.list?.all.find((row) => row.host === details.host && (details.session
-    ? row.id === details.session
-    : row.windows.some((win) => win.panes.some((pane) => pane.id === details.pane))));
+  const session = daemon.list?.all.find(
+    (row) =>
+      row.host === details.host &&
+      (details.session
+        ? row.id === details.session
+        : row.windows.some((win) =>
+            win.panes.some((pane) => pane.id === details.pane),
+          )),
+  );
 
-  const selected = session?.windows.find((win) => win.panes.some((pane) => pane.id === details.pane));
+  const selected = session?.windows.find((win) =>
+    win.panes.some((pane) => pane.id === details.pane),
+  );
 
-  return { ...details, session: session?.id ?? details.session, shortId: session?.short_id, window: selected?.id ?? details.window };
+  return {
+    ...details,
+    session: session?.id ?? details.session,
+    shortId: session?.short_id,
+    window: selected?.id ?? details.window,
+  };
 }
 
-export function capture(route: Route, daemon: DaemonSnapshot, parts: ReadonlySet<() => Details>) {
+export function capture(
+  route: Route,
+  daemon: DaemonSnapshot,
+  parts: ReadonlySet<() => Details>,
+) {
   const viewport = window.visualViewport;
 
   const hosts = daemon.list?.host_states.map(({ name, freshness }) => {
-    const status = Object.entries(Freshness).find(([, value]) => value === freshness)?.[0];
+    const status = Object.entries(Freshness).find(
+      ([, value]) => value === freshness,
+    )?.[0];
 
     return `${name}: ${status ?? freshness}`;
   });
@@ -66,7 +95,9 @@ export function capture(route: Route, daemon: DaemonSnapshot, parts: ReadonlySet
       shell: matchMedia(WIDE).matches ? "wide" : "narrow",
       controls: matchMedia(TABLET).matches ? "regular" : "compact",
       sheet: String(overlayRoot() !== document.body),
-      visualViewport: viewport ? `${Math.round(viewport.width)} × ${Math.round(viewport.height)} @ ${viewport.scale}` : undefined,
+      visualViewport: viewport
+        ? `${Math.round(viewport.width)} × ${Math.round(viewport.height)} @ ${viewport.scale}`
+        : undefined,
       devicePixelRatio: String(window.devicePixelRatio),
       pointer: matchMedia("(pointer: coarse)").matches ? "coarse" : "fine",
       browser: navigator.userAgent.slice(0, 256),

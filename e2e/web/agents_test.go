@@ -62,6 +62,14 @@ func TestOpeningASessionAcknowledgesOnlyItsDisplayedResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait(api.AttentionIdle, api.AttentionUnread)
+	page.Expect("claude-fake · effort medium")
+	page.Click(playwright.AriaRoleButton, "Session actions")
+	page.Click(playwright.AriaRoleButton, "Show run details")
+	details := page.Role(playwright.AriaRoleDialog, "Agent details")
+	page.ExpectIn(details, "Last turn", "the selected agent's last turn")
+	page.Click(playwright.AriaRoleButton, "Back")
+	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Show run details"), "returned to session actions")
+	page.Press("Escape")
 	page.ExpectVisible(page.Role(playwright.AriaRoleRegion, "claude in agent's terminal"), "the same agent after marking it seen")
 	if _, err := s.Client().Send(t.Context(), api.SendParams{Agent: first, Text: "reply again"}); err != nil {
 		t.Fatal(err)
@@ -71,6 +79,17 @@ func TestOpeningASessionAcknowledgesOnlyItsDisplayedResult(t *testing.T) {
 	if err := choices.Locator(`button[aria-pressed="false"]`).Click(); err != nil {
 		t.Fatal(err)
 	}
+	wait(api.AttentionUnread, api.AttentionIdle)
+	page.Expect("fake/pi-test · effort high")
+	page.Expect("~88% left")
+	if err := page.Text("~88% left").Click(); err != nil {
+		t.Fatal(err)
+	}
+	page.ExpectIn(details, "fake/pi-test", "the second agent's model")
+	page.ExpectIn(details, "~7,168 of 8,192", "estimated remaining context")
+	page.ExpectIn(details, "123 ms", "native request duration")
+	page.Press("Escape")
+	page.ExpectGone("Last request")
 	wait(api.AttentionUnread, api.AttentionIdle)
 }
 
@@ -92,9 +111,19 @@ func TestWideSessionKeepsTheAgentHeaderCompact(t *testing.T) {
 	header := page.Playwright().Locator("header").Filter(playwright.LocatorFilterOptions{Has: page.Role(playwright.AriaRoleHeading, name)})
 	page.ExpectIn(header, "Open the pull request", "session metadata")
 	box, err := header.BoundingBox()
-	if err != nil || box == nil || box.Height > 56 {
+	if err != nil || box == nil || box.Height > 36 {
 		t.Fatalf("wide agent header crowds out the reply: %+v (%v)", box, err)
 	}
+	global := page.Role(playwright.AriaRoleBanner, "")
+	globalBox, err := global.BoundingBox()
+	if err != nil || globalBox == nil || globalBox.Height > 36 {
+		t.Fatalf("wide page header wraps the agent counts: %+v (%v)", globalBox, err)
+	}
+	page.Click(playwright.AriaRoleButton, "Hosts")
+	hosts := page.Role(playwright.AriaRoleList, "Hosts")
+	page.ExpectVisible(hosts, "the hosts popover")
+	page.ExpectIn(hosts, "Serving this page", "the attached daemon")
+	page.Press("Escape")
 	page.ExpectVisible(header.GetByRole(*playwright.AriaRoleImg, playwright.LocatorGetByRoleOptions{Name: "pi", Exact: playwright.Bool(true)}), "the Pi glyph")
 }
 
@@ -184,6 +213,38 @@ func TestAReplyFromThePageReachesTheAgent(t *testing.T) {
 	page.Press("Enter")
 	lastReply(t, s, "agent", "ok: and again")
 	page.Expect("ok: and again")
+	message := page.Role(playwright.AriaRoleTextbox, "Message claude")
+	expect := playwright.NewPlaywrightAssertions(5000)
+	if err := expect.Locator(message).ToBeFocused(); err != nil {
+		t.Fatal(err)
+	}
+	page.Type("one more")
+	page.Click(playwright.AriaRoleButton, "Send")
+	page.Expect("ok: one more")
+	if err := expect.Locator(message).ToBeFocused(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTextAnswerStopsAtTheNextQuestion(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	agent, err := s.Client().Spawn(t.Context(), api.SpawnParams{
+		Kind: "pi", Name: "asker", Dir: s.Home, Prompt: "choose twice [question] [ask]",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := browser.Open(t, s, browser.Size{Width: 1569, Height: 769, Phone: true}, sessionRoute(t, s, "asker"))
+	page.Click(playwright.AriaRoleButton, "Text")
+	pane := page.Role(playwright.AriaRoleRegion, "Waiting pane")
+	page.ExpectIn(pane, "2. other.txt", "the first question")
+	page.Fill("Answer pi", "2")
+	tap(t, page.Role(playwright.AriaRoleButton, "Answer"))
+	page.ExpectIn(pane, "enter to answer", "the second question still needs its own answer")
+	tap(t, page.Role(playwright.AriaRoleButton, "Press Enter"))
+	lastReply(t, s, "asker", "ok: choose twice (chose other.txt)")
+	page.Expect(agent.Agent + ": Answer input confirmed.")
 }
 
 func TestTextViewKeepsTheFullPaneForLongQuestions(t *testing.T) {
@@ -379,12 +440,12 @@ func TestTheInboxRemembersCategoryGrouping(t *testing.T) {
 	s := world(t, "")
 	page := browser.Open(t, s, browser.Desktop, "#/inbox")
 	page.Expect("Nothing needs you.")
-	page.Click(playwright.AriaRoleButton, "Inbox view options")
-	page.Click(playwright.AriaRoleCheckbox, "Group by category")
+	page.Click(playwright.AriaRoleButton, "Filter and group")
+	page.Choose("Group by", "Category")
 	page.Press("Escape")
 	s.Eventually(5*time.Second, func() (bool, string) {
 		settings, err := s.Client().UIGet(t.Context(), "web")
-		return err == nil && settings["inbox_group_by_category"] == "on", "waiting for category grouping to be saved"
+		return err == nil && settings["inbox_group"] == "category", "waiting for category grouping to be saved"
 	})
 	spawnWaiting(t, s, "needs-review", "write the file [ask]", api.AgentAwaitingApproval)
 	if err := s.Client().SetSession(t.Context(), api.SessionSetParams{
@@ -398,8 +459,8 @@ func TestTheInboxRemembersCategoryGrouping(t *testing.T) {
 	page.ExpectIn(waiting, "needs-review", "the needs-you section")
 	category := page.Role(playwright.AriaRoleHeading, "PR")
 	page.ExpectVisible(category, "the remembered category heading")
-	page.Click(playwright.AriaRoleButton, "Inbox view options")
-	page.Click(playwright.AriaRoleCheckbox, "Group by category")
+	page.Click(playwright.AriaRoleButton, "Filter and group")
+	page.Choose("Group by", "Nothing")
 	expect := playwright.NewPlaywrightAssertions(10_000)
 	if err := expect.Locator(category).ToHaveCount(0); err != nil {
 		t.Fatal(err)
@@ -484,6 +545,9 @@ func TestAPhoneOpensAnAgentFromTheInbox(t *testing.T) {
 	tap(t, page.Role(playwright.AriaRoleButton, "Answer"))
 	lastReply(t, s, "needs", "ok: write the file")
 	page.Expect(id + ": Answer input confirmed.")
+	if err := expect.Locator(page.Role(playwright.AriaRoleTextbox, "Message claude")).ToBeFocused(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestTheAutomationsShowSourcesAndLaunchSettings(t *testing.T) {
@@ -537,6 +601,30 @@ func TestTheAutomationsShowSourcesAndLaunchSettings(t *testing.T) {
 	}
 	expectField("Source", "Runtime")
 	expectField("Launch", "Requires an existing agent")
+}
+
+func TestAutomationHistoryMeasuresAgentWork(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	if result := s.Muxsy("automation", "add", "--name", "report", "--every", "1h", "--session", "report", "--dir", "~", "--kind", "pi", "measure me"); result.Code != 0 {
+		t.Fatal(result.Stderr)
+	}
+	page := browser.Open(t, s, browser.Desktop, "#/automations")
+	page.Click(playwright.AriaRoleButton, "Run now")
+	page.Expect("120 tokens (100 in, 20 out)")
+	page.Expect("Agent time")
+	page.Expect("Tokens")
+	page.ExpectVisible(page.Playwright().Locator("svg text").GetByText("120", playwright.LocatorGetByTextOptions{Exact: playwright.Bool(true)}), "token ceiling")
+	page.Click(playwright.AriaRoleButton, "Run now")
+	inspect := page.Role(playwright.AriaRoleSlider, "Inspect run, oldest to newest")
+	page.ExpectVisible(inspect, "inspect both measured runs")
+	page.Expect("2/2")
+	page.Expect("120 tokens (100 in, 20 out)")
+	if err := inspect.Press("ArrowLeft"); err != nil {
+		t.Fatal(err)
+	}
+	page.Expect("1/2")
+	page.Expect("120 tokens (100 in, 20 out)")
 }
 
 // The automations screen lists them, pauses one, shows one added meanwhile

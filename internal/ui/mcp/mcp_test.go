@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
-	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -101,11 +101,12 @@ func TestTheToolsAreTheAgentCommands(t *testing.T) {
 	}
 	slices.Sort(names)
 	want := []string{
-		"agent_fork", "agent_list", "agent_models", "agent_read", "agent_resume", "agent_send", "agent_send_status", "agent_spawn",
+		"agent_fork", "agent_kinds", "agent_list", "agent_log", "agent_models", "agent_queue", "agent_read", "agent_resume", "agent_send", "agent_send_status", "agent_skills", "agent_spawn",
 		"agent_stopped", "agent_wait",
 		"automation_add", "automation_list", "automation_pause", "automation_remove", "automation_resume", "automation_run", "automation_runs",
+		"config_reload", "config_show", "config_types", "config_validate", "doctor", "host_pairings", "mesh_status", "repo_list", "repo_status",
 		"session_kill", "session_list", "session_set", "widget_open", "widget_read", "widget_templates",
-		"worktree_list", "worktree_merge", "worktree_remove",
+		"worktree_adopt", "worktree_create", "worktree_list", "worktree_merge", "worktree_prune", "worktree_remove",
 	}
 	if !slices.Equal(names, want) {
 		t.Fatalf("tools=%v", names)
@@ -119,9 +120,19 @@ func TestAnAgentCanListSendWaitAndRead(t *testing.T) {
 	if len(sessions.Sessions) != 2 {
 		t.Fatalf("sessions=%+v", sessions)
 	}
+	for _, listed := range sessions.Sessions {
+		runsClaude := slices.Equal(listed.Facets[api.FacetKind], []string{"claude"})
+		if !slices.Equal(listed.Facets[api.FacetHost], []string{api.LocalHost}) || runsClaude != (listed.Name == "alpha") {
+			t.Fatalf("%s's facets, with its agent's: %v", listed.Name, listed.Facets)
+		}
+	}
 	var listed mcp.Agents
 	use(t, client, "agent_list", nil, &listed)
-	if len(listed.Agents) != 1 || !reflect.DeepEqual(listed.Agents[0], mcp.Agent{ID: "a1", Identity: "g1", Kind: "claude", Session: "alpha", State: "settled"}) {
+	if len(listed.Agents) != 1 {
+		t.Fatalf("agents=%+v", listed)
+	}
+	a := listed.Agents[0]
+	if a.Since.IsZero() || a.ID != "a1" || a.Identity != "g1" || a.Kind != "claude" || a.Session != "alpha" || a.State != "settled" || a.Features == nil {
 		t.Fatalf("agents=%+v", listed)
 	}
 	var sent mcp.Sent
@@ -197,8 +208,6 @@ func TestADaemonOnAnotherMajorVersionIsAToolErrorThatSaysSo(t *testing.T) {
 	}
 }
 
-// The instructions are an agent's only guide to how the tools fit together,
-// so every tool they name must exist.
 func TestAnAgentIsToldHowTheToolsFitTogether(t *testing.T) {
 	client, _ := session(t)
 	if got := client.InitializeResult().Instructions; got != mcp.Instructions {
@@ -208,13 +217,10 @@ func TestAnAgentIsToldHowTheToolsFitTogether(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tools := make(map[string]bool)
+	words := regexp.MustCompile(`[a-z_]+`).FindAllString(mcp.Instructions, -1)
 	for _, tool := range listed.Tools {
-		tools[tool.Name] = true
-	}
-	for _, named := range []string{"agent_list", "agent_spawn", "agent_send", "agent_wait", "agent_read", "worktree_merge", "automation_add", "automation_runs", "automation_pause", "automation_remove"} {
-		if !tools[named] || !strings.Contains(mcp.Instructions, named) {
-			t.Errorf("%s: a tool=%v, in the instructions=%v", named, tools[named], strings.Contains(mcp.Instructions, named))
+		if !slices.Contains(words, tool.Name) {
+			t.Errorf("no workflow for %s in MCP instructions", tool.Name)
 		}
 	}
 }

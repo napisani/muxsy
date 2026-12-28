@@ -11,6 +11,8 @@ export function filter(needle: Query) {
 export function SearchMatchesOneFieldInOrderIgnoringCase(): boolean {
   const expected = query === "" || query === " Ab ";
 
-  return searchMatches(query, "Alpha B", "More") === expected &&
-    !searchMatches("ab", "a", "b");
+  return (
+    searchMatches(query, "Alpha B", "More") === expected &&
+    !searchMatches("ab", "a", "b")
+  );
 }

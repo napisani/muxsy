@@ -84,6 +84,7 @@ func (s *Server) newContinuity() *continuity {
 // was in; when that session is gone, a new session called Name, or the
 // agent's own session name.
 type resumeStart struct {
+	Tuning        agents.Tuning
 	In, Name      string
 	Prompt, Cause string
 }
@@ -319,7 +320,7 @@ func (c *continuity) launch(ctx context.Context, entry store.AgentEntry, start r
 	}
 	request := spawn.Request{
 		AgentRequest: worktrees.AgentRequest{
-			Kind: entry.Kind, Prompt: start.Prompt, Cause: start.Cause, Initiator: entry.Initiator, Labels: entry.Labels,
+			Kind: entry.Kind, Tuning: start.Tuning, Prompt: start.Prompt, Cause: start.Cause, Initiator: entry.Initiator, Labels: entry.Labels,
 		},
 		Dir: entry.Dir, Resume: &entry.Conversation,
 	}

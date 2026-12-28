@@ -1,0 +1,6 @@
+> reply with pong
+  pong
+──────────────────────────
+>
+──────────────────────────
+? for shortcuts    Gemini

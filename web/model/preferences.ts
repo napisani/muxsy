@@ -1,11 +1,17 @@
 import { Effect, Option, Schema } from "effect";
 
-export const SortOrder = { recency: "recency", branch: "branch", prNumber: "pr-number" } as const;
+export const SortOrder = {
+  recency: "recency",
+  branch: "branch",
+  prNumber: "pr-number",
+} as const;
 
 export type SortOrder = (typeof SortOrder)[keyof typeof SortOrder];
 
 function preference<S extends Schema.Constraint>(schema: S) {
-  return Schema.optional(schema).pipe(Schema.catchDecoding(() => Effect.succeed(Option.some(undefined))));
+  return Schema.optional(schema).pipe(
+    Schema.catchDecoding(() => Effect.succeed(Option.some(undefined))),
+  );
 }
 
 const panel = preference(Schema.Literals(["text", "terminal"]));
@@ -17,7 +23,10 @@ export const uiConfigSchema = Schema.Struct({
   inbox_view: panel,
 });
 
-export function configuredPreferences(remembered: Readonly<Record<string, string>>, config: typeof uiConfigSchema.Type) {
+export function configuredPreferences(
+  remembered: Readonly<Record<string, string>>,
+  config: typeof uiConfigSchema.Type,
+) {
   const settings = { ...remembered };
 
   for (const [key, value] of Object.entries(config)) {

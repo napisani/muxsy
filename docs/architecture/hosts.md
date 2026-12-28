@@ -89,10 +89,13 @@ One init.lua serves every host, so an entry's `listen` opens one host alone. `in
 - **Who may connect.** Connections from outside this machine, private networks
   and tailnets are dropped before they are read (`auth.Trusted`).
 - **Pairing.** `muxsy host pair NAME` mints a short-lived code. `POST
-  /v1/pair` exchanges it for a token, of which the daemon keeps only the hash.
-- **Tickets.** `POST /v1/ticket` exchanges a token for a single-use WebSocket
-  ticket, which `GET /v1/rpc?ticket=…` spends. The connection is tied to its
-  pairing.
+  /v1/pair` exchanges it for a token over SSH on loopback, where only
+  peer codes are accepted. The daemon keeps only the token hash.
+- **Tickets.** A peer on loopback buys a ticket with `POST /v1/ticket`
+  and spends it on `GET /v1/rpc?ticket=…`. Browsers and clients using a
+  direct TCP address instead use [Noise](../api.md#direct-network-transport-40)
+  for all exchanges, including the ticket and pane. Both paths track
+  connections by their verified pairing.
 - **Revoking.** `muxsy host revoke` removes a pairing and closes its open
   connections at once.
 

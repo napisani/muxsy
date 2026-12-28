@@ -3,8 +3,11 @@ import { createContext, useContext } from "react";
 import type { DaemonSnapshot, DaemonStore } from "../api/daemonStore.ts";
 
 /** The bundled app and the deterministic preview share this daemon capability. */
-export type WebDaemon = Pick<DaemonStore, "snapshotRef" | "call" | "setSetting" | "pairWith" | "ticket">
-  & Partial<Pick<DaemonStore, "deferReload">>;
+export type WebDaemon = Pick<
+  DaemonStore,
+  "snapshotRef" | "call" | "setSetting" | "pairWith" | "ticket"
+> &
+  Partial<Pick<DaemonStore, "deferReload">>;
 
 export const DaemonContext = createContext<WebDaemon | null>(null);
 

@@ -20,10 +20,17 @@ import (
 // ErrNoDaemon reports that nothing is listening on the daemon's socket.
 var ErrNoDaemon = errors.New("no muxsy daemon is running")
 
+type messageConn interface {
+	Read(context.Context) (websocket.MessageType, []byte, error)
+	Write(context.Context, websocket.MessageType, []byte) error
+	Close(websocket.StatusCode, string) error
+	CloseNow() error
+}
+
 // Client is one WebSocket connection to a daemon. Calls may run
 // concurrently; one reader routes each response to the call that awaits it.
 type Client struct {
-	conn *websocket.Conn
+	conn messageConn
 	// Daemon is the protocol the daemon answered the upgrade with.
 	Daemon api.Protocol
 
@@ -37,7 +44,7 @@ type Client struct {
 	readErr error
 }
 
-func newClient(conn *websocket.Conn) *Client {
+func newClient(conn messageConn) *Client {
 	client := &Client{conn: conn, pending: make(map[string]chan api.Response), done: make(chan struct{})}
 	go client.read()
 	return client
@@ -178,6 +185,17 @@ func DialMCP(ctx context.Context, socket string) (*Client, error) {
 // dialRPC opens the JSON-RPC WebSocket at url, refusing a daemon on another
 // major protocol with a MismatchError that names its host.
 func dialRPC(ctx context.Context, httpClient *http.Client, url string) (*Client, error) {
+	conn, version, err := upgrade(ctx, httpClient, url)
+	if err != nil {
+		return nil, err
+	}
+	conn.SetReadLimit(api.MaxMessageBytes)
+	client := newClient(conn)
+	client.Daemon = version
+	return client, nil
+}
+
+func upgrade(ctx context.Context, httpClient *http.Client, url string) (*websocket.Conn, api.Protocol, error) {
 	conn, response, err := websocket.Dial(ctx, url, &websocket.DialOptions{
 		HTTPClient: httpClient,
 		HTTPHeader: http.Header{api.ProtocolHeader: {api.Current.String()}},
@@ -188,17 +206,15 @@ func dialRPC(ctx context.Context, httpClient *http.Client, url string) (*Client,
 	if err != nil {
 		if response != nil && response.StatusCode == http.StatusUpgradeRequired {
 			daemon, _ := api.ParseProtocol(response.Header.Get(api.ProtocolHeader))
-			return nil, &api.MismatchError{Client: api.Current, Daemon: daemon, Host: response.Header.Get(api.HostHeader)}
+			return nil, api.Protocol{}, &api.MismatchError{Client: api.Current, Daemon: daemon, Host: response.Header.Get(api.HostHeader)}
 		}
 		if errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED) {
-			return nil, err
+			return nil, api.Protocol{}, err
 		}
-		return nil, fmt.Errorf("connect to the muxsy daemon: %w", err)
+		return nil, api.Protocol{}, fmt.Errorf("connect to the muxsy daemon: %w", err)
 	}
-	conn.SetReadLimit(api.MaxMessageBytes)
-	client := newClient(conn)
-	client.Daemon, _ = api.ParseProtocol(response.Header.Get(api.ProtocolHeader))
-	return client, nil
+	version, _ := api.ParseProtocol(response.Header.Get(api.ProtocolHeader))
+	return conn, version, nil
 }
 
 // Notify tells the daemon on socket that the multiplexer changed.

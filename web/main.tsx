@@ -30,14 +30,22 @@ function mount(store: WebDaemon): void {
 
 const code = takePairCode(href("inbox"));
 
-if (import.meta.env.DEV && import.meta.env.MODE === "mock") {
+if (
+  process.env.NODE_ENV === "development" &&
+  (await fetch("/__muxsy_preview")).status === 204
+) {
   document.title = "Muxsy — Mock preview";
-  Effect.runFork(Effect.gen(function*() {
-    const { MockDaemon } = yield* Effect.promise(() => import("./preview/MockDaemon.ts"));
-    const now = yield* Clock.currentTimeMillis;
+  Effect.runFork(
+    Effect.gen(function* () {
+      const { MockDaemon } = yield* Effect.promise(
+        () => import("./preview/MockDaemon.ts"),
+      );
 
-    mount(new MockDaemon(now));
-  }));
+      const now = yield* Clock.currentTimeMillis;
+
+      mount(new MockDaemon(now));
+    }),
+  );
 } else {
   const store = new DaemonStore();
 

@@ -1,10 +1,23 @@
 package present
 
 import (
+	"fmt"
 	"strings"
+	"time"
 
 	"github.com/napisani/muxsy/api"
 )
+
+func AgentWork(work *api.AutomationWork) string {
+	if work == nil {
+		return "Agent time —"
+	}
+	label := "Agent time " + (time.Duration(work.DurationMS) * time.Millisecond).String()
+	if t := work.Tokens; t != nil {
+		label += fmt.Sprintf(" · %d tokens (%d in, %d out)", t.Input+t.Output, t.Input, t.Output)
+	}
+	return label
+}
 
 // Trigger is when an automation runs: "every 30m", "daily 09:00 mon,fri",
 // "at 2026-12-01 15:00" or "on agent.settled claude".

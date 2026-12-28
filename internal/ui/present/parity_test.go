@@ -29,14 +29,13 @@ func TestTheInboxFiltersAndOrdersTheSharedFixtureAsTheWebPageDoes(t *testing.T) 
 		t.Fatal(err)
 	}
 	rows := Inbox(fixture.List)
-	categories := fixture.List.Categories
-	grouped := InboxByCategory(rows, categories)
+	grouped := InboxGrouped(rows, NewFacets(fixture.List.Facets), api.FacetCategory)
 	if len(grouped) != len(fixture.Grouped) {
 		t.Fatalf("grouped inbox has %d rows, want %d", len(grouped), len(fixture.Grouped))
 	}
 	for index, row := range grouped {
 		address := Qualified(AgentHost(row.Agent), row.Agent.ID)
-		category := InboxCategoryName(categories, row.CategoryIndex(categories))
+		category := row.GroupTitle
 		if want := fixture.Grouped[index]; address != want.Address || category != want.Category {
 			t.Errorf("row %d: got %s in %s, want %s in %s", index, address, category, want.Address, want.Category)
 		}

@@ -399,6 +399,38 @@ func withStdin(t *testing.T, env environment, text string) environment {
 	return env
 }
 
+func TestAgentContextDescribesTheCallingPaneWithoutADaemon(t *testing.T) {
+	for _, name := range api.CallerVariables {
+		t.Setenv(name, "")
+	}
+	runtime := t.TempDir()
+	t.Setenv("MUXSY_RUNTIME_DIR", runtime)
+	t.Setenv("MUXSY_AGENT", "a1")
+	env, stderr := testEnv(&fakeTmux{})
+	var stdout bytes.Buffer
+	env.stdout = &stdout
+	args := []string{"internal", "agent-context"}
+	if code := runWith(args, env); code != 1 || stdout.Len() != 0 || stderr.Len() != 0 {
+		t.Fatalf("outside a pane: exit=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	t.Setenv("ZELLIJ_SESSION_NAME", "fixture")
+	t.Setenv("ZELLIJ_PANE_ID", "3")
+	if code := runWith(args, env); code != 0 || stderr.Len() != 0 {
+		t.Fatalf("in a pane: exit=%d stderr=%q", code, stderr.String())
+	}
+	var got agentContext
+	if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := agentContext{Pane: "fixture:terminal_3", Socket: filepath.Join(runtime, "daemon.sock"), Run: "a1"}
+	if got != want {
+		t.Fatalf("context=%+v want=%+v", got, want)
+	}
+	if _, err := os.Stat(want.Socket); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("caller lookup must not open a daemon: %v", err)
+	}
+}
+
 func TestAgentEventReportsAHookAndStaysSilent(t *testing.T) {
 	deps := daemontest.Deps(t, muxtest.New(muxtest.Session("$1", "alpha")), nil)
 	launch := deps.Agents.Reserve()

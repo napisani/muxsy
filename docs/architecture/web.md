@@ -2,15 +2,25 @@
 
 `web/` is muxsy's browser client: the inbox and sessions of every host, built
 mobile first ([ADR 0029](../adr/0029-the-browser-client-is-served-by-the-daemon-and-pairs-like-a-host.md)).
-Vite builds it into `internal/webui/dist`, which the binary embeds and the
+Bun builds it into `internal/webui/dist`, which the binary embeds and the
 daemon serves on its network listener. Its conventions are in
 [`web/AGENTS.md`](../../web/AGENTS.md); its look is in `PRODUCT.md` and the
 surface brief under `.impeccable/`.
 
+Bun builds the separate ESM artifacts: the browser client, the session
+board, and the embedded Pi adapter for Node 22. Those builds only write
+their own output files; the board's HTML and CSS are copied by Make.
+
 A serving daemon with `web.plugin_source` watches the operator's trusted
 source tree. [Native web plugins](../web-plugins.md) are immutable modules
 built in the daemon by esbuild ([ADR 0042](../adr/0042-the-daemon-builds-plugins-itself.md)),
-not executable files read from that tree.
+not executable files read from that tree. Plugin sources use ESM imports, not
+CommonJS `require()` calls. An ambiguous star re-export fails the build even
+if no module imports the name. Plugin builds target the production page
+regardless of the daemon's environment. CSS builds bundle local references and
+reject `:import(...)` and `@value`, which esbuild does not resolve. The daemon
+also checks the emitted module before publishing it: the browser does not
+resolve plugin imports.
 Only the local operator can change selection through `web.plugins`; paired
 browsers read status and reconcile the registry while live. A new registry
 keeps the tab's draft owner. A render boundary resets with its contribution.
@@ -20,16 +30,24 @@ and logs the outage and recovery once each.
 The owning daemon caches each active widget under the OS temporary directory,
 keyed by daemon socket and user. It checks the multiplexer boot and Session
 identity before reuse. Widget writes fail until the cache is ready for a
-live multiplexer. Explicit saves export source only to `web.widget_source`
+live multiplexer. Adding to the library exports source only to `web.widget_source`
 (default: the state directory's `widgets/`). The picker switches between
-the Session's widgets or opens a saved one, empty, when none is open from it.
-`WidgetBeside` shows the newest beside an agent's text view, or as a link where
-there is no room, until its `widgets_hidden` setting holds that revision.
+the Session's widgets. The separate Widget library opens on demand. Adding a
+widget to a Session reuses its existing copy or starts one with fresh state.
+A fresh copy must match the digest in the dialog. If the source changed,
+the dialog reloads and the person chooses again.
+Removing it from the Session deletes only that cached copy. Library removal
+checks both files against the listed digest, detaches live copies and deletes
+only the source and manifest, leaving any other files alone.
+
+`WidgetBeside` keeps the newest widget mounted beside the agent when switching
+between Text and Terminal. Below desktop size it shows a link instead. Both
+hide when `widgets_hidden` holds that revision.
 The library never loads a native module or changes the widget's sandbox.
 
-The Widgets view keeps selection, refresh, instance details and Save on one
-row on desktop. Phones split the controls across two rows to keep full-size
-touch targets. The view polls the owning daemon by generation while mounted. Each
+The Widgets toolbar groups selection, library access and widget actions.
+Narrow panes wrap the controls to keep full-size touch targets. The view polls the owning daemon by generation while mounted.
+Each
 instance revision gets a fresh opaque sandbox and a private MessagePort.
 Only a fixed bootstrap is served over HTTP, with its own restrictive CSP;
 the document arrives on mount, never in a URL or a same-origin HTML asset.
@@ -65,15 +83,21 @@ sequenceDiagram
   CLI->>D: pair.create {label: browser}
   CLI-->>B: http://ADDRESS/#pair=CODE
   B->>D: GET / (the page)
-  B->>D: POST /v1/pair {code}
+  B->>D: Noise WebSocket: pair {code}
   D-->>B: {id, token}, kept in localStorage
-  B->>D: POST /v1/ticket, Bearer token
+  B->>D: Noise WebSocket: ticket {token}
   D-->>B: {ticket}
-  B->>D: GET /v1/rpc?ticket=T&protocol=3.21 (WebSocket)
+  B->>D: Noise WebSocket: rpc {ticket}
+  D-->>B: {status: 200}
   B->>D: ui.config web, ui.get web, events.subscribe
   D-->>B: the list, then events.event notifications
 ```
 
+- Each socket performs a fresh Noise NN handshake before sending any secrets.
+  `api/transport/noise.ts` handles binary records; `api/socket.ts` owns the
+  scoped handshake and encrypted opening message. A terminal spends a
+  separate ticket with its pane inside that message. See
+  [the wire format](../api.md#direct-network-transport-40).
 - `api/client.ts` is the React-free browser module used by the bundled page
   and the static session board. `BrowserClient` owns pairing, ticket exchange,
   subscription replay and bounded reconnects. The transport parses incoming
@@ -98,8 +122,9 @@ sequenceDiagram
   computer: its `.local` name on the local network when that resolves to one
   of its addresses, its Tailscale name from a reverse lookup on a tailnet, each
   else the address, and loopback. Each link carries its own code, since a code
-  pairs once and a browser pairs per name. The page is plain HTTP, so the local
-  network's link says the code and token cross it unencrypted.
+  pairs once and a browser pairs per name. The page is still HTTP:
+  trust the network to deliver the real client and daemon. Passive recording
+  cannot reveal the credentials, RPC messages or terminal bytes.
 
 ## Hosting other bundles
 
@@ -112,10 +137,8 @@ same-origin external scripts. A mount does not change `/v1/` or its
 authentication. The daemon reports each mount's name and entry path in
 `Hello.web_apps`; `muxsy web <name>` adds `#pair=CODE` to that entry path.
 
-A custom app reads that fragment and exchanges the code at `POST /v1/pair`,
-then clears it from the address. Use the token for `POST /v1/ticket` with
-`Authorization: Bearer TOKEN`, then open `/v1/rpc` with the ticket and
-protocol query parameters. See the [wire contract](../api.md).
+A custom app should use the shared browser client to exchange the fragment,
+buy tickets and open encrypted RPC sockets. See the [wire contract](../api.md).
 Builds share a browser origin and trust level, including access to
 origin-wide storage. An app can read its configuration with `ui.config`
 using its own client ID. Muxsy serves only files in each build's directory,
@@ -176,8 +199,9 @@ through its exact `returned_at` on navigation, not on previews or subsequent
 list updates.
 
 An open session has one header, `SessionHeader`, whatever its list and
-whichever view shows: the list and **Session alongside** toggles, state, name and facts, the views as
-tabs, then menus. Text, Terminal, Changes, Files and Widgets each have a tab.
+whichever view shows: the list and **Session alongside** toggles, state, name
+and facts, the Text/Terminal switch, view tabs and menus. Long names stay on
+one line, with the full name in the heading and its title.
 Views and actions that plugins add share **More**, so the row does not grow
 with them. **Session actions** holds the agent's fork, the session's category
 and its removal. Settle, snooze for an hour and pin each undo themselves; they
@@ -215,9 +239,14 @@ groups automations by host, putting the daemon named in the handshake first.
 Both clients resolve `local` to that name for grouping and search. They sort
 hosts and jobs by code point, independent of locale, and keep the original
 addresses for actions.
-The selected address keys the detail and its history request. A lazy-loaded
-Recharts bar chart and the Runs list share the same history, refreshed on
-`automation.changed`. The list shows newest first; bars read oldest first. The Text view's reply box sends on Enter, and
+The selected address keys the detail and its history request. The lazy-loaded
+Recharts plots and the Runs list share the same history, refreshed on
+`automation.changed`. The list shows newest first; bars read oldest first.
+A single range control selects a run across the time and token plots.
+Both clients use the same zero, midpoint and rounded ceiling for each
+metric. Without agent measurements, the chart shows program duration.
+
+The Text view's reply box sends on Enter, and
 Shift and Enter starts a new line, as pi's editor does. New, Fork, and Reply
 share `PromptInput`. `/` at the caret looks up the selected agent's skills
 on the target host. As in the picker, matches ignore case and rank exact
@@ -233,16 +262,19 @@ sort stick to the top while the rows scroll. Inbox and Sessions both use
 `ListFilter` and the same fuzzy matcher (`model/search.ts`, mirroring
 `present.SearchMatches`); filters do not change either list's ordering. Inbox category grouping
 subdivides the attention sections without changing their priority and is
-remembered in the browser client's settings.
+remembered in the browser client's settings. Sessions and Inbox group
+unknown category references under Uncategorized after declared categories.
+Session actions show the original value but offer only configured destinations.
 Names are drawn without the
 private-use characters only a Nerd Font has (`displayName`). Inbox and Sessions share labelled program glyphs,
 project and branch text, and pull request, check and review marks. Only rows
 with extra information need a second line. Inbox links and actions use the
 same visible Session as the row, even when a hidden Session shares its pane.
 A session whose host is
-offline says when it was last seen. The header lists every host's link by
-name on a wide screen and as "1 of 3 hosts online" that opens the list on a
-narrow one; a down host's dot is hollow and the host says "offline".
+offline says when it was last seen. The header keeps agent counts beside the navigation
+when they fit. **Hosts** shows how many are online and opens a list of names
+and link states. It marks the daemon serving the page, shows peer errors,
+and reports peer status as unknown while disconnected.
 Inbox, Sessions and Automations follow the [responsive web
 guidelines](responsive-web.md) through `Split`. At 50rem wide and 32rem tall it
 puts the list beside what is open, with a handle that drags or takes the arrow
@@ -268,12 +300,20 @@ preview instead of a writable terminal.
 
 ## An open agent
 
+The status line and Session actions open the same run details in Inbox
+and Sessions. Both use native popovers anchored to their triggers, styled
+as bottom sheets on compact screens. The summary and details read the
+selected agent from the list mirror. Only open panels need the seconds
+clock. Opening them doesn't change the route or remount the conversation.
+
 Each session keeps its Text/Terminal choice. A session not opened before starts
 with the last one made: `inbox_view` in Inbox (Text by default), separate from
 `view` in Sessions (Terminal by default). The modes are mutually
 exclusive in both views. Text renders the last reply as markdown
 (`agent.read` with `last_reply`, every 2 s) and keeps the composer below
-the output scroller. While the agent waits, the full visible pane appears
+the output scroller. Submit focuses the input within the gesture, not on a
+later receipt. The same textarea edits separate answer and message drafts.
+While the agent waits, the full visible pane appears
 as plain text below the last reply, without interpreting prompts or menus.
 Terminal streams the pane when the host supports it or polls a colored
 screen; it mounts neither the text output nor the composer.
@@ -281,8 +321,12 @@ screen; it mounts neither the text output nor the composer.
 Both modes start at the bottom. Scrolling up pauses following; **Jump to
 latest** returns to the bottom and resumes it. In Text, an answer goes
 through `agent.input` against the hash of the pane snapshot.
-Enter follows only if it still waits, since typing a menu's number can
-answer by itself. Answer drafts live above the routes in memory, separate
+A menu shortcut can advance to another question without leaving the waiting
+state. Enter follows automatically only when the agent still waits and the
+only visible change is the insertion of the answer. Otherwise the user can
+press Enter explicitly on the returned screen. Both paths guard Enter
+with that screen's hash and never replay the text.
+Answer drafts live above the routes in memory, separate
 from messages and annotations. A draft belongs to one agent run, waiting
 state, timestamp and screen hash. A screen change requires explicit reuse.
 The input receipt survives a switch to the message composer. If typing or
@@ -331,10 +375,11 @@ and supplies its list width when a feedback report opens.
 ## Registered source views
 
 The regular build includes Files and Changes via `plugins/bundled.ts`.
-The unbundled build refuses direct imports from either plugin. Both pass
-through the same SDK and registry as [native additions](../web-plugins.md)
-([ADR 0040](../adr/0040-web-plugin-trust.md)). Each exports
-a declarative SDK 1 definition. Namespaced IDs identify views; `muxsy.files`
+The unbundled build refuses imports from either plugin. The page build writes
+`sdk-exports.json` from the emitted SDK module's runtime exports in both modes.
+Both use the same SDK and registry as [native additions](../web-plugins.md)
+([ADR 0040](../adr/0040-web-plugin-trust.md)). Each exports a declarative SDK 1
+definition. Namespaced IDs identify views; `muxsy.files`
 and `muxsy.changes` retain their short fragments. Other views use
 `#/extension/<session>/<pane>/<run-or-empty>/<id>[/<comparison>]`. The workspace supplies
 a bound target and a composer. **Session alongside**, in the header, shows the
@@ -378,10 +423,14 @@ handle cannot replace its files. Live reads include staged, unstaged and
 non-ignored untracked changes. Published reads use only the pinned versions.
 
 A compact window alternates between a searchable file list (with an optional
-tree) and one unified diff. Wider layouts start each review with the tree
-beside the diff. Only **Files** toggles that sidebar. Compact navigation
-doesn't change the sidebar choice when resizing. With room, the reader shows
-split code.
+tree) and the diff, including in continuous review. Wider layouts start with
+the tree beside the diff. Only **Files** toggles that sidebar. Compact navigation
+doesn't change the sidebar choice when resizing.
+
+The pane width sets the default (split with room, unified otherwise), not
+which modes are available. Narrow panes put the split and continuous controls
+in **More**; compact windows also put **Find file** there. Explicit mode choices
+stay with the session when the window resizes or **Session alongside** opens.
 
 Each file gets one row with a change mark, a file-kind icon, and a checkmark
 if viewed. The row names those states for screen readers and keeps a full-size
@@ -471,7 +520,19 @@ waits for an answer.
 
 ## Local UI preview
 
-`make web-mock` starts Vite at `http://127.0.0.1:5174` with hot reload.
+Run `make web-mock` from `pub/muxsy` for a daemon-free preview at
+`http://127.0.0.1:5174`. Bun serves the HTML and CSS Modules directly with HMR
+off. Refresh the browser after editing CSS or TSX; refreshing resets in-memory
+UI state.
+
+For regular development, run `bun run dev` in `pub/muxsy/web` with Go on PATH,
+and open the printed loopback URL. The dev-only Go reverse proxy forwards
+only `GET /v1/hello` and `GET /v1/noise`, plus HTTP assets under `/_plugins/` and at
+`/widget-frame.html`, to `MUXSY_DAEMON` (default `http://127.0.0.1:7323`). The
+original Host and Origin reach the daemon, which admits or refuses WebSocket
+connections. Both modes require the Host from the printed URL. The Bun frontend
+listens on a private local socket, so it cannot bypass that check.
+
 Mock mode disables the daemon proxy and supplies the React app with the
 in-memory store in `web/preview/`. It seeds Inbox, Sessions and Automations,
 including automation definitions and run history. The Checkout accessibility
@@ -480,9 +541,21 @@ messages, and uses terminal snapshots rather than streams. Automation
 controls do not run or change anything in the preview. Reload to reset.
 The production bundle does not import the mock store.
 
+## Toolchain
+
+The web package owns a frozen Bun install for browser, board and Pi adapter
+builds. Nix unpacks integrity-pinned archives from that same lock without
+running dependency scripts. After changing the lock, run `bun run nix:deps`
+from `web/` to refresh the Nix inputs.
+
+The bundled Pi adapter still targets Node and runs inside Pi. `make web-check`
+imports the generated adapter under Node, and the end-to-end Pi fake runs on
+Node 24 to load extensions as Pi does. Neither the source build nor the Go
+daemon's in-process plugin compiler needs Node.
+
 ## Tests
 
-Pure rules are unit tests beside them (`npm test`). What a person does on the
+Pure rules are unit tests beside them (`bun run test`). What a person does on the
 page is tested end to end in `e2e/web`, in Playwright's Chromium against a
 real daemon, tmux server and fake agents
 ([testing](testing.md)); a behaviour the picker shares is tested on both.

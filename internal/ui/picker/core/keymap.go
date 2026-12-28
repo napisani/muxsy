@@ -18,8 +18,11 @@ const (
 	ModeInbox           Mode = "inbox"
 	ModeInboxFilter     Mode = "inbox-filter"
 	ModeCategoryChooser Mode = "category-chooser"
+	ModeFacets          Mode = "facets"
+	ModeLabel           Mode = "label"
 	ModeComparison      Mode = "comparison"
 	ModeRecovery        Mode = "recovery"
+	ModeResumeForm      Mode = "resume-form"
 	ModeCreateForm      Mode = "create-form"
 	ModeForkForm        Mode = "fork-form"
 	ModeReply           Mode = "reply"
@@ -65,6 +68,7 @@ func DefaultKeymap() Keymap {
 			{"F", AgentFork}, {"R", AgentRestart}, {"u", SessionRecover},
 			{"x", SessionRemove},
 			{"m", SessionReassignCategory}, {"U", SessionRestore},
+			{"f", FacetMenu}, {"b", SessionsGroup}, {"L", SessionLabel},
 			{"tab", WindowsToggle}, {"w", WindowsToggleAll},
 			{"v", PreviewToggle}, {"t", PreviewText},
 			{"ctrl+u", PreviewScrollUp}, {"pgup", PreviewScrollUp}, {"shift+up", PreviewScrollUp},
@@ -82,7 +86,7 @@ func DefaultKeymap() Keymap {
 			{"g", SelectionFirst}, {"G", SelectionLast},
 			{"S", SessionSwitch}, {"c", SessionCreate}, {"C", SessionChanges},
 			{"r", AgentReply},
-			{"e", InboxSeen}, {"E", InboxSeenAll}, {"d", InboxSettle}, {"D", InboxSettleAll}, {"z", InboxSnooze}, {"p", InboxPin}, {"H", InboxHidden}, {"b", InboxGroup},
+			{"e", InboxSeen}, {"E", InboxSeenAll}, {"d", InboxSettle}, {"D", InboxSettleAll}, {"z", InboxSnooze}, {"p", InboxPin}, {"H", InboxHidden}, {"b", InboxGroup}, {"f", FacetMenu},
 			{"v", PreviewToggle}, {"t", PreviewText},
 			{"ctrl+u", PreviewScrollUp}, {"pgup", PreviewScrollUp}, {"shift+up", PreviewScrollUp},
 			{"ctrl+d", PreviewScrollDown}, {"pgdown", PreviewScrollDown}, {"shift+down", PreviewScrollDown},
@@ -100,6 +104,7 @@ func DefaultKeymap() Keymap {
 			{"r", AutomationRun},
 			{"x", AutomationRemove},
 			{"t", AutomationDetail},
+			{"left", AutomationPrevious}, {"right", AutomationNext},
 			{"v", PreviewToggle},
 			{"ctrl+u", PreviewScrollUp}, {"pgup", PreviewScrollUp}, {"shift+up", PreviewScrollUp},
 			{"ctrl+d", PreviewScrollDown}, {"pgdown", PreviewScrollDown}, {"shift+down", PreviewScrollDown},
@@ -130,7 +135,9 @@ func DefaultKeymap() Keymap {
 			{"ctrl+]", AnswerLeave},
 			{"ctrl+u", PreviewScrollUp}, {"ctrl+d", PreviewScrollDown},
 		},
+		ModeResumeForm: formBindings(),
 		ModeRecovery: {
+			{"tab", FormNext},
 			{"esc", ChooserCancel}, {"ctrl+c", ChooserCancel}, {"k", ChooserPrev}, {"up", ChooserPrev}, {"j", ChooserNext}, {"down", ChooserNext}, {"enter", SessionRecover},
 		},
 		ModeComparison: {
@@ -144,6 +151,16 @@ func DefaultKeymap() Keymap {
 			{"h", ChooserPrev}, {"left", ChooserPrev},
 			{"l", ChooserNext}, {"right", ChooserNext},
 			{"enter", ChooserAssign},
+		},
+		ModeFacets: {
+			{"j", ChooserNext}, {"down", ChooserNext}, {"k", ChooserPrev}, {"up", ChooserPrev},
+			{"space", ChooserAssign}, {"enter", ChooserAssign},
+			{"X", FacetClear}, {"b", SessionsGroup},
+			{"esc", ChooserCancel}, {"q", ChooserCancel}, {"f", ChooserCancel}, {"ctrl+c", ChooserCancel},
+		},
+		ModeLabel: {
+			{"enter", FormSubmit}, {"backspace", FormBackspace},
+			{"esc", FormCancel}, {"ctrl+c", FormCancel},
 		},
 		ModeCreateForm: formBindings(),
 		ModeForkForm:   formBindings(),
@@ -254,6 +271,9 @@ var hintLayouts = map[Mode][]hintEntry{
 		{label: "first/last row", group: GroupMove, actions: []Action{SelectionFirst, SelectionLast}},
 		{label: "next/previous category", group: GroupMove, actions: []Action{CategoryNext, CategoryPrev}},
 		{label: "every session's windows", group: GroupMove, actions: []Action{WindowsToggleAll}},
+		{label: "filter menu", group: GroupPicker, actions: []Action{FacetMenu}, footer: true},
+		{label: "group by", group: GroupPicker, actions: []Action{SessionsGroup}},
+		{label: "labels", group: GroupSession, actions: []Action{SessionLabel}},
 		{label: "move to a category", group: GroupSession, actions: []Action{SessionReassignCategory}},
 		{label: "restore sessions after a restart", group: GroupSession, actions: []Action{SessionRestore}},
 		{label: "recover/resume", group: GroupAgent, actions: []Action{SessionRecover}, footer: true},
@@ -269,7 +289,8 @@ var hintLayouts = map[Mode][]hintEntry{
 		{label: "switch", actions: []Action{SessionSwitch}, footer: true},
 		{label: "new", actions: []Action{SessionCreate}, footer: true},
 		{label: "filter", actions: []Action{FilterFocus}, footer: true},
-		{label: "category grouping", actions: []Action{InboxGroup}, footer: true},
+		{label: "filter menu", actions: []Action{FacetMenu}, footer: true},
+		{label: "group by", actions: []Action{InboxGroup}, footer: true},
 		{label: "reply/answer", actions: []Action{AgentReply}, footer: true},
 		{label: "seen", actions: []Action{InboxSeen}, footer: true},
 		{label: "changes", actions: []Action{SessionChanges}, footer: true},
@@ -298,6 +319,7 @@ var hintLayouts = map[Mode][]hintEntry{
 		{label: "remove", actions: []Action{AutomationRemove}, footer: true},
 		{label: "filter", actions: []Action{FilterFocus}, footer: true},
 		{label: "details", actions: []Action{PreviewToggle}},
+		{label: "inspect run", actions: []Action{AutomationPrevious, AutomationNext}, footer: true},
 		{label: "scroll details", actions: []Action{PreviewScrollUp, PreviewScrollDown}, primary: true},
 		{label: "select", actions: []Action{SelectionUp, SelectionDown}},
 		{label: "first/last row", actions: []Action{SelectionFirst, SelectionLast}},
@@ -321,6 +343,11 @@ var hintLayouts = map[Mode][]hintEntry{
 	ModeConfirm: {
 		{label: "remove", actions: []Action{ConfirmRemove}, footer: true},
 		{label: "keep", actions: []Action{ConfirmKeep}, primary: true, footer: true},
+	},
+	ModeResumeForm: {
+		{label: "field", actions: []Action{FormNext, FormPrev}, primary: true, footer: true},
+		{label: "resume", actions: []Action{FormSubmit}, footer: true},
+		{label: "cancel", actions: []Action{FormCancel}, primary: true, footer: true},
 	},
 	ModeRecovery: {
 		{label: "choose", actions: []Action{ChooserPrev, ChooserNext}, footer: true},

@@ -1,6 +1,6 @@
 package api
 
-// A terminal WebSocket (TerminalPath) carries the pane's bytes in binary
+// A terminal stream over NoisePath carries the pane's bytes in binary
 // messages both ways: what its program prints from the daemon, keys typed into
 // it from the client. Text messages carry a TerminalMessage.
 const (

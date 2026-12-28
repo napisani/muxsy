@@ -181,6 +181,27 @@ func TestASessionMovesToAnotherCategoryAndItsTab(t *testing.T) {
 	term.ExpectGone("gamma")
 }
 
+func TestRemovedCategoryKeepsItsSessions(t *testing.T) {
+	t.Parallel()
+	s, term := world(t)
+	if result := s.Muxsy("session", "set", "beta", "category", "PR"); result.Code != 0 {
+		t.Fatal(result.Stderr)
+	}
+	pick(term)
+	s.WriteConfig(`categories = {"Active"}`)
+	term.Expect("Uncategorized")
+	term.ExpectGone("beta")
+	term.Press("Ctrl+n")
+	term.Expect("beta [PR]")
+	s.WriteConfig(`categories = {"Active", "PR"}`)
+	term.ExpectGone("Uncategorized")
+	term.Press("Ctrl+n")
+	term.Expect("beta")
+	if got := session(t, s, "beta").Category; got != "PR" {
+		t.Fatalf("stored category %q", got)
+	}
+}
+
 func TestTheSortOrderAndTabAreRememberedForTheNextLaunch(t *testing.T) {
 	t.Parallel()
 	s, term := world(t)
@@ -664,6 +685,8 @@ func TestThePreviewShowsAnAgentsLabels(t *testing.T) {
 	pick(term)
 	term.Type("agent")
 	term.Expect("agent › claude finished")
+	term.Expect("claude-fake · effort medium")
+	term.Expect("last turn ")
 	term.Expect("· job=explore-7 · terminal")
 }
 
@@ -795,6 +818,27 @@ func TestTheAutomationsShowSourcesAndLaunchSettings(t *testing.T) {
 	if detail := strings.Join(strings.Fields(term.Screen()), " "); !strings.Contains(detail, "Source Runtime") {
 		t.Fatalf("runtime definition is missing its source:\n%s", detail)
 	}
+}
+
+func TestAutomationHistoryMeasuresAgentWork(t *testing.T) {
+	t.Parallel()
+	s, term := world(t)
+	if result := s.Muxsy("automation", "add", "--name", "report", "--every", "1h", "--session", "report", "--dir", "~", "--kind", "pi", "measure me"); result.Code != 0 {
+		t.Fatal(result.Stderr)
+	}
+	pick(term)
+	term.Press("Escape")
+	term.Type("a")
+	term.Expect("prompts report")
+	term.Type("r")
+	term.Expect("120 tokens (100 in, 20 out)")
+	term.Expect("Tokens")
+	term.Expect("120 │")
+	term.Type("r")
+	term.Expect("2/2")
+	term.Press("Left")
+	term.Expect("1/2")
+	term.Expect("120 tokens (100 in, 20 out)")
 }
 
 // a shows the automations: Space pauses one, one added meanwhile appears
@@ -987,7 +1031,7 @@ func TestTheInboxRemembersCategoryGrouping(t *testing.T) {
 	term.Type("b")
 	s.Eventually(5*time.Second, func() (bool, string) {
 		settings, err := s.Client().UIGet(t.Context(), "picker")
-		return err == nil && settings["inbox_group_by_category"] == "on", "waiting for category grouping to be saved"
+		return err == nil && settings["inbox_group"] == "category", "waiting for category grouping to be saved"
 	})
 	term.Type("q")
 	closed(s, term)

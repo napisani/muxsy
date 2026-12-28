@@ -98,6 +98,9 @@ func TestConnectRefusesADaemonOlderThanItsClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	older := api.Protocol{Major: api.Current.Major, Minor: api.Current.Minor - 1}
+	if older.Minor < 0 {
+		older = api.Protocol{Major: api.Current.Major - 1}
+	}
 	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(api.ProtocolHeader, older.String())
 		conn, err := websocket.Accept(w, r, nil)

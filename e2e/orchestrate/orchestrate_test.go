@@ -3,6 +3,7 @@ package orchestrate_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -98,6 +99,32 @@ func each(t *testing.T, test func(t *testing.T, s *sandbox.Sandbox, fake agents.
 	}
 }
 
+func checkResources(t *testing.T, s *sandbox.Sandbox, run api.Agent, want agents.ResourceSamples) {
+	t.Helper()
+	f := run.Features
+	if f == nil || f.Context != (want.Context != nil) || f.Usage != (want.Usage != nil) ||
+		f.Duration != (want.DurationMS != nil) || f.Failure != (want.Failure != "") {
+		t.Fatalf("advertised resource capabilities: %+v, want samples %+v", f, want)
+	}
+	if c := want.Context; c != nil {
+		if got := run.Resources.Context; got == nil || got.Used != c.Used || got.Window != c.Window {
+			t.Fatalf("context: %+v, want %+v", got, c)
+		}
+	}
+	if want.DurationMS != nil || want.Usage != nil {
+		q := run.Resources.Request
+		if q == nil || (want.DurationMS != nil && (q.DurationMS == nil || *q.DurationMS != *want.DurationMS)) ||
+			(want.Usage != nil && (q.Usage == nil || *q.Usage != *want.Usage)) {
+			t.Fatalf("request: %+v, want samples %+v", q, want)
+		}
+	}
+	if u := want.Usage; u != nil {
+		if list := muxsy(t, s, "agent", "list"); !strings.Contains(list, fmt.Sprintf("%d in/%d out", u.Input, u.Output)) {
+			t.Fatalf("list: %s", list)
+		}
+	}
+}
+
 func TestAnAgentIsSpawnedTakesMessagesAndAnswers(t *testing.T) {
 	t.Parallel()
 	each(t, func(t *testing.T, s *sandbox.Sandbox, fake agents.Agent) {
@@ -109,6 +136,7 @@ func TestAnAgentIsSpawnedTakesMessagesAndAnswers(t *testing.T) {
 			t.Fatalf("last reply %q", reply)
 		}
 		settles(t, s, id, api.OutcomeOK)
+		checkResources(t, s, agent(t, s, id), fake.Resources())
 		second := strings.Fields(muxsy(t, s, "agent", "send", id, "and again [slow 1s]"))[0]
 		if got := wait(t, s, second); got != "reached" {
 			t.Fatalf("waiting on the second message: %q", got)
@@ -163,20 +191,18 @@ func TestAWaitOnAFinishedSendDoesNotSeeTheNextTurnsQuestion(t *testing.T) {
 func TestAnApprovalTheAgentAsksForIsNeedsInputUntilAnswered(t *testing.T) {
 	t.Parallel()
 	each(t, func(t *testing.T, s *sandbox.Sandbox, fake agents.Agent) {
-		needsReports(t, fake, "an approval it asks for is only a dialog it is blocked on")
 		id, send := spawn(t, s, fake, "write the file [ask]")
+		s.Eventually(45*time.Second, func() (bool, string) {
+			state := agent(t, s, id).State
+			return state.Asking(), "the agent is " + string(state)
+		})
 		if got := wait(t, s, send); got != "needs_input" {
 			t.Fatalf("waiting on a turn that asks: %q", got)
 		}
-		if state := agent(t, s, id).State; state != api.AgentAwaitingApproval && state != api.AgentAwaitingInput {
-			t.Fatalf("the agent is %s", state)
-		}
 		s.Tmux("send-keys", "-t", agent(t, s, id).Pane, "Enter")
-		// The answer reaches muxsy through the agent's next report; a wait
-		// before it still sees the question.
-		s.Eventually(10*time.Second, func() (bool, string) {
+		s.Eventually(15*time.Second, func() (bool, string) {
 			state := agent(t, s, id).State
-			return state != api.AgentAwaitingApproval && state != api.AgentAwaitingInput, "the agent is " + string(state)
+			return !state.Asking(), "the agent is " + string(state)
 		})
 		if got := wait(t, s, send); got != "reached" {
 			t.Fatalf("after the approval: %q", got)
@@ -227,6 +253,9 @@ func TestAFailedTurnSettlesTheAgentAsErrored(t *testing.T) {
 		id, send := spawn(t, s, fake, "break [fail]")
 		wait(t, s, send)
 		settles(t, s, id, api.OutcomeErrored)
+		if got, want := agent(t, s, id).Resources.Failure, fake.Resources().Failure; got != want {
+			t.Fatalf("failure code %q, want %q", got, want)
+		}
 	})
 }
 
@@ -278,33 +307,19 @@ func TestASpawnedAgentStartsOnTheModelAndEffortAsked(t *testing.T) {
 		if got := wait(t, s, started.Send); got != "reached" {
 			t.Fatalf("waiting on the prompt: %q", got)
 		}
-		var args []string
-		s.Eventually(10*time.Second, func() (bool, string) {
-			logs, _ := filepath.Glob(filepath.Join(s.Agents(), program+".*.json"))
-			if len(logs) != 1 {
-				return false, "no argument log"
-			}
-			data, _ := os.ReadFile(logs[0])
-			return json.Unmarshal(data, &args) == nil, string(data)
-		})
-		want, err := agentsapi.TuneArgs(agentsapi.Kind(program), parser, tuning, nil)
-		if err != nil || len(want) == 0 || !containsRun(args, want) {
-			t.Fatalf("args=%q, want %q in them (err=%v)", args, want, err)
+		s.ExpectTuning(program, tuning.Model, string(tuning.Effort))
+		// The fakes report their own selection, never the requested e2e-model.
+		var runs []api.Agent
+		if err := json.Unmarshal([]byte(muxsy(t, s, "agent", "list", "--json")), &runs); err != nil {
+			t.Fatal(err)
+		}
+		if len(runs) != 1 || runs[0].Model == tuning.Model {
+			t.Fatalf("agent list inferred a model from launch flags: %+v", runs)
 		}
 	})
 	if result := sandbox.New(t).Muxsy("agent", "spawn", "--effort", "turbo", "claude", "hi"); result.Code == 0 {
 		t.Fatalf("claude started at an effort it does not take: %s", result.Stdout)
 	}
-}
-
-// containsRun reports whether want appears in args, in order and together.
-func containsRun(args, want []string) bool {
-	for start := 0; start+len(want) <= len(args); start++ {
-		if slices.Equal(args[start:start+len(want)], want) {
-			return true
-		}
-	}
-	return false
 }
 
 // After a restart the daemon no longer holds an agent's reply in memory,

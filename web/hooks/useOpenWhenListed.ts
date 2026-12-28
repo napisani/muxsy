@@ -21,7 +21,9 @@ export function useOpenWhenListed(): (made: Made) => void {
 
     const listed = Effect.callback<string>((resume) => {
       const check = () => {
-        const found = snapshotRef.value.list?.all.find((session) => session.host === wanted.host && session.id === wanted.id);
+        const found = snapshotRef.value.list?.all.find(
+          (session) => session.host === wanted.host && session.id === wanted.id,
+        );
 
         if (found) {
           unsubscribe();
@@ -36,10 +38,15 @@ export function useOpenWhenListed(): (made: Made) => void {
       return Effect.sync(unsubscribe);
     });
 
-    return mountEffect(listed.pipe(
-      Effect.timeoutOrElse({ duration: LISTED_WAIT_MS, orElse: () => Effect.succeed(href("sessions")) }),
-      Effect.map((where) => location.replace(where)),
-    ));
+    return mountEffect(
+      listed.pipe(
+        Effect.timeoutOrElse({
+          duration: LISTED_WAIT_MS,
+          orElse: () => Effect.succeed(href("sessions")),
+        }),
+        Effect.map((where) => location.replace(where)),
+      ),
+    );
   }, [snapshotRef, wanted]);
 
   return setWanted;

@@ -1,12 +1,17 @@
-// The sessions list's rules, as the picker's core keeps them: categories and
-// their default, the filter, and the three sort orders.
+// The sessions list's rules, as the picker's core keeps them: the category
+// tabs, the filter, and the three sort orders.
 import { LOCAL_HOST, type Session } from "../../api/contracts.ts";
-import { byRecency, categoryIndex, compareText as compare } from "../../model/present.ts";
+import type { Facets } from "../../model/facet.ts";
+import { byRecency, compareText as compare } from "../../model/present.ts";
 
 import { SortOrder } from "../../model/preferences.ts";
 import { searchMatches } from "../../model/search.ts";
 
-const cycle: SortOrder[] = [SortOrder.recency, SortOrder.branch, SortOrder.prNumber];
+const cycle: SortOrder[] = [
+  SortOrder.recency,
+  SortOrder.branch,
+  SortOrder.prNumber,
+];
 
 export function parseSort(value: string | undefined): SortOrder {
   const lower = (value ?? "").trim().toLowerCase();
@@ -20,33 +25,39 @@ export const sortLabel = {
   [SortOrder.prNumber]: "PR number",
 } satisfies Record<SortOrder, string>;
 
-// categoriesOf is the tabs in order; the daemon's empty list is one unnamed tab.
-export function categoriesOf(names: readonly string[]): string[] {
-  return names.length > 0 ? [...names] : [""];
-}
-
-// resolveCategory is the tab a session's category falls in: an unset or
-// unknown one is the first.
-export function resolveCategory(tabs: readonly string[], value: string | undefined): string {
-  return tabs[categoryIndex(tabs, value)] ?? "";
+/** The tab a session is under: its value of the category facet. */
+export function categoryOf(rules: Facets, session: Session): string {
+  return rules.of(session.facets ?? {}, "category")[0] ?? "";
 }
 
 export function matches(session: Session, query: string): boolean {
   const number = session.metadata.pull_request.number ?? 0;
 
-  return searchMatches(query, session.name, session.host !== LOCAL_HOST ? session.host : "", number > 0 ? String(number) : "");
+  return searchMatches(
+    query,
+    session.name,
+    session.host !== LOCAL_HOST ? session.host : "",
+    number > 0 ? String(number) : "",
+  );
 }
 
 function branchKey(session: Session): string {
   return (session.metadata.branch || session.name).toLowerCase();
 }
 
-export function sortRows(rows: readonly Session[], order: SortOrder): Session[] {
+export function sortRows(
+  rows: readonly Session[],
+  order: SortOrder,
+): Session[] {
   const recent = byRecency(rows);
 
   switch (order) {
     case SortOrder.branch:
-      return recent.toSorted((a, b) => compare(branchKey(a), branchKey(b)) || compare(a.name.toLowerCase(), b.name.toLowerCase()));
+      return recent.toSorted(
+        (a, b) =>
+          compare(branchKey(a), branchKey(b)) ||
+          compare(a.name.toLowerCase(), b.name.toLowerCase()),
+      );
     case SortOrder.prNumber:
       return recent.toSorted((a, b) => {
         const left = a.metadata.pull_request.number ?? 0;
@@ -64,9 +75,19 @@ export function sortRows(rows: readonly Session[], order: SortOrder): Session[] 
 }
 
 // visibleRows is one tab's sessions, filtered and in the sort order.
-export function visibleRows(all: readonly Session[], tabs: readonly string[], tab: string, query: string, order: SortOrder): Session[] {
-  const rows = all.filter((session) => !session.hidden && resolveCategory(tabs, session.category) === tab && matches(session, query));
+export function visibleRows(
+  all: readonly Session[],
+  rules: Facets,
+  tab: string,
+  query: string,
+  order: SortOrder,
+): Session[] {
+  const rows = all.filter(
+    (session) =>
+      !session.hidden &&
+      categoryOf(rules, session) === tab &&
+      matches(session, query),
+  );
 
   return sortRows(rows, order);
 }
-

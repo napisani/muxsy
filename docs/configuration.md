@@ -28,15 +28,33 @@ exposed by this revision. For another release, compare against
 The daemon supplies `muxsy_host`, the lowercase short hostname, before
 evaluating the shared host file. No file means defaults. An invalid file at
 startup prevents startup; an invalid live edit leaves the last good config
-in use. The daemon checks for edits every five seconds. Use `muxsy doctor`
+in use. The daemon watches both the file and its symlink target, waits for
+75 ms of quiet after a save and also checks every five seconds. Use `muxsy doctor`
 to check load errors and see which changes need a restart. Restart a
 supervised daemon through its service manager. For an on-demand daemon, run
 `muxsy daemon stop` and reconnect.
 
 ### For people and coding agents
 
-Before editing, find the active file, resolve any symlink to its source,
-and read the existing settings. Merge into existing tables rather than
+Declare portable settings in `init.lua`. Muxsy keeps assignments and history
+in its database. Neither the daemon nor any client writes Lua.
+
+| Task | CLI | MCP |
+| --- | --- | --- |
+| Find the file to edit, following symlinks | `muxsy config path` | `config_show` → `source` |
+| Inspect the last good evaluation and defaults | `muxsy config show` | `config_show` |
+| Look up valid Lua declarations | `muxsy config types` | `config_types` |
+| Check the file on disk | `muxsy config validate` | `config_validate` |
+| Apply now and check for errors | `muxsy config reload` | `config_reload` |
+| Check startup-only settings and host health | `muxsy doctor` | `doctor` |
+
+The summary lists declared settings, selected values and names, not source,
+commands or prompts. Compare `capabilities` with `running_capabilities`.
+The CLI can resolve the path and validate before a daemon starts, even if a
+mistake prevents startup. With a daemon running, its path and host apply.
+Validation does not install an edit or suspend automatic reload.
+
+Read the resolved source with your editor. Merge into existing tables rather than
 replacing other hosts, apps, or hooks. Do not overwrite a repo's trust or
 restart a production daemon as a side effect of drafting config.
 
@@ -65,12 +83,12 @@ the client.
 | `dev_feedback` | Boolean, default `false`. Accept [private feedback](user-guide.md#developer-feedback) from the CLI, MCP and paired browsers. Adds `send_feedback` and optional `telemetry.intent` when MCP tools are available. | Lua reload; reopen the page to update the button. Connected MCP adapters refresh automatically. |
 | `ui_config` | Client ID → JSON-compatible Lua object. Unset IDs return an empty object. | Lua reload; clients fetch on open or reconnect |
 | `multiplexer` | One backend per daemon. See [Multiplexer](#multiplexer). | Restart |
-| `categories` | Ordered list of category names. The first configured category is the default for uncategorized sessions. | Lua reload |
+| `categories` | Ordered names, defaulting to Active, PR and Parked. Empty assignments use the first. Unknown assignments appear under Uncategorized until moved or declared again. | Lua reload |
 | `hosts` | Host name → SSH destination string or `{ ssh, muxsy?, attach?, listen? }`. No peers by default. | Peer list reloads; changing this host's listener needs a restart |
 | `poll_interval` | Seconds, 1–3600. Default: 5. Covers changes the multiplexer does not report. | Lua reload |
 | `listen` | `"IP:port"`; default `"127.0.0.1:0"`. This host's `hosts` entry can override it. Has no effect unless browser or inbound federation is enabled. | Restart |
 | `agents` | Agent kind → `{ command?, model?, effort? }`. Defaults to the agent program and its own settings. | Next launch |
-| `default_agent` | `"claude"`, `"codex"`, or `"pi"`. When unset, Muxsy chooses the first installed kind in that order. | Next launch |
+| `default_agent` | A registered [agent kind](user-guide.md#agent-state). When unset, Muxsy chooses the first installed kind alphabetically. | Next launch |
 | `restore` | `{ programs = { [name] = true or "command" } }`. No programs started by default; tmux layouts can still be collected. | Next restore |
 | `repos` | `{ roots = { ... }, dirs = { ... } }`. No configured repos by default. `roots` finds eligible main checkouts with a `.muxsy.lua` one or two levels down; `dirs` lists explicit repos. | Lua reload |
 | `automations` | Name → automation entry, no file-defined jobs by default. See [Configure automations](#configure-automations). | Lua reload when runtime enabled |
@@ -150,7 +168,7 @@ effect on daemon restart; `muxsy doctor` reports when a restart is pending.
 | `web` | `false` | Accept browser pairings and serve the UIs configured by the separate `web` setting. |
 | `agents.track` | `true` | Track agents without requiring launch or interaction. |
 | `agents.send`, `agents.answer`, `agents.launch` | Same as `track` | Queue messages, answer through Muxsy, and spawn, fork or restore agents. Enabling an action requires tracking. A launch with a first prompt requires sending too. |
-| `mcp.multiplexer_tools` | `"control"` | `"off"` offers no tools; `"read-only"` lets agents inspect sessions, replies, worktrees and jobs; `"control"` offers the full tool set subject to host policy. |
+| `mcp.multiplexer_tools` | `"control"` | `"off"` offers no tools; `"read-only"` lets agents inspect configuration, diagnostics, pairings, sessions, replies, queues, audit entries, repos, worktrees and jobs; `"control"` offers the full tool set subject to host policy. |
 | `mcp.install_mcp` | `true` unless tools are off | Register the adapter for supported agents at launch. `false` leaves manual registration alone. |
 | `vcs.worktrees` | `true` | Manage worktree checkouts. When off, removing a session leaves its checkout and tracking record intact. |
 | `vcs.review_metadata` | `true` | Fetch code review metadata. Turning it off keeps checkout facts, diffs and deliberate PR checkout; cached metadata is not deleted. |
@@ -232,8 +250,9 @@ instead, use `web = { apps = { ops = "~/ui/ops/dist" } }` and pair with
 `muxsy web ops`. Each build directory needs `index.html`; the app owns
 its asset and router prefix under `/ui/<name>/`. Mount only builds you
 trust: the path does not isolate credentials. Browser access without a
-build is distinct from mounting the bundled app. Plain HTTP on a LAN does
-not protect pairing credentials in transit.
+build is distinct from mounting the bundled app. Browser connections automatically use
+[Noise](api.md#direct-network-transport-40). Use a trusted network:
+the page itself still loads over HTTP.
 
 ## Configure clients with `ui_config`
 

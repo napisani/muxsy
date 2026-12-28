@@ -259,8 +259,11 @@ func TestForkingAnAgentOpensTheCopy(t *testing.T) {
 	}
 	page.ExpectRoute("#/fork/" + source.Agent)
 	page.Fill("Name", "other-way")
+	page.Fill("Model", "reviewer")
+	page.Fill("Effort", "high")
 	page.Click(playwright.AriaRoleButton, "Fork and open")
 	created(t, s, page, "other-way")
+	s.ExpectTuning("claude", "reviewer", "high")
 	s.Eventually(20*time.Second, func() (bool, string) {
 		agent := agentOf(t, s, "other-way")
 		return agent.ID != "" && agent.ID != source.Agent, fmt.Sprintf("other-way's agent is %+v", agent)

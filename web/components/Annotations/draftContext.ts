@@ -5,9 +5,18 @@ import type { MessageQueue, SentFrom } from "../../model/messageQueue.ts";
 import type { useAnswers } from "../AgentPanel/useAnswer.ts";
 import type { Anchor, Annotation } from "./annotation.ts";
 
-export type Draft = { text: string; annotations: readonly Annotation[]; delivery: Delivery; from?: SentFrom };
+export type Draft = {
+  text: string;
+  annotations: readonly Annotation[];
+  delivery: Delivery;
+  from?: SentFrom;
+};
 
-export const emptyDraft: Draft = { text: "", annotations: [], delivery: { state: "idle" } };
+export const emptyDraft: Draft = {
+  text: "",
+  annotations: [],
+  delivery: { state: "idle" },
+};
 
 export type Jump = { address: string; anchor: Anchor };
 
@@ -23,8 +32,13 @@ export type Drafts = {
   remove: (address: string, id: number) => void;
   /** Queues the draft. */
   send: (address: string) => void;
-  /** Queues text without touching the draft; done gets the problem, if any. */
-  post: (address: string, text: string, from?: SentFrom, done?: (problem?: string) => void) => void;
+  /** Queues text without touching the draft; done gets the problem or the accepted send. */
+  post: (
+    address: string,
+    text: string,
+    from?: SentFrom,
+    done?: (problem?: string, send?: Send) => void,
+  ) => void;
   queue: MessageQueue;
   unsend: (address: string, id: string) => void;
   /** Takes a queued message back into the draft. */
@@ -51,7 +65,11 @@ export function useAnnotationDraft(address: string) {
   return {
     answers: context.answers,
     ...(context.drafts.get(address) ?? emptyDraft),
-    jump: context.jump?.address === address && context.jump.anchor.href === location.hash ? context.jump.anchor : undefined,
+    jump:
+      context.jump?.address === address &&
+      context.jump.anchor.href === location.hash
+        ? context.jump.anchor
+        : undefined,
     clearJump,
     jumpTo: (anchor: Anchor) => setJump({ address, anchor }),
     editText: (text: string) => context.editText(address, text),

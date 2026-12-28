@@ -1,8 +1,13 @@
-import type { ChangedFile, Comparison, SessionChanges } from "../api/contracts.ts";
+import type {
+  ChangedFile,
+  Comparison,
+  SessionChanges,
+} from "../api/contracts.ts";
 
 const checkout: ChangedFile[] = [
   {
-    path: "src/checkout/CheckoutForm.tsx", status: "modified",
+    path: "src/checkout/CheckoutForm.tsx",
+    status: "modified",
     patch: `@@ -42,21 +42,23 @@ function CheckoutForm() {
    const checkout = useCheckout();
    const address = checkout.address;
@@ -31,7 +36,8 @@ const checkout: ChangedFile[] = [
 `,
   },
   {
-    path: "src/checkout/CheckoutForm.test.tsx", status: "modified",
+    path: "src/checkout/CheckoutForm.test.tsx",
+    status: "modified",
     patch: `@@ -69,2 +69,6 @@ describe("checkout keyboard behavior", () => {
    const user = userEvent.setup();
 +  it("restores focus when the original button is gone", async () => {
@@ -42,7 +48,8 @@ const checkout: ChangedFile[] = [
 `,
   },
   {
-    path: "docs/checkout/accessibility.md", status: "modified",
+    path: "docs/checkout/accessibility.md",
+    status: "modified",
     patch: `@@ -15,2 +15,3 @@
  ## Address editor
  Close the editor with Escape.
@@ -50,14 +57,16 @@ const checkout: ChangedFile[] = [
 `,
   },
   {
-    path: "config/checkout/keyboard.json", status: "untracked",
+    path: "config/checkout/keyboard.json",
+    status: "untracked",
     patch: `@@ -0,0 +1,2 @@
 +{ "restoreFocus": true,
 +  "escapeClosesEditor": true }
 `,
   },
   {
-    path: "src/checkout/legacyFocus.ts", status: "deleted",
+    path: "src/checkout/legacyFocus.ts",
+    status: "deleted",
     patch: `@@ -1,3 +0,0 @@
 -export function legacyFocus() {
 -  document.querySelector(".checkout")?.focus();
@@ -73,12 +82,17 @@ for (const file of checkout) {
     continue;
   }
 
-  const lines = fixtureContext(file).patch.split("\n").filter((line) => /^[ +]/.test(line));
+  const lines = fixtureContext(file)
+    .patch.split("\n")
+    .filter((line) => /^[ +]/.test(line));
 
   previewFiles.set(file.path, lines.map((line) => line.slice(1)).join("\n"));
 }
 
-previewFiles.set("src/checkout/useCheckout.ts", "export function useCheckout() {\n  return useStore(CheckoutContext);\n}\n");
+previewFiles.set(
+  "src/checkout/useCheckout.ts",
+  "export function useCheckout() {\n  return useStore(CheckoutContext);\n}\n",
+);
 
 function fixtureContext(file: ChangedFile): ChangedFile {
   const hunk = /^@@ -(\d+),(\d+) \+\d+,(\d+) @@[^\n]*\n/.exec(file.patch);
@@ -87,35 +101,78 @@ function fixtureContext(file: ChangedFile): ChangedFile {
     return file;
   }
 
-  const comment = file.path.endsWith(".md") ? "<!-- Checkout notes -->" : "// Checkout example";
+  const comment = file.path.endsWith(".md")
+    ? "<!-- Checkout notes -->"
+    : "// Checkout example";
+
   const before = Number(hunk[1]) - 1;
   const after = 40;
 
   return {
     ...file,
-    patch: `@@ -1,${before + Number(hunk[2]) + after} +1,${before + Number(hunk[3]) + after} @@\n`
-      + ` ${comment}\n`.repeat(before) + file.patch.slice(hunk[0].length) + ` ${comment}\n`.repeat(after),
+    patch:
+      `@@ -1,${before + Number(hunk[2]) + after} +1,${before + Number(hunk[3]) + after} @@\n` +
+      ` ${comment}\n`.repeat(before) +
+      file.patch.slice(hunk[0].length) +
+      ` ${comment}\n`.repeat(after),
   };
 }
 
-export function previewChanges({ session, comparison, handle, path, full_context }: {
-  session: string; comparison?: Comparison; handle?: Comparison; path?: string; full_context?: boolean;
-}, pattern: RegExp | undefined): SessionChanges {
+export function previewChanges(
+  {
+    session,
+    comparison,
+    handle,
+    path,
+    full_context,
+  }: {
+    session: string;
+    comparison?: Comparison;
+    handle?: Comparison;
+    path?: string;
+    full_context?: boolean;
+  },
+  pattern: RegExp | undefined,
+): SessionChanges {
   const mode = handle ?? comparison ?? "worktree";
 
-  const pull = { number: 17, repository: "demo/storefront", head_repository: "demo/storefront",
-    base_line: "checkout-base", head_line: "checkout", base: "d1ef542a", head: "3c14ab49" };
-
-  const review: SessionChanges["review"] = {
-    handle: mode, key: mode, comparison: mode, before: "129a3c76", live: mode !== "published",
-    pull: mode === "worktree" ? undefined : pull, after: mode === "published" ? pull.head : undefined,
+  const pull = {
+    number: 17,
+    repository: "demo/storefront",
+    head_repository: "demo/storefront",
+    base_line: "checkout-base",
+    head_line: "checkout",
+    base: "d1ef542a",
+    head: "3c14ab49",
   };
 
-  const files = session === "s-checkout" ? checkout.filter((file) =>
-    (!path || file.path === path) && (review.live || file.status !== "untracked")) : [];
+  const review: SessionChanges["review"] = {
+    handle: mode,
+    key: mode,
+    comparison: mode,
+    before: "129a3c76",
+    live: mode !== "published",
+    pull: mode === "worktree" ? undefined : pull,
+    after: mode === "published" ? pull.head : undefined,
+  };
+
+  const files =
+    session === "s-checkout"
+      ? checkout.filter(
+          (file) =>
+            (!path || file.path === path) &&
+            (review.live || file.status !== "untracked"),
+        )
+      : [];
 
   if (full_context) {
-    return { review, root: "/demo/storefront", files: files.map(fixtureContext), unsearched: 0, full_context };
+    return {
+      review,
+      root: "/demo/storefront",
+      files: files.map(fixtureContext),
+      unsearched: 0,
+      full_context,
+    };
   }
 
   if (!pattern) {
@@ -123,8 +180,19 @@ export function previewChanges({ session, comparison, handle, path, full_context
   }
 
   return {
-    review, root: "/demo/storefront",
-    files: files.filter((file) => file.status !== "deleted" && pattern.test(file.patch.split("\n").filter((line) => line.startsWith("+") || line.startsWith(" ")).map((line) => line.slice(1)).join("\n"))),
+    review,
+    root: "/demo/storefront",
+    files: files.filter(
+      (file) =>
+        file.status !== "deleted" &&
+        pattern.test(
+          file.patch
+            .split("\n")
+            .filter((line) => line.startsWith("+") || line.startsWith(" "))
+            .map((line) => line.slice(1))
+            .join("\n"),
+        ),
+    ),
     unsearched: 0,
   };
 }

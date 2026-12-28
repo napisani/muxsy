@@ -32,10 +32,13 @@ export function colorsKeepTheirChannelsAndOtherAttributes(): boolean {
   const reset = result?.[1];
   const rgb = "rgb(240, 64, 32)";
 
-  return styled?.text === "X" &&
+  return (
+    styled?.text === "X" &&
     (channel === "foreground"
       ? styled.style.fg === rgb
       : styled.style.bg === rgb) &&
     Boolean(styled.style.bold) === bold &&
-    reset?.text === "Y" && Object.keys(reset.style).length === 0;
+    reset?.text === "Y" &&
+    Object.keys(reset.style).length === 0
+  );
 }

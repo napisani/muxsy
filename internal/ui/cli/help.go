@@ -71,8 +71,6 @@ func helpFlags(name string) *flag.FlagSet {
 		set.Bool("version", false, "print the version, commit and build date")
 	case "host pair", "host revoke", "host pairings", "daemon ensure":
 		set.Bool("json", false, "print the result as JSON")
-	case "session list":
-		set.Bool("all", false, "include sessions hidden by listing hooks")
 	case "internal attach-client":
 		set.String("id", "", "required attach-client registration `ID` supplied by Muxsy")
 	case "worktree setup":

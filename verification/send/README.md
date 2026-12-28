@@ -50,3 +50,7 @@ with no start report lets the old report confirm the second Send.
 `CorrelatedReport.cfg` passes by assuming that reports reliably identify the
 Send they acknowledge. Muxsy's terminal transport does not supply that
 identity; this configuration does not represent shipped behavior.
+
+`DismissedSend.cfg` is an accepted finding: a person may dismiss the first
+Send to release the hold ([ADR 0011](../../docs/adr/0011-delivery-only-between-turns.md)),
+and its report arriving afterwards can still confirm the second.

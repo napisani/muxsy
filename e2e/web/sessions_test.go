@@ -154,6 +154,32 @@ func TestASessionMovesToAnotherCategoryAndItsTab(t *testing.T) {
 	page.ExpectGone("gamma")
 }
 
+func TestRemovedCategoryKeepsItsSessions(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	if result := s.Muxsy("session", "set", "beta", "category", "PR"); result.Code != 0 {
+		t.Fatal(result.Stderr)
+	}
+	page := browser.Open(t, s, browser.Desktop, "#/sessions")
+	page.Expect("gamma")
+	s.WriteConfig(browser.Listen + `categories = {"Active"}`)
+	page.Expect("Uncategorized")
+	page.ExpectGone("beta")
+	if err := categoryTab(page, "Uncategorized").Click(); err != nil {
+		t.Fatal(err)
+	}
+	page.Expect("beta [PR]")
+	s.WriteConfig(browser.Listen + `categories = {"Active", "PR"}`)
+	page.ExpectGone("Uncategorized")
+	if err := categoryTab(page, "PR").Click(); err != nil {
+		t.Fatal(err)
+	}
+	page.Expect("beta")
+	if got := session(t, s, "beta").Category; got != "PR" {
+		t.Fatalf("stored category %q", got)
+	}
+}
+
 func TestTheSortOrderAndTabAreRememberedForTheNextLaunch(t *testing.T) {
 	t.Parallel()
 	s := world(t, "")

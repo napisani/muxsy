@@ -1,7 +1,12 @@
 import { Icon } from "../Icon/Icon.tsx";
 import styles from "./ListFilter.module.css";
 
-export function ListFilter({ label, placeholder, query, onChange }: {
+export function ListFilter({
+  label,
+  placeholder,
+  query,
+  onChange,
+}: {
   label: string;
   placeholder: string;
   query: string;

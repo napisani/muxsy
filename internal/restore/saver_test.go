@@ -162,7 +162,7 @@ func TestCaptureReadsWindowsInOrderWithSettingsLayoutsAndAgents(t *testing.T) {
 	}}
 	saved := Capture(topology, "boot-1", fixedTime, func(id mux.SessionID) Settings {
 		if id == "$1" {
-			return Settings{Category: "work", RemoveBlocked: "keep"}
+			return Settings{Category: "work", RemoveBlocked: "keep", Labels: map[string]string{"area": "ui"}}
 		}
 		return Settings{}
 	}, func(pane mux.PaneID) *SavedAgent {
@@ -171,7 +171,7 @@ func TestCaptureReadsWindowsInOrderWithSettingsLayoutsAndAgents(t *testing.T) {
 		}
 		return nil
 	})
-	if len(saved.Sessions) != 2 || saved.Sessions[0].Name != "web" || saved.Sessions[0].Category != "work" || saved.Sessions[0].RemoveBlocked != "keep" {
+	if len(saved.Sessions) != 2 || saved.Sessions[0].Name != "web" || saved.Sessions[0].Category != "work" || saved.Sessions[0].RemoveBlocked != "keep" || saved.Sessions[0].Labels["area"] != "ui" {
 		t.Fatalf("sessions=%+v", saved.Sessions)
 	}
 	windows := saved.Sessions[0].Windows

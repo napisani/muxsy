@@ -1,12 +1,21 @@
 import { Effect } from "effect";
-import { expect, it } from "vitest";
+import { expect, it } from "bun:test";
 import { describeFile } from "./changeModel.ts";
 import { highlightPatch } from "./diffSyntax.ts";
 
 it("colors unchanged context using each side's own syntax without changing the source", async () => {
-  const file = describeFile({ path: "src/source.ts", status: "modified", patch: [
-    "@@ -1,3 +1,3 @@", "-/*", "+const before = true;", " const value = '<tag>';", "-*/", "+const after = true;",
-  ].join("\n") });
+  const file = describeFile({
+    path: "src/source.ts",
+    status: "modified",
+    patch: [
+      "@@ -1,3 +1,3 @@",
+      "-/*",
+      "+const before = true;",
+      " const value = '<tag>';",
+      "-*/",
+      "+const after = true;",
+    ].join("\n"),
+  });
 
   const context = file.hunks[0]?.lines.find((line) => line.kind === "same");
 
@@ -25,6 +34,14 @@ it("colors unchanged context using each side's own syntax without changing the s
 
 it("leaves unsupported and oversized diffs as plain text", async () => {
   const line = { kind: "added", after: 1, text: "const number = 42;" } as const;
-  expect(await Effect.runPromise(highlightPatch("example.txt", [{ lines: [line] }]))).toBeUndefined();
-  expect(await Effect.runPromise(highlightPatch("example.ts", [{ lines: [{ ...line, text: "x".repeat(200_001) }] }]))).toBeUndefined();
+  expect(
+    await Effect.runPromise(highlightPatch("example.txt", [{ lines: [line] }])),
+  ).toBeUndefined();
+  expect(
+    await Effect.runPromise(
+      highlightPatch("example.ts", [
+        { lines: [{ ...line, text: "x".repeat(200_001) }] },
+      ]),
+    ),
+  ).toBeUndefined();
 });

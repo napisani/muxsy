@@ -20,23 +20,42 @@ export type TerminalEvents = {
 
 const RETRY_MS = [500, 1000, 2000, 5000, 10_000];
 const GIVE_UP = 6;
-const notice = Schema.decodeUnknownOption(Schema.fromJsonString(terminalMessageSchema));
 
-const command = Schema.encodeSync(Schema.fromJsonString(Schema.Union([
-  Schema.Struct({ type: Schema.Literal("fit"), cols: Schema.optional(Schema.Int), rows: Schema.optional(Schema.Int) }),
-  Schema.Struct({ type: Schema.Literal("redraw") }),
-])));
+const notice = Schema.decodeUnknownOption(
+  Schema.fromJsonString(terminalMessageSchema),
+);
+
+const command = Schema.encodeSync(
+  Schema.fromJsonString(
+    Schema.Union([
+      Schema.Struct({
+        type: Schema.Literal("fit"),
+        cols: Schema.optional(Schema.Int),
+        rows: Schema.optional(Schema.Int),
+      }),
+      Schema.Struct({ type: Schema.Literal("redraw") }),
+    ]),
+  ),
+);
 
 const text = Schema.is(Schema.String);
 
 /** A terminal stream exists only while its xterm view is mounted. */
 export class TerminalStream {
-  #writer?: Socket.Writer;
+  #writer?: {
+    write: (
+      data: string | Uint8Array,
+    ) => Effect.Effect<void, Socket.SocketError>;
+  };
   #fitted?: Grid;
   #encoder = new TextEncoder();
   #fiber;
 
-  constructor(pane: string, ticket: () => Effect.Effect<string, HttpProblem | Refused>, events: TerminalEvents) {
+  constructor(
+    pane: string,
+    ticket: () => Effect.Effect<string, HttpProblem | Refused>,
+    events: TerminalEvents,
+  ) {
     this.#fiber = Effect.runFork(this.#observe(pane, ticket, events));
   }
 
@@ -69,52 +88,68 @@ export class TerminalStream {
     }
   }
 
-  #observe = Effect.fnUntraced(function*(this: TerminalStream, pane: string, ticket: () => Effect.Effect<string, HttpProblem | Refused>, events: TerminalEvents) {
+  #observe = Effect.fnUntraced(function* (
+    this: TerminalStream,
+    pane: string,
+    ticket: () => Effect.Effect<string, HttpProblem | Refused>,
+    events: TerminalEvents,
+  ) {
     let failures = 0;
 
     while (true) {
       let opened = false;
 
-      const result = yield* Effect.result(Effect.scoped(Effect.gen({ self: this }, function*() {
-        const value = yield* ticket();
-        const socket = yield* daemonSocket("/v1/terminal", value, pane);
-        const reader = yield* socket.reader;
-        const writer = yield* socket.writer;
+      const result = yield* Effect.result(
+        Effect.scoped(
+          Effect.gen({ self: this }, function* () {
+            const value = yield* ticket();
 
-        yield* Effect.addFinalizer(() => Effect.sync(() => { this.#writer = undefined; }));
-        this.#writer = writer;
-        failures = 0;
-        opened = true;
+            const socket = yield* daemonSocket({
+              op: "terminal",
+              ticket: value,
+              pane,
+            });
 
-        if (this.#fitted) {
-          yield* writer.write(command({ type: "fit", ...this.#fitted }));
-        }
+            yield* Effect.addFinalizer(() =>
+              Effect.sync(() => {
+                this.#writer = undefined;
+              }),
+            );
+            this.#writer = socket;
+            failures = 0;
+            opened = true;
 
-        events.onState({ state: "live" });
-
-        while (true) {
-          const messages = yield* reader.pull;
-
-          for (const frame of messages) {
-            if (!text(frame)) {
-              events.onData(frame);
-              continue;
+            if (this.#fitted) {
+              yield* socket.write(command({ type: "fit", ...this.#fitted }));
             }
 
-            const decoded = notice(frame);
+            events.onState({ state: "live" });
 
-            if (Option.isNone(decoded)) {
-              continue;
+            while (true) {
+              const messages = yield* socket.pull;
+
+              for (const frame of messages) {
+                if (!text(frame)) {
+                  events.onData(frame);
+                  continue;
+                }
+
+                const decoded = notice(frame);
+
+                if (Option.isNone(decoded)) {
+                  continue;
+                }
+
+                if (decoded.value.type === "end") {
+                  return decoded.value.reason;
+                }
+
+                events.onSize(decoded.value.cols, decoded.value.rows);
+              }
             }
-
-            if (decoded.value.type === "end") {
-              return decoded.value.reason;
-            }
-
-            events.onSize(decoded.value.cols, decoded.value.rows);
-          }
-        }
-      })));
+          }),
+        ),
+      );
 
       if (Result.isSuccess(result)) {
         events.onState({ state: "ended", problem: result.success });
@@ -130,7 +165,8 @@ export class TerminalStream {
         return;
       }
 
-      const problem = "reason" in failure ? socketProblem(failure) : failure.message;
+      const problem =
+        "reason" in failure ? socketProblem(failure) : failure.message;
 
       // A live stream starts the next reconnect at the first delay.
       if (!opened) {
@@ -138,13 +174,18 @@ export class TerminalStream {
       }
 
       if (failures >= GIVE_UP) {
-        events.onState({ state: "ended", problem: `Could not open its terminal: ${problem}` });
+        events.onState({
+          state: "ended",
+          problem: `Could not open its terminal: ${problem}`,
+        });
 
         return;
       }
 
       events.onState({ state: "reconnecting", problem });
-      yield* Effect.sleep(RETRY_MS[Math.min(failures, RETRY_MS.length - 1)] ?? 10_000);
+      yield* Effect.sleep(
+        RETRY_MS[Math.min(failures, RETRY_MS.length - 1)] ?? 10_000,
+      );
     }
   });
 }

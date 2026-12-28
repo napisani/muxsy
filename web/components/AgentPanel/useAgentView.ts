@@ -7,10 +7,14 @@ export type AgentViewMode = "terminal" | "text";
 
 export type AgentViewSurface = "inbox" | "sessions";
 
-const isMode = (value: string | undefined): value is AgentViewMode => value === "text" || value === "terminal";
+const isMode = (value: string | undefined): value is AgentViewMode =>
+  value === "text" || value === "terminal";
 
 /** Text or Terminal, kept for each session. One not opened before starts with the last choice made in the same list. */
-export function useAgentView(surface: AgentViewSurface, session: string | undefined) {
+export function useAgentView(
+  surface: AgentViewSurface,
+  session: string | undefined,
+) {
   const store = useDaemonStore();
   const { settings } = useDaemon();
   const key = surface === "inbox" ? "inbox_view" : "view";
@@ -20,7 +24,8 @@ export function useAgentView(surface: AgentViewSurface, session: string | undefi
   const run = useRunEffect();
 
   return {
-    key, mode,
+    key,
+    mode,
     select: (value: AgentViewMode) => {
       choose(value);
       run(store.setSetting(key, value).pipe(Effect.ignore));

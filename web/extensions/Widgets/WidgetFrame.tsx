@@ -8,7 +8,8 @@ import { connectFrame, type WriteState } from "./bridge.ts";
 import styles from "./Widgets.module.css";
 
 type FrameProps = {
-  item: Widget; host: string;
+  item: Widget;
+  host: string;
   /** The agent its messages go to: the one shown with it. */
   address?: string;
   refresh: () => void;
@@ -25,20 +26,48 @@ export function WidgetFrame({ item, host, address, refresh }: FrameProps) {
   const { id, revision } = item;
   const recipient = useRef(address);
 
-  useLayoutEffect(() => { recipient.current = address; }, [address]);
+  useLayoutEffect(() => {
+    recipient.current = address;
+  }, [address]);
 
-  useLayoutEffect(() => () => {
-    bridge.current?.close();
-    bridge.current = undefined;
-  }, []);
+  useLayoutEffect(
+    () => () => {
+      bridge.current?.close();
+      bridge.current = undefined;
+    },
+    [],
+  );
 
-  useEffect(() => { bridge.current?.snapshot(item); }, [item]);
+  useEffect(() => {
+    bridge.current?.snapshot(item);
+  }, [item]);
 
   const write: WriteState = (expected, state, done) => {
-    run(store.call(Method.widgetState, { host, id, revision, expected, state }, Schema.Struct({}), 10_000).pipe(Effect.match({
-      onSuccess: () => { done(true); setNotice(""); refresh(); },
-      onFailure: () => { done(false); setNotice("Could not update state. Check the latest value before trying again."); refresh(); },
-    })));
+    run(
+      store
+        .call(
+          Method.widgetState,
+          { host, id, revision, expected, state },
+          Schema.Struct({}),
+          10_000,
+        )
+        .pipe(
+          Effect.match({
+            onSuccess: () => {
+              done(true);
+              setNotice("");
+              refresh();
+            },
+            onFailure: () => {
+              done(false);
+              setNotice(
+                "Could not update state. Check the latest value before trying again.",
+              );
+              refresh();
+            },
+          }),
+        ),
+    );
   };
 
   function send(text: string, done: (success: boolean) => void) {
@@ -64,30 +93,54 @@ export function WidgetFrame({ item, host, address, refresh }: FrameProps) {
 
   function report(text: string) {
     setError((shown) => shown || text);
-    run(store.call(Method.widgetReport, { host, id, revision, error: text }, Schema.Struct({}), 10_000).pipe(Effect.ignore));
+    run(
+      store
+        .call(
+          Method.widgetReport,
+          { host, id, revision, error: text },
+          Schema.Struct({}),
+          10_000,
+        )
+        .pipe(Effect.ignore),
+    );
   }
 
-  return <div className={styles.body}>
-    {notice ? <p role="status">{notice}</p> : null}
-    {error ? <div className={styles.error} role="status">
-      <p>This widget hit an error: {error}</p>
-      <button type="button" onClick={() => {
-        send(`This widget hit an error: ${error}\nFix it.`, (sent) => {
-          if (sent) {
-            setError("");
+  return (
+    <div className={styles.body}>
+      {notice ? <p role="status">{notice}</p> : null}
+      {error ? (
+        <div className={styles.error} role="status">
+          <p>This widget hit an error: {error}</p>
+          <button
+            type="button"
+            onClick={() => {
+              send(`This widget hit an error: ${error}\nFix it.`, (sent) => {
+                if (sent) {
+                  setError("");
+                }
+              });
+            }}
+          >
+            Ask agent to fix it
+          </button>
+        </div>
+      ) : null}
+      <iframe
+        title={item.title}
+        sandbox="allow-scripts"
+        referrerPolicy="no-referrer"
+        src="/widget-frame.html"
+        onLoad={(event) => {
+          const frame = event.currentTarget.contentWindow;
+
+          if (frame && !bridge.current) {
+            const { port1, port2 } = new MessageChannel();
+
+            bridge.current = connectFrame(port1, item, { write, send, report });
+            frame.postMessage(item.html, "*", [port2]);
           }
-        });
-      }}>Ask agent to fix it</button>
-    </div> : null}
-    <iframe title={item.title} sandbox="allow-scripts" referrerPolicy="no-referrer" src="/widget-frame.html" onLoad={(event) => {
-      const frame = event.currentTarget.contentWindow;
-
-      if (frame && !bridge.current) {
-        const { port1, port2 } = new MessageChannel();
-
-        bridge.current = connectFrame(port1, item, { write, send, report });
-        frame.postMessage(item.html, "*", [port2]);
-      }
-    }} />
-  </div>;
+        }}
+      />
+    </div>
+  );
 }

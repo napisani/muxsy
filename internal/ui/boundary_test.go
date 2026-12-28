@@ -67,10 +67,22 @@ func TestClientsReachTheDaemonOnlyThroughItsAPI(t *testing.T) {
 		seen := map[string]bool{}
 		var visit func(pkg, from string)
 		visit = func(pkg, from string) {
+			if pkg == module+"internal/transport/noisews" && from != module+"api/apiclient" {
+				t.Errorf("%s bypasses apiclient to reach %s", from, pkg)
+				return
+			}
 			if seen[pkg] || !strings.HasPrefix(pkg, module) {
 				return
 			}
 			seen[pkg] = true
+			if pkg == module+"internal/transport/noisews" {
+				for _, imported := range imports(pkg) {
+					if strings.HasPrefix(imported, module) {
+						t.Errorf("Noise depends on %s", imported)
+					}
+				}
+				return
+			}
 			if !strings.HasPrefix(pkg, module+"internal/ui/") && !slices.Contains(allowed, pkg) {
 				t.Errorf("%s reaches %s through %s", client, pkg, from)
 				return

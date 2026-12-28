@@ -51,13 +51,13 @@ class MutationTests(unittest.TestCase):
         target = Path("model/source/diffAnchor.ts")
         suite = "model/source/diffAnchor.test.ts"
         name = "uses only the chosen side"
-        command = [str(web / "node_modules/.bin/vitest"), "run", suite, "-t", name, "--no-color"]
+        command = ["bun", "run", "test", f"./{suite}", "-t", name]
         run(command, web)
         work = self.scratch / "web"
         (work / target.parent).mkdir(parents=True)
-        for path in ["package.json", "vite.config.ts", "test-setup.ts", suite]:
+        for path in ["package.json", "bunfig.toml", "test-setup.ts", suite]:
             shutil.copy(web / path, work / path)
         (work / "node_modules").symlink_to(web / "node_modules", target_is_directory=True)
         mutate(web / target, work / target, "line.before : line.after", "line.after : line.before")
-        run(command, work, (name, "AssertionError", "old", "new", "extra"))
+        run(command, work, (f"(fail) anchoring diff lines > {name}", "toEqual(expected)", "old", "new", "extra"))
         run(command, web)

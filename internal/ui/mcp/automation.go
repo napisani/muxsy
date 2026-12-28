@@ -21,7 +21,7 @@ func addAutomationTools(defs *[]toolRegistration, t tools) {
 	addTool(defs, api.MethodAutomationSet, &sdk.Tool{Name: "automation_pause", Description: "Pause an automation by host/name."}, t.automationPause)
 	addTool(defs, api.MethodAutomationSet, &sdk.Tool{Name: "automation_resume", Description: "Resume a paused automation by host/name, starting its run cap and failure count afresh."}, t.automationResume)
 	addTool(defs, api.MethodAutomationRun, &sdk.Tool{Name: "automation_run", Description: "Run an automation now, by host/name, under the same rules as a due run. It returns the run as it began; see automation_runs for how it went."}, t.automationRun)
-	addTool(defs, api.MethodAutomationRuns, &sdk.Tool{Name: "automation_runs", Description: "An automation's latest runs, newest last: when, what triggered it, its outcome (done, skipped, failed, interrupted) and reason, and each muxsy function it called."}, t.automationRuns)
+	addTool(defs, api.MethodAutomationRuns, &sdk.Tool{Name: "automation_runs", Description: "An automation's latest runs, newest last: when, what triggered it, its outcome (done, skipped, failed, interrupted) and reason, and each muxsy function it called. Optional agent_work measures completed turns for its sends (summed duration_ms and, when known, input and output tokens excluding cache). Done alone does not mean an agent finished."}, t.automationRuns)
 }
 
 func (t tools) automationList(ctx context.Context, _ *sdk.CallToolRequest, _ Empty) (*sdk.CallToolResult, api.AutomationList, error) {

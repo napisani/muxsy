@@ -23,6 +23,8 @@ export const Method = {
   widgetState: "widget.state",
   widgetReport: "widget.report",
   widgetSave: "widget.save",
+  widgetRemove: "widget.remove",
+  widgetLibraryRemove: "widget.library.remove",
   files: "session.files",
   file: "session.file",
   search: "session.search",

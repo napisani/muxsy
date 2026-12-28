@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/napisani/muxsy/api"
+	"github.com/napisani/muxsy/internal/agents"
+	"github.com/napisani/muxsy/internal/agents/devin"
 	"github.com/napisani/muxsy/internal/daemon/daemontest"
 	"github.com/napisani/muxsy/internal/mux"
 	"github.com/napisani/muxsy/internal/mux/muxtest"
@@ -95,6 +97,48 @@ func TestAnInputAnswersAWaitingAgentOnTheScreenTheCallerSaw(t *testing.T) {
 	// Characters typed may be a secret: the log keeps only how many.
 	if entries[3].Detail != "keys Up Up * Enter (the screen did not change)" || entries[4].Detail != "text of 5 characters (the screen did not change)" {
 		t.Fatalf("what the log keeps of typing: %q, %q", entries[3].Detail, entries[4].Detail)
+	}
+}
+
+// A key the agent ignores answers nothing, though its screen looks busy.
+func TestAnInputThatChangesNothingLeavesAScreenFollowedAgentAsking(t *testing.T) {
+	backend := agentBackend()
+	const busy = "┃ deploy it\nThinking · 2s (esc twice to interrupt)\n"
+	backend.SetScreen("%$1", busy, 0, 0)
+	// Such an agent is its pane's process, which must be no ancestor of this
+	// caller's.
+	backend.Processes = map[mux.PaneID]int{"%$1": 1 << 30}
+	paths := daemontest.ShortPaths(t)
+	deps := daemontest.Deps(t, backend, nil)
+	deps.Agents = agents.NewTracker(deps.AgentPrograms, map[string]agents.Agent{"a1": {
+		Kind: devin.CloudKind, Pane: "%$1", State: agents.Blocked, Unblocked: agents.Working,
+		Turns: []string{"t1"}, ScreenHash: mux.ParseView(busy, 0, 0).Hash(),
+	}}, 1, time.Now)
+	daemontest.Serve(t, paths, deps)
+	client := dial(t, paths)
+	ctx := context.Background()
+	input := func(key string) api.InputResult {
+		t.Helper()
+		read, err := client.Read(ctx, api.ReadParams{Agent: "a1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := client.Input(ctx, api.InputParams{Agent: "a1", ScreenHash: read.ScreenHash, Keys: []string{key}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	if ignored := input("Down"); ignored.Changed || ignored.State != api.AgentBlocked {
+		t.Fatalf("after a key it ignored: %+v", ignored)
+	}
+	backend.Hook = func(operation string) {
+		if operation == "keys %$1 Enter" {
+			backend.SetScreen("%$1", strings.Replace(busy, "2s", "3s", 1), 0, 0)
+		}
+	}
+	if answered := input("Enter"); !answered.Changed || answered.State != api.AgentWorking {
+		t.Fatalf("after its answer: %+v", answered)
 	}
 }
 

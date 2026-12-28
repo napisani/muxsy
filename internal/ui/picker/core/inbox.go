@@ -3,12 +3,15 @@ package core
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/ui/present"
 )
 
+// SettingInboxGrouping is how the inbox remembered category grouping before
+// SettingInboxGroup.
 const SettingInboxGrouping = "inbox_group_by_category"
 
 // snoozeFor is how long a snooze lasts: long enough to get on with something
@@ -58,36 +61,11 @@ func (c *Core) applyMarked(marked AgentMarked) {
 			// A copy, so the list the daemon gave is left as it was.
 			c.agents = append([]api.Agent(nil), c.agents...)
 			c.agents[index].Attention = marked.Agent.Attention
+			c.agents[index].Facets = present.WithFacet(agent.Facets, api.FacetState, string(marked.Agent.Attention.Status))
 			c.paneAgents = present.IndexAgents(c.agents)
 			c.inboxRows = nil
 			return
 		}
-	}
-}
-
-func (c *Core) InboxGrouped() bool { return c.inboxGrouped }
-
-func (c *Core) setInboxGrouping(grouped bool) {
-	if c.inboxGrouped != grouped {
-		c.inboxGrouped = grouped
-		c.inboxRows = nil
-	}
-}
-
-// ToggleInboxGrouping saves the choice before moving rows so it takes effect
-// only when it can also be restored on the next launch.
-func (c *Core) ToggleInboxGrouping() Task {
-	if c.savingInboxGrouping {
-		return nil
-	}
-	c.savingInboxGrouping = true
-	grouped := !c.inboxGrouped
-	value := "off"
-	if grouped {
-		value = "on"
-	}
-	return func() Event {
-		return InboxGroupingSaved{Grouped: grouped, Err: c.remember(SettingInboxGrouping, value)}
 	}
 }
 
@@ -96,13 +74,20 @@ func (c *Core) ToggleInboxGrouping() Task {
 // list changes; callers leave them as they are.
 func (c *Core) Inbox() []present.InboxRow {
 	if c.inboxRows == nil {
-		rows := present.Inbox(api.SessionList{All: c.rows, Agents: c.agents})
-		if c.inboxGrouped {
-			rows = present.InboxByCategory(rows, c.tabs.names)
+		selected := c.Selection(ScreenInbox)
+		rows := slices.DeleteFunc(c.allInbox(), func(row present.InboxRow) bool {
+			return !c.facets.Matches(row.Facets(), selected)
+		})
+		if group := c.Group(ScreenInbox); group != "" {
+			rows = present.InboxGrouped(rows, c.facets, group)
 		}
 		c.inboxRows = rows
 	}
 	return c.inboxRows
+}
+
+func (c *Core) allInbox() []present.InboxRow {
+	return present.Inbox(api.SessionList{All: c.rows, Agents: c.agents, Facets: c.facets.Definitions()})
 }
 
 // InboxAddress names an inbox row's agent as a person does: its id, with its

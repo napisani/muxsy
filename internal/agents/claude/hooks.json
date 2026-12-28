@@ -11,6 +11,16 @@
         ]
       }
     ],
+    "PostModelSwitch": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "muxsy internal agent-event claude"
+          }
+        ]
+      }
+    ],
     "UserPromptSubmit": [
       {
         "hooks": [
@@ -73,6 +83,16 @@
       }
     ],
     "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "muxsy internal agent-event claude"
+          }
+        ]
+      }
+    ],
+    "PostCompact": [
       {
         "hooks": [
           {

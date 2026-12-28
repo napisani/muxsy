@@ -1,7 +1,10 @@
 import type { ComponentType } from "react";
 import type { Comparison, FilePage, Session } from "../api/contracts.ts";
 import type { Route, SourceTarget } from "../app/route-fragment.ts";
-import type { DiffAnchor, FileAnchor } from "../components/Annotations/annotation.ts";
+import type {
+  DiffAnchor,
+  FileAnchor,
+} from "../components/Annotations/annotation.ts";
 import type { FileChange, Viewed } from "../model/source/changeModel.ts";
 import type { Checkout } from "../hooks/source/useFiles.ts";
 import type { FileReading } from "../hooks/source/useFileReading.ts";
@@ -18,26 +21,50 @@ export type ViewProps = {
   filesHref?: string;
 };
 
-export type SelectionProps = { selection: FileAnchor | DiffAnchor; addNote: (body: string) => void };
+export type SelectionProps = {
+  selection: FileAnchor | DiffAnchor;
+  addNote: (body: string) => void;
+};
 
 export type TreeProps = {
-  files: readonly FileChange[]; active?: string; flat: boolean;
-  viewed: Viewed; notes: ReadonlyMap<string, number>; onPick: (path: string) => void;
+  files: readonly FileChange[];
+  active?: string;
+  flat: boolean;
+  viewed: Viewed;
+  notes: ReadonlyMap<string, number>;
+  onPick: (path: string) => void;
 };
 
 export type ExplorerProps = {
-  source: Checkout; root: FilePage; active?: string; pick: (path: string) => void; notes: ReadonlyMap<string, number>;
+  source: Checkout;
+  root: FilePage;
+  active?: string;
+  pick: (path: string) => void;
+  notes: ReadonlyMap<string, number>;
 };
 
 export type FileReaderProps = {
-  jump?: FileAnchor; source: Checkout; path: string; target: SourceTarget; line?: number; revision: number;
+  jump?: FileAnchor;
+  source: Checkout;
+  path: string;
+  target: SourceTarget;
+  line?: number;
+  revision: number;
   positions: Map<string, { page: number; top: number }>;
 };
 
 export type DiffReaderProps = {
-  jump?: DiffAnchor; reading: FileReading; split: boolean; wrap: boolean; embedded: boolean;
-  showTools: boolean; annotating: boolean; positions: Map<string, number>; checkout: DiffCheckout;
-  edge?: { edge: "first" | "last"; serial: number }; onHunkBoundary: (direction: 1 | -1) => void;
+  jump?: DiffAnchor;
+  reading: FileReading;
+  split: boolean;
+  wrap: boolean;
+  embedded: boolean;
+  showTools: boolean;
+  annotating: boolean;
+  positions: Map<string, number>;
+  checkout: DiffCheckout;
+  edge?: { edge: "first" | "last"; serial: number };
+  onHunkBoundary: (direction: 1 | -1) => void;
   onMoveFile: (direction: 1 | -1) => void;
 };
 

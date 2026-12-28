@@ -48,8 +48,25 @@ func TestUResumesASessionsStoppedAgentOnItsConversation(t *testing.T) {
 			term.Press("Escape")
 			term.Type("u")
 			term.Expect("resume " + kind + " " + before.Identity)
+			program := fakes.Program(fake)
+			tune := agentsapi.FeaturesOf(program).ConversationTuning
+			effort := ""
+			if tune {
+				term.Press("Tab")
+				term.Expect("› Model")
+				term.Type("reviewer@v1")
+				if agentsapi.Takes(program, nil, "reviewer@v1", "high") {
+					effort = "high"
+					term.Press("Tab")
+					term.Expect("› Effort")
+					term.Type(effort)
+				}
+			}
 			term.Press("Enter")
 			term.Expect("Agent resumed in beta")
+			if tune {
+				s.ExpectTuning(kind, "reviewer@v1", effort)
+			}
 			s.Eventually(20*time.Second, func() (bool, string) {
 				after := agentInSession(t, s, "beta")
 				return after.Identity == before.Identity && after.ID != before.ID, "beta's agent: " + after.ID + " " + after.Identity

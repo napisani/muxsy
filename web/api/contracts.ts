@@ -8,38 +8,76 @@ function list<S extends Schema.Constraint>(item: S) {
   return defaultWhenNull(Schema.Array(item), []);
 }
 
-function defaultWhenNull<S extends Schema.Constraint>(schema: S, fallback: S["Encoded"]) {
-  const normalized = Schema.NullOr(Schema.toEncoded(schema)).pipe(Schema.decodeTo(schema, {
-    decode: SchemaGetter.transform((value) => value ?? fallback),
-    encode: SchemaGetter.passthrough(),
-  }));
+function defaultWhenNull<S extends Schema.Constraint>(
+  schema: S,
+  fallback: S["Encoded"],
+) {
+  const normalized = Schema.NullOr(Schema.toEncoded(schema)).pipe(
+    Schema.decodeTo(schema, {
+      decode: SchemaGetter.transform((value) => value ?? fallback),
+      encode: SchemaGetter.passthrough(),
+    }),
+  );
 
-  return normalized.pipe(Schema.withDecodingDefault<typeof normalized>(Effect.succeed(fallback)));
+  return normalized.pipe(
+    Schema.withDecodingDefault<typeof normalized>(Effect.succeed(fallback)),
+  );
 }
 
 // The protocol this page speaks; the daemon refuses another major version.
-export const PROTOCOL = "3.45";
+export const PROTOCOL = "4.2";
 
-export const pluginStatusSchema = Schema.Struct({ plugins: Schema.Array(Schema.Struct({
-  id: Schema.String, source: Schema.String, active: Schema.String.check(Schema.isPattern(/^(?:[a-f0-9]{64})?$/)),
-  previous: Schema.String, disabled: Schema.Boolean, problem: Schema.String,
-})) });
+export const pluginStatusSchema = Schema.Struct({
+  plugins: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      source: Schema.String,
+      active: Schema.String.check(Schema.isPattern(/^(?:[a-f0-9]{64})?$/)),
+      previous: Schema.String,
+      disabled: Schema.Boolean,
+      problem: Schema.String,
+    }),
+  ),
+});
 
 export type PluginStatus = typeof pluginStatusSchema.Type;
 
 const widgetSchema = Schema.Struct({
-  id: Schema.String, revision: Schema.Int, title: Schema.String, html: Schema.String,
-  run: Schema.String, pane: Schema.String, data: Schema.Json, version: Schema.Int,
+  id: Schema.String,
+  revision: Schema.Int,
+  title: Schema.String,
+  html: Schema.String,
+  run: Schema.String,
+  pane: Schema.String,
+  data: Schema.Json,
+  version: Schema.Int,
   state: Schema.Record(Schema.String, Schema.Json),
-  updated: Schema.optional(Schema.String), template: Schema.optional(Schema.String),
+  updated: Schema.optional(Schema.String),
+  template: Schema.optional(Schema.String),
 });
 
 export type Widget = typeof widgetSchema.Type;
 
-export const widgetListSchema = Schema.Struct({ generation: Schema.String, widgets: list(widgetSchema) });
-export const widgetTemplateSchema = Schema.Struct({ template: Schema.String, title: Schema.String });
-export const widgetTemplatesSchema = Schema.Struct({ templates: Schema.Array(widgetTemplateSchema) });
-export const widgetRefSchema = Schema.Struct({ id: Schema.String, revision: Schema.Int });
+export const widgetListSchema = Schema.Struct({
+  generation: Schema.String,
+  widgets: list(widgetSchema),
+});
+
+export const widgetTemplateSchema = Schema.Struct({
+  template: Schema.String,
+  title: Schema.String,
+});
+
+export const widgetTemplatesSchema = Schema.Struct({
+  templates: Schema.Array(
+    Schema.Struct({ ...widgetTemplateSchema.fields, digest: Schema.String }),
+  ),
+});
+
+export const widgetRefSchema = Schema.Struct({
+  id: Schema.String,
+  revision: Schema.Int,
+});
 
 const launchFailure = Schema.Struct({
   run: Schema.String,
@@ -86,6 +124,22 @@ export const pullRequestSchema = Schema.Struct({
   stack_root: Schema.optional(Schema.Finite),
 });
 
+const facetValuesSchema = Schema.Record(
+  Schema.String,
+  Schema.Array(Schema.String),
+);
+
+/** A built-in facet's definition; a key none names is a label (4.2). */
+export const facetSchema = Schema.Struct({
+  key: Schema.String,
+  title: Schema.String,
+  values: Schema.optional(Schema.Array(Schema.String)),
+  default: Schema.optional(Schema.String),
+  other: Schema.optional(Schema.String),
+  none: Schema.optional(Schema.String),
+  names: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+});
+
 export const sessionSchema = Schema.Struct({
   host: Schema.String,
   instance: Schema.optional(Schema.String),
@@ -95,6 +149,8 @@ export const sessionSchema = Schema.Struct({
   last_attached: Schema.String,
   category: Schema.optional(Schema.String),
   alert: Schema.optional(Schema.String),
+  labels: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  facets: Schema.optional(facetValuesSchema),
   metadata: Schema.Struct({
     project: Schema.optional(Schema.String),
     branch: Schema.optional(Schema.String),
@@ -117,7 +173,10 @@ export const attentionSchema = Schema.Struct({
 });
 
 /** Who started an agent (3.39): a person, an agent identity, an automation or a peer host. */
-export const initiatorSchema = Schema.Struct({ kind: Schema.String, id: Schema.optional(Schema.String) });
+export const initiatorSchema = Schema.Struct({
+  kind: Schema.String,
+  id: Schema.optional(Schema.String),
+});
 
 export const agentSchema = Schema.Struct({
   id: Schema.String,
@@ -125,6 +184,7 @@ export const agentSchema = Schema.Struct({
   identity: Schema.optional(Schema.String),
   initiator: Schema.optional(initiatorSchema),
   labels: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  facets: Schema.optional(facetValuesSchema),
   host: Schema.optional(Schema.String),
   kind: Schema.String,
   session: Schema.String,
@@ -134,6 +194,59 @@ export const agentSchema = Schema.Struct({
   outcome: Schema.optional(Schema.String),
   source: Schema.String,
   since: Schema.String,
+  model: Schema.optional(Schema.String),
+  effort: Schema.optional(Schema.String),
+  selection_since: Schema.optional(Schema.String),
+  features: Schema.optional(
+    Schema.Struct({
+      model: Schema.optional(Schema.Boolean),
+      effort: Schema.optional(Schema.Boolean),
+      context: Schema.optional(Schema.Boolean),
+      usage: Schema.optional(Schema.Boolean),
+      duration: Schema.optional(Schema.Boolean),
+      compaction: Schema.optional(Schema.Boolean),
+      failure: Schema.optional(Schema.Boolean),
+      conversation_tuning: Schema.optional(Schema.Boolean),
+    }),
+  ),
+  resources: Schema.optional(
+    Schema.Struct({
+      context: Schema.optional(
+        Schema.Struct({
+          at: Schema.String,
+          used: Schema.Int,
+          window: Schema.Int,
+        }),
+      ),
+      request: Schema.optional(
+        Schema.Struct({
+          at: Schema.String,
+          duration_ms: Schema.optional(Schema.Int),
+          usage: Schema.optional(
+            Schema.Struct({
+              input: Schema.Int,
+              output: Schema.Int,
+              cache_read: Schema.Int,
+              cache_write: Schema.Int,
+            }),
+          ),
+        }),
+      ),
+      compacted_at: Schema.optional(Schema.String),
+      failure: Schema.optional(Schema.String),
+    }),
+  ),
+  activity: Schema.optional(
+    Schema.Struct({
+      turn_started: Schema.optional(Schema.String),
+      last_started: Schema.optional(Schema.String),
+      last_ended: Schema.optional(Schema.String),
+      last_tool: Schema.optional(Schema.String),
+      tool_at: Schema.optional(Schema.String),
+      last_activity: Schema.optional(Schema.String),
+      queued_since: Schema.optional(Schema.String),
+    }),
+  ),
   restored: Schema.optional(Schema.Boolean),
   attention: Schema.optional(attentionSchema),
 });
@@ -165,6 +278,7 @@ const hostStateSchema = Schema.Struct({
 export const sessionListSchema = Schema.Struct({
   all: list(sessionSchema),
   categories: list(Schema.String),
+  facets: list(facetSchema),
   host_states: list(hostStateSchema),
   capabilities: Schema.optional(capabilitiesSchema),
   warnings: list(Schema.String),
@@ -204,6 +318,7 @@ export const readResultSchema = Schema.Struct({
 });
 
 export const sendSchema = Schema.Struct({
+  created: Schema.optional(Schema.String),
   id: Schema.String,
   agent: Schema.String,
   state: Schema.String,
@@ -214,6 +329,7 @@ export const sendSchema = Schema.Struct({
   widget: Schema.optional(Schema.String),
   pane: Schema.optional(Schema.String),
   automation: Schema.optional(Schema.String),
+  dismissible: Schema.optional(Schema.Boolean),
 });
 
 export const queueSchema = Schema.Struct({ sends: list(sendSchema) });
@@ -241,7 +357,9 @@ export const stoppedAgentSchema = Schema.Struct({
   labels: Schema.optional(Schema.Record(Schema.String, Schema.String)),
 });
 
-export const stoppedSchema = Schema.Struct({ agents: Schema.Array(stoppedAgentSchema) });
+export const stoppedSchema = Schema.Struct({
+  agents: Schema.Array(stoppedAgentSchema),
+});
 
 export type StoppedAgent = typeof stoppedAgentSchema.Type;
 
@@ -254,33 +372,59 @@ export const restoreReportSchema = Schema.Struct({
   restored: list(Schema.String),
   skipped: list(Schema.String),
   started: list(Schema.Unknown),
-  fallbacks: list(Schema.Struct({ session: Schema.String, window: Schema.String, reason: Schema.String })),
+  fallbacks: list(
+    Schema.Struct({
+      session: Schema.String,
+      window: Schema.String,
+      reason: Schema.String,
+    }),
+  ),
   failed: list(Schema.Struct({ session: Schema.String, error: Schema.String })),
   warnings: list(Schema.String),
 });
 
 export const reposSchema = Schema.Struct({
-  repos: list(Schema.Struct({ name: Schema.String, root: Schema.String, default_line: Schema.optional(Schema.String) })),
+  repos: list(
+    Schema.Struct({
+      name: Schema.String,
+      root: Schema.String,
+      default_line: Schema.optional(Schema.String),
+    }),
+  ),
 });
 
-const tuning = { model: Schema.optional(Schema.String), effort: Schema.optional(Schema.String) };
+const tuning = {
+  model: Schema.optional(Schema.String),
+  effort: Schema.optional(Schema.String),
+};
 
 export const agentKindsSchema = Schema.Struct({
   default: Schema.String,
   installed: list(Schema.String),
-  options: list(Schema.Struct({ kind: Schema.String, fixed_model: Schema.optional(Schema.Boolean), efforts: list(Schema.String), ...tuning })),
+  options: list(
+    Schema.Struct({
+      kind: Schema.String,
+      fixed_model: Schema.optional(Schema.Boolean),
+      efforts: list(Schema.String),
+      ...tuning,
+    }),
+  ),
 });
 
 export const agentModelsSchema = Schema.Struct({
-  models: list(Schema.Struct({ id: Schema.String, efforts: list(Schema.String) })),
+  models: list(
+    Schema.Struct({ id: Schema.String, efforts: list(Schema.String) }),
+  ),
 });
 
 const checkoutSchema = Schema.Struct({ path: Schema.String });
 
-const worktreeSchema = Schema.String.pipe(Schema.decodeTo(checkoutSchema, {
-  decode: SchemaGetter.transform((path) => ({ path })),
-  encode: SchemaGetter.transform(({ path }) => path),
-}));
+const worktreeSchema = Schema.String.pipe(
+  Schema.decodeTo(checkoutSchema, {
+    decode: SchemaGetter.transform((path) => ({ path })),
+    encode: SchemaGetter.transform(({ path }) => path),
+  }),
+);
 
 const createdSchema = Schema.Struct({
   id: Schema.optional(Schema.String),
@@ -292,35 +436,53 @@ const createdSchema = Schema.Struct({
 });
 
 /** Normalizes creation replies from both session and worktree methods. */
-export const madeSchema = createdSchema.pipe(Schema.decodeTo(Schema.Struct({
-  session: Schema.String,
-  warnings: Schema.Array(Schema.String),
-  reused: Schema.UndefinedOr(Schema.Boolean),
-  path: Schema.UndefinedOr(Schema.String),
-}), {
-  decode: SchemaGetter.transform((made) => ({
-    session: made.session ?? made.id ?? "",
-    warnings: made.warnings,
-    reused: made.reused,
-    path: made.path ?? made.worktree?.path,
-  })),
-  encode: SchemaGetter.passthrough(),
-}));
+export const madeSchema = createdSchema.pipe(
+  Schema.decodeTo(
+    Schema.Struct({
+      session: Schema.String,
+      warnings: Schema.Array(Schema.String),
+      reused: Schema.UndefinedOr(Schema.Boolean),
+      path: Schema.UndefinedOr(Schema.String),
+    }),
+    {
+      decode: SchemaGetter.transform((made) => ({
+        session: made.session ?? made.id ?? "",
+        warnings: made.warnings,
+        reused: made.reused,
+        path: made.path ?? made.worktree?.path,
+      })),
+      encode: SchemaGetter.passthrough(),
+    },
+  ),
+);
 
 const automationRunSchema = Schema.Struct({
+  agent_work: Schema.optional(
+    Schema.Struct({
+      duration_ms: Schema.Finite,
+      tokens: Schema.optional(
+        Schema.Struct({
+          input: Schema.Finite,
+          output: Schema.Finite,
+        }),
+      ),
+    }),
+  ),
   id: Schema.String,
   trigger: Schema.String,
   started: Schema.String,
   ended: Schema.optional(Schema.String),
   outcome: Schema.optional(Schema.String),
   reason: Schema.optional(Schema.String),
-  calls: list(Schema.Struct({
-    fn: Schema.String,
-    target: Schema.optional(Schema.String),
-    send: Schema.optional(Schema.String),
-    exit: Schema.optional(Schema.Finite),
-    error: Schema.optional(Schema.String),
-  })),
+  calls: list(
+    Schema.Struct({
+      fn: Schema.String,
+      target: Schema.optional(Schema.String),
+      send: Schema.optional(Schema.String),
+      exit: Schema.optional(Schema.Finite),
+      error: Schema.optional(Schema.String),
+    }),
+  ),
 });
 
 export const automationSchema = Schema.Struct({
@@ -335,25 +497,36 @@ export const automationSchema = Schema.Struct({
     session: Schema.optional(Schema.String),
     pairing: Schema.optional(Schema.String),
   }),
-  schedule: Schema.optional(Schema.Struct({
-    every: Schema.optional(Schema.String),
-    daily: Schema.optional(Schema.String),
-    weekdays: list(Schema.String),
-    at: Schema.optional(Schema.String),
-  })),
-  event: Schema.optional(Schema.Struct({ on: Schema.String, session: Schema.optional(Schema.String), kind: Schema.optional(Schema.String), outcome: Schema.optional(Schema.String) })),
+  schedule: Schema.optional(
+    Schema.Struct({
+      every: Schema.optional(Schema.String),
+      daily: Schema.optional(Schema.String),
+      weekdays: list(Schema.String),
+      at: Schema.optional(Schema.String),
+    }),
+  ),
+  event: Schema.optional(
+    Schema.Struct({
+      on: Schema.String,
+      session: Schema.optional(Schema.String),
+      kind: Schema.optional(Schema.String),
+      outcome: Schema.optional(Schema.String),
+    }),
+  ),
   run: Schema.optional(Schema.String),
   prompt: Schema.optional(Schema.String),
-  target: Schema.optional(Schema.Struct({
-    session: Schema.optional(Schema.String),
-    new: Schema.optional(Schema.String),
-    dir: Schema.optional(Schema.String),
-    kind: Schema.optional(Schema.String),
-    worktree: Schema.optional(Schema.String),
-    profile: Schema.optional(Schema.String),
-    ...tuning,
-    continue_conversation: Schema.optional(Schema.Boolean),
-  })),
+  target: Schema.optional(
+    Schema.Struct({
+      session: Schema.optional(Schema.String),
+      new: Schema.optional(Schema.String),
+      dir: Schema.optional(Schema.String),
+      kind: Schema.optional(Schema.String),
+      worktree: Schema.optional(Schema.String),
+      profile: Schema.optional(Schema.String),
+      ...tuning,
+      continue_conversation: Schema.optional(Schema.Boolean),
+    }),
+  ),
   missed: Schema.String,
   cap: Schema.Finite,
   timeout: Schema.String,
@@ -363,11 +536,21 @@ export const automationSchema = Schema.Struct({
   last_run: Schema.optional(automationRunSchema),
 });
 
-export const automationListSchema = Schema.Struct({ automations: list(automationSchema), warnings: list(Schema.String) });
-export const automationRunsSchema = Schema.Struct({ runs: list(automationRunSchema) });
+export const automationListSchema = Schema.Struct({
+  automations: list(automationSchema),
+  warnings: list(Schema.String),
+});
+
+export const automationRunsSchema = Schema.Struct({
+  runs: list(automationRunSchema),
+});
+
 export const automationRunResultSchema = automationRunSchema;
 
-export const sessionPreviewSchema = Schema.Struct({ pane: Schema.String, screen: Schema.String });
+export const sessionPreviewSchema = Schema.Struct({
+  pane: Schema.String,
+  screen: Schema.String,
+});
 
 const changedFileSchema = Schema.Struct({
   path: Schema.String,
@@ -378,60 +561,118 @@ const changedFileSchema = Schema.Struct({
   deferred: Schema.optional(Schema.Boolean),
 });
 
-export const comparisonSchema = Schema.Literals(["worktree", "published", "pr-local"]);
+export const comparisonSchema = Schema.Literals([
+  "worktree",
+  "published",
+  "pr-local",
+]);
 
 export type Comparison = typeof comparisonSchema.Type;
 
 const version = Schema.NonEmptyString;
 
 const reviewSchema = Schema.Struct({
-  handle: Schema.NonEmptyString, key: Schema.NonEmptyString, comparison: comparisonSchema,
-  before: version, after: Schema.optional(version), live: Schema.Boolean,
-  pull: Schema.optional(Schema.Struct({
-    number: Schema.Int.check(Schema.isGreaterThan(0)), repository: Schema.NonEmptyString, head_repository: Schema.NonEmptyString,
-    base_line: Schema.NonEmptyString, head_line: Schema.NonEmptyString, base: version, head: version,
-  })),
-}).check(Schema.makeFilter((review) => {
-  if (review.comparison === "published") {
-    return !review.live && review.pull !== undefined && review.after === review.pull.head;
-  }
+  handle: Schema.NonEmptyString,
+  key: Schema.NonEmptyString,
+  comparison: comparisonSchema,
+  before: version,
+  after: Schema.optional(version),
+  live: Schema.Boolean,
+  pull: Schema.optional(
+    Schema.Struct({
+      number: Schema.Int.check(Schema.isGreaterThan(0)),
+      repository: Schema.NonEmptyString,
+      head_repository: Schema.NonEmptyString,
+      base_line: Schema.NonEmptyString,
+      head_line: Schema.NonEmptyString,
+      base: version,
+      head: version,
+    }),
+  ),
+}).check(
+  Schema.makeFilter(
+    (review) => {
+      if (review.comparison === "published") {
+        return (
+          !review.live &&
+          review.pull !== undefined &&
+          review.after === review.pull.head
+        );
+      }
 
-  return review.live && !review.after && Boolean(review.pull) === (review.comparison === "pr-local");
-}, { message: "The response did not identify the requested comparison." }));
+      return (
+        review.live &&
+        !review.after &&
+        Boolean(review.pull) === (review.comparison === "pr-local")
+      );
+    },
+    { message: "The response did not identify the requested comparison." },
+  ),
+);
 
 export const sessionFilesSchema = Schema.Struct({
-  checkout: Schema.String, paths: Schema.Array(Schema.String),
-  directories: Schema.optional(Schema.Array(Schema.String)), next: Schema.optional(Schema.Int),
+  checkout: Schema.String,
+  paths: Schema.Array(Schema.String),
+  directories: Schema.optional(Schema.Array(Schema.String)),
+  next: Schema.optional(Schema.Int),
   kind_counts: Schema.optional(Schema.Record(Schema.String, Schema.Int)),
 });
 
 export type FilePage = typeof sessionFilesSchema.Type;
 
-export const sessionFileSchema = Schema.Struct({ text: Schema.String, fingerprint: Schema.String });
+export const sessionFileSchema = Schema.Struct({
+  text: Schema.String,
+  fingerprint: Schema.String,
+});
 
 export const sessionSearchSchema = Schema.Struct({
-  matches: Schema.Array(Schema.Struct({ path: Schema.String, line: Schema.Int, text: Schema.String })),
-  skipped: Schema.Int, truncated: Schema.Boolean,
+  matches: Schema.Array(
+    Schema.Struct({
+      path: Schema.String,
+      line: Schema.Int,
+      text: Schema.String,
+    }),
+  ),
+  skipped: Schema.Int,
+  truncated: Schema.Boolean,
 });
 
 export const sessionChangesSchema = Schema.Struct({
-  review: reviewSchema, root: Schema.String, files: list(changedFileSchema), unsearched: Schema.Finite, full_context: Schema.optional(Schema.Boolean),
+  review: reviewSchema,
+  root: Schema.String,
+  files: list(changedFileSchema),
+  unsearched: Schema.Finite,
+  full_context: Schema.optional(Schema.Boolean),
 });
 
 export type SessionChanges = typeof sessionChangesSchema.Type;
 
 export type ChangedFile = typeof changedFileSchema.Type;
 
-export const uiSettingsSchema = defaultWhenNull(Schema.Record(Schema.String, Schema.String), {});
+export const uiSettingsSchema = defaultWhenNull(
+  Schema.Record(Schema.String, Schema.String),
+  {},
+);
 
-export const pairTokenSchema = Schema.Struct({ id: Schema.String, token: Schema.RedactedFromValue(Schema.String) });
+export const pairTokenSchema = Schema.Struct({
+  id: Schema.String,
+  token: Schema.RedactedFromValue(Schema.String),
+});
+
 export const ticketSchema = Schema.Struct({ ticket: Schema.String });
 
 // A terminal stream's text messages (docs/api.md, "Terminals"); its bytes
 // travel as binary messages.
 export const terminalMessageSchema = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("size"), cols: Schema.Finite, rows: Schema.Finite }),
-  Schema.Struct({ type: Schema.Literal("end"), reason: Schema.optional(Schema.String) }),
+  Schema.Struct({
+    type: Schema.Literal("size"),
+    cols: Schema.Finite,
+    rows: Schema.Finite,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("end"),
+    reason: Schema.optional(Schema.String),
+  }),
 ]);
 
 export type Pane = typeof paneSchema.Type;
@@ -439,6 +680,8 @@ export type Pane = typeof paneSchema.Type;
 export type Window = typeof windowSchema.Type;
 
 export type PullRequest = typeof pullRequestSchema.Type;
+
+export type Facet = typeof facetSchema.Type;
 
 export type Session = typeof sessionSchema.Type;
 
@@ -467,7 +710,13 @@ export type AgentKinds = typeof agentKindsSchema.Type;
 export type AgentModel = (typeof agentModelsSchema.Type)["models"][number];
 
 export const agentSkillsSchema = Schema.Struct({
-  skills: list(Schema.Struct({ name: Schema.String, description: Schema.optional(Schema.String), insert: Schema.String })),
+  skills: list(
+    Schema.Struct({
+      name: Schema.String,
+      description: Schema.optional(Schema.String),
+      insert: Schema.String,
+    }),
+  ),
   listed_at: Schema.String,
 });
 
@@ -477,10 +726,24 @@ export type Automation = typeof automationSchema.Type;
 
 export type AutomationRun = typeof automationRunSchema.Type;
 
-export { LIFECYCLE_TIMEOUT_MS, LOCAL_HOST, Method, WORKTREE_TIMEOUT_MS } from "./rpc-methods.ts";
+export {
+  LIFECYCLE_TIMEOUT_MS,
+  LOCAL_HOST,
+  Method,
+  WORKTREE_TIMEOUT_MS,
+} from "./rpc-methods.ts";
 
 // The daemon's error codes the page acts on.
-export const ErrorCode = { invalidParams: -32602, untrusted: 1012, configAutomation: 1018, notWaiting: 1019, screenChanged: 1020, noSnapshot: 1022, disabled: 1023, forbidden: 1024 } as const;
+export const ErrorCode = {
+  invalidParams: -32602,
+  untrusted: 1012,
+  configAutomation: 1018,
+  notWaiting: 1019,
+  screenChanged: 1020,
+  noSnapshot: 1022,
+  disabled: 1023,
+  forbidden: 1024,
+} as const;
 
 export { Event } from "./event-names.ts";
 

@@ -12,8 +12,16 @@ export type Polled<T> =
 type Held<T> = { key: string; polled: Polled<T> };
 
 /** Reads sequentially and restarts when the selected resource changes. */
-export function usePoll<T, E extends { message: string }>(key: string, read: () => Effect.Effect<T, E>, intervalMs: number, active = true): Polled<T> {
-  const [result] = useState(() => AtomRef.make<Held<T>>({ key, polled: { state: "loading" } }));
+export function usePoll<T, E extends { message: string }>(
+  key: string,
+  read: () => Effect.Effect<T, E>,
+  intervalMs: number,
+  active = true,
+): Polled<T> {
+  const [result] = useState(() =>
+    AtomRef.make<Held<T>>({ key, polled: { state: "loading" } }),
+  );
+
   const held = useAtomRef(result);
   const onRead = useEffectEvent(read);
 
@@ -22,14 +30,18 @@ export function usePoll<T, E extends { message: string }>(key: string, read: () 
       return;
     }
 
-    return mountEffect(Effect.suspend(onRead).pipe(
-      Effect.match({
-        onSuccess: (data) => result.set({ key, polled: { state: "ready", data } }),
-        onFailure: ({ message }) => result.set({ key, polled: { state: "error", problem: message } }),
-      }),
-      Effect.repeat(Schedule.spaced(intervalMs)),
-      Effect.asVoid,
-    ));
+    return mountEffect(
+      Effect.suspend(onRead).pipe(
+        Effect.match({
+          onSuccess: (data) =>
+            result.set({ key, polled: { state: "ready", data } }),
+          onFailure: ({ message }) =>
+            result.set({ key, polled: { state: "error", problem: message } }),
+        }),
+        Effect.repeat(Schedule.spaced(intervalMs)),
+        Effect.asVoid,
+      ),
+    );
   }, [key, intervalMs, active, result]);
 
   return held.key === key && active ? held.polled : { state: "loading" };

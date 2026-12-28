@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/napisani/muxsy/api"
@@ -184,7 +185,7 @@ func (c *Core) MoveSession(target api.Session, to string) Task {
 	ref := target.Ref()
 	c.operation = operation{kind: operationMovingCategory, ref: ref}
 	persisted := to
-	if c.tabs.Index(to) == 0 {
+	if slices.Index(c.tabs.names, to) == 0 {
 		persisted = ""
 	}
 	return func() Event {

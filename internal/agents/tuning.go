@@ -1,17 +1,55 @@
 package agents
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
+	"unicode"
 )
 
-// Tuning is the model an agent starts on and how hard it reasons; empty
-// fields leave them to the agent's own config.
+// Tuning is a program's model and reasoning effort. A launch may request
+// either independently; an observation contains only reported values.
 type Tuning struct {
 	Model  string `json:"model,omitempty"`
 	Effort Effort `json:"effort,omitempty"`
+}
+
+// HookModel keeps an unfamiliar optional model shape from losing a lifecycle hook.
+func HookModel(raw json.RawMessage) string {
+	var model string
+	if len(raw) == 0 || json.Unmarshal(raw, &model) != nil {
+		return ""
+	}
+	return model
+}
+
+func (a *Agent) observeSelection(event Event, now time.Time) bool {
+	if event.Subagent != "" || event.Selection == (Tuning{}) {
+		return false
+	}
+	next := a.Selection
+	if model := event.Selection.Model; model != "" && model != next.Model {
+		if !validSelectionValue(model) {
+			return false
+		}
+		// An effort reported for one model need not apply to another.
+		next = Tuning{Model: model}
+	}
+	if effort := event.Selection.Effort; validSelectionValue(string(effort)) {
+		next.Effort = effort
+	}
+	if next == a.Selection {
+		return false
+	}
+	a.Selection, a.SelectionSince = next, now
+	return true
+}
+
+func validSelectionValue(value string) bool {
+	return len(value) <= 256 && strings.TrimSpace(value) != "" && strings.IndexFunc(value, unicode.IsControl) < 0
 }
 
 // Effort is how hard an agent reasons, in the agent's own word for it, such

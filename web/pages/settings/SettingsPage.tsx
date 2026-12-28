@@ -1,7 +1,15 @@
 import { Effect } from "effect";
 import { use, useState } from "react";
 import { PluginReports } from "../../extensions/loader.ts";
-import { ErrorCode, LIFECYCLE_TIMEOUT_MS, LOCAL_HOST, Method, RpcError, restoreReportSchema, type SessionList } from "../../api/contracts.ts";
+import {
+  ErrorCode,
+  LIFECYCLE_TIMEOUT_MS,
+  LOCAL_HOST,
+  Method,
+  RpcError,
+  restoreReportSchema,
+  type SessionList,
+} from "../../api/contracts.ts";
 import { HostField } from "../../components/Form/HostField.tsx";
 import { useRunEffect } from "../../hooks/effectTasks.ts";
 import { useDaemon, useDaemonStore } from "../../hooks/useDaemon.ts";
@@ -15,17 +23,29 @@ export function SettingsPage() {
   return (
     <div className={styles.page}>
       <h1>Settings</h1>
-      {plugins.length ? <section className={styles.restore} aria-label="Web plugins">
-        <h2>Web plugins</h2>
-        {plugins.map((plugin) => <p key={plugin.id}>
-          <strong>{plugin.id}</strong> · {plugin.disabled ? "Disabled" : "Selected " + plugin.active.slice(0, 10)}
-          {" · Loaded " + (plugin.loaded?.slice(0, 10) ?? "none")} {plugin.problem}
-        </p>)}
-        <a href="/?safe=1#/settings">Restart without user plugins</a>
-      </section> : null}
+      {plugins.length ? (
+        <section className={styles.restore} aria-label="Web plugins">
+          <h2>Web plugins</h2>
+          {plugins.map((plugin) => (
+            <p key={plugin.id}>
+              <strong>{plugin.id}</strong> ·{" "}
+              {plugin.disabled
+                ? "Disabled"
+                : "Selected " + plugin.active.slice(0, 10)}
+              {" · Loaded " + (plugin.loaded?.slice(0, 10) ?? "none")}{" "}
+              {plugin.problem}
+            </p>
+          ))}
+          <a href="/?safe=1#/settings">Restart without user plugins</a>
+        </section>
+      ) : null}
       <section className={styles.restore} aria-labelledby="restore-heading">
         <h2 id="restore-heading">Restore workspace</h2>
-        {list ? <RestoreWorkspace list={list} /> : <p role="status">Reading hosts…</p>}
+        {list ? (
+          <RestoreWorkspace list={list} />
+        ) : (
+          <p role="status">Reading hosts…</p>
+        )}
       </section>
     </div>
   );
@@ -33,7 +53,12 @@ export function SettingsPage() {
 
 function RestoreWorkspace({ list }: { list: SessionList }) {
   const store = useDaemonStore();
-  const hosts = [LOCAL_HOST, ...list.host_states.map((peer) => peer.name)].filter((name) => hostCapabilities(list, name)?.restore_snapshots !== false);
+
+  const hosts = [
+    LOCAL_HOST,
+    ...list.host_states.map((peer) => peer.name),
+  ].filter((name) => hostCapabilities(list, name)?.restore_snapshots !== false);
+
   const [host, select] = useState(hosts[0]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -51,28 +76,66 @@ function RestoreWorkspace({ list }: { list: SessionList }) {
 
     setBusy(true);
     setMessage(`Restoring sessions on ${host}…`);
-    run(store.call(Method.restore, { host }, restoreReportSchema, LIFECYCLE_TIMEOUT_MS).pipe(
-      Effect.match({
-        onSuccess: (report) => setMessage([
-          `${host}: restored ${report.restored.length}, started ${report.started.length}, skipped ${report.skipped.length} already live.`,
-          ...report.fallbacks.map((pane) => `${pane.session}:${pane.window} left as a shell: ${pane.reason}`),
-          ...report.failed.map((failure) => `${failure.session}: ${failure.error}`),
-          ...report.warnings,
-        ].join(" ")),
-        onFailure: (error) => setMessage(error instanceof RpcError && error.code === ErrorCode.noSnapshot
-          ? `${host}: no saved layout is pinned. Muxsy keeps the previous layout when tmux restarts. Check that you selected the host where tmux restarted.`
-          : `Could not restore ${host}: ${error.message}`),
-      }),
-      Effect.ensuring(Effect.sync(() => setBusy(false))),
-    ));
+    run(
+      store
+        .call(
+          Method.restore,
+          { host },
+          restoreReportSchema,
+          LIFECYCLE_TIMEOUT_MS,
+        )
+        .pipe(
+          Effect.match({
+            onSuccess: (report) =>
+              setMessage(
+                [
+                  `${host}: restored ${report.restored.length}, started ${report.started.length}, skipped ${report.skipped.length} already live.`,
+                  ...report.fallbacks.map(
+                    (pane) =>
+                      `${pane.session}:${pane.window} left as a shell: ${pane.reason}`,
+                  ),
+                  ...report.failed.map(
+                    (failure) => `${failure.session}: ${failure.error}`,
+                  ),
+                  ...report.warnings,
+                ].join(" "),
+              ),
+            onFailure: (error) =>
+              setMessage(
+                error instanceof RpcError && error.code === ErrorCode.noSnapshot
+                  ? `${host}: no saved layout is pinned. Muxsy keeps the previous layout when tmux restarts. Check that you selected the host where tmux restarted.`
+                  : `Could not restore ${host}: ${error.message}`,
+              ),
+          }),
+          Effect.ensuring(Effect.sync(() => setBusy(false))),
+        ),
+    );
   }
 
   return (
     <>
-      <p>Restore missing sessions from the host’s saved layout. Sessions already running are left alone.</p>
+      <p>
+        Restore missing sessions from the host’s saved layout. Sessions already
+        running are left alone.
+      </p>
       <div className={styles.controls}>
-        <HostField list={list} hosts={hosts} host={host} select={(name) => { select(name); setMessage(""); }} busy={busy} />
-        <button type="button" disabled={busy || unavailable} onClick={() => void restore()}>Restore missing sessions</button>
+        <HostField
+          list={list}
+          hosts={hosts}
+          host={host}
+          select={(name) => {
+            select(name);
+            setMessage("");
+          }}
+          busy={busy}
+        />
+        <button
+          type="button"
+          disabled={busy || unavailable}
+          onClick={() => void restore()}
+        >
+          Restore missing sessions
+        </button>
       </div>
       {message ? <p role="status">{message}</p> : null}
     </>

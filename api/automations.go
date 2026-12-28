@@ -177,7 +177,8 @@ type AutomationList struct {
 
 // AutomationRun is one occurrence of an automation and what came of it.
 type AutomationRun struct {
-	ID string `json:"id"`
+	AgentWork *AutomationWork `json:"agent_work,omitempty"`
+	ID        string          `json:"id"`
 	// Trigger is schedule, event or manual; Due when it was due.
 	Trigger string    `json:"trigger"`
 	Due     time.Time `json:"due"`
@@ -188,6 +189,17 @@ type AutomationRun struct {
 	Outcome RunOutcome       `json:"outcome,omitempty"`
 	Reason  string           `json:"reason,omitempty"`
 	Calls   []AutomationCall `json:"calls,omitempty"`
+}
+
+// AutomationWork sums completed agent turns, not the automation program's elapsed time.
+type AutomationWork struct {
+	DurationMS int64             `json:"duration_ms"`
+	Tokens     *AutomationTokens `json:"tokens,omitempty"`
+}
+
+type AutomationTokens struct {
+	Input  int64 `json:"input"`
+	Output int64 `json:"output"`
 }
 
 // AutomationCall is one muxsy function a run called.

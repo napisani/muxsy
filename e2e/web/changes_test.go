@@ -314,6 +314,123 @@ func TestContinuousReviewScrollsFromOnePatchIntoTheNext(t *testing.T) {
 	}
 }
 
+func TestContinuousReviewMarksTheFileBeingRead(t *testing.T) {
+	t.Parallel()
+	s, root := repoWorld(t, "")
+	long := strings.Repeat("A row in a long patch\n", 200)
+	for name, text := range map[string]string{"a-first.txt": long, "m-middle.txt": long, "z-short.txt": "One row\n"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Tmux("new-session", "-d", "-s", "reading", "-c", root)
+	page := browser.Open(t, s, browser.Desktop, sessionRoute(t, s, "reading"))
+	page.Click(playwright.AriaRoleLink, "Changes")
+	page.Fill("File name or path", ".txt")
+	page.Click(playwright.AriaRoleButton, "Continuous review")
+	current := func(file string) {
+		t.Helper()
+		row := page.Locator(`button[title="` + file + `"]`)
+		if err := playwright.NewPlaywrightAssertions(5000).Locator(row).ToHaveAttribute("aria-current", "true"); err != nil {
+			t.Fatalf("%s is not marked in the file list: %v", file, err)
+		}
+	}
+	scroll := func(script string) {
+		t.Helper()
+		if _, err := page.Locator("[data-diff-stream]").Evaluate(script, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page.ExpectIn(page.Role(playwright.AriaRoleArticle, "a-first.txt"), "A row in a long patch", "the first patch loaded")
+	current("a-first.txt")
+	middle := `stream => stream.querySelector('[data-file="m-middle.txt"]').scrollIntoView()`
+	// A patch has no height to scroll to until it has loaded near the view.
+	scroll(middle)
+	page.ExpectIn(page.Role(playwright.AriaRoleArticle, "m-middle.txt"), "A row in a long patch", "the middle patch loaded")
+	scroll(middle)
+	current("m-middle.txt")
+	// The last patch is too short to reach the top of the stream.
+	scroll(`async stream => {
+		for (let i = 0; i < 20; i++) {
+			stream.scrollTop = stream.scrollHeight;
+			await new Promise(done => setTimeout(done, 50));
+		}
+	}`)
+	current("z-short.txt")
+	scroll(`stream => { stream.scrollTop = 0; }`)
+	current("a-first.txt")
+	if err := page.Locator(`button[title="z-short.txt"]`).Click(); err != nil {
+		t.Fatal(err)
+	}
+	current("z-short.txt")
+	scroll(`stream => stream.querySelector('[data-file="m-middle.txt"]').scrollIntoView()`)
+	current("m-middle.txt")
+	page.Click(playwright.AriaRoleButton, "Continuous review")
+	page.ExpectIn(page.Role(playwright.AriaRoleRegion, "File diff"), "A row in a long patch", "the patch being read")
+	current("m-middle.txt")
+}
+
+func TestReviewOptionsFollowTheAvailablePaneWidth(t *testing.T) {
+	t.Parallel()
+	s, root := repoWorld(t, "")
+	if err := os.WriteFile(filepath.Join(root, "guide.md"), []byte("Review the guide.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.Client().Spawn(t.Context(), api.SpawnParams{
+		Kind: "pi", Name: "narrow", Dir: root, Prompt: "check the guide",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lastReply(t, s, "narrow", "ok: check the guide")
+	page := browser.Open(t, s, browser.Size{Width: 1569, Height: 780, Phone: true}, sessionRoute(t, s, "narrow"))
+	page.Click(playwright.AriaRoleLink, "Changes")
+	page.Click(playwright.AriaRoleButton, "Session alongside")
+	page.ExpectVisible(page.Role(playwright.AriaRoleComplementary, "Session alongside"), "the session")
+	button := func(name string) playwright.Locator { return page.Role(playwright.AriaRoleButton, name) }
+	more := button("More review options")
+	need := playwright.NewPlaywrightAssertions(5000)
+	continuous := button("Continuous review")
+	tap(t, more)
+	if err := need.Locator(continuous).ToHaveAttribute("aria-pressed", "false"); err != nil {
+		t.Fatal(err)
+	}
+	tap(t, continuous)
+	tap(t, button("Use split"))
+	page.Press("Escape")
+	guide := page.Role(playwright.AriaRoleArticle, "guide.md")
+	page.ExpectIn(guide, "Before · HEAD", "a split diff beside the session")
+	page.Click(playwright.AriaRoleButton, "Session alongside")
+	if err := need.Locator(continuous).ToHaveAttribute("aria-pressed", "true"); err != nil {
+		t.Fatal(err)
+	}
+	if err := page.Playwright().SetViewportSize(320, 568); err != nil {
+		t.Fatal(err)
+	}
+	page.ExpectIn(guide, "Review the guide.", "continuous review after resizing")
+	tap(t, button("Files (2)"))
+	if err := need.Locator(guide).ToBeHidden(); err != nil {
+		t.Fatal(err)
+	}
+	tap(t, button("Back to diff"))
+	tap(t, more)
+	tap(t, button("Use unified"))
+	tap(t, button("Collapse all"))
+	page.ExpectGone("Review the guide.")
+	tap(t, button("Expand all"))
+	page.ExpectIn(guide, "Review the guide.", "expanded on the phone")
+	tap(t, button("Find file…"))
+	page.Fill("Find changed file", "guide")
+	page.Press("Enter")
+	if err := need.Locator(guide).ToBeInViewport(); err != nil {
+		t.Fatal(err)
+	}
+	tap(t, more)
+	tap(t, continuous)
+	page.Press("Escape")
+	page.ExpectIn(page.Role(playwright.AriaRoleRegion, "File diff"), "Review the guide.", "the selected file in single-file review")
+}
+
 func TestWebChangesFilesToggleIsIndependentOfSession(t *testing.T) {
 	t.Parallel()
 	s, root := repoWorld(t, "")

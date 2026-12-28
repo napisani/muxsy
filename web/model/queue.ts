@@ -10,9 +10,18 @@ export type Queued = {
   removable: boolean;
   /** A person wrote it, so it can go back into the message box. */
   editable: boolean;
+  /** It may have arrived; a person can stop it holding what's behind it. */
+  dismissible?: boolean;
 };
 
-export function describeQueued({ state, reason, from, via, automation }: Send): Queued {
+export function describeQueued({
+  state,
+  reason,
+  from,
+  via,
+  automation,
+  dismissible,
+}: Send): Queued {
   const agent = from ? `Agent ${from}` : undefined;
   const source = agent ?? (automation ? `Automation ${automation}` : via);
   const editable = !from && !automation;
@@ -20,12 +29,39 @@ export function describeQueued({ state, reason, from, via, automation }: Send): 
   switch (state) {
     case "queued":
     case "held":
-      return { source, status: `Waiting${reason ? `: ${reason}` : ""}`, problem: false, removable: true, editable };
+      return {
+        source,
+        status: `Waiting${reason ? `: ${reason}` : ""}`,
+        problem: false,
+        removable: true,
+        editable,
+      };
     case "submitting":
-      return { source, status: "Sending…", problem: false, removable: false, editable: false };
+      return {
+        source,
+        status: "Sending…",
+        problem: false,
+        removable: false,
+        editable: false,
+      };
     case "dropped":
-      return { source, status: `Not sent${reason ? `: ${reason}` : ""}`, problem: true, removable: true, editable: false };
+      return {
+        source,
+        status: `Not sent${reason ? `: ${reason}` : ""}`,
+        problem: true,
+        removable: true,
+        editable: false,
+      };
     default:
-      return { source, status: "This may not have arrived. Check the agent before sending it again.", problem: true, removable: false, editable: false };
+      return {
+        source,
+        status: dismissible
+          ? "This may not have arrived. Check the agent, then dismiss it to deliver what's waiting."
+          : "This may not have arrived. Check the agent before sending it again.",
+        problem: true,
+        removable: false,
+        editable: false,
+        dismissible,
+      };
   }
 }

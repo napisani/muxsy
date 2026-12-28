@@ -1,0 +1,3 @@
+{"hookEventName":"SessionStart","conversationId":"example","cwd":"/tmp/example","transcriptPath":"/tmp/example.jsonl","modelName":"auto"}
+{"hookEventName":"PreInvocation","conversationId":"example","cwd":"/tmp/example","transcriptPath":"/tmp/example.jsonl","modelName":"auto","lastUserInput":"reply with pong"}
+{"hookEventName":"Stop","conversationId":"example","cwd":"/tmp/example","transcriptPath":"/tmp/example.jsonl","modelName":"auto","terminationReason":"NO_TOOL_CALL"}

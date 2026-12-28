@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -10,6 +11,8 @@ import (
 	"time"
 
 	"github.com/napisani/muxsy/api"
+	"github.com/napisani/muxsy/internal/agents"
+	"github.com/napisani/muxsy/internal/facets"
 	"github.com/napisani/muxsy/internal/host"
 	"github.com/napisani/muxsy/internal/metadata"
 	"github.com/napisani/muxsy/internal/mux"
@@ -33,6 +36,9 @@ type Sessions struct {
 	instance mux.InstanceID
 	// categories is the categories list from init.lua.
 	categories func() []string
+
+	// labelling keeps two labels set at once from losing one.
+	labelling sync.Mutex
 
 	// reading orders reads with the ids they reconcile: an older read applied
 	// after a newer one would forget a session that just appeared.
@@ -94,7 +100,7 @@ func (r storedSource) Read() (snapshot.Reading, error) {
 		kept := stored[short]
 		settings[session.ID] = snapshot.Settings{
 			ShortID: short, Category: kept.Category, Alert: kept.Alert,
-			Project: kept.Project, PullRequest: kept.PullRequest,
+			Project: kept.Project, PullRequest: kept.PullRequest, Labels: labelsFrom(kept.Labels),
 		}
 	}
 	return snapshot.Reading{Topology: topology, Settings: settings, Categories: r.sessions.categories()}, nil
@@ -151,6 +157,55 @@ func (s *Sessions) Set(ctx context.Context, short string, setting Setting, value
 		return noSession(short, err)
 	}
 	return nil
+}
+
+// SetLabel sets one of the session's labels from `key=value`, or removes it
+// from `key=`.
+func (s *Sessions) SetLabel(ctx context.Context, short, label string) error {
+	key, value, found := strings.Cut(label, "=")
+	if !found || facets.Reserved(key) {
+		return &api.Error{Code: api.CodeInvalidParams, Message: fmt.Sprintf("a label is key=value, or key= to remove it, and its key is not a built-in facet such as host: got %q", label)}
+	}
+	s.labelling.Lock()
+	defer s.labelling.Unlock()
+	session, known, err := s.store.Get(ctx, short)
+	if err != nil {
+		return err
+	}
+	if !known {
+		return noSession(short, store.ErrNotFound)
+	}
+	labels := agents.Labels(labelsFrom(session.Labels))
+	if value == "" {
+		delete(labels, key)
+	} else {
+		labels = labels.With(agents.Labels{key: value})
+		if err := labels.Validate(); err != nil {
+			return &api.Error{Code: api.CodeInvalidParams, Message: err.Error()}
+		}
+	}
+	return s.replaceLabels(ctx, short, labels)
+}
+
+func (s *Sessions) replaceLabels(ctx context.Context, short string, labels map[string]string) error {
+	text := ""
+	if len(labels) > 0 {
+		encoded, err := json.Marshal(labels)
+		if err != nil {
+			return err
+		}
+		text = string(encoded)
+	}
+	return noSession(short, s.store.Set(ctx, short, store.SessionLabels, text))
+}
+
+// labelsFrom reads stored labels; ones that cannot be read are none.
+func labelsFrom(text string) map[string]string {
+	var labels map[string]string
+	if text == "" || json.Unmarshal([]byte(text), &labels) != nil {
+		return nil
+	}
+	return labels
 }
 
 // noSession names the session a store call found gone.

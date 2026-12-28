@@ -85,13 +85,21 @@ const (
 	InboxPin       Action = "inbox.pin"
 	InboxHidden    Action = "inbox.hidden"
 	InboxGroup     Action = "inbox.group"
+	// FacetMenu filters the list by facet values; SessionsGroup groups the
+	// sessions by a facet, and SessionLabel edits a Session's labels.
+	FacetMenu     Action = "facet.menu"
+	FacetClear    Action = "facet.clear"
+	SessionsGroup Action = "sessions.group"
+	SessionLabel  Action = "session.label"
 	// AutomationPause pauses the selected automation, or resumes a paused
 	// one; AutomationDetail switches the detail box between what it is and
 	// its latest runs.
-	AutomationPause  Action = "automation.pause"
-	AutomationRun    Action = "automation.run"
-	AutomationRemove Action = "automation.remove"
-	AutomationDetail Action = "automation.detail"
+	AutomationPause    Action = "automation.pause"
+	AutomationRun      Action = "automation.run"
+	AutomationRemove   Action = "automation.remove"
+	AutomationDetail   Action = "automation.detail"
+	AutomationPrevious Action = "automation.previous_run"
+	AutomationNext     Action = "automation.next_run"
 
 	// ConfirmRemove and ConfirmKeep answer whether to remove a Session.
 	ConfirmRemove Action = "confirm.remove"
@@ -167,10 +175,16 @@ var registry = map[Action]actionSpec{
 	InboxSnooze:             {summary: "Snooze the selected agent for an hour, or end its snooze; it comes back early when it asks."},
 	InboxPin:                {summary: "Pin the selected agent first in its group, or unpin it."},
 	InboxHidden:             {summary: "Show the snoozed and settled agents, or fold them again."},
-	InboxGroup:              {summary: "Toggle category grouping within the Inbox's attention sections."},
+	InboxGroup:              {summary: "Group each of the Inbox's attention sections by the next facet, then none."},
+	FacetMenu:               {summary: "Filter the list by host, repo, label and other facets."},
+	FacetClear:              {summary: "Clear the filter menu's choices."},
+	SessionsGroup:           {summary: "Group the sessions by the next facet, then none."},
+	SessionLabel:            {summary: "Set or remove a label on the selected Session.", busy: true},
 	AutomationPause:         {summary: "Pause the selected automation, or resume it."},
 	AutomationRun:           {summary: "Run the selected automation now."},
 	AutomationRemove:        {summary: "Ask to confirm, then remove the selected automation."},
+	AutomationPrevious:      {summary: "Inspect the previous automation run."},
+	AutomationNext:          {summary: "Inspect the next automation run."},
 	AutomationDetail:        {summary: "Show what the selected automation is, or its latest runs."},
 	ConfirmRemove:           {summary: "Remove what the confirmation names."},
 	ConfirmKeep:             {summary: "Keep what the confirmation names and close it."},

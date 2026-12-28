@@ -256,14 +256,32 @@ func newServer(ctx context.Context, runner command.Runner, configPath string, db
 		}
 	}
 	listen := capabilityListener(live, self, capabilities)
+	configure := func() {
+		if links == nil {
+			return
+		}
+		problem := ""
+		if err := links.Configure(ctx, configuredHosts()); err != nil {
+			logger.Warn("relay.hosts", "err", err.Error())
+			problem = err.Error()
+		}
+		configureErr.Store(&problem)
+	}
+	reloaded := func() {
+		configure()
+		server.Refresh()
+		server.ConfigureAutomations()
+	}
 	server = daemon.New(daemon.Deps{
 		Backend: backend, Snapshots: loader, Lifecycle: sessionLifecycle,
 		Sessions: sessions, Self: self, Problem: live.Problem, Logger: logger, Version: Version,
-		PollInterval: func() time.Duration {
-			if interval, ok := daemon.PollIntervalSetting.Get(live); ok {
-				return interval
-			}
-			return daemon.DefaultPollInterval
+		PollInterval:   func() time.Duration { return pollInterval(live) },
+		ConfigStatus:   func() (api.ConfigStatus, error) { return configStatus(configPath, self, live, capabilities) },
+		ValidateConfig: live.Validate,
+		ReloadConfig:   func() error { return live.Apply(reloaded) },
+		ConfigTypes:    configTypes,
+		MeshStatus: func(ctx context.Context, params api.MeshStatusParams) (api.MeshStatus, error) {
+			return meshStatus(ctx, live, self, params)
 		},
 		NotifyCommand:   notifyCommand,
 		Listen:          listen,
@@ -320,23 +338,8 @@ func newServer(ctx context.Context, runner command.Runner, configPath string, db
 		WebApps:       webApps,
 		Multiplexer:   func() string { return configuredMultiplexer(live) },
 	})
-	configure := func() {
-		if links == nil {
-			return
-		}
-		problem := ""
-		if err := links.Configure(ctx, configuredHosts()); err != nil {
-			logger.Warn("relay.hosts", "err", err.Error())
-			problem = err.Error()
-		}
-		configureErr.Store(&problem)
-	}
 	configure()
-	go live.Watch(ctx, configCheckInterval, func() {
-		configure()
-		server.Refresh()
-		server.ConfigureAutomations()
-	})
+	go live.Watch(ctx, configCheckInterval, reloaded)
 	return server, live, nil
 }
 

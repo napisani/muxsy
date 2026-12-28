@@ -11,13 +11,14 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "allowImportingTsExtensions": true,
+    "allowArbitraryExtensions": true,
     "resolveJsonModule": true,
     "verbatimModuleSyntax": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "types": ["vite/client", "node"],
+    "types": ["node", "bun-types"],
     "plugins": [{ "name": "@effect/language-service" }],
-    "paths": { "@muxsy/sdk": ["./extensions/sdk.ts"], "effect": ["./node_modules/effect/dist/index.d.ts"] }
+    "paths": { "@muxsy/sdk": ["./extensions/sdk.ts"], "effect": ["./node_modules/effect/dist/index"] }
   },
-  "include": ["app", "api", "components", "extensions", "plugins", "hooks", "model", "pages", "preview", "examples", "styles", "main.tsx", "vite.config.ts", "vite.client.config.ts", "vite.adapter.config.ts", "test-setup.ts"]
+  "include": ["app", "api", "components", "extensions", "plugins", "hooks", "model", "pages", "preview", "examples", "styles", "main.tsx", "test-environment.d.ts", "test-setup.ts", "test-setup.test.tsx"]
 }

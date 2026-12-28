@@ -28,24 +28,55 @@ letting one client at a time start it.
 
 | Path | Method | Purpose |
 | --- | --- | --- |
-| `/v1/hello` | GET | the daemon's `Hello`: protocol, methods (`caps`), version, pid, host, network port, the multiplexer it watches, `tmux` or `rex` (3.13; left out before, meaning tmux), or `zellij` or `wezterm` (3.40), the network listener's address, `listen` (3.14), and whether its panes stream through `/v1/terminal`, `terminals` (3.15), the daemon's effective `capabilities` separate from supported methods (3.19), and configured browser builds as `web_apps`, a list of `{name, path}` entries (3.20). `dev_feedback: true` advertises browser feedback (3.35); `capabilities.feedback_collection` (3.36) reports the same live opt-in to local MCP clients even when web access is off. Absent means off. |
-| `/v1/rpc` | GET | upgrades to the WebSocket that carries JSON-RPC; a browser, which cannot set the protocol header there, gives it as the `protocol` query parameter (3.14) |
+| `/v1/hello` | GET | the daemon's `Hello`: protocol, methods (`caps`), version, pid, host, network port, the multiplexer it watches, `tmux` or `rex` (3.13; left out before, meaning tmux), or `zellij` or `wezterm` (3.40), the network listener's address, `listen` (3.14), and whether its panes stream over the encrypted network connection, `terminals` (3.15), the daemon's effective `capabilities` separate from supported methods (3.19), and configured browser builds as `web_apps`, a list of `{name, path}` entries (3.20). `dev_feedback: true` advertises browser feedback (3.35); `capabilities.feedback_collection` (3.36) reports the same live opt-in to local MCP clients even when web access is off. Absent means off. |
+| `/v1/rpc` | GET | JSON-RPC WebSocket on the private socket or for an SSH-forwarded peer on loopback |
 | `/v1/mcp` | GET | the same JSON-RPC transport restricted to the configured MCP tool policy; private Unix socket only (3.19) |
 | `/v1/notify` | POST | tmux's hooks report a change; unix socket only. A Rex host's daemon follows Rex's events itself |
 | `/v1/agent` | POST | agents' adapters report, one JSON object a line; unix socket only |
-| `/v1/pair` | POST | another host trades a pairing code for a token; network listener only |
-| `/v1/ticket` | POST | a token, as `Authorization: Bearer`, buys a ticket for one WebSocket; network listener only |
-| `/v1/terminal` | GET | upgrades to a WebSocket that streams one of the host's own panes, named by the `pane` query parameter, for a ticket; see [Terminals](#terminals). Network listener only (3.15); requires a browser pairing (3.19) |
+| `/v1/noise` | GET | encrypted WebSocket for pairing, tickets, RPC and [terminals](#terminals) |
+| `/v1/pair` | POST | loopback peer only: exchange a one-time code for a token |
+| `/v1/ticket` | POST | loopback peer only: exchange a bearer token for a one-use ticket |
 | `/`, `/ui/<name>/` | GET | configured browser builds: the optional bundled app at the root and named static builds below `/ui/`; network listener only (3.20) |
 
-Other hosts' daemons reach this one on its network listener, by default on
-loopback through an ssh tunnel: they pair once with a code from `pair.create`,
-then open `/v1/rpc?ticket=...` with a ticket for each connection. A browser
-pairs the same way, with the code `muxsy web` puts in the page's address.
-The listener opens only if web or inbound federation is enabled. Each code,
-token, and ticket belongs to a browser or peer pairing. Only the private Unix
-socket mints pairing codes, and a browser connection may not use daemon-peer
-administration methods or supply a forwarded agent identity.
+Configured peers pair through SSH, forwarding to loopback. They use the
+loopback HTTP exchanges and spend a ticket at `/v1/rpc?ticket=...`.
+Only the Unix socket mints codes. The listener admits local, private and
+tailnet addresses only. Browser credentials cannot authorize peer
+administration or a forwarded agent identity, even over an encrypted socket.
+
+### Direct network transport (4.0)
+
+Browsers and Go clients dialing a TCP address use a fresh WebSocket at
+`/v1/noise?protocol=4.0` per operation. Only the protocol goes in the URL.
+Run `Noise_NN_25519_ChaChaPoly_SHA256` with the ASCII prologue `muxsy/1`.
+The client initiates. Send each handshake message in its own binary WebSocket
+message, with empty payloads (32 bytes, then 48 bytes). No credentials
+before the handshake completes. NN protects against passive recording,
+not active impersonation. The HTTP page, assets and hello remain public.
+
+Each subsequent binary WebSocket message holds one application message.
+Split its bytes into chunks of 65,518 bytes, with a possibly shorter last
+chunk (one empty chunk for an empty message). Prefix each chunk with a
+byte: 1 for UTF-8 text, 2 for binary, OR 0x80 on the last chunk. Encrypt
+each prefixed chunk as one ordered Noise transport record with empty
+associated data. Concatenate the ciphertexts: all except the last are
+65,535 bytes. Check every tag, type and final bit before delivery. Close
+on any failure; never retry in plaintext. Close reasons are not encrypted
+and must not contain application data.
+
+The first application message is a JSON text request (up to 4 KiB, within
+five seconds including the handshake). The encrypted JSON reply has a numeric
+`status` (HTTP meanings). On 200:
+
+| Request | Additional reply fields and next steps |
+| --- | --- |
+| `{"op":"pair","code":"…"}` | `id`, `token`; store the token per origin, close |
+| `{"op":"ticket","token":"…"}` | `ticket`; close. Single use, expires in 30 seconds |
+| `{"op":"rpc","ticket":"…"}` | Continue with JSON-RPC text messages |
+| `{"op":"terminal","ticket":"…","pane":"%12"}` | Continue with text controls and binary data; browser pairing only |
+
+A 401 on a ticket purchase means the token was refused. A transport error
+does not invalidate a saved pairing. Get a new ticket for every reconnect.
 
 ## Versions
 
@@ -55,9 +86,10 @@ methods and fields; a client ignores fields it does not know. A daemon refuses
 a client of another major version with `426 Upgrade Required`, naming its
 host in `Muxsy-Host` and saying which side to upgrade. `apiclient.Connect`
 also refuses a daemon older than itself, which may lack what it needs. The
-current protocol is `3.45`. Upgrade participating daemons together and
-re-pair network clients when moving to typed pairings. The relay does not
-connect to peers older than protocol 3.19.
+current protocol is `4.2`. Upgrade participating daemons together, reload
+open browser tabs and rebuild custom clients with the matching browser
+module. Stored typed pairings still work. Stop older clients before
+upgrading: their requests may disclose a token even if the daemon refuses it.
 
 A method or field marked `(3.N)` below needs protocol 3.N. A daemon asked to
 forward such a call to an older peer refuses it with `1001`, naming the host
@@ -94,7 +126,7 @@ without reading the message:
 | `1018` | `init.lua` defines the automation, so only `init.lua` changes it |
 | `1019` | `agent.input` to an agent that waits on nothing; `agent.send` messages it |
 | `1020` | the agent's screen is not the one `agent.input` named; `data` is an `InputResult` of the screen now |
-| `1021` | an agent, or a command muxsy ran for a hook or automation, called `agent.input` or `agent.mark`; only a person answers an agent's dialogs or marks one |
+| `1021` | an agent or a hook or automation command tried a human-only action: answering, marking, removing queued messages, recovering failed launches, restoring or discarding a layout |
 | `1022` | `restore.run` found no pinned layout: the multiplexer has not restarted since muxsy saved one, or it was discarded |
 | `1023` | the owning daemon disabled this capability |
 | `1024` | this caller is not allowed to use the operation |
@@ -135,17 +167,30 @@ Every other method is answered by the daemon called: `session.list`,
 `events.subscribe`, `automation.list` and `host.check` already cover every
 host.
 
+### Local configuration (3.47)
+
+Only the private socket can inspect or reload this daemon's configuration.
+MCP read-only allows inspection and validation; reload requires control.
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `mesh.status` | optional `host` (3.47) | `MeshStatus`: SSH login checks for one or all configured peers from the local host, without changing keys. |
+| `config.show` | none | `ConfigStatus`: host, path, resolved source and existence on disk, last load problem, declared setting names and last good settings summary including defaults. Startup options describe requested policy; check the running capabilities separately. |
+| `config.validate` | none | `{}` after evaluating the file on disk without installing it, or a diagnostic. Normal file watching continues. |
+| `config.reload` | none | `ConfigStatus` after checking disk and applying changes, or an error retaining the last good settings. |
+| `config.types` | none | `ConfigTypes`: LuaLS definitions in `lua`, not user source. |
+
 ### Sessions
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `session.list` | none | `SessionList`: every host's sessions, the ones `session.listing` hooks hide marked `hidden`, the configured categories, other hosts' link states, every host's agents, its effective capabilities and those last reported by each peer, and warnings such as an `init.lua` that failed to load |
+| `session.list` | none | `SessionList`: every host's sessions, the ones `session.listing` hooks hide marked `hidden`, the configured categories, the built-in `facets` (4.2), other hosts' link states, every host's agents, its effective capabilities and those last reported by each peer, and warnings such as an `init.lua` that failed to load |
 | `events.subscribe` | `SubscribeParams` | `SubscribeResult`, then `events.event` notifications; see Events |
 | `session.switch` | `SessionSwitchParams` | `{}`; moves the caller's client, opening a window onto another host when the session is there; `window` shows one of the session's windows (3.4). From a Rex host, the Rex app shows another Rex host's session itself (3.13). A session on a host of another multiplexer is `1001` |
 | `session.create` | `SessionCreateParams` | `Created`, after `session.creating` hooks; `dir` starts it there, `~` for the host's home (3.1); `unique` takes the name, or it with the first `-N` no session of the host has, hidden ones too (3.2) |
 | `session.recover` | `RecoverParams` (3.30): optional `host`, session short ID `session`, `pane`, failed `run`, `action` (`retry`, `shell` or `dismiss`), optional `resend` and `last` | `Recovered`: new `run` on retry, `send` if queued, optional `warnings`. For people only. A dead managed tmux pane advertises `failure` with launch ID `run`, agent `kind`, and flags `startup` (no readiness report), `retry` and `resend`. Only retry accepts `resend: true`, only for the original dropped first send. Dismiss requires `last: true` exactly when it would remove the session. The owning host rechecks the target before acting. |
 | `session.remove` | `SessionRemoveParams` | `Removed`, after `session.removing` hooks; a refused removal is a `Removed` with its `failure`, not an error. When removing the local popup’s own session, `client` identifies its terminal for later switches (3.31). |
-| `session.set` | `SessionSetParams` | `{}`; sets `category`, `alert` or `remove-blocked`, an empty value clearing it |
+| `session.set` | `SessionSetParams` | `{}`; sets `category`, `alert` or `remove-blocked`, an empty value clearing it, or one label with `label` (4.2): `key=value` sets it and `key=` removes it. A key is as an agent label's and not a built-in facet's. The synthetic missing-category label is not an assignment (`-32602`); a declared category named Uncategorized remains valid |
 | `session.refresh_metadata` | none (3.31) | `MetadataRefresh`: forced lookup results for all visible sessions across hosts and `failed` count. One pass per connected daemon, one session at a time with a 250 ms pause between sessions. An overlapping request returns `already_running: true` without starting or queuing another pass. |
 | `session.enrich` | `SessionEnrichParams` | `SessionEnrichResult`: each lookup's state and the session's metadata with every answer applied |
 | `session.preview` | `SessionPreviewParams`; optional `pane` (3.37) names one of the session's panes, which must be in `window` when both are given | `SessionPreview` (3.4): `pane` when given, else the active pane of the session's shown window, or of `window`, and its visible screen (plus up to 100 history lines for a dead tmux pane in 3.30) with colors as escape sequences, which a client must filter before drawing |
@@ -211,13 +256,15 @@ hosts return errors, never a different comparison.
 | `ui.set` | `UISetParams` | `{}`; an empty value removes the setting |
 | `web.plugins` | `PluginParams` (3.42): empty for status; local person only for action (rollback/disable/enable), id and expected active digest | `PluginStatus`: serving host's selected and previous builds, source, disabled state and diagnostics. Browser pairings may read, peers cannot. |
 | `widget.open` | `WidgetOpenParams` (3.41): title and html or template, optional data. Include id to revise, by any agent in the Session; a title, HTML or data left out stays as it is. `revision` refuses if it changed, and `edits` replace exact text in the HTML (3.45). | `WidgetRef` for the calling run's live Session. Local person names an exact run; no peer creation. |
-| `widget.templates` | none | `WidgetTemplates`: saved folder IDs and titles on this host. |
-| `widget.use` | `WidgetUseParams` (3.43): local Session, pane, template, optional JSON data (defaults to `{}`) and exact live run in that pane | `WidgetRef`: paired browser only. Returns the Session's widget of that template when it has one, else opens an empty one, which the next agent to open the template fills (3.45). |
+| `widget.templates` | none | `WidgetTemplates`: `WidgetLibraryEntry` values with library folder IDs and titles on this host, with a `digest` of both files (3.46). |
+| `widget.use` | `WidgetUseParams` (3.43): local Session, pane, template, listed digest for a fresh copy (3.46), optional JSON data (defaults to `{}`) and exact live run in that pane | `WidgetRef`: paired browser only. Returns the Session's widget of that template when it has one, else opens an empty one, which the next agent to open the template fills (3.45). |
 | `widget.read` | `WidgetReadParams` (3.45): id, or none to list | `WidgetList`: the calling run's Session widgets without their HTML, data and state, or the one named whole, with the `errors` it hit. |
 | `widget.report` | `WidgetReportParams` (3.45): id, revision, error (1000 bytes), optional host | `{}`. A browser reports what a widget hit; 20 distinct errors are kept until it is revised. |
 | `widget.list` | `WidgetListParams`: session, optional host, since | `WidgetList`: generation and Session widgets (omitted when unchanged or empty). |
 | `widget.state` | `WidgetStateParams`: id, revision, expected version, state object (16 KiB), optional host | `{}` on compare-and-set on the owning daemon. |
-| `widget.save` | `WidgetRef`: id and revision | `WidgetTemplate`: export only the definition on the local paired browser's host. |
+| `widget.save` | `WidgetRef`: id and revision | `WidgetTemplate`: add the title and HTML to the local paired browser's Widget library. |
+| `widget.remove` | `WidgetRemoveParams` (3.46): session, id, revision and expected state version | `{}`: local paired browser only. Remove this Session's copy and its cached state, not its library files. |
+| `widget.library.remove` | `WidgetLibraryEntry` (3.46): template, title and digest from `widget.templates` | `{}`: local paired browser only. Delete index.html and widget.json and the folder if empty. Live copies keep their contents and lose their library association. |
 | `ui.feedback` | `UIFeedbackParams` (3.35): 32 lowercase hex digits as `id`, nonblank `message` (16 KiB), optional `target` (1 KiB), `context` with RFC 3339 `captured_at`, `view`, `layout` (phone, tablet or desktop), positive CSS pixel `width` and `height`, and string map `details` (16 KiB formatted metadata limit) | `{}` once the private Markdown note exists. Only browser pairings on a daemon with `dev_feedback = true`; never forwarded. An identical retry is safe, even after an upgrade or at capacity; an existing ID cannot be overwritten. New notes are limited to 10 per minute per daemon and 500 in the inbox (error `1023`). |
 
 The daemon stores these without reading them, under the client's name: the
@@ -230,12 +277,12 @@ at most 64 KiB each.
 | Method | Params | Result |
 | --- | --- | --- |
 | `agent.send` | `SendParams` | `Send`: queued for the agent, typed in only between turns. `agent` may be an identity (`g3`, 3.39): the message goes to the run that has its conversation open, or to the resumed run's first prompt while a resume is starting; a stopped identity is `-32602` unless `wake` (3.39), which resumes it, as `agent.resume` does, with the message as its first prompt, and answers that first prompt's `Send`. A person's call may name the `widget` in the agent's Session it was sent from, which the agent is told, or anything else as `via` (3.45) |
-| `agent.send_status` | `SendStatusParams` | `Send`, as it stands now. A queued Send behind another pending Send reports the first pending ID and any hold reason in `reason`. An indeterminate Send, or one a stopped daemon left submitting, holds later Sends for the same agent until the agent has begun and ended a turn since; the hold reason names it. |
-| `agent.queue` | `QueueParams` (3.45): `agent` | `Queue`: the `sends` the agent has yet to take, oldest first: waiting or being typed, `dropped` ones until a person removes them or a week passes, and an `indeterminate` one until a turn settles the doubt. `message` is what the sender wrote; `from`, `automation` or `via` says who sent it or through what |
-| `agent.unsend` | `UnsendParams` (3.45): `send` | `Send`, now `removed`. `-32602` once muxsy has begun typing it. Only a person may call it: an agent's call, one another host forwards for an agent, or one from a command this daemon runs for a hook or automation is `1021` |
+| `agent.send_status` | `SendStatusParams` | `Send`, as it stands now. A queued Send behind another pending Send reports the first pending ID and any hold reason in `reason`. An indeterminate Send, or one a stopped daemon left submitting, holds later Sends for the same agent until the agent has begun and ended a turn since, or a person dismisses it; the hold reason names it. |
+| `agent.queue` | `QueueParams` (3.45): `agent` | `Queue`: the `sends` the agent has yet to take, oldest first: waiting or being typed, `dropped` ones until a person removes them or a week passes, and an `indeterminate` one until a turn settles the doubt or a person dismisses it (`dismissible`, 3.51). `message` is what the sender wrote; `from`, `automation` or `via` says who sent it or through what |
+| `agent.unsend` | `UnsendParams` (3.45): `send` | `Send`, now `removed`; an `indeterminate` one (4.1) keeps that state, is no longer queued or `dismissible`, and no longer holds later Sends. `-32602` while muxsy is typing it or once it is submitted. Only a person may call it: an agent's call, one another host forwards for an agent, or one from a command this daemon runs for a hook or automation is `1021` |
 | `agent.wait` | `WaitParams` | `WaitResult`: `reached`, `needs_input`, `exited`, `timed_out`, or `pending` after about 25 seconds (or at once, if the daemon could not save the answer), when the caller calls again with its `wait_id`; once answered, every call gives the same answer |
 | `agent.read` | `ReadParams` | `ReadResult`: the agent's screen, or with `last_reply` its latest answer, empty before it has written its session file; `screen_hash` names the visible screen and cursor for `agent.input`, and `colors` reads the visible screen with its colors as escape sequences (3.8) |
-| `agent.input` | `InputParams` | `InputResult` (3.8): presses `keys` (`api.InputKeys` names, or single characters typed as they are) or types `text` (printable characters only: no newline or control character) in the pane of an agent that waits (`awaiting_approval`, `awaiting_input` or `blocked`, else `1019`), when its screen still has the hash `screen_hash` names (else `1020`, typing nothing). It answers once the screen has stood still for 100 ms, at most a second, with the screen, its colors as escape sequences, the hash the next input names, and whether the input changed it. Only a person may call it: an agent's call, one another host forwards for an agent, or one from a command this daemon runs for a hook or automation is `1021`. Every call is in the audit log, a person's too, with the keys it named and only how many characters it typed |
+| `agent.input` | `InputParams` | `InputResult` (3.8): presses `keys` (`api.InputKeys` names, or single characters typed as they are) or types `text` (printable characters only: no newline or control character) in the pane of an agent that waits (`awaiting_approval`, `awaiting_input` or `blocked`, else `1019`), when its screen still has the hash `screen_hash` names (else `1020`, typing nothing). It answers once the screen has stood still for 100 ms, at most a second, with the screen, its colors as escape sequences, the hash the next input names, and whether the input changed it. A screen-followed agent's `state` is read from that screen first, so a wait that follows does not see the answered question. A pane in the multiplexer's copy mode, which would take the keys, is `-32602`. Only a person may call it: an agent's call, one another host forwards for an agent, or one from a command this daemon runs for a hook or automation is `1021`. Every call is in the audit log, a person's too, with the keys it named and only how many characters it typed |
 | `agent.mark` | `MarkParams` | `MarkResult` (3.11): the agent as marked, with its `attention`. `action` is `seen` (up to `through`, an `attention.returned_at` the caller showed, never later than now and now when left out), `snooze` (until `until`, after now and within 30 days, else `-32602`), `unsnooze`, `settle`, `unsettle`, `pin` or `unpin`. For `settle`, optional `through` (3.26) must equal the current `attention.returned_at`, else `-32602` without changing marks. Only a person may call it: an agent's call, one another host forwards for an agent, or one from a command this daemon runs for a hook or automation is `1021`. On the host's own socket, a person's `session.switch` marks the agents in the window it shows seen, and their `agent.send` to or `agent.input` for an agent marks it seen as of that moment; a call over the network marks nothing, so such a client marks with `agent.mark` |
 | `agent.spawn` | `SpawnParams` | `Spawned`: the agent's id, its session (and the new session's name) and pane, and the send holding its first prompt; `worktree` creates a worktree whose agent pane it gets, or names an existing one; `unique` takes the name, or it with the first free `-N` (3.3); `model` and `effort` tune the agent, as `init.lua`'s `agents` would; an effort is the agent's own word, refused with `-32602` when the model, as its listed models say, or else the agent does not take it (3.7); `labels` (3.39) are the agent's own, added over the labels of the agent that calls, and a label muxsy refuses is `-32602` |
 | `agent.restart` | `RestartParams` (3.22): `run`, the exact local run ID | `Restarted`: the new `run` and any hook warnings. Only a person at the owning host's Unix socket may use it. Stops a confirmed idle agent that owns its tmux pane and reopens its saved conversation there; succeeds only after the replacement reports that conversation. The host must support tmux's full-screen buffer format. Does not forward to peers or accept a Session alias. |
@@ -266,6 +313,38 @@ An agent in `session.list` is one run, `a3`, in a pane. Its `identity`
 conversation of one program on its host, kept after every run of it ends.
 It appears once the run reports a resumable conversation, and
 `agent.resume` starts a new run of it.
+
+Protocol 3.49 adds `features` and `resources` to Agent and MCP's
+`agent_list`. No features object means an older daemon. Within it, true
+means supported by this adapter, not necessarily observed on this run:
+`model`, `effort`, `context`, `usage`, `duration`, `compaction`, `failure`,
+`conversation_tuning`. Resources are optional, from native reports:
+
+- `context: {at, used, window}` is an estimate in tokens.
+- `request: {at, usage?, duration_ms?}` covers one assistant response.
+  Usage is `{input, output, cache_read, cache_write}` in tokens.
+- `compacted_at` is the last observed completion, not a busy flag.
+- `failure` is an allowlisted native code for the current errored outcome.
+
+Timestamps are observation times on the owner. See [resource semantics](domain/agents.md#resource-samples).
+
+Protocol 3.48 adds optional `model` and `effort` on fork and resume.
+
+An agent's optional `activity` (3.49) carries owning-host timestamps
+`turn_started`, `last_started`, `last_ended`, `last_activity`, `tool_at`,
+`queued_since` and the last observed tool name `last_tool`. Missing boundaries
+are omitted. Use `since` for the current state's age, including waits for
+input. Queue age starts at the oldest queued or held Send's creation.
+
+An agent's optional `model` and `effort` (3.49) are the last selection
+reported by the program for this run, not launch arguments or a claim
+about the model that served a request. Either can be absent. A different
+model clears the prior effort unless the report supplies one. The owning
+host sets `selection_since` (RFC 3339) when this combination first appears;
+repeated observations don't advance it. These fields travel with the agent
+in lists, events and mark results. A selection change alone leaves the
+state's `since` and `source` alone. Older peers and agents that haven't
+reported a selection omit the fields.
 
 An agent's `initiator` (3.39) is who started it: `{"kind": "person"}`;
 `{"kind": "agent", "id": "g4"}`, by the starting agent's identity, or its run
@@ -355,11 +434,42 @@ stopped during it; never run again). A paused automation's `pause` is `user`,
 `cap` (it acted `cap` times within an hour; runs the policy skipped do not count), `shadowed` or `failing` (three
 failed runs in a row).
 
+Protocol 3.50 adds optional `agent_work` to an `AutomationRun`, including
+`last_run`. Its `duration_ms` sums the observed turn spans for the run's
+sends. Optional `tokens` gives `input` and `output` across those turns,
+excluding separately reported cache reads and writes. Zero is a measurement.
+No sends, an unmatched send or a missing boundary leaves out `agent_work`;
+incomplete usage leaves out only `tokens`. The host can report
+`automation.changed` after the program returns as turns finish. This does
+not change the run's outcome, `started` or `ended`.
+
+Protocol 4.1 adds optional `dismissible` to a `Send`, and lets
+`agent.unsend` dismiss an `indeterminate` one. An older owning host refuses
+that call and reports no Send as dismissible.
+
+### Facets (4.2)
+
+A facet is a key with values that a list is filtered and grouped by. Each
+`Session` and `Agent` carries `facets`, a map from key to values, and a
+`Session` its `labels`. `SessionList.facets` defines the built-in ones,
+`category`, `host`, `repo`, `state` and `kind`, in the order to offer them; any
+other key is a label.
+
+A client gives a session row its agents' values beside its own, and an agent
+row its session's. It reads a row's values through the definition: an empty
+string stands for `default`; with `other` set the facet is closed, so a value
+not in `values` (ignoring case) counts as `other`; a row without the key has
+no value, titled `none`. `names` titles values such as `needs_you`. Values
+sort as `values` lists them, then `other`, then alphabetically, with none last.
+A session sends `category` even when empty; an agent sends none of its own.
+
 ### Restoring a host's sessions (3.9)
 
 A daemon saves its host's layout as the multiplexer changes, and pins the last
 run's when the multiplexer restarts ([ADR 0021](adr/0021-layouts-are-saved-in-their-own-file-and-the-last-boots-is-pinned.md)).
-Both methods run on the host `host` names, else the daemon's own.
+Both methods run on the host `host` names, else the daemon's own. Only a
+person may request either. Since 3.47 the daemon refuses automated callers
+before routing and checks the `from` agent a paired daemon forwards (`1021`).
 
 | Method | Params | Result |
 | --- | --- | --- |
@@ -401,7 +511,7 @@ A daemon calls these on another host's daemon; a client has no use for them.
 
 ## Terminals
 
-`/v1/terminal?ticket=...&pane=%12&protocol=3.15` streams one pane of the host
+The encrypted `terminal` operation streams one pane of the host
 whose daemon answers, as the browser client's live terminal does (3.15). A
 pane of another host is not streamed: open that host's own page. The answer is
 `404` for a pane the host does not list, `501` when its multiplexer cannot
@@ -447,10 +557,11 @@ change arrives as an `events.event` notification carrying one numbered
 | `list.changed` | the list's own fields, rows left out: categories, warnings and this host's agents |
 | `host.changed` | another host's link state and its agents |
 | `host.removed` | a host no longer linked, whose rows and agents go |
-| `automation.changed` (3.7) | only the `host` whose automations changed: added, removed, paused, resumed, run or reconfigured. It changes nothing in the list; a client lists the automations again. A daemon passes on its peers' as relayed events, and a client lists them again too when a host's link comes back, since notices sent while it was down are not resent |
+| `automation.changed` (3.7) | only the `host` whose automations changed: added, removed, paused, resumed, run, measured or reconfigured. It changes nothing in the list; a client lists the automations again. A daemon passes on its peers' as relayed events, and a client lists them again too when a host's link comes back, since notices sent while it was down are not resent |
 
 A subscriber that loses its connection subscribes again with the last `seq`
 and the `generation` it was given; the daemon resumes from there across its
-last 1024 events, and otherwise sends the whole list. One that falls more
+last 1024 events if the replay fits in one message. Otherwise it sends
+the whole list. A subscriber that falls more
 than 256 events behind is disconnected and resumes the same way. `apiclient.Mirror` folds events into a
 current `SessionList`.

@@ -1,18 +1,19 @@
 # Build a Muxsy client
 
 Start with one of the runnable examples in [`examples/`](../examples/). Both
-use protocol 3.21 or later in the 3.x family. Neither depends on the bundled
+use protocol 4.x. Neither depends on the bundled
 UI or reads the daemon's database. The [API reference](api.md) lists every
 call and its wire shape. If you're building with a coding agent, copy the
 [builder skill](../skills/) for your client into the consumer project.
 
 ## Browser: a static session board
 
-From the Muxsy module (`pub/muxsy/` in the monorepo), run `make web-example`.
-It assembles the [static example](../examples/web) and compiles
+With Node, npm and Bun 1.5 or later on `PATH`, run `make web-example` from
+the Muxsy module (`pub/muxsy/` in the monorepo). It assembles the
+[static example](../examples/web) and compiles
 [`sessionBoard.ts`](../web/examples/sessionBoard.ts) with the shared client into
-`dist/session-board/`. That directory can be copied to the daemon's host; it
-needs neither Node nor the bundled UI at runtime.
+`dist/session-board/`. You can copy that directory to the daemon's host. It
+needs none of the build tools or the bundled UI at runtime.
 
 In the daemon's `init.lua` (normally `~/.config/muxsy/init.lua`, or the file in
 `MUXSY_CONFIG`), add these entries. Merge them into existing tables rather
@@ -33,7 +34,7 @@ it from another device.
 
 ### Use the shared browser module in your own app
 
-Run `npm ci && npm run build:client` from `web/` to produce
+Run `bun install --frozen-lockfile && bun run build:client` from `web/` to produce
 `dist/web-client/muxsy-client.js` in the Muxsy module. Copy that file beside
 your own app's scripts and import `BrowserClient` and `takePairCode` from it.
 Use a storage key specific to your app so it doesn't replace the bundled UI's
@@ -62,12 +63,11 @@ A build can use relative assets from its entry page, as this example does,
 or be built for its `/ui/<name>/` path. The API is always rooted at `/v1/`.
 
 1. Read the one-time `#pair=CODE` fragment and remove it from the address.
-   `POST /v1/pair` with `{"code":"CODE"}` to exchange it for a token. Store the
-   token for this origin; don't log it or include it in a URL.
-2. `POST /v1/ticket` with `Authorization: Bearer TOKEN` for each new socket.
-   Open `/v1/rpc?protocol=3.21&ticket=TICKET` as a WebSocket. A ticket is
-   short-lived and single-use. Send `Muxsy-Protocol: 3.21` on HTTP calls; the
-   WebSocket uses the query parameter because browsers cannot set that header.
+   Use the shared browser client's `pairWith` to exchange the code over
+   Noise and store the token for this origin.
+2. The client buys and spends one short-lived ticket per socket. For
+   independent implementations see the [encrypted wire format](api.md#direct-network-transport-40).
+   Never put codes, tokens or tickets in a browser request URL.
 3. Send JSON-RPC 2.0 messages with distinct request IDs. Match responses by
    `id`; handle `events.event` notifications separately. After a disconnect,
    get a new ticket, read config again, and subscribe again. If the ticket
@@ -77,8 +77,8 @@ or be built for its `/ui/<name>/` path. The API is always rooted at `/v1/`.
 
 Only mount builds you trust. Paths do not isolate apps: all builds on one
 origin can access that origin's storage and pairing tokens. Use loopback or
-an appropriately secured connection; plain HTTP over a network does not
-protect those credentials in transit.
+a trusted network. Noise protects against passive recording, but the HTTP
+page can be replaced by an active attacker.
 
 ## Terminal: a standalone session picker
 

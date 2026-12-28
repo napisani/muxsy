@@ -1,4 +1,4 @@
-import type { SessionList } from "../api/contracts.ts";
+import type { DaemonSnapshot } from "../api/daemonStore.ts";
 import { Freshness } from "../api/contracts.ts";
 import { Attention } from "../model/lamp.ts";
 import { sectionOf } from "../pages/inbox/inbox.ts";
@@ -8,12 +8,17 @@ export type Summary = {
   needsYou: number;
   working: number;
   unread: number;
-  hosts: { name: string; down: boolean; problem?: string }[];
+  hosts: {
+    name: string;
+    serving?: boolean;
+    status: "online" | "offline" | "unknown";
+    problem?: string;
+  }[];
 };
 
 // summarize is the header's line: what every host's agents need, and which
 // hosts' links are down.
-export function summarize(list: SessionList | undefined, self: string | undefined): Summary {
+export function summarize({ list, self, connection }: DaemonSnapshot): Summary {
   const counts = { needsYou: 0, working: 0, unread: 0 };
 
   for (const agent of list?.agents ?? []) {
@@ -28,14 +33,26 @@ export function summarize(list: SessionList | undefined, self: string | undefine
     }
   }
 
-  const hosts = [
-    ...(self ? [{ name: self, down: false }] : []),
-    ...(list?.host_states ?? []).map((state) => ({
-      name: state.name,
-      down: state.freshness !== Freshness.live,
-      problem: state.error,
-    })),
-  ];
+  const live = connection.state === "live";
+  const hosts: Summary["hosts"] = [];
+
+  if (self) {
+    hosts.push({
+      name: self,
+      serving: true,
+      status: live ? "online" : "offline",
+    });
+  }
+
+  for (const peer of list?.host_states ?? []) {
+    const status = peer.freshness === Freshness.live ? "online" : "offline";
+
+    hosts.push({
+      name: peer.name,
+      status: live ? status : "unknown",
+      problem: live ? peer.error : undefined,
+    });
+  }
 
   return { agents: list?.agents.length ?? 0, ...counts, hosts };
 }

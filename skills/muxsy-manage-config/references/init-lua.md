@@ -52,7 +52,7 @@ Every hook gets one table, `ev`, with `event`, the event's name, and:
   directory, read before the hooks run. A session not yet made has an empty
   `session.id` and no `paths`. `session.listing` adds `session.category`,
   `session.alert` and `session.project`, and has no `paths`.
-- **spawn events**: `kind` (`claude`, `codex`, `pi`), `session` (the new
+- **spawn events**: `kind` (a registered agent kind), `session` (the new
   session's name, or the one the agent joins), `dir`, and once it exists
   `agent` (its id) and `pane`.
 - **worktree events**: `repo`, `repo_root`, `name`, `path`, `line` (the
@@ -111,7 +111,7 @@ loads, and a bad one stops the load.
 | `hosts` | name → `"user@host"`, or `{ ssh = "user@host", muxsy = "/path/to/muxsy", attach = "ssh" or "mosh" }` | the other machines; each daemon links to every other one and skips its own entry |
 | `listen` | `"IP:port"` | the daemon's network address for other hosts; `127.0.0.1:0` (loopback, any free port) by default; other hosts reach it through an ssh tunnel. Read only when the daemon starts, so a change needs a daemon restart |
 | `agents` | kind → `{ command = {...}, model = "...", effort = "..." }` | how each agent kind starts; every field optional |
-| `default_agent` | a kind | the agent a client starts when it names none; else the first installed, alphabetically (claude, codex, devin, devin-cloud, pi) |
+| `default_agent` | a kind | the agent a client starts when it names none; else the first installed alphabetically; `agent_kinds` lists the target host's choices |
 | `repos` | `{ roots = { "~/code" }, dirs = { "~/notes" } }` | repos the create form and `muxsy repo list` offer: `roots` holds main checkouts with a `.muxsy.lua` one or two levels down; `dirs` are repos with or without one |
 | `prepare_layout` | a layout table, or a function of `ev` | the default windows and panes of a worktree's session; see `layout.md` |
 | `automations` | name → entry | see `automations.md` |

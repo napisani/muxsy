@@ -29,6 +29,19 @@ func installPlugin(t *testing.T, src, path, id string) {
 	}
 }
 
+func expectPageSDK(t *testing.T, page *browser.Page) {
+	t.Helper()
+	matches, err := page.Playwright().Evaluate(`async () => {
+		const response = await fetch("/sdk-exports.json");
+		if (!response.ok) throw new Error("Missing SDK manifest");
+		const names = Object.keys(globalThis.muxsySDK.sdk).sort();
+		return names.length > 0 && JSON.stringify(names) === JSON.stringify(await response.json());
+	}`)
+	if err != nil || matches != true {
+		t.Fatalf("embedded manifest does not match the page's runtime SDK: %v (%v)", matches, err)
+	}
+}
+
 func TestWebWatchesTrustedPluginsAndKeepsLastWorkingView(t *testing.T) {
 	t.Parallel()
 	src := t.TempDir()
@@ -67,6 +80,7 @@ func TestWebWatchesTrustedPluginsAndKeepsLastWorkingView(t *testing.T) {
 	page.Click(playwright.AriaRoleButton, "More")
 	page.Click(playwright.AriaRoleLink, "Tools one")
 	page.Expect("Mounted")
+	expectPageSDK(t, page)
 	version("Tools two")
 	page.Expect("Tools two")
 	action := func(verb string) {

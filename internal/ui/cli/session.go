@@ -2,20 +2,46 @@ package cli
 
 import (
 	"context"
+	"flag"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/ui/present"
 )
 
-// runList prints the listed Sessions, most recently attached first, or with
-// --all every Session, including those session.listing hooks hide.
-func runList(env Env, args []string) int {
-	all := len(args) == 1 && args[0] == "--all"
-	if len(args) > 1 || (len(args) == 1 && !all) {
-		env.Usage()
-		return 2
+// bindSessionList prints the listed Sessions, most recently attached first, or
+// with --all every Session, including those session.listing hooks hide.
+func bindSessionList(set *flag.FlagSet) handler {
+	all := set.Bool("all", false, "include Sessions that session.listing hooks hide")
+	chosen := filterFlag{}
+	set.Var(chosen, "filter", "keep only Sessions with this facet `KEY=VALUE`, as host=supermicro or a label; repeat for another facet, or another value of one")
+	return func(env Env, args []string) int {
+		if set.Parse(args) != nil || set.NArg() != 0 {
+			env.Usage()
+			return 2
+		}
+		return runList(env, *all, present.Selection(chosen))
 	}
+}
+
+// filterFlag collects repeated KEY=VALUE facet choices; KEY= chooses rows
+// without the facet.
+type filterFlag present.Selection
+
+func (f filterFlag) String() string { return "" }
+
+func (f filterFlag) Set(value string) error {
+	key, chosen, ok := strings.Cut(value, "=")
+	if !ok || key == "" {
+		return fmt.Errorf("a filter is KEY=VALUE, not %q", value)
+	}
+	f[key] = append(f[key], chosen)
+	return nil
+}
+
+func runList(env Env, all bool, selected present.Selection) int {
 	ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
 	defer cancel()
 	client, err := env.Connect(ctx)
@@ -32,6 +58,10 @@ func runList(env Env, args []string) int {
 	if all {
 		rows = list.All
 	}
+	facets, agents := present.NewFacets(list.Facets), present.IndexAgents(list.Agents)
+	rows = slices.DeleteFunc(slices.Clone(rows), func(row api.Session) bool {
+		return !facets.Matches(present.SessionFacets(row, agents), selected)
+	})
 	present.ByRecency(rows)
 	for _, line := range formatListRows(rows, list.Agents) {
 		_, _ = fmt.Fprintln(env.Stdout, line)

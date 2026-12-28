@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/napisani/muxsy/api"
+	"github.com/napisani/muxsy/internal/facets/facetstest"
 	"github.com/napisani/muxsy/internal/ui/picker/core"
 )
 
@@ -113,7 +114,7 @@ func TestInboxCategoryGroupingKeepsTheSelectionAndMovesInDisplayOrder(t *testing
 	list.Agents[0].Attention.Pinned = true
 	list.Agents[1].Attention.Status = api.AttentionNeedsYou
 	fake := &fakeActions{}
-	model := newModelFromSnapshot(list, fake)
+	model := newModelFromSnapshot(facetstest.List(list), fake)
 	model.width, model.height = 110, 30
 	model, _ = keys(t, model, key("I"))
 	if model.inbox.selected != "a%1" {
@@ -138,7 +139,7 @@ func TestInboxCategoryGroupingKeepsTheSelectionAndMovesInDisplayOrder(t *testing
 	if strings.Contains(content, "Work") || !strings.Contains(content, "Reviews") {
 		t.Fatalf("the filter left an empty category or lost its match:\n%s", content)
 	}
-	if writes := fake.Writes(core.SettingInboxGrouping); len(writes) != 1 || writes[0] != "on" {
+	if writes := fake.Writes(core.SettingInboxGroup); len(writes) != 1 || writes[0] != "category" {
 		t.Fatalf("grouping was not remembered: %v", writes)
 	}
 }
@@ -295,7 +296,7 @@ func TestTheInboxFollowsTheListAsAgentsChange(t *testing.T) {
 	// The finished agent was marked seen elsewhere: it goes idle and drops
 	// to the end, and the selection stays on it.
 	list.Agents[1].Attention = &api.Attention{Status: api.AttentionIdle, ReturnedAt: inboxNow.Add(-3 * time.Hour)}
-	updated, _ := model.Update(core.SnapshotChanged{Current: list})
+	updated, _ := model.Update(core.SnapshotChanged{Current: facetstest.List(list)})
 	model = asModel(t, updated)
 	if model.inbox.selected != "a%2" {
 		t.Fatalf("the selection left its agent: %q", model.inbox.selected)

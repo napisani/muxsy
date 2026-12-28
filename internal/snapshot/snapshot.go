@@ -43,6 +43,8 @@ type Session struct {
 	Alert        string          `json:"alert,omitempty"`
 	Metadata     metadata.Result `json:"metadata"`
 	Freshness    Freshness       `json:"freshness"`
+	// Labels are the person's tags on the session.
+	Labels map[string]string `json:"labels,omitempty"`
 	// Hidden is set when a session.listing hook leaves the Session unlisted.
 	Hidden bool `json:"hidden,omitempty"`
 	// ScannedAt is when a remote row's Host last answered; zero for local rows.
@@ -108,6 +110,7 @@ type Settings struct {
 	Alert    string
 	// Project and PullRequest are the cached lookups, as stored.
 	Project, PullRequest string
+	Labels               map[string]string
 }
 
 // Reading is a Host's multiplexer as it stands, with the settings kept for
@@ -251,7 +254,7 @@ func newSession(instance mux.InstanceID, found mux.Session, settings Settings) S
 	cached.PullRequest.Title = Printable(cached.PullRequest.Title)
 	session := Session{
 		Host: host.Local, Instance: instance, ShortID: settings.ShortID, ID: string(found.ID), Name: found.Name,
-		Category: settings.Category, Alert: settings.Alert, Metadata: cached, Freshness: Live,
+		Category: settings.Category, Alert: settings.Alert, Metadata: cached, Freshness: Live, Labels: settings.Labels,
 	}
 	if !found.LastAttached.IsZero() {
 		session.LastAttached = strconv.FormatInt(found.LastAttached.Unix(), 10)

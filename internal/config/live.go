@@ -4,13 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/fsnotify/fsnotify"
 	lua "github.com/yuin/gopher-lua"
 
 	"github.com/napisani/muxsy/internal/hook"
@@ -26,19 +28,11 @@ type Live struct {
 	deps   Deps
 	engine atomic.Pointer[Engine]
 
-	mu     sync.Mutex
-	loaded bool
-	stamp  stamp
-	// retry is set when the file could not be read, which a chmod fixes
-	// without changing its stamp.
-	retry   bool
+	apply   sync.Mutex
+	mu      sync.Mutex
+	source  string
+	present bool
 	problem string
-}
-
-// stamp identifies one version of the file; a missing file has the zero stamp.
-type stamp struct {
-	modified time.Time
-	size     int64
 }
 
 // NewLive loads path, recording any failure as the Problem.
@@ -53,58 +47,125 @@ func NewLive(path string, deps Deps) *Live {
 func (l *Live) Reload() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	current, err := statFile(l.path)
-	if l.loaded && !l.retry && current == l.stamp {
+	data, err := os.ReadFile(l.path)
+	present := !errors.Is(err, os.ErrNotExist)
+	if !present {
+		err = nil
+	}
+	source := string(data)
+	if err == nil && l.problem == "" && l.present == present && l.source == source {
 		return false
 	}
-	l.loaded, l.stamp = true, current
-	engine, loadErr := Load(l.path, l.deps)
-	if err == nil {
-		err = loadErr
+	var engine *Engine
+	if err == nil && present {
+		engine, err = evaluate(l.path, source, l.deps)
 	}
-	var pathErr *fs.PathError
-	l.retry = errors.As(err, &pathErr)
 	if err != nil {
 		problem := snapshot.Printable(fmt.Sprintf("init.lua: %v", err))
 		if l.engine.Load() != nil {
 			problem += "; the last config that loaded is still in use"
 		}
 		// A file retried every check would otherwise log the same failure each time.
-		if problem != l.problem {
-			l.deps.Logger.Warn("config.reload", "path", l.path, "err", err.Error())
+		if problem == l.problem {
+			return false
 		}
+		l.deps.Logger.Warn("config.reload", "path", l.path, "err", err.Error())
 		l.problem = problem
 		return true
 	}
+	l.source, l.present = source, present
 	l.engine.Store(engine)
 	l.problem = ""
 	l.deps.Logger.Info("config.reload", "path", l.path, "configured", engine != nil)
 	return true
 }
 
-func statFile(path string) (stamp, error) {
-	info, err := os.Stat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return stamp{}, nil
+// Apply serializes explicit reloads with the watcher's dependent updates.
+// The callback may itself read settings and Problem.
+func (l *Live) Apply(reloaded func()) error {
+	l.apply.Lock()
+	defer l.apply.Unlock()
+	if l.Reload() {
+		reloaded()
 	}
-	if err != nil {
-		return stamp{}, err
+	if problem := l.Problem(); problem != "" {
+		return errors.New(problem)
 	}
-	return stamp{modified: info.ModTime(), size: info.Size()}, nil
+	return nil
 }
 
-// Watch reloads the file whenever it changes, checking every interval, and
-// calls reloaded after each reload, until ctx ends.
+// Validate checks the file on disk without publishing the candidate.
+func (l *Live) Validate() error {
+	_, err := Load(l.path, l.deps)
+	return err
+}
+
+// Watch follows both the link and its target. Editors replace files by rename,
+// so notifications must come from their parent directories.
 func (l *Live) Watch(ctx context.Context, interval time.Duration, reloaded func()) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
+	var events <-chan fsnotify.Event
+	var failures <-chan error
+	watcher, err := fsnotify.NewWatcher()
+	if err != nil {
+		l.deps.Logger.Warn("config.watch", "err", err)
+	} else {
+		defer watcher.Close()
+		events, failures = watcher.Events, watcher.Errors
+	}
+	path := filepath.Clean(l.path)
+	target := path
+	watch := func() {
+		if watcher == nil || l.path == "" {
 			return
-		case <-ticker.C:
-			if l.Reload() {
-				reloaded()
+		}
+		if resolved, err := filepath.EvalSymlinks(path); err == nil {
+			target = resolved
+		}
+		for _, dir := range watcher.WatchList() {
+			if dir != filepath.Dir(path) && dir != filepath.Dir(target) {
+				_ = watcher.Remove(dir)
+			}
+		}
+		for _, dir := range []string{filepath.Dir(path), filepath.Dir(target)} {
+			if !slices.Contains(watcher.WatchList(), dir) {
+				if err := watcher.Add(dir); err != nil && !errors.Is(err, os.ErrNotExist) {
+					l.deps.Logger.Warn("config.watch", "err", err)
+				}
+			}
+		}
+	}
+	var settled <-chan time.Time
+	for {
+		watch()
+		// Apply reports failures through Problem and the refresh callback.
+		_ = l.Apply(reloaded)
+	wait:
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case event, ok := <-events:
+				if !ok {
+					events = nil
+				} else if event.Name == path || event.Name == target {
+					settled = time.After(75 * time.Millisecond)
+				}
+			case err, ok := <-failures:
+				if !ok {
+					failures = nil
+				} else {
+					l.deps.Logger.Warn("config.watch", "err", err)
+					break wait
+				}
+			case <-ticker.C:
+				if settled == nil {
+					break wait
+				}
+			case <-settled:
+				settled = nil
+				break wait
 			}
 		}
 	}
@@ -117,6 +178,16 @@ func (l *Live) Close(grace time.Duration) (abandoned bool) {
 		return engine.Close(grace)
 	}
 	return false
+}
+
+// Current pins all reads in a status report to one successful evaluation.
+func (l *Live) Current() (*Engine, string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if engine := l.engine.Load(); engine != nil {
+		return engine, l.problem
+	}
+	return &Engine{}, l.problem
 }
 
 // Problem is why the file last failed to load, or empty.

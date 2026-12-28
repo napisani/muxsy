@@ -1,5 +1,12 @@
-import { describe, expect, it } from "vitest";
-import { arrowKey, fitFor, fontSizeFor, MAX_FONT, MIN_FONT, withCtrl } from "./keys.ts";
+import { describe, expect, it } from "bun:test";
+import {
+  arrowKey,
+  fitFor,
+  fontSizeFor,
+  MAX_FONT,
+  MIN_FONT,
+  withCtrl,
+} from "./keys.ts";
 
 describe("arrowKey", () => {
   it("follows the program's cursor key mode", () => {

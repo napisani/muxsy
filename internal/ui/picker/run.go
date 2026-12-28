@@ -160,6 +160,11 @@ func (d *daemonAPI) SetCategory(ctx context.Context, session api.Session, catego
 	return d.client.SetSession(ctx, api.SessionSetParams{Session: address, Setting: api.SettingCategory, Value: category})
 }
 
+func (d *daemonAPI) SetLabel(ctx context.Context, session api.Session, label string) error {
+	address := present.Qualified(session.Host, session.ShortID)
+	return d.client.SetSession(ctx, api.SessionSetParams{Session: address, Setting: api.SettingLabel, Value: label})
+}
+
 func (d *daemonAPI) Create(ctx context.Context, params api.SessionCreateParams) (api.Created, error) {
 	return d.client.CreateSession(ctx, params)
 }

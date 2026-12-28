@@ -64,7 +64,7 @@ func TestTheListIsQuietUntilASnoozeEnds(t *testing.T) {
 	agent := agents.Agent{ID: "a1", Kind: "claude", Pane: "%1", State: agents.Settled, Outcome: agents.OK, Since: at}
 	agent.SnoozedAt, agent.SnoozedUntil = at.Add(time.Minute), at.Add(time.Hour)
 	list := func(now time.Time) api.SessionList {
-		return api.SessionList{Agents: wireAgents([]agents.Agent{agent}, now)}
+		return api.SessionList{Agents: new(Server).wireAgents([]agents.Agent{agent}, now)}
 	}
 	if events := api.Diff(list(at.Add(2*time.Minute)), list(at.Add(30*time.Minute))); len(events) != 0 {
 		t.Fatalf("the clock running moved the list: %+v", events)

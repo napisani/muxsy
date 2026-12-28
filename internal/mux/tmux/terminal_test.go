@@ -136,6 +136,10 @@ func TestATerminalStreamsAPaneWithoutBecomingOneOfItsClients(t *testing.T) {
 		return bytes.Contains(output.Screen, []byte("ready")) || bytes.Contains(output.Data, []byte("ready"))
 	})
 
+	// Someone scrolled the pane back at its desk.
+	if _, err := runner.Run(ctx, "tmux", "copy-mode", "-t", string(pane)); err != nil {
+		t.Fatal(err)
+	}
 	if err := stream.Input(ctx, []byte("typed é\r")); err != nil {
 		t.Fatal(err)
 	}

@@ -81,7 +81,11 @@ func Load(path string, deps Deps) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	engine := &Engine{path: path, source: string(source), deps: deps}
+	return evaluate(path, string(source), deps)
+}
+
+func evaluate(path, source string, deps Deps) (*Engine, error) {
+	engine := &Engine{path: path, source: source, deps: deps}
 	first, err := newVM(engine)
 	if err != nil {
 		return nil, err

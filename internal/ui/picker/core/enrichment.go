@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/napisani/muxsy/api"
+	"github.com/napisani/muxsy/internal/ui/present"
 )
 
 // enrichTimeout matches the daemon's own bound on a lookup.
@@ -146,7 +147,7 @@ func (c *Core) recordRowLookups(row *api.Session, finished EnrichFinished) {
 	}
 	if applied {
 		metadata := finished.Result.Metadata
-		row.Metadata = metadata
+		setMetadata(row, metadata)
 		stored.metadata = &metadata
 	}
 	c.inboxRows = nil
@@ -167,6 +168,11 @@ func (c *Core) applyLookups(row *api.Session) {
 		found.snapshot = row.Metadata
 		found.metadata = nil
 	} else if found.metadata != nil {
-		row.Metadata = *found.metadata
+		setMetadata(row, *found.metadata)
 	}
+}
+
+func setMetadata(row *api.Session, metadata api.Metadata) {
+	row.Metadata = metadata
+	row.Facets = present.WithFacet(row.Facets, api.FacetRepo, metadata.Project)
 }

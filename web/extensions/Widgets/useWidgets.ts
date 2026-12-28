@@ -1,6 +1,11 @@
 import { Effect, Schedule } from "effect";
 import { useEffect, useState } from "react";
-import { Method, widgetListSchema, type Session, type Widget } from "../../api/contracts.ts";
+import {
+  Method,
+  widgetListSchema,
+  type Session,
+  type Widget,
+} from "../../api/contracts.ts";
 import { mountEffect } from "../../hooks/effectTasks.ts";
 import { useDaemon, useDaemonStore } from "../../hooks/useDaemon.ts";
 
@@ -22,7 +27,14 @@ export function useWidgets(session: Session) {
 
     let since: string | undefined;
 
-    const read = Effect.suspend(() => store.call(Method.widgetList, { host, session: key, since }, widgetListSchema, 10_000)).pipe(
+    const read = Effect.suspend(() =>
+      store.call(
+        Method.widgetList,
+        { host, session: key, since },
+        widgetListSchema,
+        10_000,
+      ),
+    ).pipe(
       Effect.match({
         onSuccess: ({ generation, widgets }) => {
           if (since !== generation) {
@@ -32,12 +44,21 @@ export function useWidgets(session: Session) {
 
           setFailure("");
         },
-        onFailure: ({ message }) => { setFailure(message); since = undefined; },
+        onFailure: ({ message }) => {
+          setFailure(message);
+          since = undefined;
+        },
       }),
     );
 
-    return mountEffect(read.pipe(Effect.repeat(Schedule.spaced(1200)), Effect.asVoid));
+    return mountEffect(
+      read.pipe(Effect.repeat(Schedule.spaced(1200)), Effect.asVoid),
+    );
   }, [store, online, host, key, revision]);
 
-  return { items, problem: failure || (online ? "" : "Waiting for the daemon…"), refresh: () => reload((n) => n + 1) };
+  return {
+    items,
+    problem: failure || (online ? "" : "Waiting for the daemon…"),
+    refresh: () => reload((n) => n + 1),
+  };
 }

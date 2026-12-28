@@ -58,6 +58,12 @@ const (
 // EventVersion is the adapters' wire format.
 const EventVersion = 1
 
+// MaxReportBytes includes the trailing newline in an adapter request.
+const MaxReportBytes = 64 << 10
+
+// SelectionEvent updates an existing run without signaling lifecycle activity.
+const SelectionEvent = "selection"
+
 // Event is one report from an adapter: one JSON line.
 type Event struct {
 	// Run is the launch ID from MUXSY_AGENT, absent for unmanaged programs.
@@ -65,11 +71,12 @@ type Event struct {
 	V     int    `json:"v"`
 	Agent Kind   `json:"agent"`
 	// Session is the agent's own session id.
-	Session string     `json:"session"`
-	Pane    mux.PaneID `json:"pane"`
-	PID     int        `json:"pid,omitempty"`
-	// Event is the agent's own name for what happened, which its program's
-	// Reporter reads.
+	Session   string         `json:"session"`
+	Pane      mux.PaneID     `json:"pane"`
+	PID       int            `json:"pid,omitempty"`
+	Selection Tuning         `json:"selection,omitzero"`
+	Resources ResourceReport `json:"resources,omitzero"`
+	// Event is the native lifecycle event or SelectionEvent.
 	Event string `json:"event"`
 	// Turn is the agent's own id for the turn.
 	Turn string `json:"turn,omitempty"`
@@ -150,6 +157,11 @@ type Agent struct {
 	// Restored is set for an agent read back after a daemon restart, until
 	// it reports again.
 	Restored bool `json:"restored,omitempty"`
+	// Selection is reported by the program, never inferred from the launch plan.
+	Selection      Tuning    `json:"selection,omitzero"`
+	SelectionSince time.Time `json:"selection_since,omitzero"`
+	Activity       Activity  `json:"activity,omitzero"`
+	Resources      Resources `json:"resources,omitzero"`
 	// Turns are the turns started and not yet ended; Subagents the subagents
 	// still running. Either keeps the agent from settling.
 	Turns     []string `json:"turns,omitempty"`
@@ -176,6 +188,8 @@ type Agent struct {
 	// Reply is the answer of its latest turn that reported one. It is kept
 	// in memory only: after a restart the session file answers instead.
 	Reply string `json:"-"`
+	// SavedReply is for programs whose native history is only exposed to their adapter.
+	SavedReply string `json:"saved_reply,omitempty"`
 	// Prompt is the text its latest turn was submitted with, which a
 	// ScreenWatcher may find put back in the composer. Kept in memory only.
 	Prompt string `json:"-"`
@@ -190,7 +204,7 @@ type Agent struct {
 	LookedAt time.Time `json:"-"`
 	// typing is an input under way, whose screen changes are a person's.
 	typing bool
-	// Reconcile must not apply a finding across a report, even a state-preserving one.
+	// Reconcile must not apply a finding across a lifecycle report, even a state-preserving one.
 	reportVersion uint64
 }
 
@@ -271,9 +285,47 @@ func (a *Agent) unblock() {
 // endedKept is how many finished turn ids an agent keeps for waits.
 const endedKept = 32
 
-// Apply folds event into agent through its program's reporter and reports
-// whether it changed what the agent is doing.
+// Activity records observed boundaries, not one execution per prompt.
+type Activity struct {
+	LastStarts   uint64     `json:"last_starts,omitempty"`
+	LastUsage    *TurnUsage `json:"last_usage,omitempty"`
+	TurnStarted  time.Time  `json:"turn_started,omitzero"`
+	LastStarted  time.Time  `json:"last_started,omitzero"`
+	LastEnded    time.Time  `json:"last_ended,omitzero"`
+	LastActivity time.Time  `json:"last_activity,omitzero"`
+	LastTool     string     `json:"last_tool,omitempty"`
+	ToolAt       time.Time  `json:"tool_at,omitzero"`
+}
+
+func (a *Agent) recordActivity(starts, ended uint64, now time.Time) {
+	if a.TurnsEnded > ended {
+		// A screen may show a whole new turn between polls, with no known start.
+		a.Activity.LastStarts, a.Activity.LastUsage = a.Starts, nil
+		a.Activity.LastStarted = a.Activity.TurnStarted
+		a.Activity.LastEnded = now
+		if a.Activity.LastStarted.After(now) {
+			a.Activity.LastStarted = time.Time{}
+		}
+	}
+	switch {
+	case a.State == Settled || a.State == Exited:
+		a.Activity.TurnStarted = time.Time{}
+	case a.Starts > starts && a.Activity.TurnStarted.IsZero():
+		a.Activity.TurnStarted = now
+	}
+	a.Activity.LastActivity = now
+}
+
+// Apply reports changes visible to a subscriber, including progress within a turn.
 func (a *Agent) Apply(reporter Reporter, event Event, now time.Time) bool {
+	previous, model := a.Resources, a.Selection.Model
+	selectionChanged := a.observeSelection(event, now)
+	if event.Subagent == "" {
+		a.Resources.observe(event.Resources, model != a.Selection.Model, now)
+	}
+	if event.ObservationOnly() {
+		return selectionChanged || previous != a.Resources
+	}
 	before, restored := a.summary(), a.Restored
 	a.Restored, a.IdleScreens = false, 0
 	// A report is news the screen did not have: a blocked agent goes back to
@@ -290,8 +342,18 @@ func (a *Agent) Apply(reporter Reporter, event Event, now time.Time) bool {
 	if event.Transcript != "" {
 		a.Transcript = event.Transcript
 	}
-	starts := a.Starts
+	starts, ended, activity := a.Starts, a.TurnsEnded, a.Activity
 	reporter.Report(a, event)
+	if event.Tool != "" && event.Subagent == "" && len(event.Tool) <= 256 {
+		a.Activity.LastTool, a.Activity.ToolAt = event.Tool, now
+	}
+	if a.summary() != before || a.Starts != starts || a.TurnsEnded != ended || event.Tool != "" {
+		a.recordActivity(starts, ended, now)
+		if u := event.Resources.TurnUsage; a.TurnsEnded > ended && event.Subagent == "" && u != nil &&
+			u.Input >= 0 && u.Output >= 0 && u.Input <= 1<<53-1-u.Output {
+			a.Activity.LastUsage = u
+		}
+	}
 	// A new turn's answer is unknown until it reports one, so an earlier
 	// turn's never stands in for it.
 	if a.Starts > starts {
@@ -302,7 +364,7 @@ func (a *Agent) Apply(reporter Reporter, event Event, now time.Time) bool {
 	}
 	if a.summary() == before {
 		// A report confirms a restored agent, which then shows as current.
-		return restored
+		return restored || selectionChanged || a.Activity != activity || previous != a.Resources
 	}
 	a.Source, a.Since = Hook, now
 	return true
@@ -323,6 +385,9 @@ func (a *Agent) Set(state State, outcome Outcome) {
 		if outcome != "" {
 			a.TurnsEnded++
 		}
+	}
+	if outcome != Errored {
+		a.Resources.Failure = ""
 	}
 	a.State, a.Outcome = state, outcome
 }
@@ -407,6 +472,7 @@ func (a *Agent) Exit(now time.Time) bool {
 		return false
 	}
 	a.Set(Exited, "")
+	a.Activity.TurnStarted = time.Time{}
 	a.Source, a.Since, a.Restored = Liveness, now, false
 	return true
 }

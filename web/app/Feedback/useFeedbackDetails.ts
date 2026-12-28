@@ -1,7 +1,10 @@
 import { createContext, useContext, useLayoutEffect } from "react";
 import type { Details } from "./capture.ts";
 
-export const Reports = createContext<{ open: () => void; parts: Set<() => Details> } | null>(null);
+export const Reports = createContext<{
+  open: () => void;
+  parts: Set<() => Details>;
+} | null>(null);
 
 /** Collect dimensions when the person opens the report, not on every resize. */
 export function useFeedbackDetails(collect: () => Details) {
@@ -10,6 +13,8 @@ export function useFeedbackDetails(collect: () => Details) {
   useLayoutEffect(() => {
     parts?.add(collect);
 
-    return () => { parts?.delete(collect); };
+    return () => {
+      parts?.delete(collect);
+    };
   }, [parts, collect]);
 }

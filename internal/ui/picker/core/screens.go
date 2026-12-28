@@ -1,6 +1,10 @@
 package core
 
-import "github.com/napisani/muxsy/api"
+import (
+	"slices"
+
+	"github.com/napisani/muxsy/api"
+)
 
 // Screen is the list the picker shows.
 type Screen uint8
@@ -36,6 +40,10 @@ type screens struct {
 	help           bool
 	pending        *PendingRemoval
 	choice         *CategoryChoice
+	// facetMenu is open over the list, and labelling is the Session whose
+	// labels are being edited.
+	facetMenu bool
+	labelling *api.Session
 	// gone is a pending Session removal dropped because the Session went,
 	// until taken.
 	gone *api.Session
@@ -57,6 +65,10 @@ func (c *Core) Mode() Mode {
 		return ModeConfirm
 	case c.at.choice != nil:
 		return ModeCategoryChooser
+	case c.at.labelling != nil:
+		return ModeLabel
+	case c.at.facetMenu:
+		return ModeFacets
 	case answering:
 		return ModeAnswer
 	case c.replyingTo != "":
@@ -119,6 +131,23 @@ func (c *Core) TypingFilter() bool {
 		return c.at.filteringInbox
 	}
 	return false
+}
+
+// OpenFacetMenu opens the filter menu over the shown list, and CloseFacetMenu
+// returns to the list.
+func (c *Core) OpenFacetMenu()  { c.at.facetMenu = true }
+func (c *Core) CloseFacetMenu() { c.at.facetMenu = false }
+
+// EditLabels opens the label prompt on session, and CloseLabels closes it.
+func (c *Core) EditLabels(session api.Session) { c.at.labelling = &session }
+func (c *Core) CloseLabels()                   { c.at.labelling = nil }
+
+// Labelling is the Session whose labels are being edited.
+func (c *Core) Labelling() (api.Session, bool) {
+	if c.at.labelling == nil {
+		return api.Session{}, false
+	}
+	return *c.at.labelling, true
 }
 
 // OpenHelp opens the help view over whatever is open; CloseHelp returns to it.
@@ -188,7 +217,8 @@ func (c *Core) dropGone() {
 
 // ChooseCategory opens the category chooser on session, at its Category.
 func (c *Core) ChooseCategory(session api.Session) {
-	c.at.choice = &CategoryChoice{Session: session, Index: c.CategoryIndex(session.Category)}
+	index := max(slices.Index(c.tabs.names, c.categoryOf(session)), 0)
+	c.at.choice = &CategoryChoice{Session: session, Index: index}
 }
 
 // Choice is the open category chooser; false when it is closed.

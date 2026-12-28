@@ -18,13 +18,37 @@ import (
 
 func TestDisabledPaneHoldsPiSendUntilInputReturns(t *testing.T) {
 	t.Parallel()
+	for _, pane := range []struct {
+		name, block, unblock, reason string
+	}{
+		{
+			name:    "input disabled",
+			block:   "select-pane -d",
+			unblock: "select-pane -e",
+			reason:  "input is disabled",
+		},
+		{
+			name:    "copy mode",
+			block:   "copy-mode",
+			unblock: "copy-mode -q",
+			reason:  "copy mode",
+		},
+	} {
+		t.Run(pane.name, func(t *testing.T) {
+			t.Parallel()
+			holdsPiSend(t, strings.Fields(pane.block), strings.Fields(pane.unblock), pane.reason)
+		})
+	}
+}
+
+func holdsPiSend(t *testing.T, block, unblock []string, reason string) {
 	s := sandbox.New(t)
 	id, first := spawn(t, s, pi.Agent{}, "ready")
 	if got := wait(t, s, first); got != "reached" {
 		t.Fatalf("initial turn: %q", got)
 	}
 	pane := agent(t, s, id).Pane
-	s.Tmux("select-pane", "-d", "-t", pane)
+	s.Tmux(append(block, "-t", pane)...)
 	// tmux accepts both commands even when it discards the input.
 	writes := filepath.Join(s.Root, "writes")
 	for _, command := range []string{"paste-buffer", "send-keys"} {
@@ -42,14 +66,14 @@ func TestDisabledPaneHoldsPiSendUntilInputReturns(t *testing.T) {
 			t.Fatal(err)
 		}
 		if data, err := os.ReadFile(writes); !os.IsNotExist(err) {
-			t.Fatalf("writes with input disabled: %q (err=%v)", data, err)
+			t.Fatalf("writes while the pane takes none: %q (err=%v)", data, err)
 		}
-		return got.State == api.SendHeld && strings.Contains(got.Reason, "input is disabled"), got.State + ": " + got.Reason
+		return got.State == api.SendHeld && strings.Contains(got.Reason, reason), got.State + ": " + got.Reason
 	})
 
-	s.Tmux("select-pane", "-e", "-t", pane)
+	s.Tmux(append(unblock, "-t", pane)...)
 	if got := wait(t, s, send.ID); got != "reached" {
-		t.Fatalf("after enabling input: %q", got)
+		t.Fatalf("after the pane takes input again: %q", got)
 	}
 	if data, err := os.ReadFile(writes); err != nil || string(data) != "paste-buffer\nsend-keys\n" {
 		t.Fatalf("want one paste and Enter, got %q (err=%v)", data, err)

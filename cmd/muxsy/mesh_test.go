@@ -11,12 +11,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/ui/cli"
 )
 
 func TestMeshStatusChecksAliasesWithoutChangingKeys(t *testing.T) {
 	world := meshWorld(t)
-	var checks []meshPeer
+	var checks []api.MeshPeer
 	code, stdout := world.run(t, "", "status", "--json")
 	if err := json.Unmarshal([]byte(stdout), &checks); err != nil || code != 0 || len(checks) != 1 || len(checks[0].Routes) != 3 {
 		t.Fatalf("status=%d output=%s err=%v", code, stdout, err)

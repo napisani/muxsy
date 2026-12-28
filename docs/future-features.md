@@ -19,14 +19,7 @@ The decision is separate from the grade: a low-fit idea can still be worth explo
 |---|---:|---|
 | A02 | 3 | **Support more named agent programs.** Choose one adapter at a time. Tracking a program need not imply it is safe to send to it or resume its conversations. |
 
-### Explore, not yet committed
-
-| Card | Fit | Question to investigate |
-|---|---:|---|
-| A11 | 3 | **Show delegated runs together.** Each agent now records its initiator, and `agent list --initiator` finds what one started. What remains is a client view that groups an agent's children under it, so the person can jump straight to the child asking for help. |
-
-A14 (try one prompt with several models) is now planned under
-[Orchestration](#orchestration) as one prompt to several agents.
+See [Orchestration](#orchestration) for A11 (show delegated runs together).
 
 ### Pass and undecided
 
@@ -92,59 +85,7 @@ rename it after the feature it is working on. From agent-manager.
 
 ## Orchestration
 
-Each agent records its initiator and labels, selectors filter `agent list`
-and `agent stopped`, and a send can wake a stopped identity (ADRs 0037,
-0038). These build on that. Fit uses the T3 audit's scale; size is S, M or L.
-
-### Wait on several agents (fit 3, M)
-
-Wait for any or all of the agents a selector names, on any host, in one
-call. The calling host fans out to each owning host's existing wait and keeps
-one durable record. Members are fixed when the call is made and listed in the
-answer. An unreachable host is retried until the wait's deadline, then its
-members answer `unreachable`. A question from any member ends the wait with
-every member's state, as a wait on one agent does.
-
-### One prompt to several agents (fit 3, M)
-
-The create and fork flows in the picker, web and CLI take a list of
-variants (kind, model, effort) and one prompt. Each variant starts with a
-shared job label, optionally in its own worktree from one commit so their
-edits cannot collide. One wait on the label collects them, and their replies
-show side by side, with diff sizes for worktrees. `muxsy agent explore` is
-the CLI form. No new daemon method. Needs waiting on several agents.
-
-### Conversation search (fit 3, L)
-
-A transcript reader for each of Claude Code, Codex and Pi feeds a full-text
-index in muxsy's database, caught up hourly in the background and again
-before each search. Results join muxsy's own facts (host, directory, repo,
-branch, initiator, labels) by kind and conversation, and cover conversations
-muxsy never saw. Resuming or forking such a result first records it as an
-agent identity. The readers follow each agent's transcript format, so an
-agent upgrade can need a reader change.
-
-### Fork to another host (fit 2, L)
-
-Fork a stopped conversation onto a linked host. The source commits
-uncommitted work to a private ref, bundles the line with git and sends it,
-with the transcript, over the daemons' link; the target makes a worktree from
-the bundle and starts the agent through the fork path. A copy, never a move:
-the original stays stopped. Agents keep absolute paths in their transcripts,
-and hosts can differ in agent versions, MCP servers and secrets.
-
-### Edit an agent's labels
-
-Labels are set when an agent is spawned or forked. Setting and removing them
-later, as for an agent started by hand, would be one more method.
-
-### Headless workers over ACP
-
-Workers an orchestrator starts could run headless over the Agent Client
-Protocol, whose cancel, permission and resume calls work on any multiplexer.
-muxsy would then show those conversations itself, Claude would run on the
-Agent SDK rather than the Claude Code CLI, and the agent seam would gain a
-second kind of program. A change of direction; it needs its own design.
+- [Orchestration future features](orchestration-future-features.md): reliable agent observations, model selection, timing, usage and supervising groups of agents.
 
 ## Talking to agents
 
@@ -193,15 +134,13 @@ from the keymap, so remapped keys would show there too.
 
 ## Operations
 
-### Encrypt browser and peer connections without managing certificates by hand
+### Authenticate the initial browser page without manual certificates
 
-Opening the Web UI from a phone on the LAN should produce a browser-trusted
-HTTPS link with no certificate warning. Protect pairing, API calls and live
-terminal streams from the first request onward. Today a [direct LAN link](architecture/web.md)
-uses plain HTTP; [configured peer links](architecture/hosts.md#relay-links)
-already run inside authenticated SSH tunnels. Keep that zero-extra-setup path
-for the mesh, and require any direct peer transport to authenticate the remote
-host and encrypt traffic before exchanging credentials.
+[Noise NN](architecture/web.md) protects credentials, API calls and live
+terminals against passive recording. It does not authenticate the HTTP page
+or the daemon. A browser-trusted HTTPS link on the LAN would address active
+attackers too. Keep [configured peer links](architecture/hosts.md#relay-links)
+inside authenticated SSH tunnels.
 
 The open design question is how a new browser learns to trust the host and
 how that trust renews without manual certificate copying. Pairing and revocation

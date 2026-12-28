@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/coder/websocket"
-
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/api/apiclient"
 	"github.com/napisani/muxsy/e2e/sandbox"
@@ -33,11 +31,11 @@ func TestListenerAdmitsOnlyTheConfiguredNetworkRoles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, response, err := websocket.Dial(ctx, "ws://"+full.Listen+api.TerminalPath+"?protocol="+api.Current.String()+"&ticket="+peerTicket, nil)
+	conn, response, err := apiclient.DialTerminal(ctx, apiclient.Remote{Address: full.Listen}, peerTicket, "%0")
 	if err == nil {
 		_ = conn.CloseNow()
 	}
-	if err == nil || response == nil || response.StatusCode != http.StatusUnauthorized {
+	if err == nil || response != http.StatusUnauthorized {
 		t.Fatalf("peer terminal upgrade: %v (%v)", response, err)
 	}
 

@@ -21,6 +21,10 @@ type Program struct{}
 //go:embed bundled/muxsy-agent-state.js
 var extension []byte
 
+func (Program) Features() agents.Features {
+	return agents.Features{Model: true, Context: true, Usage: true, Duration: true, Compaction: true, Effort: true, ConversationTuning: true}
+}
+
 func (Program) Command() []string { return []string{"pi"} }
 
 func (Program) QuitKeys() []string { return []string{"C-d"} }
@@ -54,10 +58,16 @@ func (Program) Adapter() []byte { return extension }
 func (Program) Report(a *agents.Agent, event agents.Event) {
 	switch event.Event {
 	case "session_start":
+		// Pi numbers turns from one again each time it loads the extension.
+		a.Ended = nil
 		a.Ready()
 	case "agent_start":
-		a.Start(event.Turn)
+		// A later report of this turn may have stood in for it already.
+		if !slices.Contains(a.Ended, event.Turn) {
+			a.Start(event.Turn)
+		}
 	case "tool_execution_start":
+		startUnseen(a, event.Turn)
 		a.Tool = event.Tool
 		if a.State != agents.AwaitingInput {
 			a.Set(agents.Working, "")
@@ -67,9 +77,18 @@ func (Program) Report(a *agents.Agent, event agents.Event) {
 	case "ui_prompt_end":
 		a.Resume()
 	case "agent_settled":
+		startUnseen(a, event.Turn)
 		a.End("", agents.Outcome(event.Detail))
 	case "session_shutdown":
 		a.Set(agents.Exited, "")
+	}
+}
+
+// startUnseen begins turn when its agent_start was lost: a send held behind
+// an unconfirmed one waits for a turn counted as begun. Turn 0 is no turn.
+func startUnseen(a *agents.Agent, turn string) {
+	if turn != "" && turn != "0" && !slices.Contains(a.Turns, turn) && !slices.Contains(a.Ended, turn) {
+		a.Start(turn)
 	}
 }
 

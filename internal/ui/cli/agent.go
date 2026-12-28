@@ -112,8 +112,8 @@ func bindAgentList(set *flag.FlagSet) handler {
 
 // formatAgentRows is one tab-separated line per agent: its id, kind, the
 // session showing its pane, the pane, its state, where the state came from,
-// the durable agent it is a run of, who started it and its labels. Another
-// host's agent and session are named with that host.
+// the durable agent it is a run of, who started it, labels, model and effort.
+// Another host's agent and session are named with that host.
 func formatAgentRows(list api.SessionList) []string {
 	placement := present.Place(list.All)
 	lines := make([]string, 0, len(list.Agents))
@@ -134,10 +134,18 @@ func formatAgentRows(list api.SessionList) []string {
 		if agent.Identity != "" {
 			identity = present.Qualified(present.AgentHost(agent), agent.Identity)
 		}
-		lines = append(lines, strings.Join([]string{
+		fields := []string{
 			id, agent.Kind, session, agent.Pane, state, agent.Source, identity,
 			present.Printable(formatInitiator(agent.Initiator)), present.Printable(formatLabels(agent.Labels)),
-		}, "\t"))
+			present.Line(agent.Model), present.Line(agent.Effort),
+		}
+		if activity := present.Activity(agent, time.Now()); activity != "" {
+			fields = append(fields, activity)
+		}
+		if details := present.Resources(agent.Resources, time.Now()); details != "" {
+			fields = append(fields, details)
+		}
+		lines = append(lines, strings.Join(fields, "\t"))
 	}
 	return lines
 }
@@ -226,7 +234,11 @@ func bindQueue(set *flag.FlagSet) handler {
 			}
 			for _, send := range queue.Sends {
 				text, _, _ := strings.Cut(strings.TrimSpace(send.Message), "\n")
-				_, _ = fmt.Fprintf(env.Stdout, "%s  %s  %s\n", describeSend(send), sentBy(send), text)
+				status := describeSend(send)
+				if send.State == api.SendQueued || send.State == api.SendHeld {
+					status += " for " + present.Elapsed(send.Created, time.Now())
+				}
+				_, _ = fmt.Fprintf(env.Stdout, "%s  %s  %s\n", status, sentBy(send), text)
 			}
 			return nil
 		})
@@ -255,10 +267,15 @@ func bindUnsend(set *flag.FlagSet) handler {
 		}
 		return withClient(env, orchestrateTimeout, func(ctx context.Context, client *apiclient.Client) error {
 			send, err := client.Unsend(ctx, api.UnsendParams{Send: set.Arg(0)})
-			if err == nil {
-				_, _ = fmt.Fprintln(env.Stdout, describeSend(send))
+			if err != nil {
+				return err
 			}
-			return err
+			if send.State == api.SendIndeterminate {
+				_, _ = fmt.Fprintf(env.Stdout, "dismissed %s: it may have reached the agent, so it is not typed again\n", send.ID)
+				return nil
+			}
+			_, _ = fmt.Fprintln(env.Stdout, describeSend(send))
+			return nil
 		})
 	}
 }
@@ -679,6 +696,7 @@ func bindStopped(set *flag.FlagSet) handler {
 // bindResume starts a stopped agent again on its conversation: `muxsy agent
 // resume [--json] AGENT`, where AGENT is its durable id, such as g3.
 func bindResume(set *flag.FlagSet) handler {
+	model, effort := addTuningFlags(set)
 	asJSON := set.Bool("json", false, "print what started as JSON")
 	return func(env Env, args []string) int {
 		if set.Parse(args) != nil || set.NArg() != 1 {
@@ -692,7 +710,7 @@ func bindResume(set *flag.FlagSet) handler {
 			return fail(env, err)
 		}
 		defer client.Close()
-		started, err := client.Resume(ctx, api.ResumeParams{Agent: set.Arg(0)})
+		started, err := client.Resume(ctx, api.ResumeParams{AgentTuning: api.AgentTuning{Model: *model, Effort: *effort}, Agent: set.Arg(0)})
 		warn(env, started.Warnings)
 		if err != nil {
 			return fail(env, err)
@@ -715,6 +733,7 @@ func bindResume(set *flag.FlagSet) handler {
 // worktree branched from the agent's line, or with --here in a new session
 // in the agent's own directory, on the agent's host either way.
 func bindFork(set *flag.FlagSet) handler {
+	model, effort := addTuningFlags(set)
 	name := set.String("name", "", "name the new worktree and session, not an existing branch; the agent's session's with -fork, or the next free -N, by default")
 	here := set.Bool("here", false, "start in a new session in the agent's own directory, not a new worktree")
 	labels := addLabelFlag(set, "give the new agent this `KEY=VALUE` label; repeat for several")
@@ -735,7 +754,7 @@ func bindFork(set *flag.FlagSet) handler {
 			return fail(env, err)
 		}
 		defer client.Close()
-		started, err := client.Fork(ctx, api.ForkParams{Agent: set.Arg(0), Name: *name, Here: *here, Prompt: prompt, Labels: labels})
+		started, err := client.Fork(ctx, api.ForkParams{AgentTuning: api.AgentTuning{Model: *model, Effort: *effort}, Agent: set.Arg(0), Name: *name, Here: *here, Prompt: prompt, Labels: labels})
 		warn(env, started.Warnings)
 		if err != nil {
 			return fail(env, err)

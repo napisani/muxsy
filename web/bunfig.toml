@@ -1,0 +1,13 @@
+env = false
+
+[test]
+environment = "happy-dom"
+preload = ["./test-setup.ts"]
+pathIgnorePatterns = [
+  "tools/oxlint/**",
+  "**/node_modules/**",
+  "**/*_test.*",
+  "**/*.spec.*",
+  "**/*_spec.*",
+  "**/*.test.{js,jsx,cjs,mts,cts}",
+]

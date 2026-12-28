@@ -6,10 +6,19 @@ export function usePageKeys(handle: (event: KeyboardEvent) => void) {
 
   useEffect(() => {
     function keys(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.isComposing || event.repeat ||
-        document.querySelector("dialog[open], :popover-open, [role=alertdialog]") ||
-        (event.target instanceof HTMLElement && (event.target.isContentEditable ||
-          event.target.closest("input, textarea, select, [role=textbox], .xterm")))) {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.repeat ||
+        document.querySelector(
+          "dialog[open], :popover-open, [role=alertdialog]",
+        ) ||
+        (event.target instanceof HTMLElement &&
+          (event.target.isContentEditable ||
+            event.target.closest(
+              "input, textarea, select, [role=textbox], .xterm",
+            )))
+      ) {
         return;
       }
 

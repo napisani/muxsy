@@ -26,7 +26,14 @@ backend (`internal/daemon/daemontest`).
 | Listener | Serves | Who may use it |
 | --- | --- | --- |
 | Unix socket `daemon.sock`, mode 0600 | `GET /v1/hello`, `GET /v1/rpc` (WebSocket), `POST /v1/agent` (agent reports), `POST /v1/notify` (tmux hooks; Rex's events are followed directly) | this user; for agent reports, only a process inside the pane it names |
-| TCP, `listen` in init.lua, default `127.0.0.1:0` | `GET /v1/hello`, `POST /v1/pair`, `POST /v1/ticket`, `GET /v1/rpc?ticket=…` | connections from this machine, private networks and tailnets (`auth.Trusted`); RPC only with a ticket bought with a paired token |
+| TCP, `listen` in init.lua, default `127.0.0.1:0` | `GET /v1/hello`, `GET /v1/noise`, plus loopback-only peer exchanges | connections from this machine, private networks and tailnets (`auth.Trusted`); RPC only with a ticket bought with a paired token |
+
+The direct network handler accepts a bounded number of pending handshakes,
+then reads one encrypted opening message. Only after spending a ticket
+and registering for revocation does it hand off to RPC or the terminal.
+The `messageConn` port keeps record handling out of those loops.
+`internal/transport/noisews` implements it alongside the private WebSocket.
+See [ADR 0045](../adr/0045-noise-for-direct-network-connections.md).
 
 A network connection carries its pairing in the call's context, and a revoked
 pairing's connections close at once. Pairing is covered in
@@ -40,7 +47,7 @@ call that needs a newer peer is refused before it is sent (see
 
 ## Dispatch
 
-Each WebSocket message is one JSON-RPC request, and each runs on its own
+Each RPC message is one JSON-RPC request, and each runs on its own
 goroutine, so a removal waiting on its hooks does not hold up a switch. Batch
 requests are refused. `dispatch`:
 
@@ -103,8 +110,8 @@ flowchart LR
   number, a generation (random per daemon run) and a ring of the last 1024
   events. `events.subscribe` registers the subscriber before reading, so no
   event falls between the snapshot and the stream. A subscriber that gives a
-  sequence number and generation still in the ring gets the events since;
-  otherwise it gets a fresh snapshot. A subscriber more than 256 events behind
+  sequence number and generation still in the ring gets the events since
+  if the replay fits in one message. Otherwise it gets a fresh snapshot. A subscriber more than 256 events behind
   is disconnected and must resume. Events about other hosts' sessions are
   numbered in the same sequence and marked relayed. The hub's current list
   holds only this host's sessions, and other hosts' rows are merged in each
@@ -161,7 +168,9 @@ prunes to the newest 50000 entries of the last 90 days; `audit.query`
 (`muxsy agent log`) reads it. Network clients and local agent or daemon-run
 commands do not see legacy feedback entries in audit queries. Other logs go to
 `daemon.log` as structured lines named for their subsystem (`rpc`,
-`agent.settled`, `automation.run`, `relay.*`, …).
+`agent.settled`, `automation.run`, `relay.*`, …). `agent.report` marks each
+turn boundary an adapter reports, with the agent's `starts` and `turns_ended`
+after it, so a report that never arrived shows.
 
 ## Developer feedback
 

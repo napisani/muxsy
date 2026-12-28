@@ -37,6 +37,9 @@ func (m Model) sessionCell(entry core.Entry) string {
 		return cell
 	}
 	session := entry.Session
+	if m.core.UnknownCategory(session) {
+		session.Name += " [" + present.Printable(session.Category) + "]"
+	}
 	switch {
 	case m.core.Unfolded(session):
 		return fmt.Sprintf("%s ▾%d", session.Name, len(session.Windows))
@@ -64,14 +67,37 @@ func (m Model) previewWidth() int {
 	return max(width-4, 1)
 }
 
+func (m Model) previewFacts(entry core.Entry, width, height int) []string {
+	agent, err := m.core.ReplyTarget(entry)
+	if err != nil || height < 5 {
+		return nil
+	}
+	now := m.now()
+	var facts []string
+	if activity := present.Activity(agent, now); activity != "" {
+		facts = append(facts, fitCell(activity, width))
+	}
+	if resources := present.Resources(agent.Resources, now); resources != "" {
+		facts = append(facts, wrapText(resources, max(1, width), nil)...)
+	}
+	// Leave both borders and at least two rows for paging.
+	return facts[:min(len(facts), height-4)]
+}
+
 // previewBox draws the selected row's pane in a box height rows tall: its
 // screen, or its agent's last reply, at its newest lines unless paged back.
 func (m Model) previewBox(width, height int) []string {
-	if entry, ok := m.selectedEntry(); ok {
-		body := m.previewLines(entry, max(width-4, 1))
-		return m.scrollBox(m.previewTitle(entry), body, width, height, m.previewScroll)
+	entry, ok := m.selectedEntry()
+	if !ok {
+		return m.box("preview", "", nil, width, height)
 	}
-	return m.box("preview", "", nil, width, height)
+	body := m.previewLines(entry, max(width-4, 1))
+	facts := m.previewFacts(entry, width, height)
+	box := m.scrollBox(m.previewTitle(entry), body, width, height-len(facts), m.previewScroll)
+	for _, line := range facts {
+		box = append(box, m.activeStyles().Stale.Render(line))
+	}
+	return box
 }
 
 func (m Model) answerHeight() int { return max(m.height-2, 3) }
@@ -137,6 +163,12 @@ func (m Model) previewTitle(entry core.Entry) string {
 		title += " › " + agent.Kind + " " + present.StateText(agent)
 		if !agent.Since.IsZero() {
 			title += " " + scanAge(agent.Since, m.now()) + " ago"
+		}
+		if agent.Model != "" {
+			title += " · " + present.Line(agent.Model)
+		}
+		if agent.Effort != "" {
+			title += " · effort " + present.Line(agent.Effort)
 		}
 		if origin := present.Origin(agent.Initiator, agent.Labels); origin != "" {
 			title += " · " + origin

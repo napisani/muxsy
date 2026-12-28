@@ -1,0 +1,37 @@
+{
+  "definitions": [
+    { "key": "host", "title": "Host" },
+    { "key": "repo", "title": "Repo", "none": "No repo" },
+    { "key": "category", "title": "Category", "values": ["Active", "PR"], "default": "Active", "other": "Uncategorized", "none": "No session" },
+    { "key": "state", "title": "State", "values": ["needs_you", "working"], "names": { "needs_you": "Needs you", "working": "Working" }, "none": "No agent" },
+    { "key": "kind", "title": "Agent", "none": "No agent" }
+  ],
+  "rows": [
+    { "id": "plain", "parts": [{ "host": ["local"], "repo": ["muxsy"], "category": [""] }] },
+    { "id": "two-agents", "parts": [{ "host": ["beta"], "category": ["pr"] }, { "state": ["working"], "kind": ["pi"], "job": ["b"] }, { "state": ["needs_you"], "kind": ["pi"], "job": ["a"] }] },
+    { "id": "gone-category", "parts": [{ "host": ["local"], "repo": ["app"], "category": ["Old"], "team": ["core"] }] },
+    { "id": "no-session", "parts": [{ "host": ["local"], "state": ["snoozed"], "kind": ["codex"] }] }
+  ],
+  "keys": ["host", "repo", "category", "state", "kind", "job", "team"],
+  "matches": [
+    { "selected": {}, "ids": ["plain", "two-agents", "gone-category", "no-session"] },
+    { "selected": { "host": ["beta"] }, "ids": ["two-agents"] },
+    { "selected": { "host": ["local", "beta"], "category": ["Active"] }, "ids": ["plain"] },
+    { "selected": { "category": ["PR"] }, "ids": ["two-agents"] },
+    { "selected": { "category": ["Uncategorized"] }, "ids": ["gone-category"] },
+    { "selected": { "repo": [""] }, "ids": ["two-agents", "no-session"] },
+    { "selected": { "job": ["a"], "kind": ["pi"] }, "ids": ["two-agents"] },
+    { "selected": { "team": [] }, "ids": ["plain", "two-agents", "gone-category", "no-session"] }
+  ],
+  "tabs": [
+    { "key": "category", "ids": ["plain", "two-agents", "gone-category"], "tabs": ["Active", "PR", "Uncategorized"] },
+    { "key": "category", "ids": ["plain", "no-session"], "tabs": ["Active", "PR"] },
+    { "key": "host", "ids": ["plain"], "tabs": [] }
+  ],
+  "groups": [
+    { "key": "category", "groups": [["Active", "Active", ["plain"]], ["PR", "PR", ["two-agents"]], ["Uncategorized", "Uncategorized", ["gone-category"]], ["", "No session", ["no-session"]]] },
+    { "key": "state", "groups": [["needs_you", "Needs you", ["two-agents"]], ["working", "Working", ["two-agents"]], ["snoozed", "snoozed", ["no-session"]], ["", "No agent", ["plain", "gone-category"]]] },
+    { "key": "job", "groups": [["a", "a", ["two-agents"]], ["b", "b", ["two-agents"]], ["", "No job", ["plain", "gone-category", "no-session"]]] },
+    { "key": "repo", "groups": [["app", "app", ["gone-category"]], ["muxsy", "muxsy", ["plain"]], ["", "No repo", ["two-agents", "no-session"]]] }
+  ]
+}

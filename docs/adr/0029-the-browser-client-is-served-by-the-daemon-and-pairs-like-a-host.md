@@ -1,5 +1,7 @@
 # The browser client is served by the daemon and pairs like a host
 
+Plaintext browser exchanges: superseded by [ADR 0045](0045-noise-for-direct-network-connections.md).
+
 muxsy has a fourth client, a web page for a phone or another computer, built
 from `web/` (React, Vite) and embedded in the binary by `internal/webui`. The
 daemon serves it on its network listener, the one other hosts reach, beside

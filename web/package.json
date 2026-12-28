@@ -4,18 +4,20 @@
   "type": "module",
   "description": "muxsy's browser client: the inbox, sessions and agents of every host, served by the daemon.",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build && node -e \"require('node:fs').writeFileSync('../internal/webui/dist/.gitkeep', '')\"",
-    "build:client": "vite build --config vite.client.config.ts",
-    "build:adapter": "vite build --config vite.adapter.config.ts",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p ../internal/agents/pi",
-    "diagnostics": "effect-language-service diagnostics --strict --project \"$PWD/tsconfig.json\" && effect-language-service diagnostics --strict --project \"$PWD/../internal/agents/pi/tsconfig.json\"",
-    "test": "vitest run",
-    "lint": "oxlint .",
-    "check": "npm run typecheck && npm run diagnostics && npm run lint && npm test && npm run build"
+    "dev": "bun --no-install --no-env-file tools/dev-server.mjs",
+    "build": "bun --no-install --no-env-file tools/build-page.mjs",
+    "build:client": "bun --no-install --no-env-file tools/build-standalone.mjs client",
+    "build:adapter": "bun --no-install --no-env-file tools/build-standalone.mjs adapter",
+    "typecheck": "bun check --no-script -p tsconfig.json && bun check --no-script -p ../internal/agents/pi/tsconfig.json",
+    "diagnostics": "bun run --bun effect-language-service diagnostics --strict --project \"$PWD/tsconfig.json\" && bun run --bun effect-language-service diagnostics --strict --project \"$PWD/../internal/agents/pi/tsconfig.json\"",
+    "test": "bun --no-install --no-env-file test --isolate",
+    "lint": "bun lint --no-script .",
+    "nix:deps": "bun --no-install --no-env-file tools/generate-nix-deps.mjs",
+    "check": "bun run nix:deps --check && bun run typecheck && bun run diagnostics && bun run lint && bun run test && bun run build"
   },
   "dependencies": {
     "@effect/atom-react": "4.2.1",
+    "@lukeburns/clatterjs": "1.0.0",
     "@xterm/xterm": "6.0.0",
     "effect": "4.2.1",
     "react": "19.3.1",
@@ -33,12 +35,9 @@
     "@types/node": "24.19.5",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "6.3.1",
+    "bun-types": "1.5.0",
     "fast-check": "4.11.0",
     "happy-dom": "21.0.4",
-    "oxlint": "1.97.0",
-    "typescript": "5.9.3",
-    "vite": "8.4.5",
-    "vitest": "5.1.2"
+    "typescript": "5.9.3"
   }
 }

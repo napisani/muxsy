@@ -146,6 +146,34 @@ func TestWatchReloadsAnEdit(t *testing.T) {
 	t.Fatal("the edit was not loaded")
 }
 
+func TestWatchFollowsAtomicSavesThroughASymlink(t *testing.T) {
+	live, path := newLive(t, nil, hideScratch)
+	source := filepath.Join(t.TempDir(), "declarations.lua")
+	if err := os.Rename(path, source); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(source, path); err != nil {
+		t.Fatal(err)
+	}
+	events := make(chan struct{}, 2)
+	go live.Watch(t.Context(), time.Hour, func() { events <- struct{}{} })
+	for _, lua := range []string{"-- edit", hideScratch} {
+		replacement := source + ".tmp"
+		write(t, replacement, lua)
+		if err := os.Rename(replacement, source); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-events:
+			if got := shown(live); got[1] != (lua != hideScratch) {
+				t.Fatalf("shown=%v", got)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("waited for fallback poll instead of a file notification")
+		}
+	}
+}
+
 func TestAnUnreadableFileIsRetriedUntilItCanBeRead(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root reads any file")

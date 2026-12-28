@@ -78,12 +78,21 @@ safe for concurrent use and removals run concurrently:
 - **Loading.** While init.lua loads, `run_command` is refused, since the
   file is evaluated once per pooled state and a command would run each time.
 
-`config.Live` checks the file every 5 s and loads it again when its modification
-time or size changed. A file that fails to load keeps the last good engine,
+`config.Live` watches the directories containing the configured path and
+its symlink target for edits and atomic replacements. It waits for 75 ms
+of quiet and checks every 5 s even without notifications. It compares
+contents, not timestamps. Explicit reloads and the watcher serialize
+evaluation and the dependent updates. Validation evaluates a separate
+candidate; it never swaps engines. A failed load keeps the last good engine,
 and the failure becomes the `Problem` every session list reports. An initial
 load failure stops startup before it resolves capabilities; a missing file
 uses defaults. The daemon then reapplies what depends on config: relay links, a refresh, and automation
 definitions if the runtime is enabled.
+
+The local socket serves `config.show`, `config.validate`, `config.reload`
+and `config.types`. The status report reads one evaluation and lists
+names rather than forwarding executable source or opaque client data.
+Agents use their normal editor on the resolved path ([ADR 0044](../adr/0044-declare-settings-and-store-references.md)).
 
 `muxsy_host` is set before each config VM evaluates the file. It uses the
 daemon's lowercase short hostname, so one file can choose a different

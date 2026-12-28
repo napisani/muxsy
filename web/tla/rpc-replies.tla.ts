@@ -20,14 +20,17 @@ export function ResponsesFollowTheirOwnCallerAndCanOnlySettleItOnce(): boolean {
     slots.take(first);
   }
 
-  const answers = (reverse ? [second, first] : [first, second]).map((id) =>
-    slots.take(id) ?? "none"
+  const answers = (reverse ? [second, first] : [first, second]).map(
+    (id) => slots.take(id) ?? "none",
   );
 
   const before = interrupted ? "none" : "first";
 
-  return first !== second &&
+  return (
+    first !== second &&
     answers.join() === (reverse ? `second,${before}` : `${before},second`) &&
-    slots.take(first) === undefined && slots.take(second) === undefined &&
-    slots.take(null) === undefined;
+    slots.take(first) === undefined &&
+    slots.take(second) === undefined &&
+    slots.take(null) === undefined
+  );
 }

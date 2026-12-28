@@ -1,7 +1,10 @@
 export function searchMatches(query: string, ...fields: string[]): boolean {
   const lower = query.trim().toLowerCase();
 
-  return lower === "" || fields.some((field) => containsInOrder(field.toLowerCase(), lower));
+  return (
+    lower === "" ||
+    fields.some((field) => containsInOrder(field.toLowerCase(), lower))
+  );
 }
 
 function containsInOrder(field: string, query: string): boolean {

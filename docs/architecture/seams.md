@@ -21,7 +21,7 @@ worth an ADR; a new port needs only a comment saying what it decouples.
 | Seam | Interface | Implementations | Kept honest by |
 | --- | --- | --- | --- |
 | [Multiplexer](#multiplexer) | `mux.Backend` + optional groups | `mux/tmux`, `mux/rex`, `mux/zellij`, `mux/wezterm`; `mux/muxtest` (tests) | each knows only its multiplexer; `muxtest.Contract`, which all pass, and `muxtest.Drive` for each real one; compile-time assertions |
-| [Agent programs](#agent-programs) | `agents.Program` + optional interfaces | `agents/claude`, `codex`, `devin` (two kinds), `pi` | the registry in `agents/kinds`; `e2e/agents` fakes registry and `TestEveryProgramMuxsyStartsHasAFake`; fidelity tests |
+| [Agent programs](#agent-programs) | `agents.Program` + optional interfaces | `agents/antigravity`, `claude`, `codex`, `devin` (two kinds), `opencode`, `pi` | the registry in `agents/kinds`; `e2e/agents` fakes registry and `TestEveryProgramMuxsyStartsHasAFake`; fidelity tests |
 | [Source control](#source-control) | `vcs.VCS` | `vcs/git` | `internal/vcs/git/boundary_test.go`: nothing else runs git |
 | [Store](#store) | the repositories of `internal/store` | `store/sqlite` | `internal/store/boundary_test.go`: nothing else imports `database/sql` or the driver |
 | [Layout snapshots](#layout-snapshots) | `restore.Snapshots` | `store/sqlite` (`Layouts`) | `restore` holds no multiplexer id; the daemon depends on the interface only |
@@ -95,15 +95,13 @@ and WezTerm provide the floor, sessions and splitting only.
   `make e2e-multiplexers` runs the end-to-end matrix on it. A feature missing a group fails with
   `ErrUnsupported`. Keep `mux/muxtest` implementing every group and passing
   `muxtest.Contract` as tmux does, since the daemon's tests run on it: a
-  behaviour the contract does not check, muxtest may simplify. Two parts of
-  the seam live outside it, and another multiplexer must meet them: the
-  calling pane, and the multiplexer it is in, come from `$TMUX_PANE`, else
-  `$ZELLIJ_SESSION_NAME` and `$ZELLIJ_PANE_ID`, else `$REX_BLOCK`, else
-  `$WEZTERM_PANE` (`api.CallerFrom`, Pi's extension), so an agent reports from
-  a pane only where such a variable names it, `Process` must name the pane's
-  root exactly, since a report is believed only from under it, and a daemon
-  refuses a caller of another multiplexer; and the multiplexer's boot id and events are what pinning a layout
-  and prompt refreshes need.
+  behaviour the contract does not check, muxtest may simplify. Register caller
+  detection and the environment to strip in `api.CallerFrom` and
+  `api.CallerVariables`. Agent adapters use Muxsy's reporting helpers, so a
+  new multiplexer needs no changes in the agent packages. `Process` must name
+  the pane's root exactly: the daemon only accepts reports from its process
+  tree. The multiplexer’s boot id and events support layout pinning and prompt
+  refreshes.
 - **What the topology must hold.** `Snapshot` builds the `mux.Topology` in
   whatever way the multiplexer's commands allow. A session's `Created`
   tells a reused id apart; one that cannot report it leaves it empty, and an
@@ -120,7 +118,8 @@ and WezTerm provide the floor, sessions and splitting only.
 
 | Interface | | Contract |
 | --- | --- | --- |
-| `Reporter` | required | fold one report into the agent's state: begin and end turns, wait on approvals and questions, exit |
+| `Reporter` | required | fold lifecycle reports into state: begin and end turns, wait on approvals and questions, exit. The tracker handles [selection-only reports](agents.md#reported-model-and-effort) separately. |
+| `Features() agents.Features` | optional | Advertise observations independently of current values and opt in to tuning a saved conversation. Only the program knows which native reports and launch arguments it supports. |
 | `Prompt` | required | from a screen `View`, whether a message can be typed: idle, a draft, a dialog |
 | `Replies` | required | the latest answer, read from the program's session file |
 | `DialogReporter` | optional | a program reports its own questions between turns, so an unrecognized editor is not a question |
@@ -141,7 +140,10 @@ and WezTerm provide the floor, sessions and splitting only.
 - **Rules.** Agent-specific knowledge (event names, tool names, screen text,
   session-file formats) lives only in that agent's package. Code elsewhere asks
   an interface, or an optional one with a type assertion, and never branches on
-  `Kind`. A program that differs gets a method in its package.
+  `Kind`. A program that differs gets a method in its package. Adapters do not
+  interpret multiplexer environment variables. `muxsy internal agent-event`
+  resolves the caller for hooks; extensions can ask `muxsy internal agent-context`
+  for the pane and socket without contacting or starting the daemon.
 - **Adding one.**
   1. Write `internal/agents/<name>` with its adapter file and recordings of the
      real program in `testdata`, and add a line to `internal/agents/kinds`.
@@ -233,9 +235,10 @@ more gets a new API method, which is a protocol change.
 holds `api.md` to every method.
 
 The CLI and the MCP tools mirror the daemon's methods on purpose, noun first
-(`muxsy agent send`, `agent_send`, `agent.send`), but not one for one: each
-leaves out what is not its audience's, such as pairing over MCP or the
-picker's lookups anywhere. `cmd/muxsy/parity_test.go` holds the three
+(`muxsy agent send`, `agent_send`, `agent.send`). Every agent-permitted
+CLI workflow has an MCP equivalent. The test allows only explicit
+[human decisions](../user-guide.md#agents-over-mcp) to omit a tool for a
+registered command. `cmd/muxsy/parity_test.go` holds the three
 together. It has one row per daemon method, naming the commands (from
 `cli.Commands`) and tools that call it, or why a side has none. It fails when
 a method, command or tool is in no row, or a row names one that does not

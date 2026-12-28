@@ -180,6 +180,8 @@ func TestARepliesMarkdownRendersAndPagesBack(t *testing.T) {
 		Replies:    map[string]string{"a%1": reply.String()},
 	}
 	web, agent := withAgent(Row{Host: api.LocalHost, ID: "$1", Name: "web"}, "%1", api.AgentSettled, api.OutcomeOK)
+	agent.Activity.LastActivity = time.Now()
+	agent.Resources.Failure = "rate_limit"
 	model := newModelFromSnapshot(api.SessionList{All: []Row{web}, Agents: []api.Agent{agent}}, fake)
 	model.width, model.height = 80, 24
 	model = settle(t, model, model.loadPreview())
@@ -192,7 +194,7 @@ func TestARepliesMarkdownRendersAndPagesBack(t *testing.T) {
 	}
 	model, _ = keys(t, model, special(tea.KeyPgUp), special(tea.KeyPgUp), special(tea.KeyPgUp), special(tea.KeyPgUp))
 	paged := plain(model.View().Content)
-	if !strings.Contains(paged, "cache key") || !strings.Contains(paged, "newer ─╮") || strings.Contains(paged, "Should I go on?") {
+	if !strings.Contains(paged, "Plan") || !strings.Contains(paged, "cache key") || !strings.Contains(paged, "newer ─╮") || strings.Contains(paged, "Should I go on?") {
 		t.Fatalf("paged back:\n%s", paged)
 	}
 	model, _ = keys(t, model, special(tea.KeyPgDown), special(tea.KeyPgDown), special(tea.KeyPgDown), special(tea.KeyPgDown))

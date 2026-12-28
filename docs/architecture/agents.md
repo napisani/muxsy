@@ -9,7 +9,7 @@ agents themselves over MCP. The states, sends and waits are defined in
 ```mermaid
 flowchart LR
   subgraph pane["agent's pane"]
-    agent["claude / codex / devin / pi"] --> adapter["hooks → muxsy internal agent-event<br/>or Pi's extension"]
+    agent["agent program"] --> adapter["hooks or TUI plugin → muxsy internal agent-event<br/>or Pi's extension"]
   end
   adapter --> |"POST /v1/agent<br/>(unix socket)"| ev["serveAgentEvents"]
   ev --> tracker["agents.Tracker"]
@@ -25,9 +25,9 @@ flowchart LR
 
 ## Agent programs
 
-An agent program is a package under `internal/agents/` (`claude`, `codex`,
-`devin`, `pi`) implementing the interfaces in `internal/agents/program.go`,
-registered in `internal/agents/kinds`. A package may hold more than one kind:
+An agent program is a package under `internal/agents/` (`antigravity`,
+`claude`, `codex`, `devin`, `opencode`, `pi`) implementing the interfaces in
+`internal/agents/program.go`, registered in `internal/agents/kinds`. A package may hold more than one kind:
 `devin` is Devin's CLI running here (`devin`) and driving a Devin Cloud
 session (`devin-cloud`, started as `devin --cloud`), which share its screen
 reading.
@@ -107,9 +107,28 @@ owns its socket requests; a daemon that does not answer never stalls a turn.
 The extension is bundled with Effect and embedded in Muxsy, so installing it
 through `muxsy agent adapter pi` requires no npm packages on the Pi host.
 
-A report names the pane (`$TMUX_PANE`, else Zellij's `$ZELLIJ_SESSION_NAME:terminal_$ZELLIJ_PANE_ID`, else `$REX_BLOCK`, else `$WEZTERM_PANE`), the agent's own
-session ID, its PID and the event, with a turn ID, tool, working directory,
-transcript path and reply when the event carries them.
+Antigravity CLI reports `SessionStart`, `PreInvocation` and `Stop` through
+command hooks. Several model invocations can belong to one turn; Muxsy
+opens it only on the first. Antigravity does not report approval or form
+dialogs through these hooks, so the ordinary screen-blocked path covers them.
+
+OpenCode 2.x loads a local TUI plugin. It reports only the active route and
+marks the composer with its conversation ID (or `new`). Delivery checks that
+marker before paste and again before Enter, with a guarded write when the
+multiplexer supports it. On a route change the plugin retires the previous
+pane binding. It reads native history when reopening a conversation and
+reports a bounded latest reply with the turn result; the daemon saves that
+reply in its agent snapshot. Resume takes the native conversation ID, not a
+reply file. Both adapters use `muxsy internal agent-event`. Neither accepts
+a per-run MCP server flag; configure MCP in the agent itself.
+
+A report names the pane, the agent's own session ID, its PID and the event,
+with a turn ID, tool, working directory, transcript path and reply when the
+adapter has them. Muxsy resolves the reporting context from `api.CallerFrom`
+and its runtime paths. `agent-event` uses that lookup for each hook; the Pi
+and OpenCode plugins use `muxsy internal agent-context` at startup. It does
+not contact the daemon and returns no context outside a pane. Neither plugin
+needs to know which multiplexer runs it.
 
 Devin also runs the hooks in Claude Code's settings, muxsy's among them, with
 its own payloads. `agent-event` asks every `HookImporter` whether it ran a hook
@@ -131,6 +150,38 @@ This is why Codex's shared hook server, whose environment names the first
 Codex's pane, is refused. A report from an agent nested inside the pane's
 agent, such as Claude Code serving Pi a model, is dropped: the pane's agent is
 the outermost.
+
+Command hooks keep each encoded report within 64 KiB. If a reply would
+push a report over that limit, omit optional observations first, then the
+reply if necessary, so the daemon still sees the turn end.
+
+### Reported model and effort
+
+A lifecycle report can carry a partial `selection` (model and reasoning
+effort). The command adapters read Claude Code's `model` and `effort.level`
+and Codex's `model`. Pi reads the session's provider/model and thinking
+level at startup and on each agent start. Claude's `PostModelSwitch`
+(`to_model`) and Pi's `model_select` and `thinking_level_select` produce a
+selection-only event. Neither Devin's last transcript step nor a model name
+on a screen establishes a live selection.
+
+The same admission rules cover resource-only reports. Pi 1.11's
+`getContextUsage` returns estimates and can return null tokens after
+compaction. Sample it at startup and settlement. `message_end` provides
+the assistant usage and optional monotonic `durationMs`; `session_compact`
+reports completion. Claude Code's [StopFailure](https://code.claude.com/docs/en/hooks#stopfailure)
+and [PostCompact](https://code.claude.com/docs/en/hooks#postcompact)
+provide error codes and compaction completion. Do not retain their free
+text. The tracker persists samples with the run.
+
+`Tracker.Observe` accepts a selection-only event only for the existing
+non-exited run in that pane with matching kind, session, launch and PID.
+It cannot create a run, replace one or update a durable entry.
+`Agent.Apply` folds the selection before lifecycle processing, ignoring
+subagent values. A selection-only report stops there: no unblock, state
+timestamp change, turn, reply or attention change. A changed selection
+refreshes the list even if the agent's state hasn't changed. The run stores
+the selection separately from the launch plan.
 
 ## Durable agent entries
 
@@ -226,6 +277,8 @@ Recovery locks pane input and refuses an in-progress delivery. The backend
 checks the session, dead flag and launch/PID stamp in the same tmux command
 queue as replacement or dismissal. tmux 3.8 clears `pane_pid` on exit.
 For managed launches and guarded restarts, a pane option remembers the PID.
+Between losing the live PID and seeing the dead flag, a restart keeps
+polling. Only a dead pane with the expected PID confirms the exit.
 A global `pane-created` hook updates it on respawn without changing the
 launch stamp, so even a replacement that has already exited invalidates
 the old recovery. Without that hook the guard requires tmux's own PID.
@@ -247,12 +300,14 @@ its automation cause, not the old send ID.
   that record. Adapters include the launch ID when available. Once a newer
   managed launch owns the pane, a report tagged with an older launch does not
   update the tracker, remember a conversation, answer a wait or emit an event.
-  An unmanaged or legacy report has no such ID; a different PID alone is not proof.
+  An unmanaged process reopening a conversation after a confirmed exit
+  gets a new run when its PID changes. A PID change alone is not proof.
 - **`Reconcile`**, on every refresh, forgets agents whose pane is gone, exits
   those whose process is, and lets a `ScreenWatcher` read the screen. The
   checks run without the tracker's lock, so a slow capture holds up no report.
-  A result is discarded if the agent was replaced or reported while the
-  check was running, even when the report did not change its visible state.
+  A replacement or lifecycle report invalidates an in-flight check even
+  if the visible state stays the same. Selection and resource samples alone
+  leave those checks valid.
 - **`blocked`.** `Reconcile` also hands every agent not waiting on a report
   to `Agent.Look`, at most once a second each, which needs no program's
   knowledge beyond its `Prompt`. An agent whose screen (text and cursor)
@@ -266,11 +321,15 @@ its automation cause, not the old send ID.
   named. A turn's block ends when the screen moves by itself; a block between
   turns when the composer is back with no dialog, whether the screen moved or
   not, since an answer can leave an idle screen that never moves again. Any
-  report ends either, before the program's `Reporter` reads it, and the
+  lifecycle report ends either, before the program's `Reporter` reads it, and the
   screen must then stand still afresh. `Tracker.Typing` and `Typed` bracket
   an input: no look reads the screen while one is under way, nor one begun
   before it ended. `Changes` tells `agent.asked` once per block in a turn,
   however often its screen moves under the dialog.
+- **Activity.** Compare starts and turns ended around both a native report
+  and a screen finding. Keep [observed times](../domain/agents.md#observed-turn-timing)
+  on the run. List projection joins the oldest pending Send per agent from
+  one ledger snapshot. Clock ticks alone do not publish a new list.
 - **Counts.** `Starts` and `Settles` count turns begun and rests reached;
   `Ended` keeps the latest finished turn ids. Waits and the automation loop
   guard measure against them.
@@ -345,8 +404,11 @@ shares.
    send that may have reached the agent (indeterminate, or left `submitting`
    by a daemon that could not restore it) holds later sends for the same
    agent until the agent's start and ended-turn counts have both passed
-   those saved with it. The ledger keeps that send while the agent is tracked, including
-   across restart.
+   those saved with it, or a person dismisses that send (`Remove`, which leaves it
+   `indeterminate`). The ledger keeps that send while the agent is tracked,
+   including across restart. Pi's reports name their turn, so a later one begins
+   a turn whose `agent_start` was lost, and a start arriving after its turn ended
+   is ignored.
 5. A send to an agent that left is `dropped`.
 
 A held send to an agent that has shown no prompt says what it waits for: its
@@ -359,7 +421,8 @@ saves a move, so `save` refuses to move one removed in between.
 
 A send to an agent observed waiting on someone (`State.Asking`: an approval,
 a question or `blocked`) is held. On tmux the final check and the paste are
-one step. The guard checks `pane_input_off` alongside the screen and cursor:
+one step. The guard checks `pane_in_mode`, since copy mode would take the
+Enter, and `pane_input_off` alongside the screen and cursor:
 tmux can discard input without an error or any visible change. A drawn draft
 holds the send, but a key the agent has read and not yet drawn cannot be
 seen, and Rex has no such guard.
@@ -412,7 +475,8 @@ send cannot be waited on, since no turn is known to be its.
 
 `agent.read` returns an agent's screen as text, or with `last_reply` the
 answer its latest turn ended with: the reply a Claude or Codex hook reported,
-else the program's session file, read through the daemon's reply cache.
+else a reply saved in its observation (OpenCode) or the program's session
+file, read through the daemon's reply cache.
 
 ## Answering a waiting agent
 
@@ -483,15 +547,15 @@ the first agent pane only, as the first prompt does.
 
 `muxsy agent mcp` (`internal/ui/mcp`) is a stdio MCP server. Its tools call
 the local daemon, with the same noun-first names as the CLI commands:
-`session_*` (list, kill, set), `agent_*` (list, read, send, send_status, wait,
-spawn, models; no input, which only a person gives), `worktree_*` and `automation_*`, each noun's tools in their own file of
-`internal/ui/mcp`. It connects
+[session, agent, repo, worktree, automation, configuration and host tools](../../README.md#mcp-for-coding-agents).
+The tool inventory and the daemon enforce the same `MCPMode.Allows` policy.
+The adapter connects
 afresh for each call, so it outlives a daemon restart. MCP clients time tool
 calls out, so `agent_wait` returns within the 25 s hold and the agent calls it again
 with the wait id ([ADR 0012](../adr/0012-agents-reach-muxsy-through-stdio-mcp.md)).
 The server's `Instructions` (`internal/ui/mcp/instructions.go`), sent to every
 agent when it connects, teach how the tools fit together: handing off a task,
-replying to an envelope, worktrees and automations. Each tool's description
+replying to an envelope, worktrees, configuration and automations. Each tool's description
 carries its parameters, states and outcomes. Nothing else needs installing in
 an agent. The tool list and descriptions are held by the golden file
 `e2e/mcp/testdata/tools.json`.

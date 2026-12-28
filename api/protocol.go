@@ -16,7 +16,7 @@ import (
 
 // Current is the protocol this build speaks. Minor versions only add methods
 // and fields; a new major version is refused by peers on another major.
-var Current = Protocol{Major: 3, Minor: 45}
+var Current = Protocol{Major: 4, Minor: 2}
 
 const (
 	// ProtocolHeader carries the caller's protocol, as "major.minor", on every
@@ -43,10 +43,8 @@ const (
 	// MCPPath carries the same JSON-RPC calls with the MCP tool policy on
 	// the private Unix socket only.
 	MCPPath = "/v1/mcp"
-	// TerminalPath upgrades to a WebSocket that streams one of the host's
-	// panes, named by the pane query parameter; only the network listener
-	// serves it, for a ticket (3.15).
-	TerminalPath = "/v1/terminal"
+	// NoisePath opens the encrypted transport for direct network clients.
+	NoisePath = "/v1/noise"
 	// MaxMessageBytes bounds one JSON-RPC message; a snapshot of hundreds of
 	// sessions stays far below it.
 	MaxMessageBytes = 16 << 20
@@ -94,7 +92,7 @@ type Hello struct {
 	// when it has none (3.14).
 	Listen string `json:"listen,omitempty"`
 	// Terminals is set when the host's multiplexer streams panes through
-	// TerminalPath (3.15).
+	// the network listener (3.15).
 	Terminals    bool          `json:"terminals,omitempty"`
 	Capabilities *Capabilities `json:"capabilities,omitempty"`
 	WebApps      []WebApp      `json:"web_apps,omitempty"`
@@ -215,8 +213,7 @@ const (
 	// CodeScreenChanged: the agent's screen is not the one the caller saw;
 	// the data is an InputResult of the screen now.
 	CodeScreenChanged = 1020
-	// CodeAgentCaller: an agent may not answer another agent's dialogs
-	// (agent.input) or mark one (agent.mark).
+	// CodeAgentCaller: an automated caller attempted a human-only operation.
 	CodeAgentCaller = 1021
 	// CodeNoSnapshot: no saved layout is pinned to restore.
 	CodeNoSnapshot = 1022

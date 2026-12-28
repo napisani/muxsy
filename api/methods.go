@@ -27,22 +27,24 @@ const (
 	// MethodUIGet and MethodUISet keep each client's own settings, which the
 	// daemon stores without reading them.
 	// MethodUIConfig reads a client's opaque Lua configuration.
-	MethodUIConfig        = "ui.config"
-	MethodUIGet           = "ui.get"
-	MethodUISet           = "ui.set"
-	MethodUIFeedback      = "ui.feedback"
-	MethodWebPlugins      = "web.plugins"
-	MethodWidgetOpen      = "widget.open"
-	MethodWidgetUse       = "widget.use"
-	MethodWidgetList      = "widget.list"
-	MethodWidgetState     = "widget.state"
-	MethodWidgetSave      = "widget.save"
-	MethodWidgetTemplates = "widget.templates"
-	MethodWidgetRead      = "widget.read"
-	MethodWidgetReport    = "widget.report"
-	MethodPairCreate      = "pair.create"
-	MethodPairList        = "pair.list"
-	MethodPairRevoke      = "pair.revoke"
+	MethodUIConfig            = "ui.config"
+	MethodUIGet               = "ui.get"
+	MethodUISet               = "ui.set"
+	MethodUIFeedback          = "ui.feedback"
+	MethodWebPlugins          = "web.plugins"
+	MethodWidgetOpen          = "widget.open"
+	MethodWidgetUse           = "widget.use"
+	MethodWidgetList          = "widget.list"
+	MethodWidgetState         = "widget.state"
+	MethodWidgetSave          = "widget.save"
+	MethodWidgetRemove        = "widget.remove"
+	MethodWidgetLibraryRemove = "widget.library.remove"
+	MethodWidgetTemplates     = "widget.templates"
+	MethodWidgetRead          = "widget.read"
+	MethodWidgetReport        = "widget.report"
+	MethodPairCreate          = "pair.create"
+	MethodPairList            = "pair.list"
+	MethodPairRevoke          = "pair.revoke"
 	// MethodSessionGit and MethodSessionCache serve another host's daemon,
 	// which looks up this host's Sessions and keeps the answers here.
 	MethodSessionGit   = "session.git"
@@ -92,7 +94,7 @@ const (
 var Methods = []string{
 	MethodSessionList, MethodSessionSwitch, MethodSessionCreate, MethodSessionRemove, MethodSessionSet, MethodSessionEnrich, MethodRefreshMetadata, MethodSessionRecover, MethodSessionPreview, MethodSessionChanges, MethodSessionFiles, MethodSessionFile, MethodSessionSearch, MethodSessionCancelSearch, MethodSessionDiff, MethodSubscribe,
 	MethodUIConfig, MethodUIGet, MethodUISet, MethodUIFeedback,
-	MethodWebPlugins, MethodWidgetOpen, MethodWidgetUse, MethodWidgetList, MethodWidgetState, MethodWidgetSave, MethodWidgetTemplates, MethodWidgetRead, MethodWidgetReport,
+	MethodWebPlugins, MethodWidgetOpen, MethodWidgetUse, MethodWidgetList, MethodWidgetState, MethodWidgetSave, MethodWidgetRemove, MethodWidgetLibraryRemove, MethodWidgetTemplates, MethodWidgetRead, MethodWidgetReport,
 	MethodPairCreate, MethodPairList, MethodPairRevoke,
 	MethodSessionGit, MethodSessionCache, MethodClientRegister, MethodClientSwitch,
 	MethodSend, MethodSendStatus, MethodQueue, MethodUnsend, MethodWait, MethodRead, MethodInput, MethodMark, MethodSpawn, MethodFork, MethodRestart, MethodStopped, MethodResume, MethodAgentKinds, MethodAgentModels, MethodAgentSkills, MethodAuditQuery, MethodFeedbackSubmit, MethodFeedbackIntent,
@@ -100,7 +102,7 @@ var Methods = []string{
 	MethodWorktreeList, MethodWorktreeCreate, MethodWorktreeRemove, MethodWorktreeMerge,
 	MethodWorktreeAdopt, MethodWorktreePrune, MethodWorktreeSetup, MethodWorktreeSetupDone,
 	MethodAutomationAdd, MethodAutomationRemove, MethodAutomationSet, MethodAutomationRun, MethodAutomationList, MethodAutomationRuns,
-	MethodHostCheck,
+	MethodHostCheck, MethodMeshStatus, MethodConfigShow, MethodConfigValidate, MethodConfigReload, MethodConfigTypes,
 	MethodRestoreRun, MethodRestoreDiscard,
 }
 
@@ -212,7 +214,9 @@ type SessionRemoveParams struct {
 
 // The settings session.set changes.
 const (
-	SettingCategory      = "category"
+	SettingCategory = "category"
+	// SettingLabel sets one label, as key=value; key= removes it (4.2).
+	SettingLabel         = "label"
 	SettingAlert         = "alert"
 	SettingRemoveBlocked = "remove-blocked"
 )
@@ -586,6 +590,7 @@ type StoppedAgent struct {
 // when that session is gone, in a new session of its name in the agent's
 // directory. An agent with a live run is refused. The result is Spawned.
 type ResumeParams struct {
+	AgentTuning
 	Agent string `json:"agent"`
 }
 
@@ -598,6 +603,7 @@ type ResumeParams struct {
 // worktree, which must start from Agent's line. Prompt, when set, is the new
 // agent's first message. The result is Spawned (3.12).
 type ForkParams struct {
+	AgentTuning
 	Agent  string `json:"agent"`
 	Name   string `json:"name,omitempty"`
 	Here   bool   `json:"here,omitempty"`
@@ -774,6 +780,23 @@ type PairCode struct {
 // this label.
 type PairRevokeParams struct {
 	Pairing string `json:"pairing"`
+}
+
+// NetworkOpen is the first encrypted message. Only one operation runs per socket.
+type NetworkOpen struct {
+	Op     string `json:"op"`
+	Code   string `json:"code,omitempty"`
+	Token  string `json:"token,omitempty"`
+	Ticket string `json:"ticket,omitempty"`
+	Pane   string `json:"pane,omitempty"`
+}
+
+// NetworkReply uses HTTP status numbers inside the encrypted channel.
+type NetworkReply struct {
+	Status int    `json:"status"`
+	ID     string `json:"id,omitempty"`
+	Token  string `json:"token,omitempty"`
+	Ticket string `json:"ticket,omitempty"`
 }
 
 // PairExchange is PairPath's request; PairToken its answer, shown once.

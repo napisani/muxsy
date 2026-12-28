@@ -46,10 +46,14 @@ flowchart LR
 Automations groups rows by host, with the daemon's own host first. The
 picker resolves `local` to the daemon's name for grouping and search.
 The cursor tracks a qualified address, not a heading. The selected automation's
-history feeds both the ntcharts duration bars and the Runs list.
+history feeds the scaled automation bars or agent-time and token
+sparklines, and the Runs list. The picker draws eighth-cell steps with
+ntcharts block runes. Both plots inspect one run ID; the newest follows
+incoming runs until the user selects an earlier one.
 
 `core/actions.go` declares every action. Keys map to action names per mode:
-`insert`, `normal`, `category-chooser`, `create-form`, `fork-form`, `reply`, `answer`, `confirm` and
+`insert`, `normal`, `category-chooser`, `facets` (the filter menu, `f`),
+`label` (the label prompt, `L`), `create-form`, `fork-form`, `reply`, `answer`, `confirm` and
 `help`, and `automations` and `automation-filter` on the automations screen
 (`a`), which has its own filter, selection and detail box, and `inbox` and
 `inbox-filter` on the inbox (`I`). Over the Sessions list the
@@ -106,7 +110,7 @@ action as a tracked operation.
   keeps its name. The web page shows them the same way, from one fixture
   (`internal/ui/present/testdata/windows.json`).
 - **Its own settings.** Sort order, the category it last showed, quick-jump
-  tags, preview toggles, and Inbox category grouping live in the daemon under the client name
+  tags, preview toggles, and each list's facet filter and grouping live in the daemon under the client name
   `picker` (`ui.get`/`ui.set`), so they persist from one open to the next.
   On open or reconnect, the picker applies the supported values from
   `ui.config` over its remembered state without saving those values back.
@@ -176,10 +180,12 @@ action as a tracked operation.
   agents are folded away until `H`. `c` opens the shared create form over
   the Inbox, even without a selected agent. The Inbox keeps its own query and uses
   the Sessions filter line and `present.SearchMatches`; narrowing the list
-  does not change its group order or unfold agents. Optional category
-  grouping subdivides each attention section in configured category order,
-  then lists agents with no visible session. Unset or unknown categories
-  go under the default category, as in Sessions. An agent from a host
+  does not change its group order or unfold agents. Grouping by a facet
+  (`b`) subdivides each attention section in the facet's order; by category,
+  configured order, with agents of no visible session last. Empty assignments
+  go under the first category and missing names under Uncategorized, as in
+  Sessions. The chooser only offers declared names and closes if the
+  configured order changes. An agent from a host
   older than protocol 3.11 has no attention: it is listed by its state and
   cannot be marked.
   Under the list, the preview gets the rows the list leaves: the inbox takes up
@@ -190,6 +196,17 @@ action as a tracked operation.
 - **Actions.** Switch, create, remove, recategorize and alert-clearing are
   ordinary API calls. A switch to another host goes through that host's
   window ([hosts.md](hosts.md#host-windows)).
+
+## Facets
+
+`core/facets.go` keeps each list's chosen values and grouping, and
+`present.Facets` applies the daemon's definitions
+([ADR 0046](../adr/0046-facets-filter-and-group-every-list.md)). The tabs are
+the category facet's values and the Inbox's sections the state facet's. A mark
+or lookup shown before the daemon's next list updates its facet too
+(`present.WithFacet`). The category tabs choose first, then the chosen values, then the search. A grouped list draws
+each group under a heading, and a row with two values under both, so the
+selection is a row and its group.
 
 ## Shown the same everywhere
 

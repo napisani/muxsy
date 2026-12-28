@@ -33,8 +33,8 @@ For proposed checks and the behavior each would protect, see the [future test co
 
 | Risk | Check | Evidence that matters |
 |---|---|---|
-| Known example, regression or small finite policy matrix | Unit test or exhaustive table in Go or Vitest. Use a temporary real database or Git checkout for storage semantics. | Observable result and side effects, including what remained untouched on refusal. |
-| Many valid inputs obey one rule | Generate structured inputs with rapid in Go or fast-check in Vitest. Construct legal collisions and edge cases. | Compare with an independent expectation, not a copy of the algorithm. Retain a minimized witness and replay information. Fixed examples need no generator. |
+| Known example, regression or small finite policy matrix | Unit test or exhaustive table with `go test` or `bun test`. Use a temporary real database or Git checkout for storage semantics. | Observable result and side effects, including what remained untouched on refusal. |
+| Many valid inputs obey one rule | Generate structured inputs with rapid in Go or fast-check with `bun test`. Construct legal collisions and edge cases. | Compare with an independent expectation, not a copy of the algorithm. Retain a minimized witness and replay information. Fixed examples need no generator. |
 | Unexpected input shapes at a decoder or normalization boundary | Seed Go’s coverage-guided `testing.F` with realistic and boundary inputs. Use fast-check for generated web inputs; it does not supply coverage feedback. | Assert meaningful refusal, round trip, output bound or conservation rule, not only absence of a crash. Normal Go tests replay the seed corpus; active fuzzing is a separate run. |
 | A sequence of valid actions can break a core invariant | Drive real code against a small reference model. Use bounded TLA+/TLC for high-consequence ordering, concurrency or restart risks. | Map each model step to an actual operation; name bounds and assumptions. A guard or replay checks code; a TLC pass covers the model. |
 | Wiring, timing or native behavior may differ from the core | Use the existing sandbox and the real API, CLI, MCP, picker PTY or Playwright surface. For shared picker/web tasks, cover both per the parity checklist. | Observe target and outcome, including empty states. Control completion order or wait for events rather than sleeping. |
@@ -75,7 +75,7 @@ mirror and reconnect batch fold for two daemon generations and two hosts.
 It checks sequence deduplication, host removal, snapshot replacement, and
 replay gaps. [Route fragments](../../web/tla/route-fragment.tla.ts) retain empty
 positional slots, and [diff reads](../../web/tla/diff-reads.tla.ts) check view and
-context selection. Vitest exercises reconnect from the last good cursor,
+context selection. Web unit tests exercise reconnect from the last good cursor,
 settings writes with repeated values, forms, marks, and the shared Go fixture.
 The bounded checks also exercise create requests, attention marks, session search,
 annotation quoting, reconnect delays, and reply-slot correlation. Neither the
@@ -140,6 +140,22 @@ headless shell) installs on first use; a test's config starts with
 switching, closing, help and quick-jump tags have no counterpart on the page,
 so those tests have none.
 
+On NixOS with nix-ld enabled, Playwright's downloaded shell may still fail
+to load `libglib-2.0.so.0` or other libraries. From `pub/muxsy`, supply them
+for the test process only (Bash, with `<nixpkgs>` on the Nix search path):
+
+```bash
+make web
+libs=$(nix-build --no-out-link -E '
+  with import <nixpkgs> {};
+  writeText "playwright-libs" (lib.makeLibraryPath [
+    glib nspr nss at-spi2-core dbus libx11 libxcomposite libxdamage
+    libxext libxfixes libxrandr libgbm expat libxcb libxkbcommon
+    systemd alsa-lib
+  ])')
+(cd e2e && LD_LIBRARY_PATH=$(<"$libs") go test -count=1 ./web)
+```
+
 The picker and web suites also run the [example clients](../../examples/).
 Both leave the client open through a daemon restart and check that it drops
 old rows, loads the new `ui_config` title, and keeps receiving session changes.
@@ -171,8 +187,7 @@ server.
 ## Fake agents
 
 Each agent program has a package of its own under `e2e/agents`, as in
-muxsy's `internal/agents`: `e2e/agents/claude`, `codex` and `pi`, each
-implementing `agents.Agent` and registered in `e2e/agents/fakes`, as muxsy's
+muxsy's `internal/agents`, each implementing `agents.Agent` and registered in `e2e/agents/fakes`, as muxsy's
 programs implement `agents.Program` and are registered in `kinds`. A test
 holds the registry to the programs muxsy can start, so a new agent cannot
 ship without one.
@@ -214,7 +229,9 @@ The real programs' screens and hook payloads are recorded in
 `internal/agents/<agent>/testdata`, beside the code that reads them, with
 the version recorded: Claude Code 2.1.308 (with vim mode on), Codex 0.164.0,
 Pi 1.4.0 and Devin 3000.18.2, whose cloud mode's screens are under
-`devin/testdata/cloud`. muxsy's own unit tests read them, and
+`devin/testdata/cloud`. OpenCode 2.5.0 was recorded against a loopback mock
+provider. For Antigravity 1.5.29, only the sign-in screen was recorded;
+its post-sign-in screens and hook examples are synthetic. muxsy's own unit tests read them, and
 `e2e/agents/fidelity_test.go` drives each fake into the same states and
 checks that muxsy's parsers read the fake's screen as they read the
 recording. Every hook a fake runs is kept in `$MUXSY_E2E_AGENTS`, and the

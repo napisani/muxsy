@@ -1,6 +1,13 @@
 import { Effect, Schedule } from "effect";
 import { AtomRef } from "effect/reactivity";
-import { ErrorCode, Method, queueSchema, RpcError, sendSchema, type Send } from "../api/contracts.ts";
+import {
+  ErrorCode,
+  Method,
+  queueSchema,
+  RpcError,
+  sendSchema,
+  type Send,
+} from "../api/contracts.ts";
 import type { WebDaemon } from "../hooks/useDaemon.ts";
 
 type Queues = ReadonlyMap<string, readonly Send[]>;
@@ -25,20 +32,29 @@ export function createMessageQueue(store: WebDaemon) {
     }
   }
 
-  const read = (address: string) => store.call(Method.queue, { agent: address }, queueSchema, 10_000).pipe(Effect.match({
-    onSuccess: ({ sends }) => show(address, sends),
-    onFailure: (error) => {
-      // The daemon knows neither the agent nor a message for it. After any other failure the last reading stands.
-      if (error instanceof RpcError && error.code === ErrorCode.invalidParams) {
-        show(address, []);
-      }
-    },
-  }));
+  const read = (address: string) =>
+    store.call(Method.queue, { agent: address }, queueSchema, 10_000).pipe(
+      Effect.match({
+        onSuccess: ({ sends }) => show(address, sends),
+        onFailure: (error) => {
+          // The daemon knows neither the agent nor a message for it. After any other failure the last reading stands.
+          if (
+            error instanceof RpcError &&
+            error.code === ErrorCode.invalidParams
+          ) {
+            show(address, []);
+          }
+        },
+      }),
+    );
 
   return {
     state,
     read,
-    holds: (id: string) => [...state.value.values()].some((sends) => sends.some((send) => send.id === id)),
+    holds: (id: string) =>
+      [...state.value.values()].some((sends) =>
+        sends.some((send) => send.id === id),
+      ),
     /** Keeps an agent's queue read until released. One that holds messages is read anyway. */
     watch(address: string) {
       watched.set(address, (watched.get(address) ?? 0) + 1);
@@ -54,17 +70,38 @@ export function createMessageQueue(store: WebDaemon) {
       };
     },
     poll: Effect.suspend(() => {
-      const holding = [...state.value].flatMap(([address, sends]) => sends.length ? [address] : []);
+      const holding = [...state.value].flatMap(([address, sends]) =>
+        sends.length ? [address] : [],
+      );
 
-      return Effect.forEach(new Set([...watched.keys(), ...holding]), read, { concurrency: "unbounded", discard: true });
+      return Effect.forEach(new Set([...watched.keys(), ...holding]), read, {
+        concurrency: "unbounded",
+        discard: true,
+      });
     }).pipe(Effect.repeat(Schedule.spaced(1000)), Effect.asVoid),
     enqueue: (address: string, text: string, from?: SentFrom) =>
-      store.call(Method.send, { agent: address, text, ...from }, sendSchema).pipe(
-        Effect.tap((send) => Effect.sync(() => show(address, [...shown(address).filter(({ id }) => id !== send.id), send]))),
-      ),
+      store
+        .call(Method.send, { agent: address, text, ...from }, sendSchema)
+        .pipe(
+          Effect.tap((send) =>
+            Effect.sync(() =>
+              show(address, [
+                ...shown(address).filter(({ id }) => id !== send.id),
+                send,
+              ]),
+            ),
+          ),
+        ),
     remove: (address: string, id: string) =>
       store.call(Method.unsend, { send: id }, sendSchema, 10_000).pipe(
-        Effect.tap(() => Effect.sync(() => show(address, shown(address).filter((send) => send.id !== id)))),
+        Effect.tap(() =>
+          Effect.sync(() =>
+            show(
+              address,
+              shown(address).filter((send) => send.id !== id),
+            ),
+          ),
+        ),
         Effect.ensuring(read(address)),
       ),
   };

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/napisani/muxsy/api"
+	"github.com/napisani/muxsy/internal/facets/facetstest"
 	"github.com/napisani/muxsy/internal/ui/picker/core"
 	"github.com/napisani/muxsy/internal/ui/picker/core/coretest"
 )
@@ -29,7 +30,7 @@ func agentsIn(host string, panes []string, running ...string) (api.Session, []ap
 }
 
 func openWith(fake *coretest.Fake, session api.Session, agents []api.Agent) *core.Core {
-	return fake.NewCore(api.SessionList{All: []api.Session{session}, Agents: agents})
+	return fake.NewCore(facetstest.List(api.SessionList{All: []api.Session{session}, Agents: agents}))
 }
 
 func TestAReplyGoesToTheRowsOnlyAgentOrTheOneItShows(t *testing.T) {

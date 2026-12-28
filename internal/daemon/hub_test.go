@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/napisani/muxsy/api"
@@ -31,6 +32,24 @@ func TestPastTheRingASubscriberGetsASnapshot(t *testing.T) {
 	}
 	if result, _ := h.subscribe(ringSize+5, "an earlier daemon"); result.List == nil {
 		t.Fatal("a number from an earlier daemon was resumed")
+	}
+}
+
+func TestOversizedReplayFallsBackToCurrentSnapshot(t *testing.T) {
+	h := newHub()
+	h.publish(list("start"), []api.Event{{Type: api.EventListChanged}})
+	large := api.SessionList{Agents: []api.Agent{{Model: strings.Repeat("m", 32<<10)}}}
+	for range 512 {
+		h.publish(large, []api.Event{{Type: api.EventListChanged, List: &large}})
+	}
+	result, events := h.subscribe(1, h.generation)
+	defer h.unsubscribe(events)
+	if result.List == nil || len(result.List.Agents) != 1 || result.Seq != 513 || result.Events != nil {
+		t.Fatalf("snapshot=%t seq=%d events=%d", result.List != nil, result.Seq, len(result.Events))
+	}
+	h.notify([]api.Event{{Type: api.EventListChanged}})
+	if next := <-events; next.Seq != result.Seq+1 {
+		t.Fatalf("gap after snapshot: %d", next.Seq)
 	}
 }
 

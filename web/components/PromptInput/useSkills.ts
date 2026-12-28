@@ -1,16 +1,26 @@
 import { Effect } from "effect";
 import { useEffect, useState } from "react";
-import { agentSkillsSchema, Method, type AgentSkill } from "../../api/contracts.ts";
+import {
+  agentSkillsSchema,
+  Method,
+  type AgentSkill,
+} from "../../api/contracts.ts";
 import { mountEffect } from "../../hooks/effectTasks.ts";
 import { useDaemonStore } from "../../hooks/useDaemon.ts";
 
-export type SkillTarget = { agent: string } | { host: string; kind: string; dir: string };
+export type SkillTarget =
+  { agent: string } | { host: string; kind: string; dir: string };
 
-type SkillListing = { key: string; state: "ready"; skills: readonly AgentSkill[] } | { key: string; state: "unavailable" };
+type SkillListing =
+  | { key: string; state: "ready"; skills: readonly AgentSkill[] }
+  | { key: string; state: "unavailable" };
 
 const visibleSkills = 5;
 
-export function matchingSkills(skills: readonly AgentSkill[], query: string): readonly AgentSkill[] {
+export function matchingSkills(
+  skills: readonly AgentSkill[],
+  query: string,
+): readonly AgentSkill[] {
   if (!query) {
     return skills.slice(0, visibleSkills);
   }
@@ -50,10 +60,17 @@ export function useSkills(target: SkillTarget | undefined, active: boolean) {
       return;
     }
 
-    return mountEffect(store.call(Method.skills, { agent, host, kind, dir }, agentSkillsSchema).pipe(Effect.match({
-      onSuccess: ({ skills }) => setListing({ key, state: "ready", skills }),
-      onFailure: () => setListing({ key, state: "unavailable" }),
-    })));
+    return mountEffect(
+      store
+        .call(Method.skills, { agent, host, kind, dir }, agentSkillsSchema)
+        .pipe(
+          Effect.match({
+            onSuccess: ({ skills }) =>
+              setListing({ key, state: "ready", skills }),
+            onFailure: () => setListing({ key, state: "unavailable" }),
+          }),
+        ),
+    );
   }, [store, needed, key, agent, host, kind, dir]);
 
   function clearFailure() {

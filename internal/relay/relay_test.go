@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -435,6 +436,17 @@ func TestCallsToAnotherHostsSessionsAreForwarded(t *testing.T) {
 		for _, session := range list.All {
 			if session.Host == "beta" && session.Name == "db" {
 				return session.Category == "PR"
+			}
+		}
+		return false
+	})
+	if err := client.SetSession(ctx, api.SessionSetParams{Session: "beta/db", Setting: api.SettingLabel, Value: "area=data"}); err != nil {
+		t.Fatal(err)
+	}
+	alpha.waitFor(t, "the label relayed back as a facet, under beta's name here", func(list api.SessionList) bool {
+		for _, session := range list.All {
+			if session.Host == "beta" && session.Name == "db" {
+				return slices.Equal(session.Facets["area"], []string{"data"}) && slices.Equal(session.Facets[api.FacetHost], []string{"beta"})
 			}
 		}
 		return false

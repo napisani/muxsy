@@ -267,6 +267,9 @@ func describeRun(run api.AutomationRun) string {
 	if run.Reason != "" {
 		line += ": " + run.Reason
 	}
+	if run.AgentWork != nil {
+		line += "\t" + present.AgentWork(run.AgentWork)
+	}
 	return line
 }
 

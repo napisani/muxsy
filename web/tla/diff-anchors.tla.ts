@@ -44,16 +44,23 @@ export function select(
 }
 
 function anchor() {
-  return anchorDiff(checkout, lines, {
-    number: start,
-    hunk: 0,
-    side: firstSide,
-  }, { number: end, hunk: sameHunk ? 0 : 1, side: lastSide });
+  return anchorDiff(
+    checkout,
+    lines,
+    {
+      number: start,
+      hunk: 0,
+      side: firstSide,
+    },
+    { number: end, hunk: sameHunk ? 0 : 1, side: lastSide },
+  );
 }
 
 export function onlyOneHunkAndOneSideCanBeAnchored(): boolean {
-  return Boolean(anchor()) ===
-    (sameHunk && firstSide === lastSide && start !== 3 && end !== 3);
+  return (
+    Boolean(anchor()) ===
+    (sameHunk && firstSide === lastSide && start !== 3 && end !== 3)
+  );
 }
 
 export function excerptUsesOnlyTheChosenSideInFileOrder(): boolean {
@@ -67,7 +74,10 @@ export function excerptUsesOnlyTheChosenSideInFileOrder(): boolean {
   const sameLine = start === 1 ? "first" : changed;
   const expected = start === end ? sameLine : `first\n${changed}`;
 
-  return result.excerpt === expected &&
+  return (
+    result.excerpt === expected &&
     includesLine(result, firstSide, start) &&
-    includesLine(result, lastSide, end) && !includesLine(result, firstSide, 3);
+    includesLine(result, lastSide, end) &&
+    !includesLine(result, firstSide, 3)
+  );
 }

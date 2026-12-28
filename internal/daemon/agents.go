@@ -19,8 +19,6 @@ import (
 )
 
 const (
-	// maxAgentReport bounds one adapter request.
-	maxAgentReport = 64 << 10
 	// agentSaveInterval is how long agents' changes may wait to be saved;
 	// they are observations, rebuilt from the agents if lost.
 	agentSaveInterval = time.Second
@@ -37,7 +35,8 @@ func (s *Server) serveAgentEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	peer, _ := r.Context().Value(peerKey{}).([]int)
-	lines := bufio.NewScanner(io.LimitReader(r.Body, maxAgentReport))
+	lines := bufio.NewScanner(io.LimitReader(r.Body, agents.MaxReportBytes))
+	lines.Buffer(nil, agents.MaxReportBytes)
 	changed := false
 	for lines.Scan() {
 		var event agents.Event
@@ -66,16 +65,30 @@ func (s *Server) applyAgentReport(ctx context.Context, event agents.Event, peer 
 		return false
 	}
 	observation := s.deps.Agents.Observe(event)
+	s.logReport(event, observation)
 	if observation == agents.ReportIgnored {
 		return false
 	}
-	s.continuity.observe(ctx, event)
+	if !event.ObservationOnly() {
+		s.continuity.observe(ctx, event)
+	}
 	if observation == agents.ReportCreated {
 		if text, ok := s.screen(event.Pane); ok {
 			s.deps.Agents.Baseline(event.Pane, text)
 		}
 	}
 	return observation == agents.ReportCreated || observation == agents.ReportChanged
+}
+
+// logReport records turn boundaries with the counts they leave, so a report
+// that never arrived shows as a gap. Tool calls and metadata would bury them.
+func (s *Server) logReport(event agents.Event, observation agents.Observation) {
+	if event.ObservationOnly() || event.Tool != "" {
+		return
+	}
+	agent, _ := s.deps.Agents.OnPane(event.Pane)
+	s.deps.Logger.Info("agent.report", "agent", agent.ID, "pane", string(event.Pane), "event", event.Event, "turn", event.Turn,
+		"ignored", observation == agents.ReportIgnored, "starts", agent.Starts, "turns_ended", agent.TurnsEnded)
 }
 
 // peerKey holds, in a request's context, the ancestry of the process on the

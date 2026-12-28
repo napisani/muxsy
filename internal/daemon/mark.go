@@ -41,7 +41,7 @@ func (s *Server) mark(ctx context.Context, params api.MarkParams) (api.MarkResul
 			s.deps.Logger.Warn("agent.pin", "agent", marked.Identity, "err", err.Error())
 		}
 	}
-	return api.MarkResult{Agent: wireAgents([]agents.Agent{marked}, time.Now())[0]}, nil
+	return api.MarkResult{Agent: s.wireAgents([]agents.Agent{marked}, time.Now())[0]}, nil
 }
 
 // seenAgent marks the agent a person just engaged with seen through the time

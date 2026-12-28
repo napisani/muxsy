@@ -56,8 +56,8 @@ func TestACodePairsOnceAndOnlyBeforeItExpires(t *testing.T) {
 	if _, _, err := pairings.Exchange(ctx, code); !errors.Is(err, ErrDenied) {
 		t.Fatalf("a spent code: %v", err)
 	}
-	if got, err := pairings.Verify(ctx, token); err != nil || got != "p1" {
-		t.Fatalf("verify=%q err=%v", got, err)
+	if got, err := pairings.Verify(ctx, token); err != nil || got.ID != "p1" || got.Kind != api.PairPeer {
+		t.Fatalf("verify=%+v err=%v", got, err)
 	}
 	if _, err := pairings.Verify(ctx, token+"x"); !errors.Is(err, ErrDenied) {
 		t.Fatalf("a wrong token: %v", err)
@@ -81,8 +81,8 @@ func TestATicketOpensOneConnectionWhileItsPairingStands(t *testing.T) {
 		t.Fatal(err)
 	}
 	ticket, _ := pairings.NewTicket(id)
-	if got, err := pairings.SpendTicket(ctx, ticket); err != nil || got != id {
-		t.Fatalf("spend=%q err=%v", got, err)
+	if got, err := pairings.SpendTicket(ctx, ticket); err != nil || got.ID != id || got.Kind != api.PairPeer {
+		t.Fatalf("spend=%+v err=%v", got, err)
 	}
 	if _, err := pairings.SpendTicket(ctx, ticket); !errors.Is(err, ErrDenied) {
 		t.Fatalf("a spent ticket: %v", err)

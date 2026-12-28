@@ -163,7 +163,7 @@ func TestClaudesLastReplyIsTheTextAfterItsLastToolCall(t *testing.T) {
 
 // events are the hooks Report reads; the adapter must install exactly them,
 // or the agent's state silently stops.
-var events = []string{"Notification", "PermissionRequest", "PostToolUse", "PostToolUseFailure", "PreToolUse", "SessionEnd", "SessionStart", "Stop", "StopFailure", "SubagentStart", "SubagentStop", "UserPromptSubmit"}
+var events = []string{"Notification", "PermissionRequest", "PostCompact", "PostModelSwitch", "PostToolUse", "PostToolUseFailure", "PreToolUse", "SessionEnd", "SessionStart", "Stop", "StopFailure", "SubagentStart", "SubagentStop", "UserPromptSubmit"}
 
 func TestTheAdapterInstallsTheHooksReportReads(t *testing.T) {
 	var file struct {
@@ -190,6 +190,58 @@ func TestTheAdapterInstallsTheHooksReportReads(t *testing.T) {
 	}
 	if file.Hooks["SessionStart"][0].Matcher != "startup|resume|clear" || file.Hooks["Notification"][0].Matcher != "permission_prompt|elicitation_dialog" {
 		t.Fatalf("matchers: %+v", file.Hooks)
+	}
+}
+
+func TestDirectFailureReportsKeepOnlyKnownCodes(t *testing.T) {
+	for code, want := range map[string]string{"rate_limit": "rate_limit", "private diagnostic": ""} {
+		var a agents.Agent
+		a.Start("one")
+		a.Apply(program, agents.Event{Event: "StopFailure", Turn: "one", Resources: agents.ResourceReport{Failure: code}}, agentstest.At)
+		if a.Outcome != agents.Errored || a.Resources.Failure != want {
+			t.Fatalf("outcome=%v failure=%q", a.Outcome, a.Resources.Failure)
+		}
+	}
+}
+
+func TestResourceHooksKeepOnlyFailureCodesAndCompaction(t *testing.T) {
+	event, ok := program.FromHook([]byte(`{"hook_event_name":"StopFailure","error":"rate_limit","error_details":"secret"}`))
+	if !ok || event.Resources.Failure != "rate_limit" || event.Reply != "" {
+		t.Fatal(event)
+	}
+	event, _ = program.FromHook([]byte(`{"hook_event_name":"StopFailure","error":"custom private text"}`))
+	if event.Resources.Failure != "" {
+		t.Fatal(event)
+	}
+	event, _ = program.FromHook([]byte(`{"hook_event_name":"PostCompact","compact_summary":"secret"}`))
+	if !event.ObservationOnly() || !event.Resources.Compacted || event.Reply != "" {
+		t.Fatal(event)
+	}
+}
+
+func TestClaudeReportsOnlyTheMainSelection(t *testing.T) {
+	var agent agents.Agent
+	for _, step := range []struct {
+		input string
+		want  agents.Tuning
+	}{
+		{`{"hook_event_name":"SessionStart","source":"startup","model":"opus[1m]"}`, agents.Tuning{Model: "opus[1m]"}},
+		{`{"hook_event_name":"PreToolUse","effort":{"level":"medium"}}`, agents.Tuning{Model: "opus[1m]", Effort: "medium"}},
+		{`{"hook_event_name":"PreToolUse","agent_id":"child","model":"other","effort":{"level":"high"}}`, agents.Tuning{Model: "opus[1m]", Effort: "medium"}},
+		{`{"hook_event_name":"PostModelSwitch","to_model":"sonnet"}`, agents.Tuning{Model: "sonnet"}},
+		{`{"hook_event_name":"Stop","model":{},"effort":"unexpected"}`, agents.Tuning{Model: "sonnet"}},
+	} {
+		event, ok := program.FromHook([]byte(step.input))
+		if !ok {
+			t.Fatal(step.input)
+		}
+		agent.Apply(program, event, agentstest.At)
+		if agent.Selection != step.want {
+			t.Fatalf("%s: got %+v, want %+v", step.input, agent.Selection, step.want)
+		}
+	}
+	if agent.State != agents.Settled {
+		t.Fatal("optional metadata lost the stop")
 	}
 }
 

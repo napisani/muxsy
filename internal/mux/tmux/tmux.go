@@ -454,6 +454,7 @@ func shownFormat(seen mux.View) string {
 	// select-pane -d silently discards writes without moving the cursor.
 	checks := []string{
 		"#{==:#{pane_input_off},0}",
+		"#{==:#{pane_in_mode},0}",
 		"#{==:#{pane_dead},0}",
 		fmt.Sprintf("#{==:#{cursor_x},%d}", seen.X),
 		fmt.Sprintf("#{==:#{cursor_y},%d}", seen.Y),
@@ -524,19 +525,19 @@ func (b *Backend) Process(ctx context.Context, pane mux.PaneID) (int, error) {
 }
 
 func (b *Backend) View(ctx context.Context, pane mux.PaneID) (mux.View, error) {
-	output, err := b.run(ctx, "capture-pane", "-p", "-e", "-t", string(pane), ";", "display-message", "-p", "-t", string(pane), "#{cursor_x} #{cursor_y} #{pane_input_off}")
+	output, err := b.run(ctx, "capture-pane", "-p", "-e", "-t", string(pane), ";", "display-message", "-p", "-t", string(pane), "#{cursor_x} #{cursor_y} #{pane_input_off} #{pane_in_mode}")
 	if err != nil {
 		return mux.View{}, err
 	}
 	text := strings.TrimSuffix(string(output), "\n")
 	cut := strings.LastIndex(text, "\n")
 	var x, y int
-	var inputDisabled bool
-	if _, err := fmt.Sscan(text[cut+1:], &x, &y, &inputDisabled); err != nil {
+	var inputDisabled, inMode bool
+	if _, err := fmt.Sscan(text[cut+1:], &x, &y, &inputDisabled, &inMode); err != nil {
 		return mux.View{}, fmt.Errorf("read the cursor and input state of %s: %w", pane, err)
 	}
 	view := mux.ParseView(text[:max(cut, 0)], x, y)
-	view.InputDisabled = inputDisabled
+	view.InputDisabled, view.InMode = inputDisabled, inMode
 	return view, nil
 }
 

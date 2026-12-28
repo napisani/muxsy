@@ -22,5 +22,5 @@ export function useQueue(address: string | undefined) {
     };
   }, [address, queue]);
 
-  return address ? queues.get(address) ?? [] : [];
+  return address ? (queues.get(address) ?? []) : [];
 }

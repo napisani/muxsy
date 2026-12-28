@@ -12,21 +12,12 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/config"
 	"github.com/napisani/muxsy/internal/host"
 	"github.com/napisani/muxsy/internal/ui/cli"
 	"github.com/napisani/muxsy/internal/ui/present"
 )
-
-type meshRoute struct {
-	Destination string         `json:"destination"`
-	Status      host.SSHStatus `json:"status"`
-}
-
-type meshPeer struct {
-	Host   host.Name   `json:"host"`
-	Routes []meshRoute `json:"routes"`
-}
 
 func runMesh(env environment, args []string) int {
 	if len(args) > 0 {
@@ -53,11 +44,11 @@ func runMeshStatus(env environment, set *flag.FlagSet, args []string) int {
 	if err != nil {
 		return meshError(env, err)
 	}
-	checks := make([]meshPeer, 0, len(peers))
+	checks := make([]api.MeshPeer, 0, len(peers))
 	missing := false
 	for _, peer := range peers {
 		check := checkMeshPeer(context.Background(), peer)
-		if _, ready := check.destination(host.SSHReady); !ready {
+		if _, ready := meshDestination(check, host.SSHReady); !ready {
 			missing = true
 		}
 		checks = append(checks, check)
@@ -77,19 +68,22 @@ func runMeshStatus(env environment, set *flag.FlagSet, args []string) int {
 	return 0
 }
 
-func loadMeshHosts(env environment) ([]host.Config, error) {
+func selectedMeshPeers(env environment, name string) ([]host.Config, error) {
 	settings, err := config.Load(env.configPath, config.Deps{
 		Host: env.self, Logger: env.logger, Events: configEvents(), Settings: configSettings(),
 	})
-	if err != nil || settings == nil {
+	if err != nil {
 		return nil, err
 	}
-	hosts, _ := host.Setting.Get(settings)
-	return host.Peers(hosts, env.self)
+	var hosts []host.Config
+	if settings != nil {
+		hosts, _ = host.Setting.Get(settings)
+	}
+	return selectPeers(hosts, env.self, name)
 }
 
-func selectedMeshPeers(env environment, name string) ([]host.Config, error) {
-	peers, err := loadMeshHosts(env)
+func selectPeers(hosts []host.Config, self host.Name, name string) ([]host.Config, error) {
+	peers, err := host.Peers(hosts, self)
 	if name == "" || err != nil {
 		return peers, err
 	}
@@ -101,25 +95,41 @@ func selectedMeshPeers(env environment, name string) ([]host.Config, error) {
 	return nil, fmt.Errorf("%q is not a configured peer on this machine", name)
 }
 
-func checkMeshPeer(ctx context.Context, peer host.Config) meshPeer {
+func meshStatus(ctx context.Context, settings *config.Live, self host.Name, params api.MeshStatusParams) (api.MeshStatus, error) {
+	configs, _ := host.Setting.Get(settings)
+	peers, err := selectPeers(configs, self, params.Host)
+	if err != nil {
+		return api.MeshStatus{}, err
+	}
+	status := api.MeshStatus{Peers: make([]api.MeshPeer, 0, len(peers))}
+	for _, peer := range peers {
+		status.Peers = append(status.Peers, checkMeshPeer(ctx, peer))
+		if err := ctx.Err(); err != nil {
+			return api.MeshStatus{}, err
+		}
+	}
+	return status, nil
+}
+
+func checkMeshPeer(ctx context.Context, peer host.Config) api.MeshPeer {
 	routes := peer.Destinations()
-	check := meshPeer{Host: peer.Name, Routes: make([]meshRoute, len(routes))}
+	check := api.MeshPeer{Host: string(peer.Name), Routes: make([]api.MeshRoute, len(routes))}
 	for i, route := range routes {
-		check.Routes[i] = meshRoute{Destination: route, Status: host.ProbeSSH(ctx, route)}
+		check.Routes[i] = api.MeshRoute{Destination: route, Status: string(host.ProbeSSH(ctx, route))}
 	}
 	return check
 }
 
-func (p meshPeer) destination(status host.SSHStatus) (string, bool) {
+func meshDestination(p api.MeshPeer, status host.SSHStatus) (string, bool) {
 	for _, route := range p.Routes {
-		if route.Status == status {
+		if route.Status == string(status) {
 			return route.Destination, true
 		}
 	}
 	return "", false
 }
 
-func printMeshStatus(env environment, peers []meshPeer) {
+func printMeshStatus(env environment, peers []api.MeshPeer) {
 	if len(peers) == 0 {
 		fmt.Fprintln(env.stdout, "No peers configured for this machine.")
 	}
@@ -251,9 +261,9 @@ func meshExchangeRoute(ctx context.Context, env environment, input *bufio.Reader
 		return meshNamedRoute(ctx, env, input, peer, opts)
 	}
 	check := checkMeshPeer(ctx, peer)
-	printMeshStatus(env, []meshPeer{check})
+	printMeshStatus(env, []api.MeshPeer{check})
 	for _, status := range []host.SSHStatus{host.SSHReady, host.SSHNeedsLogin} {
-		if via, ok := check.destination(status); ok {
+		if via, ok := meshDestination(check, status); ok {
 			return via, nil
 		}
 	}

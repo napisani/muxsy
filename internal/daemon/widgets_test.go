@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,198 @@ import (
 	"github.com/napisani/muxsy/internal/agents"
 	"github.com/napisani/muxsy/internal/snapshot"
 )
+
+func TestRemoveWidgetAndLibrarySourceIndependently(t *testing.T) {
+	t.Parallel()
+	_, s, _, _ := linked(api.Current)
+	s.deps.WidgetSource = t.TempDir()
+	cache := t.TempDir()
+	if err := s.widgets.restore(cache, "boot"); err != nil {
+		t.Fatal(err)
+	}
+	row := snapshot.Session{ID: "$1", ShortID: "s1", Windows: []snapshot.Window{{Panes: []snapshot.Pane{{ID: "%1"}}}}}
+	s.deps.Snapshots = fakeSnapshots{All: []snapshot.Session{row, {ID: "$2", ShortID: "s2"}}}
+	browser := context.WithValue(t.Context(), pairingKindKey{}, api.PairBrowser)
+	ref, err := s.addWidget(api.WidgetOpenParams{Title: "Poll", HTML: "original"}, widgetEntry{
+		Session: widgetTarget(row), Widget: api.Widget{Pane: "%1"},
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := s.saveWidget(browser, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.widgetTemplates(browser, struct{}{})
+	if err != nil || len(list.Templates) != 1 {
+		t.Fatalf("library: %+v %v", list, err)
+	}
+	entry := list.Templates[0]
+	remove := api.WidgetRemoveParams{WidgetRef: ref, Session: "s1"}
+	if s.removeWidget(t.Context(), remove) == nil {
+		t.Fatal("unpaired removal")
+	}
+	wrong := remove
+	wrong.Session = "s2"
+	if s.removeWidget(browser, wrong) == nil {
+		t.Fatal("removed from another session")
+	}
+	wrong = remove
+	wrong.Expected++
+	if s.removeWidget(browser, wrong) == nil {
+		t.Fatal("removed unseen state")
+	}
+	wrong = remove
+	wrong.Revision++
+	if s.removeWidget(browser, wrong) == nil {
+		t.Fatal("removed another revision")
+	}
+	if err := s.removeWidget(browser, remove); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(cache, ref.ID+".json")); !os.IsNotExist(err) {
+		t.Fatalf("session file after removal: %v", err)
+	}
+	use := api.WidgetUseParams{Session: "s1", Pane: "%1", Template: saved.Template}
+	if _, err := s.useWidget(browser, use); err == nil {
+		t.Fatal("created a fresh copy without the listed digest")
+	}
+	use.Digest = entry.Digest
+	copyRef, err := s.useWidget(browser, use)
+	if err != nil || copyRef.ID == ref.ID {
+		t.Fatalf("reopen after removal: %+v %v", copyRef, err)
+	}
+	if s.removeLibraryWidget(t.Context(), entry) == nil {
+		t.Fatal("unpaired library deletion")
+	}
+	folder := filepath.Join(s.deps.WidgetSource, entry.Template)
+	if err := os.Symlink(folder, filepath.Join(s.deps.WidgetSource, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"alias", "../poll"} {
+		invalid := entry
+		invalid.Template = id
+		if s.removeLibraryWidget(browser, invalid) == nil {
+			t.Fatalf("deleted through %s", id)
+		}
+	}
+	html := filepath.Join(folder, "index.html")
+	if err := os.WriteFile(html, []byte("changed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if s.removeLibraryWidget(browser, entry) == nil {
+		t.Fatal("deleted a modified widget")
+	}
+	if err := os.WriteFile(html, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	helper := filepath.Join(folder, "open.py")
+	if err := os.WriteFile(helper, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// The first cache write succeeds, but the second cannot replace a directory.
+	second, err := s.addWidget(api.WidgetOpenParams{Title: "Poll", HTML: "original"}, widgetEntry{
+		Session: widgetTarget(row), Widget: api.Widget{Pane: "%1"},
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.saveWidget(browser, second); err != nil {
+		t.Fatal(err)
+	}
+	block := filepath.Join(cache, second.ID+".json")
+	if err := os.Rename(block, block+".bak"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(block, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if s.removeLibraryWidget(browser, entry) == nil {
+		t.Fatal("library removal succeeded with an unwritable cache entry")
+	}
+	if err := os.Remove(block); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(block+".bak", block); err != nil {
+		t.Fatal(err)
+	}
+	var afterFailure widgetStore
+	if err := afterFailure.restore(cache, "boot"); err != nil {
+		t.Fatal(err)
+	}
+	type link struct {
+		libraryID string
+		blank     bool
+	}
+	want := map[string]link{copyRef.ID: {entry.Template, true}, second.ID: {entry.Template, false}}
+	for _, entries := range [][]widgetEntry{afterFailure.entries, s.widgets.entries} {
+		got := make(map[string]link)
+		for _, e := range entries {
+			got[e.ID] = link{e.Template, e.Blank}
+		}
+		if !maps.Equal(got, want) {
+			t.Fatalf("links after failed removal: got %+v, want %+v", got, want)
+		}
+	}
+	if src, err := s.readTemplate(entry.Template); err != nil || src.digest != entry.Digest {
+		t.Fatalf("failed removal changed library files: %v", err)
+	}
+	if err := s.removeWidget(browser, api.WidgetRemoveParams{WidgetRef: second, Session: "s1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.removeLibraryWidget(browser, entry); err != nil {
+		t.Fatal(err)
+	}
+	files, err := os.ReadDir(folder)
+	if err != nil || len(files) != 1 || files[0].Name() != "open.py" {
+		t.Fatalf("remaining files: %v %v", files, err)
+	}
+	var restored widgetStore
+	if err := restored.restore(cache, "boot"); err != nil {
+		t.Fatal(err)
+	}
+	if len(restored.entries) != 1 || restored.entries[0].WidgetRef != copyRef ||
+		restored.entries[0].Template != "" || restored.entries[0].Blank || restored.entries[0].HTML != "original" {
+		t.Fatalf("library removal damaged the session: %+v", restored.entries)
+	}
+}
+
+func TestReaddWidgetWithOccupiedLibraryFolders(t *testing.T) {
+	t.Parallel()
+	_, s, _, _ := linked(api.Current)
+	s.deps.WidgetSource = t.TempDir()
+	e := widgetEntry{Widget: api.Widget{Title: "Chart", HTML: "one"}}
+	if _, err := s.exportWidget(e); err != nil {
+		t.Fatal(err)
+	}
+	e.HTML = "two"
+	saved, err := s.exportWidget(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	helper := filepath.Join(s.deps.WidgetSource, saved.Template, "helper")
+	if err := os.WriteFile(helper, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	src, err := s.readTemplate(saved.Template)
+	if err != nil {
+		t.Fatal(err)
+	}
+	browser := context.WithValue(t.Context(), pairingKindKey{}, api.PairBrowser)
+	if err := s.removeLibraryWidget(browser, api.WidgetLibraryEntry{WidgetTemplate: saved, Digest: src.digest}); err != nil {
+		t.Fatal(err)
+	}
+	again, err := s.exportWidget(e)
+	if err != nil || again.Template == saved.Template {
+		t.Fatalf("re-add: %+v %v", again, err)
+	}
+	if got, err := s.exportWidget(e); err != nil || got != again {
+		t.Fatalf("duplicate after retry: %+v %v", got, err)
+	}
+	if body, err := os.ReadFile(helper); err != nil || string(body) != "keep" {
+		t.Fatalf("helper: %s %v", body, err)
+	}
+}
 
 func TestWidgetsBelongToTheCallingRunAndLiveSession(t *testing.T) {
 	dir := t.TempDir()
@@ -102,7 +295,11 @@ func TestWidgetsBelongToTheCallingRunAndLiveSession(t *testing.T) {
 	if err != nil || strings.Contains(string(body), "private") || strings.Contains(string(body), "secret") || strings.Contains(string(body), "run") {
 		t.Fatalf("export: %s %v", body, err)
 	}
-	use := api.WidgetUseParams{Session: "s2", Pane: "%2", Template: saved.Template, Data: json.RawMessage(`{"fresh":true}`)}
+	source, err := s.readTemplate(saved.Template)
+	if err != nil {
+		t.Fatal(err)
+	}
+	use := api.WidgetUseParams{Session: "s2", Pane: "%2", Template: saved.Template, Digest: source.digest, Data: json.RawMessage(`{"fresh":true}`)}
 	if _, err := s.useWidget(ctx, use); err == nil {
 		t.Fatal("agent opened widget in another session")
 	}

@@ -16,6 +16,33 @@ func routed[P any](P) api.Protocol { return api.Protocol{Major: 3, Minor: 1} }
 // routes are every method the daemon serves but events.subscribe and
 // pair.revoke, which answer with a follow-up on the connection.
 var routes = routeTable(
+	Method[struct{}, api.ConfigStatus]{
+		Name: api.MethodConfigShow, Optional: true, Prepare: localConfig[struct{}],
+		Local: func(s *Server, _ context.Context, _ struct{}) (api.ConfigStatus, error) {
+			return s.deps.ConfigStatus()
+		},
+	}.route(),
+	Method[struct{}, struct{}]{
+		Name: api.MethodConfigValidate, Optional: true, Prepare: localConfig[struct{}],
+		Local: done(func(s *Server, _ context.Context, _ struct{}) error {
+			return s.deps.ValidateConfig()
+		}),
+	}.route(),
+	Method[struct{}, api.ConfigStatus]{
+		Name: api.MethodConfigReload, Optional: true, Audited: true, Prepare: localConfig[struct{}],
+		Local: func(s *Server, _ context.Context, _ struct{}) (api.ConfigStatus, error) {
+			if err := s.deps.ReloadConfig(); err != nil {
+				return api.ConfigStatus{}, err
+			}
+			return s.deps.ConfigStatus()
+		},
+	}.route(),
+	Method[struct{}, api.ConfigTypes]{
+		Name: api.MethodConfigTypes, Optional: true, Prepare: localConfig[struct{}],
+		Local: func(s *Server, _ context.Context, _ struct{}) (api.ConfigTypes, error) {
+			return api.ConfigTypes{Lua: s.deps.ConfigTypes()}, nil
+		},
+	}.route(),
 	Method[struct{}, api.SessionList]{
 		Name: api.MethodSessionList, Optional: true,
 		Local: func(s *Server, _ context.Context, _ struct{}) (api.SessionList, error) { return s.listSessions() },
@@ -60,6 +87,12 @@ var routes = routeTable(
 		Local:   done((*Server).setSession),
 		Prepare: checkSetting,
 		Target:  atAddress(func(p *api.SessionSetParams) *string { return &p.Session }),
+		Requires: func(p api.SessionSetParams) api.Protocol {
+			if p.Setting == api.SettingLabel {
+				return api.Protocol{Major: 4, Minor: 2}
+			}
+			return api.Protocol{}
+		},
 	}.route(),
 	Method[api.SessionEnrichParams, api.SessionEnrichResult]{
 		// A lookup may ask GitHub several times.
@@ -163,6 +196,13 @@ var routes = routeTable(
 	Method[api.WidgetRef, api.WidgetTemplate]{
 		Name: api.MethodWidgetSave, Local: (*Server).saveWidget, Audited: true, AuditPeople: true,
 		Detail: func(p api.WidgetRef, _ api.WidgetTemplate) string { return widgetDetail(p) },
+	}.route(),
+	Method[api.WidgetRemoveParams, struct{}]{
+		Name: api.MethodWidgetRemove, Local: done((*Server).removeWidget), Audited: true, AuditPeople: true,
+		Detail: func(p api.WidgetRemoveParams, _ struct{}) string { return widgetDetail(p.WidgetRef) },
+	}.route(),
+	Method[api.WidgetLibraryEntry, struct{}]{
+		Name: api.MethodWidgetLibraryRemove, Local: done((*Server).removeLibraryWidget), Audited: true, AuditPeople: true,
 	}.route(),
 	Method[struct{}, api.WidgetTemplates]{
 		Name: api.MethodWidgetTemplates, Local: (*Server).widgetTemplates, Optional: true,
@@ -324,6 +364,9 @@ var routes = routeTable(
 		},
 		Target: atAddress(func(p *api.ForkParams) *string { return &p.Agent }),
 		Requires: func(p api.ForkParams) api.Protocol {
+			if p.AgentTuning != (api.AgentTuning{}) {
+				return api.Protocol{Major: 3, Minor: 48}
+			}
 			if len(p.Labels) > 0 {
 				return api.Protocol{Major: 3, Minor: 39}
 			}
@@ -362,9 +405,14 @@ var routes = routeTable(
 	}.route(),
 	Method[api.ResumeParams, api.Spawned]{
 		Name: api.MethodResume, Timeout: api.WorktreeTimeout, Changes: true, Audited: true,
-		Local:    (*Server).resumeAgent,
-		Target:   atAddress(func(p *api.ResumeParams) *string { return &p.Agent }),
-		Requires: func(api.ResumeParams) api.Protocol { return api.Protocol{Major: 3, Minor: 38} },
+		Local:  (*Server).resumeAgent,
+		Target: atAddress(func(p *api.ResumeParams) *string { return &p.Agent }),
+		Requires: func(p api.ResumeParams) api.Protocol {
+			if p.AgentTuning != (api.AgentTuning{}) {
+				return api.Protocol{Major: 3, Minor: 48}
+			}
+			return api.Protocol{Major: 3, Minor: 38}
+		},
 		FromPeer: func(peer host.Name, r *api.Spawned) {
 			r.Agent, r.Send = qualify(peer, r.Agent), qualify(peer, r.Send)
 		},
@@ -521,21 +569,43 @@ var routes = routeTable(
 	}.route(),
 	Method[api.RestoreRunParams, api.RestoreReport]{
 		Name: api.MethodRestoreRun, Timeout: api.LifecycleTimeout, Changes: true, Audited: true,
-		Local:    (*Server).restoreRun,
+		Local: (*Server).restoreRun,
+		Prepare: func(s *Server, ctx context.Context, p *api.RestoreRunParams) error {
+			return s.checkRestoreCaller(ctx, p.From)
+		},
 		Target:   onHost(func(p *api.RestoreRunParams) *string { return &p.Host }),
 		Requires: api.RestoreRunParams.RequiredProtocol,
 	}.route(),
 	Method[api.RestoreDiscardParams, struct{}]{
 		Name: api.MethodRestoreDiscard, Audited: true,
-		Local:    done((*Server).restoreDiscard),
+		Local: done((*Server).restoreDiscard),
+		Prepare: func(s *Server, ctx context.Context, p *api.RestoreDiscardParams) error {
+			return s.checkRestoreCaller(ctx, p.From)
+		},
 		Target:   onHost(func(p *api.RestoreDiscardParams) *string { return &p.Host }),
 		Requires: func(api.RestoreDiscardParams) api.Protocol { return api.RestoreProtocol },
+	}.route(),
+	Method[api.MeshStatusParams, api.MeshStatus]{
+		Name: api.MethodMeshStatus, Optional: true, Timeout: time.Minute, Prepare: localConfig[api.MeshStatusParams],
+		Local: func(s *Server, ctx context.Context, p api.MeshStatusParams) (api.MeshStatus, error) {
+			return s.deps.MeshStatus(ctx, p)
+		},
 	}.route(),
 	Method[api.HostCheckParams, api.HostCheck]{
 		Name: api.MethodHostCheck, Optional: true, Timeout: time.Minute,
 		Local: (*Server).checkHost,
 	}.route(),
 )
+
+func localConfig[P any](s *Server, ctx context.Context, _ *P) error {
+	if _, network := ctx.Value(connectionKey{}).(int); network {
+		return &api.Error{Code: api.CodeForbidden, Message: "configuration requires the local socket"}
+	}
+	if s.deps.ConfigStatus == nil {
+		return &api.Error{Code: api.CodeUnsupported, Message: "no config engine"}
+	}
+	return nil
+}
 
 // automationRoute is the protocol a peer needs to take an automation call.
 func automationRoute[P any](P) api.Protocol { return api.AutomationProtocol }

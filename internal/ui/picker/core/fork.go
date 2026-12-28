@@ -16,12 +16,15 @@ const (
 	ForkName ForkField = iota
 	ForkWhere
 	ForkPrompt
+	ForkModel
+	ForkEffort
 )
 
 // ForkForm is the open fork form: the agent whose conversation is copied,
 // and the new agent's name, place and first prompt. Its methods return the
 // changed form.
 type ForkForm struct {
+	api.AgentTuning
 	// Agent is the agent forked, and Session the name of the session that
 	// shows it.
 	Agent   api.Agent
@@ -79,9 +82,9 @@ func (c *Core) ForkInput(action Action, text string) (Task, error) {
 		c.forking = nil
 		return nil, nil
 	case FormNext:
-		form.focus = (form.focus + 1) % (ForkPrompt + 1)
+		form.focus = (form.focus + 1) % (ForkEffort + 1)
 	case FormPrev:
-		form.focus = (form.focus + ForkPrompt) % (ForkPrompt + 1)
+		form.focus = (form.focus + ForkEffort) % (ForkEffort + 1)
 	case FormChooseNext, FormChoosePrev:
 		if form.focus == ForkWhere {
 			form.Here = !form.Here
@@ -118,6 +121,10 @@ func (f ForkForm) typed(text string) ForkForm {
 			}
 			return r
 		}, text)
+	case ForkModel:
+		f.Model += present.Line(text)
+	case ForkEffort:
+		f.Effort += present.Line(text)
 	case ForkPrompt:
 		f.prompt = f.prompt.Type(text)
 	case ForkWhere:
@@ -127,9 +134,15 @@ func (f ForkForm) typed(text string) ForkForm {
 
 func (f ForkForm) backspaced() ForkForm {
 	switch f.focus {
-	case ForkName:
-		runes := []rune(f.name)
-		f.name = string(runes[:max(len(runes)-1, 0)])
+	case ForkName, ForkModel, ForkEffort:
+		field := &f.name
+		if f.focus == ForkModel {
+			field = &f.Model
+		} else if f.focus == ForkEffort {
+			field = &f.Effort
+		}
+		runes := []rune(*field)
+		*field = string(runes[:max(len(runes)-1, 0)])
 	case ForkPrompt:
 		f.prompt = f.prompt.Backspace()
 	case ForkWhere:
@@ -141,7 +154,7 @@ func (f ForkForm) backspaced() ForkForm {
 func (c *Core) fork(form ForkForm) Task {
 	c.operation = operation{kind: operationCreating}
 	host := present.AgentHost(form.Agent)
-	params := api.ForkParams{Agent: present.Qualified(host, form.Agent.ID), Name: strings.TrimSpace(form.name), Here: form.Here, Prompt: form.Prompt()}
+	params := api.ForkParams{AgentTuning: form.AgentTuning, Agent: present.Qualified(host, form.Agent.ID), Name: strings.TrimSpace(form.name), Here: form.Here, Prompt: form.Prompt()}
 	return func() Event {
 		err := c.forked(host, params)
 		c.deps.Logger.Info("action.fork", "agent", params.Agent, "name", params.Name, "here", params.Here, "err", errorText(err))

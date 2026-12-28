@@ -89,7 +89,11 @@ func (s *Server) replaceRun(ctx context.Context, backend mux.PaneRestarter, agen
 		if err != nil {
 			return nil, err
 		}
-		if !program.Composer(view).Deliverable() {
+		composer := program.Composer(view)
+		if !composer.Targets(latest.Session) {
+			return nil, errors.New("the target conversation is not open")
+		}
+		if !composer.Deliverable() {
 			return nil, errors.New("restart requires an empty composer with no open dialog")
 		}
 		if watcher, ok := program.(agents.ScreenWatcher); ok && watcher.ReadScreen(view.Screen).Busy {

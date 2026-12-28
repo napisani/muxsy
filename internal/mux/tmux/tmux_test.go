@@ -771,10 +771,10 @@ func TestASnapshotReadsTabsWithoutALocale(t *testing.T) {
 }
 
 func TestViewReadsTheScreenAsDrawnAndItsCursor(t *testing.T) {
-	line := command.Line("tmux", "-u", "capture-pane", "-p", "-e", "-t", "%4", ";", "display-message", "-p", "-t", "%4", "#{cursor_x} #{cursor_y} #{pane_input_off}")
-	runner := &scriptRunner{replies: map[string]string{line: "one\n❯ draft \x1b[2mhint\x1b[0m\n\n9 1 1\n"}}
+	line := command.Line("tmux", "-u", "capture-pane", "-p", "-e", "-t", "%4", ";", "display-message", "-p", "-t", "%4", "#{cursor_x} #{cursor_y} #{pane_input_off} #{pane_in_mode}")
+	runner := &scriptRunner{replies: map[string]string{line: "one\n❯ draft \x1b[2mhint\x1b[0m\n\n9 1 1 1\n"}}
 	view, err := New(runner).View(context.Background(), "%4")
-	if err != nil || view != (mux.View{Screen: "one\n❯ draft hint\n", Styled: "one\n❯ draft \x1b[2mhint\x1b[0m\n", Typed: "one\n❯ draft     \n", X: 9, Y: 1, InputDisabled: true}) {
+	if err != nil || view != (mux.View{Screen: "one\n❯ draft hint\n", Styled: "one\n❯ draft \x1b[2mhint\x1b[0m\n", Typed: "one\n❯ draft     \n", X: 9, Y: 1, InputDisabled: true, InMode: true}) {
 		t.Fatalf("view=%+v err=%v", view, err)
 	}
 }
@@ -873,13 +873,17 @@ func TestGuardedPasteStreamsALargePromptOnALargeScreen(t *testing.T) {
 	program := `stty raw -echo
 i=0
 while [ "$i" -lt 141 ]; do
-  printf '%03d %0200d\r\n' "$i" "$i"
+  printf '%03d %s\r\n' "$i" "$1"
   i=$((i+1))
 done
 printf '%s\r\n' "it's a \$HOME ; # comment, } [text] \\"
+exec 3>received
 printf '\033[?2004hready>'
-exec cat > received`
-	id, err := backend.run(ctx, "new-session", "-dP", "-F", "#{pane_id}", "-x", "268", "-y", "150", "-c", dir, "sh", "-c", program)
+exec cat >&3`
+	// tmux 3.8 caps format expansion at 100 ms. Multibyte rules keep the
+	// guard above 16 KiB without scanning hundreds of cells per row.
+	id, err := backend.run(ctx, "new-session", "-dP", "-F", "#{pane_id}",
+		"-x", "80", "-y", "150", "-c", dir, "sh", "-c", program, "sh", strings.Repeat("─", 40))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -946,6 +950,16 @@ func TestAGuardedWriteLandsOnlyOnTheScreenItRead(t *testing.T) {
 		t.Fatalf("disabled pane: wrote=%v err=%v", wrote, err)
 	}
 	if _, err := backend.run(ctx, "select-pane", "-e", "-t", string(pane)); err != nil {
+		t.Fatal(err)
+	}
+	// Copy mode leaves the screen as read, and would take an Enter.
+	if _, err := backend.run(ctx, "copy-mode", "-t", string(pane)); err != nil {
+		t.Fatal(err)
+	}
+	if wrote, err := backend.WriteIfShown(ctx, pane, seen, []mux.Input{{Text: "scrolled"}}); err != nil || wrote {
+		t.Fatalf("pane in copy mode: wrote=%v err=%v", wrote, err)
+	}
+	if _, err := backend.run(ctx, "copy-mode", "-q", "-t", string(pane)); err != nil {
 		t.Fatal(err)
 	}
 	wrote, err := backend.WriteIfShown(ctx, pane, seen, []mux.Input{{Text: "one"}})

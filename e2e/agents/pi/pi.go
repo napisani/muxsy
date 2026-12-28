@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/e2e/agents"
 )
 
@@ -65,6 +66,14 @@ func (Agent) MCPServer([]string) (agents.MCPServer, bool) { return agents.MCPSer
 
 // ReportsFailure: a failed turn ends with stop reason error.
 func (Agent) ReportsFailure() bool { return true }
+
+func (Agent) Resources() agents.ResourceSamples {
+	return agents.ResourceSamples{
+		Context:    &api.ContextEstimate{Used: 1024, Window: 8192},
+		Usage:      &api.TokenUsage{Input: 100, Output: 20, CacheRead: 10},
+		DurationMS: new(int64(123)),
+	}
+}
 
 func (Agent) Fidelity() []agents.Step {
 	return []agents.Step{{Wait: 3500 * time.Millisecond, State: "replied"}}

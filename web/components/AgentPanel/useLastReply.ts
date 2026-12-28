@@ -12,9 +12,19 @@ export function useLastReply(address: string, active: boolean) {
 
   const [attempt, setAttempt] = useState(0);
 
-  const reply = usePoll(`reply ${address} ${attempt}`, () => store.call(Method.read, { agent: address, last_reply: true }, readResultSchema).pipe(
-    Effect.map((result) => (result.reply ?? "")),
-  ), REFRESH_MS, active);
+  const reply = usePoll(
+    `reply ${address} ${attempt}`,
+    () =>
+      store
+        .call(
+          Method.read,
+          { agent: address, last_reply: true },
+          readResultSchema,
+        )
+        .pipe(Effect.map((result) => result.reply ?? "")),
+    REFRESH_MS,
+    active,
+  );
 
   return { reply, retry: () => setAttempt((value) => value + 1) };
 }

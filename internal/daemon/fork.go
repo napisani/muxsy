@@ -30,6 +30,10 @@ func (s *Server) fork(ctx context.Context, params api.ForkParams) (api.Spawned, 
 	if err != nil {
 		return api.Spawned{}, invalidParams(err)
 	}
+	tuning, err := s.conversationTuning(agent.Kind, params.AgentTuning)
+	if err != nil {
+		return api.Spawned{}, err
+	}
 	session, dir, err := s.paneOf(agent.Pane)
 	if err != nil {
 		return api.Spawned{}, invalidParams(err)
@@ -41,7 +45,7 @@ func (s *Server) fork(ctx context.Context, params api.ForkParams) (api.Spawned, 
 	name := cmp.Or(params.Name, session+"-fork")
 	request := spawn.Request{
 		AgentRequest: worktrees.AgentRequest{
-			Kind: agent.Kind, Prompt: params.Prompt,
+			Kind: agent.Kind, Tuning: tuning, Prompt: params.Prompt,
 			Fork:      &agents.Conversation{ID: agent.Session, Transcript: agent.Transcript},
 			Initiator: s.callerOf(ctx, senderOf(params.From)).initiator(), Labels: labels,
 		},

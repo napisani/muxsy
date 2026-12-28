@@ -227,7 +227,7 @@ func TestWebFilesShowsTheSessionAlongsideAndKeepsTheChoiceInChanges(t *testing.T
 	page.ExpectVisible(aside, "the choice carried over to Changes")
 	page.Goto("#/inbox/" + spawned.Agent)
 	page.Click(playwright.AriaRoleLink, "Widgets")
-	page.Expect("No widgets yet")
+	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Add from library"), "widget library action")
 	page.ExpectIn(aside, "ok: review the guide", "the choice holds beside every view")
 	page.Click(playwright.AriaRoleButton, "Session alongside")
 	if err := need.Locator(aside).ToBeHidden(); err != nil {

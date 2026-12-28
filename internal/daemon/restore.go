@@ -85,7 +85,7 @@ func (s *Server) saveLayout(removalBoot string, closedLast bool) {
 	}
 	settings := func(id mux.SessionID) restore.Settings {
 		kept := stored[id]
-		return restore.Settings{Category: kept.Category, RemoveBlocked: kept.RemoveBlocked}
+		return restore.Settings{Category: kept.Category, RemoveBlocked: kept.RemoveBlocked, Labels: labelsFrom(kept.Labels)}
 	}
 	agentIn := func(pane mux.PaneID) *restore.SavedAgent {
 		if s.deps.Agents == nil {
@@ -164,6 +164,9 @@ func (s *Server) settleSession(ctx context.Context, id mux.SessionID, saved rest
 			return err
 		}
 	}
+	if len(saved.Labels) > 0 {
+		return s.deps.Sessions.replaceLabels(ctx, short, saved.Labels)
+	}
 	return nil
 }
 
@@ -172,6 +175,14 @@ func (s *Server) noRestoreSnapshots() error {
 		return &api.Error{Code: api.CodeUnsupported, Message: err.Error()}
 	}
 	return &api.Error{Code: api.CodeDisabled, Message: "restore snapshots are disabled on this host"}
+}
+
+// Check before forwarding: only the first daemon can identify a local command.
+func (s *Server) checkRestoreCaller(ctx context.Context, from *api.Sender) error {
+	if c := s.callerOf(ctx, senderOf(from)); c.mcp || c.automated() {
+		return &api.Error{Code: api.CodeAgentCaller, Message: "only a person may restore or discard a saved layout"}
+	}
+	return nil
 }
 
 func (s *Server) restoreRun(ctx context.Context, params api.RestoreRunParams) (api.RestoreReport, error) {

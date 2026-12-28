@@ -16,7 +16,7 @@ export function enqueue(key: Key) {
   turn++;
   const prior = key === "sort" ? sort : view;
   const expected = key === "sort" ? 1 : 2;
-  const gate = queue.reserve(key, turn, () => prior === 0 ? expected : 3);
+  const gate = queue.reserve(key, turn, () => (prior === 0 ? expected : 3));
   stable &&= gate === expected;
 
   if (key === "sort") {
@@ -27,7 +27,12 @@ export function enqueue(key: Key) {
 }
 
 export function OnlyTheLatestWaiterForEachSettingCanWrite(): boolean {
-  return stable && [1, 2, 3, 4].every((request) =>
-    queue.isLatest("sort", request) === (request === sort) && queue.isLatest("view", request) === (request === view)
+  return (
+    stable &&
+    [1, 2, 3, 4].every(
+      (request) =>
+        queue.isLatest("sort", request) === (request === sort) &&
+        queue.isLatest("view", request) === (request === view),
+    )
   );
 }

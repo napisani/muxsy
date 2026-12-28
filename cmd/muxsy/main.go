@@ -131,6 +131,8 @@ func runAgent(env environment, args []string) int {
 func runInternal(env environment, args []string) int {
 	if len(args) > 0 {
 		switch args[0] {
+		case "agent-context":
+			return runAgentContext(env, args[1:])
 		case "agent-event":
 			return runAgentEvent(env, args[1:])
 		case "attach-client":

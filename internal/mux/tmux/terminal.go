@@ -233,6 +233,10 @@ func ignore([]string, bool) {}
 
 // Input types data as hex bytes, which reach the pane exactly as given.
 func (t *terminal) Input(_ context.Context, data []byte) error {
+	// Copy mode would take the keys, and the stream never shows it.
+	if err := t.send("copy-mode -q -t "+string(t.pane), ignore); err != nil {
+		return err
+	}
 	for len(data) > 0 {
 		chunk := data[:min(len(data), maxKeys)]
 		data = data[len(chunk):]

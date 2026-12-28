@@ -45,17 +45,27 @@ func (l trustedListener) Accept() (net.Conn, error) {
 func (s *Server) networkHandler() *http.ServeMux {
 	routes := http.NewServeMux()
 	routes.HandleFunc("GET "+api.HelloPath, s.serveHello)
-	routes.HandleFunc("POST "+api.PairPath, s.servePair)
-	routes.HandleFunc("POST "+api.TicketPath, s.serveTicket)
-	routes.HandleFunc("GET "+api.RPCPath, s.serveNetworkRPC)
-	if s.admitsPairing(api.PairBrowser) {
-		routes.HandleFunc("GET "+api.TerminalPath, s.serveTerminal)
-	}
+	routes.HandleFunc("GET "+api.NoisePath, s.noiseHandler())
+	routes.HandleFunc("POST "+api.PairPath, s.loopbackPeer(s.servePair))
+	routes.HandleFunc("POST "+api.TicketPath, s.loopbackPeer(s.serveTicket))
+	routes.HandleFunc("GET "+api.RPCPath, s.loopbackPeer(s.serveNetworkRPC))
 	if s.deps.Web != nil && s.admitsPairing(api.PairBrowser) {
 		routes.HandleFunc("GET /v1/", http.NotFound)
 		routes.Handle("GET /", s.deps.Web)
 	}
 	return routes
+}
+
+// SSH forwards to loopback. Never trust a proxy header or an advertised host.
+func (s *Server) loopbackPeer(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		addr, err := netip.ParseAddrPort(r.RemoteAddr)
+		if err != nil || !addr.Addr().Unmap().IsLoopback() || !s.admitsPairing(api.PairPeer) {
+			http.Error(w, auth.ErrDenied.Error(), http.StatusUnauthorized)
+			return
+		}
+		next(w, r)
+	}
 }
 
 func (s *Server) serveHello(w http.ResponseWriter, r *http.Request) {
@@ -89,7 +99,7 @@ func (s *Server) servePair(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "malformed pairing request", http.StatusBadRequest)
 		return
 	}
-	token, id, err := s.deps.Pairings.Exchange(r.Context(), exchange.Code)
+	token, id, err := s.deps.Pairings.ExchangePeer(r.Context(), exchange.Code)
 	if errors.Is(err, auth.ErrDenied) {
 		s.deps.Logger.Warn("daemon.pair_refused", "peer", r.RemoteAddr)
 		http.Error(w, err.Error(), http.StatusUnauthorized)
@@ -110,44 +120,69 @@ func (s *Server) serveTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	pairing, err := s.deps.Pairings.Verify(r.Context(), token)
-	if !ok || err != nil || s.admittedKind(r.Context(), pairing) == "" {
+	if !ok {
 		http.Error(w, auth.ErrDenied.Error(), http.StatusUnauthorized)
 		return
 	}
-	ticket, err := s.deps.Pairings.NewTicket(pairing)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+	ticket, status := s.issueTicket(r.Context(), token, api.PairPeer)
+	if status != http.StatusOK {
+		http.Error(w, http.StatusText(status), status)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(api.Ticket{Ticket: ticket})
 }
 
-// serveNetworkRPC opens the JSON-RPC WebSocket for the pairing a ticket was
-// minted for, and closes it if that pairing is revoked.
+func (s *Server) admissionStatus(pairing auth.Pairing, required api.PairingKind, err error) int {
+	if err != nil && !errors.Is(err, auth.ErrDenied) {
+		return http.StatusInternalServerError
+	}
+	if err != nil || !s.admitsPairing(pairing.Kind) || (required != "" && pairing.Kind != required) {
+		return http.StatusUnauthorized
+	}
+	return http.StatusOK
+}
+
+func (s *Server) issueTicket(ctx context.Context, token string, required api.PairingKind) (string, int) {
+	pairing, err := s.deps.Pairings.Verify(ctx, token)
+	if status := s.admissionStatus(pairing, required, err); status != http.StatusOK {
+		return "", status
+	}
+	ticket, err := s.deps.Pairings.NewTicket(pairing.ID)
+	if err != nil {
+		return "", http.StatusInternalServerError
+	}
+	return ticket, http.StatusOK
+}
+
 func (s *Server) serveNetworkRPC(w http.ResponseWriter, r *http.Request) {
-	pairing, err := s.deps.Pairings.SpendTicket(r.Context(), r.URL.Query().Get("ticket"))
-	kind := s.admittedKind(r.Context(), pairing)
-	if err != nil || kind == "" {
-		http.Error(w, auth.ErrDenied.Error(), http.StatusUnauthorized)
+	s.withTicket(r.Context(), r.URL.Query().Get("ticket"), api.PairPeer, func(ctx context.Context, _ string) {
+		s.serveRPC(w, r.WithContext(ctx))
+	}, func(status int) { http.Error(w, http.StatusText(status), status) })
+}
+
+func (s *Server) withTicket(ctx context.Context, ticket string, required api.PairingKind, run func(context.Context, string), fail func(int)) {
+	verified, err := s.deps.Pairings.SpendTicket(ctx, ticket)
+	if status := s.admissionStatus(verified, required, err); status != http.StatusOK {
+		fail(status)
 		return
 	}
-	ctx, cancel := context.WithCancel(r.Context())
+	pairing := verified.ID
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	key, ok, err := s.connections.track(pairing, cancel, func(id string) (bool, error) { return s.deps.Pairings.Paired(r.Context(), id) })
+	key, ok, err := s.connections.track(pairing, cancel, func(id string) (bool, error) { return s.deps.Pairings.Paired(ctx, id) })
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		fail(http.StatusInternalServerError)
 		return
 	}
 	if !ok {
-		http.Error(w, auth.ErrDenied.Error(), http.StatusUnauthorized)
+		fail(http.StatusUnauthorized)
 		return
 	}
 	defer s.connections.untrack(pairing, key)
 	ctx = context.WithValue(ctx, pairingKey{}, pairing)
-	ctx = context.WithValue(ctx, pairingKindKey{}, kind)
-	s.serveRPC(w, r.WithContext(context.WithValue(ctx, connectionKey{}, key)))
+	ctx = context.WithValue(ctx, pairingKindKey{}, verified.Kind)
+	run(context.WithValue(ctx, connectionKey{}, key), pairing)
 }
 
 // pairingKey finds, in a network call's context, the pairing it came on.
@@ -239,17 +274,6 @@ func (s *Server) admitsPairing(kind api.PairingKind) bool {
 		return policy == nil || policy.FederationAccept
 	}
 	return false
-}
-
-func (s *Server) admittedKind(ctx context.Context, id string) api.PairingKind {
-	if id == "" {
-		return ""
-	}
-	kind, err := s.deps.Pairings.Kind(ctx, id)
-	if err != nil || !s.admitsPairing(kind) {
-		return ""
-	}
-	return kind
 }
 
 func (s *Server) createPairing(ctx context.Context, params api.PairCreateParams) (api.PairCode, error) {

@@ -1,0 +1,7 @@
+{
+  "muxsy": {
+    "SessionStart": [{"type": "command", "command": "muxsy internal agent-event antigravity; printf '{}\\n'", "timeout": 3}],
+    "PreInvocation": [{"type": "command", "command": "muxsy internal agent-event antigravity; printf '{}\\n'", "timeout": 3}],
+    "Stop": [{"type": "command", "command": "muxsy internal agent-event antigravity; printf '{}\\n'", "timeout": 3}]
+  }
+}

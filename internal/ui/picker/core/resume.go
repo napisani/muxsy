@@ -48,7 +48,7 @@ func (ResumeFinished) event() {}
 
 // Resume starts the stopped agent at address (g3, or host/g3) again, asked
 // from the session called in.
-func (c *Core) Resume(address, in string) Task {
+func (c *Core) Resume(address, in string, tuning api.AgentTuning) Task {
 	if c.Busy() {
 		return nil
 	}
@@ -56,7 +56,7 @@ func (c *Core) Resume(address, in string) Task {
 	return func() Event {
 		ctx, cancel := context.WithTimeout(context.Background(), api.WorktreeTimeout)
 		defer cancel()
-		result, err := c.deps.Daemon.Resume(ctx, api.ResumeParams{Agent: address})
+		result, err := c.deps.Daemon.Resume(ctx, api.ResumeParams{Agent: address, AgentTuning: tuning})
 		return ResumeFinished{In: in, Result: result, Err: err}
 	}
 }

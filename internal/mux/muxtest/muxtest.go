@@ -345,7 +345,7 @@ func (b *Backend) Process(_ context.Context, pane mux.PaneID) (int, error) {
 // screen and cursor hash as seen's.
 func (b *Backend) WriteIfShown(ctx context.Context, pane mux.PaneID, seen mux.View, inputs []mux.Input) (bool, error) {
 	current, err := b.View(ctx, pane)
-	if err != nil || current.InputDisabled || current.Hash() != seen.Hash() {
+	if err != nil || current.InputDisabled || current.InMode || current.Hash() != seen.Hash() {
 		return false, err
 	}
 	for _, input := range inputs {

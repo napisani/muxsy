@@ -59,9 +59,16 @@ func TestEveryViewOfASessionSharesOneFrame(t *testing.T) {
 		if err := need.Locator(alongside).ToHaveCount(0); err != nil {
 			t.Fatalf("the chat needs no chat beside it: %v", err)
 		}
-		for _, view := range []struct{ tab, shows string }{{"Changes", "Find file…"}, {"Files", "Select a file or search"}, {"Widgets", "No widgets yet"}} {
+		for _, view := range []struct {
+			tab   string
+			shows playwright.Locator
+		}{
+			{"Changes", page.Text("Find file…")},
+			{"Files", page.Text("Select a file or search")},
+			{"Widgets", page.Role(playwright.AriaRoleButton, "Add from library")},
+		} {
 			page.Click(playwright.AriaRoleLink, view.tab)
-			page.Expect(view.shows)
+			page.ExpectVisible(view.shows, view.tab)
 			page.ExpectVisible(page.Role(playwright.AriaRoleHeading, "framed"), "the same header over "+view.tab)
 			page.ExpectVisible(alongside, "the toggle over "+view.tab)
 			if err := need.Locator(page.Role(playwright.AriaRoleLink, view.tab)).ToHaveAttribute("aria-current", "page"); err != nil {

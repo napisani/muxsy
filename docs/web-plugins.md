@@ -96,19 +96,29 @@ it. Only a new place in the page to put something needs a change to muxsy.
 ## Package rules
 
 Use a flat directory per namespaced ID. Import local .ts, .tsx and
-self-contained .module.css files with explicit extensions. Only react,
-react/jsx-runtime, effect and @muxsy/sdk are shared from the page; importing
-anything else, or a name this muxsy's SDK lacks, fails the build. No
-install hooks, nested directories, symlinks or package scripts. Use a
-separate Git repository rooted above the plugin directories. Hidden files,
-*.test.* and README.md are ignored. Keep each plugin under 128 files and
-2 MiB. Do not start work at import time. Scope effects to mounts and return
-cleanup functions; an error boundary cannot undo arbitrary script effects.
+self-contained .module.css files with explicit extensions. CSS modules support
+local `@import` and `composes` references, but not `:import(...)` or `@value`.
+Only react, react/jsx-runtime, effect and @muxsy/sdk are shared from the page; importing
+anything else, or a name this muxsy's SDK lacks, fails the build. Use ESM
+imports instead of CommonJS `require()` calls, even for local files. A dynamic
+import is allowed if it bundles completely, such as `import("./helper.ts")`.
+If two `export *` statements re-export different bindings under the same name,
+the build fails even if nobody imports that name. Use an explicit named
+re-export to choose the binding. The compiler substitutes `"production"` for
+`process.env.NODE_ENV`, `false` for `import.meta.env.DEV`, and `true` for
+`import.meta.env.PROD`. Other `import.meta` expressions are not supported.
+The daemon rejects imports the browser would still have to resolve and keeps
+the last good build selected on failure. No install hooks, nested directories,
+symlinks or package scripts. Use a separate Git repository rooted above the
+plugin directories. Hidden files, `*.test.*` and README.md are ignored. Keep
+plugins under 128 files and 2 MiB each. Do not start work at import time. Scope
+effects to mounts and return cleanup functions; an error boundary cannot undo
+arbitrary script effects.
 
 ## Install the reference packages
 
 The standard build ships Files and Changes. To test or deploy without
-either, run `cd web && npx --no-install vite build --mode unbundled`, then
+either, run `cd web && bun run build --mode unbundled`, then
 build muxsy from its root with `go build -tags=muxsy_unbundled ./cmd/muxsy`.
 After starting that daemon with the configuration above, copy these packages
 from the muxsy source root into the trusted directory:

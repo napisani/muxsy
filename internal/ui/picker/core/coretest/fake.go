@@ -21,8 +21,10 @@ type Fake struct {
 
 	// Rows are the Sessions every Host reports: what a reload returns and
 	// what a Removal leaves behind.
-	Rows      []api.Session
-	ReloadErr error
+	Rows       []api.Session
+	Categories []string
+	facets     []api.Facet
+	ReloadErr  error
 	// Remembered are the settings the core opens with.
 	Remembered map[string]string
 
@@ -58,6 +60,7 @@ type Fake struct {
 
 	Removed      string
 	CategoryID   string
+	Labelled     []string
 	Category     string
 	LookupForces []bool
 	Reloads      int
@@ -151,6 +154,7 @@ func (f *Fake) Deps() core.Deps {
 
 // NewCore opens a core on initial and the fake's Remembered settings.
 func (f *Fake) NewCore(initial api.SessionList) *core.Core {
+	f.Categories, f.facets = initial.Categories, initial.Facets
 	return core.New(f.Deps(), initial, f.Remembered)
 }
 
@@ -158,7 +162,7 @@ func (f *Fake) List(context.Context) (api.SessionList, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.Reloads++
-	return api.SessionList{All: f.Rows}, f.ReloadErr
+	return api.SessionList{All: f.Rows, Categories: f.Categories, Facets: f.facets}, f.ReloadErr
 }
 
 func (f *Fake) SwitchTo(_ context.Context, session api.Session, window string) error {
@@ -227,6 +231,14 @@ func (f *Fake) SetCategory(_ context.Context, session api.Session, name string) 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.CategoryID, f.Category = session.ID, name
+	return f.SetCategoryErr
+}
+
+// SetLabel records the label.
+func (f *Fake) SetLabel(_ context.Context, session api.Session, label string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Labelled = append(f.Labelled, session.ID+" "+label)
 	return f.SetCategoryErr
 }
 

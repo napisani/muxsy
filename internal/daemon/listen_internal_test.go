@@ -5,14 +5,19 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
+	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/agents"
 	"github.com/napisani/muxsy/internal/agents/devin"
 	"github.com/napisani/muxsy/internal/agents/kinds"
+	"github.com/napisani/muxsy/internal/auth"
 	"github.com/napisani/muxsy/internal/mux"
 	"github.com/napisani/muxsy/internal/mux/muxtest"
+	"github.com/napisani/muxsy/internal/store/sqlite/sqlitetest"
 )
 
 // fakeConn is a connection from address.
@@ -51,6 +56,37 @@ func TestAWideListenerDropsPeersOutsideTrustedNetworks(t *testing.T) {
 	}
 	if !outsiderClosed || tailnetClosed {
 		t.Fatalf("outsider closed=%v tailnet closed=%v", outsiderClosed, tailnetClosed)
+	}
+}
+
+func TestTicketStoreFailureIsNotACredentialRefusal(t *testing.T) {
+	db := sqlitetest.Open(t)
+	s := &Server{deps: Deps{Pairings: auth.New(db.Pairings(), time.Now)}}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, required := range []api.PairingKind{"", api.PairPeer} {
+		if _, status := s.issueTicket(t.Context(), "token", required); status != http.StatusInternalServerError {
+			t.Fatalf("required=%q: status=%d", required, status)
+		}
+	}
+}
+
+func TestPlainPeerRoutesRequireActualLoopback(t *testing.T) {
+	s := &Server{}
+	check := s.loopbackPeer(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	for address, want := range map[string]int{
+		"127.0.0.1:6789": http.StatusNoContent, "[::1]:6789": http.StatusNoContent,
+		"192.168.1.1:6789": http.StatusUnauthorized, "100.64.0.1:6789": http.StatusUnauthorized,
+	} {
+		req := httptest.NewRequest(http.MethodPost, "http://localhost/v1/pair", nil)
+		req.RemoteAddr = address
+		req.Header.Set("X-Forwarded-For", "127.0.0.1")
+		response := httptest.NewRecorder()
+		check(response, req)
+		if response.Code != want {
+			t.Fatalf("peer %s got %d, want %d", address, response.Code, want)
+		}
 	}
 }
 

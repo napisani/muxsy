@@ -14,6 +14,7 @@ import (
 	"github.com/napisani/muxsy/internal/agents/claude"
 	"github.com/napisani/muxsy/internal/agents/codex"
 	"github.com/napisani/muxsy/internal/agents/kinds"
+	"github.com/napisani/muxsy/internal/agents/opencode"
 	"github.com/napisani/muxsy/internal/mux"
 	"github.com/napisani/muxsy/internal/mux/muxtest"
 )
@@ -324,6 +325,51 @@ func TestAPasteIsHeldWhenADraftAppearsAfterTheLastCheck(t *testing.T) {
 	}
 }
 
+func TestOpenCodeSendDoesNotLeaveItsConversation(t *testing.T) {
+	for _, screenTarget := range []string{"new", "ses_other"} {
+		t.Run(screenTarget, func(t *testing.T) {
+			f := newFixture(t)
+			f.agents.set(agents.Agent{ID: "a1", Kind: opencode.Kind, Pane: "%1", State: agents.Settled, Session: "ses_target"})
+			f.backend.SetScreen("%1", openCodeScreen(screenTarget, ""), 5, 1)
+			d := f.deliverer()
+			defer d.Close()
+			send, err := d.Enqueue(Send{Agent: "a1", Pane: "%1", Kind: opencode.Kind, Text: "for target only"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if held := f.settled(t, send.ID, Held); held.Reason != "the target conversation is not open" || len(f.backend.Log()) != 0 {
+				t.Fatalf("send=%+v writes=%v", held, f.backend.Log())
+			}
+		})
+	}
+}
+
+func TestOpenCodeSwitchAfterPasteDoesNotPressEnter(t *testing.T) {
+	f := newFixture(t)
+	f.agents.set(agents.Agent{ID: "a1", Kind: opencode.Kind, Pane: "%1", State: agents.Settled, Session: "ses_target"})
+	f.backend.SetScreen("%1", openCodeScreen("ses_target", ""), 5, 1)
+	d := f.deliverer()
+	defer d.Close()
+	d.step = func(stage string, send Send) error {
+		if stage == "pasted" {
+			f.backend.SetScreen(send.Pane, openCodeScreen("ses_other", "some other draft"), 10, 1)
+		}
+		return nil
+	}
+	send, err := d.Enqueue(Send{Agent: "a1", Pane: "%1", Kind: opencode.Kind, Text: "for target only"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.settled(t, send.ID, Indeterminate)
+	if log := f.backend.Log(); len(log) != 1 || !strings.HasPrefix(log[0], "paste ") {
+		t.Fatalf("want paste only, wrote %v", log)
+	}
+}
+
+func openCodeScreen(target, draft string) string {
+	return "  ┃\n  ┃  " + draft + "\n  ┃\n  ┃  Build · Test Model Test\n  ╹▀▀▀▀▀\n  muxsy:" + target + "  /tmp/example"
+}
+
 func TestSendsToOnePaneGoOneAtATimeInOrder(t *testing.T) {
 	f := newFixture(t)
 	d := f.deliverer()
@@ -351,6 +397,56 @@ func TestASendNobodyConfirmsIsIndeterminateAndNotTypedAgain(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if len(f.pastes()) != 1 {
 		t.Fatalf("pastes=%q", f.pastes())
+	}
+}
+
+func TestAutomationTurnsRequireTheExactConfirmedSend(t *testing.T) {
+	f := newFixture(t)
+	d := f.deliverer()
+	defer d.Close()
+	now := time.Now()
+	agent := agents.Agent{ID: "a1", Pane: "%1", Kind: claude.Kind, Settles: 3, TurnsEnded: 2,
+		Activity: agents.Activity{LastStarted: now, LastEnded: now.Add(time.Minute), LastStarts: 2}}
+	f.agents.set(agent)
+	send := Send{Agent: agent.ID, Pane: agent.Pane, Kind: agent.Kind, Created: now, State: Submitted, Cause: "nightly", Starts: 1, Settles: 2, TurnsEnded: 1}
+	f.book.ledger.Sends = map[string]Send{"m1": send}
+	if got := d.AutomationTurns(); got["m1"] != agent.Activity {
+		t.Fatalf("missing turn: %+v", got)
+	}
+	for _, state := range []State{Held, Submitting, Indeterminate, Removed, Dropped} {
+		other := send
+		other.State = state
+		f.book.ledger.Sends["m1"] = other
+		if len(d.AutomationTurns()) != 0 {
+			t.Errorf("counted %s", state)
+		}
+	}
+	f.book.ledger.Sends["m1"] = send
+	agent.Activity.LastStarts++
+	f.agents.set(agent)
+	if len(d.AutomationTurns()) != 0 {
+		t.Fatal("counted a later turn")
+	}
+	agent.Activity.LastStarts--
+	agent.Activity.LastStarted = time.Time{}
+	f.agents.set(agent)
+	if len(d.AutomationTurns()) != 0 {
+		t.Fatal("counted a turn without a start")
+	}
+}
+
+func TestQueueAgeCountsOnlyPendingSends(t *testing.T) {
+	f := newFixture(t)
+	f.book.ledger = Ledger{Sends: map[string]Send{
+		"m1": {Agent: "a1", State: Dropped, Created: time.Unix(1, 0)},
+		"m2": {Agent: "a1", State: Held, Created: time.Unix(2, 0)},
+		"m3": {Agent: "a1", State: Queued, Created: time.Unix(3, 0)},
+		"m4": {Agent: "a2", State: Submitted, Created: time.Unix(4, 0)},
+	}}
+	d := f.deliverer()
+	defer d.Close()
+	if got := d.QueuedSince(); len(got) != 1 || !got["a1"].Equal(time.Unix(2, 0)) {
+		t.Fatalf("queued since: %+v", got)
 	}
 }
 
@@ -463,6 +559,43 @@ func TestAnIndeterminateSendStopsHoldingOnceItsAgentBeganAndEndedATurn(t *testin
 	f.settled(t, later.ID, Submitted)
 	if old, _ := d.Get("m1"); old.State != Indeterminate {
 		t.Errorf("the unclear send was retyped or rewritten: %+v", old)
+	}
+}
+
+// A send that truly never landed starts no turn, so only a person can release
+// what waits behind it.
+func TestAPersonDismissingAnIndeterminateSendReleasesTheHeldOnes(t *testing.T) {
+	f := newFixture(t)
+	if err := f.book.Update(func(ledger *Ledger) error {
+		ledger.Next = 1
+		ledger.Sends = map[string]Send{"m1": {ID: "m1", Agent: "a1", Pane: "%1", Kind: claude.Kind, State: Indeterminate}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d := f.deliverer()
+	defer d.Close()
+	later, err := d.Enqueue(Send{Agent: "a1", Pane: "%1", Kind: claude.Kind, Text: "after the dismissal"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.settled(t, later.ID, Held)
+
+	dismissed, err := d.Remove("m1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dismissed.State != Indeterminate || !dismissed.Dismissed {
+		t.Fatalf("a dismissed send must still read as possibly landed: %+v", dismissed)
+	}
+	f.settled(t, later.ID, Submitted)
+	for _, send := range d.Queue("a1") {
+		if send.ID == "m1" {
+			t.Errorf("the dismissed send is still queued: %+v", send)
+		}
+	}
+	if pastes := f.pastes(); len(pastes) != 1 {
+		t.Errorf("pastes=%v, want only the later send's", pastes)
 	}
 }
 

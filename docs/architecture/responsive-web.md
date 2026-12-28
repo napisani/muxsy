@@ -51,8 +51,8 @@ mouse, and keyboard support are independent of layout width.
 
 ## Inbox behavior
 
-- **Text is the default.** Keep one Inbox-wide Text/Terminal preference,
-  separate from Sessions. They are the first tabs of the session header. In Text,
+- **Text is the default.** Keep each session's Inbox mode separate from
+  Sessions. Put the Text/Terminal switch before the other views. In Text,
   show the selected agent's last reply; keep questions and the answer
   workflow available for waiting agents.
 - **The row opens the detail.** One tap opens the agent directly and hides

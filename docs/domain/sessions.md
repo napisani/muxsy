@@ -38,9 +38,14 @@ stateDiagram-v2
 
 | Setting | Meaning | Changed by |
 | --- | --- | --- |
-| category | which of init.lua's `categories` the session is filed under; empty is the first | the picker, `session set`, a worktree profile's `category` |
+| category | a reference to one of init.lua’s `categories`; empty follows the first | picker, web, `session set`, `session_set`, a worktree profile’s `category` |
 | alert | a short note shown on the session's row | `session set`, `muxsy.alert`; cleared when a client switches to it |
 | remove-blocked | a reason the session may not be removed | `session set`; an empty value clears it |
+
+Removing a definition never changes a stored assignment. A nonempty name
+that no longer matches, ignoring case, appears in Uncategorized. The view
+has no persisted membership and is not a destination. Reinstating the name
+resolves the reference again, including after layout restore.
 
 Project, branch and pull request are looked up (enrichment) and cached with
 the session's settings.

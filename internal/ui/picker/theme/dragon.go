@@ -31,6 +31,9 @@ func KanagawaDragon() Theme {
 		Warning:  dragonGold,
 		Stale:    dragonMuted,
 
+		AgentTime:   dragonAqua,
+		InputTokens: dragonBlue,
+
 		PullRequestOpen:   dragonGreen,
 		PullRequestDraft:  dragonMuted,
 		PullRequestMerged: dragonPurple,

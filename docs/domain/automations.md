@@ -49,6 +49,22 @@ most its timeout (60 s by default), and never waits for an agent.
 | `failed` | the program errored, a call was refused, or it ran out of time; calls already made stand |
 | `interrupted` | the daemon stopped during it; it is never run again |
 
+## Agent work
+
+The program clock stops when the program returns. A prompt can still be in
+the queue. The daemon matches each local send ID to its confirmed submission
+and the next completed turn of that agent. The pane, kind, start, settlement
+and completed-turn counts must agree. A lost boundary, ambiguous delivery
+or send to another host leaves the run unmeasured. Later follow-ups outside
+the program do not count.
+
+The host saves each match with its call in the retained history. It publishes
+the sum of the turn spans only when it has every match. Spans include tools
+and waiting for input; simultaneous turns add rather than overlap. Pi counts
+input and output across assistant responses within a turn. A missing usage
+sample withholds the token total, not the time. Neither measure changes
+scheduling, admission, failure counts or the outcome.
+
 ## Pauses
 
 ```mermaid

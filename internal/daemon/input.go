@@ -108,6 +108,9 @@ func (s *Server) input(ctx context.Context, params api.InputParams) (api.InputRe
 	if before.Hash() != params.ScreenHash {
 		return api.InputResult{}, screenChanged(s.inputResult(agent.ID, before, false))
 	}
+	if before.InMode {
+		return api.InputResult{}, invalidParams(fmt.Errorf("%s's pane is in copy mode, which would take the keys; leave it, or type in its terminal", agent.ID))
+	}
 	// Until it ends, the screen's changes are the input's, not the agent
 	// moving on; a failed input keeps the screen last seen.
 	s.deps.Agents.Typing(agent.ID)
@@ -133,10 +136,18 @@ func (s *Server) input(ctx context.Context, params api.InputParams) (api.InputRe
 		return api.InputResult{}, err
 	}
 	left = after.Hash()
+	changed := left != before.Hash()
+	// A screen-followed agent reports no answer: read it now, or a wait that
+	// follows sees the question until the next poll. Keys it ignored answered
+	// nothing.
+	if text, ok := s.screen(agent.Pane); ok && changed {
+		s.deps.Agents.ReadNow(agent.ID, text)
+		s.Refresh()
+	}
 	// Only a person reaches here (prepareInput). They saw the agent as it was
 	// when they answered: a turn it ends while the screen settles stays unread.
 	s.seenAgent(agent.ID, engaged)
-	return s.inputResult(agent.ID, after, left != before.Hash()), nil
+	return s.inputResult(agent.ID, after, changed), nil
 }
 
 // press presses keys in order: runs of named keys together, and each

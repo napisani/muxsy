@@ -4,7 +4,10 @@ import type { Details } from "../../app/Feedback/capture.ts";
 import { usePageKeys } from "../../hooks/usePageKeys.ts";
 
 /** The last reader used owns page shortcuts and diagnostics, including after focus moves to the header. */
-export function useSourcePanel(openPicker: (() => void) | undefined, details: Details) {
+export function useSourcePanel(
+  openPicker: (() => void) | undefined,
+  details: Details,
+) {
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLElement>(null);
   const id = useId();
@@ -19,11 +22,15 @@ export function useSourcePanel(openPicker: (() => void) | undefined, details: De
 
     element.dataset.sourcePanel = "";
 
-    return () => { delete element.dataset.sourcePanel; };
+    return () => {
+      delete element.dataset.sourcePanel;
+    };
   }, []);
 
   function activate() {
-    const active = document.querySelector<HTMLElement>('[data-source-panel="active"]');
+    const active = document.querySelector<HTMLElement>(
+      '[data-source-panel="active"]',
+    );
 
     if (active) {
       active.dataset.sourcePanel = "";
@@ -35,17 +42,37 @@ export function useSourcePanel(openPicker: (() => void) | undefined, details: De
   }
 
   function current() {
-    return root.current === (document.querySelector('[data-source-panel="active"]') ?? document.querySelector("[data-source-panel]"));
+    return (
+      root.current ===
+      (document.querySelector('[data-source-panel="active"]') ??
+        document.querySelector("[data-source-panel]"))
+    );
   }
 
   usePageKeys((event) => {
-    if (openPicker && event.key === "p" && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && current()) {
+    if (
+      openPicker &&
+      event.key === "p" &&
+      (event.metaKey || event.ctrlKey) &&
+      !event.shiftKey &&
+      !event.altKey &&
+      current()
+    ) {
       event.preventDefault();
       openPicker();
     }
   });
 
-  useFeedbackDetails(() => current() ? { ...details, fileListWidth: list.current?.clientWidth } : {});
+  useFeedbackDetails(() =>
+    current() ? { ...details, fileListWidth: list.current?.clientWidth } : {},
+  );
 
-  return { root: { ref: root, onFocusCapture: activate, onPointerDownCapture: activate }, list: { id, ref: list } };
+  return {
+    root: {
+      ref: root,
+      onFocusCapture: activate,
+      onPointerDownCapture: activate,
+    },
+    list: { id, ref: list },
+  };
 }

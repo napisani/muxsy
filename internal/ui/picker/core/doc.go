@@ -43,6 +43,7 @@
 //	automation.pause, automation.run   pause or resume an automation, or run it now
 //	automation.remove                  remove an automation added through the API
 //	automation.detail                  show an automation's definition or its runs
+//	automation.previous_run, automation.next_run   inspect a run in the history
 //	windows.toggle, windows.toggle_all list or fold Sessions' windows
 //	preview.toggle, preview.text       show the preview or detail box; terminal or agent reply
 //	agent.reply                        type a message to a row's agent

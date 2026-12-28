@@ -108,7 +108,7 @@ func TestARemovalHeldForASessionThatGoesIsDropped(t *testing.T) {
 func TestTheChooserStartsAtTheSessionsCategoryAndWraps(t *testing.T) {
 	session := api.Session{Host: api.LocalHost, ID: "$1", Name: "web", Category: "PR"}
 	c := open(&coretest.Fake{}, session)
-	c.ChooseCategory(session)
+	c.ChooseCategory(c.Rows()[0])
 	if choice, _ := c.Choice(); choice.Index != 1 {
 		t.Fatalf("chooser opened at %d, want PR", choice.Index)
 	}

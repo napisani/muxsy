@@ -82,6 +82,31 @@ func TestRestartDoesNotQuitAChangedScreenOrProcess(t *testing.T) {
 	}
 }
 
+type exitingPane struct {
+	polls int
+	exit  string
+}
+
+func (p *exitingPane) Run(context.Context, string, ...string) ([]byte, error) {
+	p.polls++
+	if p.polls == 1 {
+		return []byte(":0\n"), nil
+	}
+	return []byte(p.exit), nil
+}
+
+func TestRestartWaitsForTheExitingPID(t *testing.T) {
+	for _, exit := range []string{"42:1", "43:1", ":1"} {
+		t.Run(exit, func(t *testing.T) {
+			pane := &exitingPane{exit: exit}
+			err := New(pane).waitForPaneExit(t.Context(), "%1", 42)
+			if pane.polls != 2 || (err == nil) != (exit == "42:1") {
+				t.Fatalf("exit %s after %d polls: %v", exit, pane.polls, err)
+			}
+		})
+	}
+}
+
 func TestRestartRejectsAnotherExitInTheSamePane(t *testing.T) {
 	backend, pane, pid, seen := restartTestPane(t, []string{"sh", "-c", "printf 'ready'; read line"})
 	ctx := t.Context()

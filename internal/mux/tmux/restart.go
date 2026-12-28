@@ -110,7 +110,8 @@ func (b *Backend) waitForPaneExit(ctx context.Context, pane mux.PaneID, pid int)
 		switch strings.TrimSpace(string(output)) {
 		case fmt.Sprintf("%d:1", pid):
 			return nil
-		case fmt.Sprintf("%d:0", pid):
+		// tmux 3.8 can clear pane_pid before pane_dead exposes the tracked PID.
+		case fmt.Sprintf("%d:0", pid), ":0":
 		default:
 			return errors.New("the pane's process changed while waiting for it to exit")
 		}

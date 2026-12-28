@@ -68,9 +68,13 @@ func TestPluginPublicationAndRecovery(t *testing.T) {
 	if scan() != first || scan() != first || strings.Count(logs.String(), "plugin.source_recovered") != 1 {
 		t.Fatalf("expected the same selection and one recovery: %s", logs.String())
 	}
-	put("index.ts", "broken )")
-	if failed := scan(); failed.Active != first.Active || failed.Problem == "" {
-		t.Fatalf("failed build lost active: %+v", failed)
+	put("index.ts", `export default {id:"example.demo",sdk:1, load: (name: string) => import(name)}`)
+	if failed := scan(); failed.Active != first.Active || !strings.Contains(failed.Problem, "browser to resolve") {
+		t.Fatalf("expected an import diagnostic and the last good build: %+v", failed)
+	}
+	put("index.ts", `export default {id:"example.demo",sdk:1,react:require("react")}`)
+	if failed := scan(); failed.Active != first.Active || !strings.Contains(failed.Problem, "CommonJS require()") {
+		t.Fatalf("expected a CommonJS diagnostic and the last good build: %+v", failed)
 	}
 	put("index.ts", `export default {id:"example.demo",sdk:1,view:{title:"Second"}}`)
 	second := scan()

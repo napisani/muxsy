@@ -123,14 +123,68 @@ What differs from tmux:
 
 ### Agent state
 
-The daemon tracks Pi, Claude Code, Codex and Devin running in its panes: working,
-awaiting approval, awaiting input, blocked, settled (ok, aborted or errored),
-unknown or exited. Each agent reports through a small adapter; the picker shows
+The daemon tracks Pi, Claude Code, Codex, Devin, Google Antigravity CLI and
+OpenCode running in its panes: working, awaiting approval, awaiting input,
+blocked, settled (ok, aborted or errored), unknown or exited. Each agent reports through a small adapter; the picker shows
 the state as status icons (🤖 working, ✋ approval, 💬 input, ⏸ blocked, ✅ ok,
 ⏹ aborted, ❌ errored, ❔ not confirmed since the daemon restarted), and `muxsy agent list` lists
-them. Adapters do nothing outside tmux, Zellij, Rex or WezTerm, or with no daemon running. Print the
-copy matching your muxsy with `muxsy agent adapter pi|claude|codex|devin`;
-dotfiles-nix installs them.
+them. Adapters report from supported panes and never start the daemon. Print the
+copy matching your muxsy with `muxsy agent adapter KIND` and install it as below.
+The agent process needs `muxsy` on its `PATH` to find its pane or report events.
+
+### Choosing a model on fork or resume
+
+Use `muxsy agent fork` or `muxsy agent resume` with `--model`, `--effort`
+or both. The picker and browser fork forms have the same fields. To resume
+with overrides, fill in Model and Effort in the browser's stopped agent
+list or press Tab on a stopped agent in the picker's recovery menu.
+
+Claude Code, Codex and Pi accept these requests. Check the reported
+selection: launch success doesn't confirm which model the program selected.
+
+### Reading resource use
+
+Refresh the Pi and Claude adapters after upgrading. Native measurements
+appear in the picker preview, web agent details, CLI list and MCP.
+Use `agent list --json` to inspect timestamps and `features`.
+
+In the web Inbox or Sessions, select the status beside the session name
+to inspect the displayed agent. When available, `~38% left` means the
+estimated share of the context window still available. **Session actions**
+also shows a summary. Choose **Show run details** there, then **Back**
+to return to the menu. Escape or Close dismisses the panel without
+leaving the conversation.
+
+- **Pi:** approximate context tokens left out of the full window, last
+  assistant response's input, output, cache reads and writes, provider
+  request wall time in milliseconds when available, and last compaction.
+  A request is not a turn. Don't add samples to estimate a bill.
+- **Claude Code:** last completed compaction and a native error code on
+  a failed turn when available. The next turn clears the code. Error
+  prose and compaction summaries do not appear in these fields.
+- **Other programs:** absent resources are unknown or unsupported.
+  A missing measurement isn't zero. Screen text is never a token counter.
+
+### Reading activity
+
+The preview, web agent details and `muxsy agent list` show observed wall time
+for the current and previous turn, last activity and tool, time awaiting
+input and the oldest pending message when known. A turn includes tools
+and pauses, not just model requests. `muxsy agent queue AGENT` shows each
+waiting message's age. JSON and MCP give timestamps in `activity`.
+
+The picker preview title, web agent header and MCP `agent_list` show the
+last model and reasoning effort the agent reported. `muxsy agent list`
+prints them in columns 10 and 11 (blank if unknown). With `--json`, look
+for `model`, `effort` and `selection_since`, when this combination was first
+observed. These aren't launch defaults or proof that a particular request
+used that model. Changing models clears the old effort.
+
+Refresh the Pi extension and Claude Code hooks below after upgrading.
+Pi reports both values on startup and changes. Claude reports the model
+on startup and switches, and effort on hooks that include it. Codex reports
+the model on its next hook, not necessarily while idle. Neither Devin mode
+reports a live selection.
 
 - **Pi:** create the extensions directory and save the self-contained
   adapter there. Pi does not need a separate npm install:
@@ -164,6 +218,30 @@ dotfiles-nix installs them.
   no hook: muxsy reads Devin's "Canceled" notice from the screen. muxsy
   resumes a Devin (`devin -r`) but cannot restart one in place: its hooks
   report from a child of the process its pane runs.
+- **Google Antigravity CLI** (`agy`, kind `antigravity`): sign in and finish
+  onboarding in `agy` first. Merge the `muxsy` entry from
+  `muxsy agent adapter antigravity` into `~/.gemini/config/hooks.json`, keeping
+  any other top-level entries. `muxsy` must be on the hook's `PATH`. For MCP,
+  run `agy mcp add muxsy muxsy agent mcp`. Muxsy resumes a reported conversation
+  by ID and reads its native transcript. Approval and question screens can
+  show as blocked; Antigravity's hooks don't name them.
+- **OpenCode 2.x** (`opencode`, tested with 2.5.0): install the TUI plugin:
+
+  ```sh
+  config=${OPENCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}
+  mkdir -p "$config/plugins/muxsy"
+  muxsy agent adapter opencode > "$config/plugins/muxsy/tui.js"
+  ```
+
+  The plugin reports the active conversation. The home screen has no
+  conversation until you send a prompt or open one.
+  The `muxsy:` label at the prompt tells Muxsy which conversation can receive
+  a queued message. Muxsy keeps a bounded copy of the latest reply in its
+  agent snapshot so it can read it after a daemon restart. For MCP, run
+  `opencode mcp add --global muxsy -- muxsy agent mcp`. Muxsy starts OpenCode
+  with `--standalone` so local MCP servers inherit the pane's environment.
+  Use the same flag when starting it by hand with MCP. OpenCode chooses its
+  model and effort in its own UI or configuration.
 - **Devin Cloud** (`devin --cloud`, kind `devin-cloud`) runs its hooks on the
   session's own machine, so it reports nothing and needs no adapter. muxsy
   follows a cloud session it started from its screen alone: busy, the status
@@ -215,8 +293,9 @@ Check before resending: queued copies can still go through.
 A message reaches an agent only between turns. It is typed into the agent's
 prompt when the agent is settled, with no question or dialog on screen and
 nothing half-typed in its prompt. Until then the send is `held`. If tmux
-pane input is disabled, Muxsy holds the send and resumes automatically
-when input is enabled. You don't need to resend it.
+pane input is disabled, or the pane is in copy mode (scrolled back), Muxsy
+holds the send and resumes automatically. You don't need to resend it. Typing
+in the web terminal leaves copy mode first.
 
 Muxsy pastes the message, presses Enter, and marks it `submitted`
 when it observes a turn start. An unconfirmed paste is `indeterminate` and
@@ -226,9 +305,10 @@ that stops mid-send also leaves it `indeterminate`.
 An indeterminate send holds later sends for that agent, even after a daemon
 restart: the terminal cannot tell muxsy which send a late report belongs to.
 The hold lifts once the agent has begun and ended a turn since, as when a
-person prompts it: any report the send owed has landed by then. To send
-sooner, start a new agent and send to it. The old held sends are not
-redirected.
+person prompts it: any report the send owed has landed by then. You can also
+check the agent's screen and dismiss the send, with **Dismiss** in the web
+client or `muxsy agent unsend SEND`. The dismissed send is not typed again, and
+the held ones are delivered. Only a person can dismiss one.
 
 `agent wait` exits 0 when the turn ends, 3 when it times out (`--timeout`, 10
 minutes by default), 4 when the agent asks something and 5 when it exits. The
@@ -352,7 +432,7 @@ muxsy agent models --host supermicro pi
 ```
 
 Without `default_agent`, a host's default is the first agent installed there,
-alphabetically (claude, codex, devin, devin-cloud, pi). `--host` starts an agent on another host.
+alphabetically. `--host` starts an agent on another host.
 
 **Who started an agent, and its labels.** Every agent records its
 initiator: you, the agent identity that spawned or forked it, the automation
@@ -372,7 +452,7 @@ muxsy agent stopped --label job=explore-7       # the job's stopped agents
 
 A key starts with a lower-case letter and holds `a`–`z`, `0`–`9`, `_`, `.`
 and `-`, at most 32; a value is at most 64 bytes; an agent has at most 16.
-`agent list` prints the initiator and labels as its last two columns, and
+`agent list` prints the initiator and labels in columns 8 and 9, and
 `--json` carries them as `initiator` and `labels`.
 
 ### Recover a failed agent
@@ -403,7 +483,7 @@ retry stops rather than starting it with the wrong environment.
 ### Resume a stopped agent
 
 Each conversation an agent reports gets an agent ID such as `g3`, shown as
-the last column of `muxsy agent list`. The ID stays when the run ends: a
+column 7 of `muxsy agent list`. The ID stays when the run ends: a
 clean exit, a closed window or a removed session leaves the agent
 **stopped**, and you can start it again on the same conversation. Its run
 ID (`a3`) changes each time; its `g3` does not, and a pin moves with it.
@@ -469,13 +549,24 @@ Both show the connected machine first (**This host**), then the other hosts
 alphabetically. Each heading counts the matching automations. Filter by
 hostname to narrow the list to one machine, or by name, trigger or action.
 
-The duration chart above **Definition** and **Runs** shows up to 20 runs,
-oldest on the left. Each bar is one run, not a time interval. Its height
-shows how long the automation ran; even a zero-second skip leaves a mark.
-The colors and counts distinguish done, skipped, failed, interrupted and
-running. For a prompt, **done** means the prompt was queued, not that the
-agent finished. Hover, tap or use the arrow keys on the browser chart to
-inspect a run. **Runs** lists durations and reasons, newest first.
+Above **Definition** and **Runs**, each column is one run, oldest on the
+left, up to 20. Press **←** or **→** in the picker or on the browser chart
+to inspect the same run across both plots. You can also hover or tap in the
+browser. **Runs** lists durations, reasons and calls, newest first.
+
+- **Automation duration** measures the program. For a prompt, **done** can
+  mean queued. This chart appears until there is measured agent work.
+- **Agent time** adds the time from start to finish of each turn the
+  automation sent, including tools and waits. Two agents working together
+  for a minute count as two minutes. The program time stays in the readout.
+- **Tokens** stacks input and output when the agent reports both for every
+  response. Pi supports this with the current adapter. Separately reported
+  cache reads and writes don't count.
+
+A dash means unavailable, not zero. A failed run has a × and a skip a dot
+when no measurement is available. Older runs aren't backfilled. Compare
+runs with similar work: shorter runs alone don't tell you whether the
+agent finished the job.
 
 Both clients' definition views show the source again and list the target's
 agent, model, effort, directory, worktree, and profile separately. These are
@@ -643,6 +734,32 @@ produce a warning rather than choosing an unrelated PR.
 
 Metadata refresh does not assign categories or infer lifecycle policy.
 
+### Filtering, grouping and labels
+
+Both lists, Sessions and the Inbox, can be filtered and grouped by host, repo,
+category, state, agent kind and any label. Each of these is a facet. In the web
+client, open **Filter and group** beside the list's filter box. In the picker,
+press `f` for the filter menu, move with `j` and `k`, toggle with Space and
+clear with `X`; press `b` to group by the next facet, and again until none.
+
+Values of one facet are alternatives, and different facets must all match. A
+session with two agents in different states is listed under both when grouped
+by state. What is filtered out is shown above the list, and each list remembers
+its own choices. The category tabs stay as they were.
+
+Add your own facets as labels on a session: **Session actions → New label** in
+the web client, `L` in the picker, or:
+
+```sh
+muxsy session set SESSION label area=web     # key= removes it
+muxsy session list --filter area=web --filter host=supermicro
+```
+
+Labels are saved and restored with the session. Agents also carry the labels
+they were spawned with, which filter and group the same way. Repo is looked up
+lazily, so a session not yet looked up counts as **No repo** until its metadata
+is refreshed (`M` in the picker).
+
 ### Session removal blocks
 
 An owner can block a Session's removal with a nonempty reason:
@@ -671,7 +788,7 @@ muxsy restore --host work   # the same on another host
 muxsy restore --discard     # forget that layout, once you are done with it
 ```
 
-Combine `--dry-run` with `--layout-only` to preview just the layout. In the browser, open **Settings → Restore workspace** (gear in the header), choose a host, and select **Restore missing sessions** for a normal restore. No session row is needed.
+Only a person can request a restore, preview or discard. Combine `--dry-run` with `--layout-only` to preview just the layout. In the browser, open **Settings → Restore workspace** (gear in the header), choose a host, and select **Restore missing sessions** for a normal restore. No session row is needed.
 
 A session whose name is live is skipped, so you may run it twice. A restored
 session is a new session: it keeps its category and removal block, and gets a
@@ -691,7 +808,7 @@ restore = {
 }
 ```
 
-An agent kind (`claude`, `codex`, `pi`) takes `true`; any other name is the
+A registered agent kind takes `true`; any other name is the
 program as the pane showed it, and takes the command to type. A name written
 as `false` or `""` is left out. An agent whose conversation cannot be resumed,
 because muxsy never learned its id or its session file is gone, comes back as a
@@ -1008,7 +1125,12 @@ picker launch.
 
 Categories are the ordered `categories` list in `init.lua` (see
 [The daemon](#the-daemon)); the first is the default for sessions without one.
-A session with a removed or unknown category returns to that default view.
+A removed or unknown name puts the session in **Uncategorized**. This
+extra tab appears only while a visible session needs it, and is never a move
+destination. Rows there show the original name in brackets. Restore that
+name in Lua to regroup the sessions, or move them to a configured category.
+If you named a category Uncategorized, the extra tab adds “(missing)” to
+distinguish it.
 
 While cleanup is running, the picker remains responsive: filter, navigation,
 category movement, and additional `x` removals continue to work. Each
@@ -1039,8 +1161,10 @@ Each link's code works once and expires after a few minutes. Open the link
 on the phone or enter the code manually. The browser app strips the fragment
 from the address and exchanges the code for a token. A browser pairs once
 per origin, so bookmark the address you pair at. The
-page is plain HTTP: on the local network the code and the browser's token
-cross it unencrypted, while Tailscale encrypts the way there.
+page loads over HTTP. Muxsy automatically encrypts pairing, RPC and terminal
+messages against passive recording, with no certificates to manage. It
+cannot stop an attacker who can change the page or impersonate the daemon.
+Use a trusted LAN or an authenticated network such as Tailscale.
 
 ```sh
 muxsy web                   # http://mbp.local:7323/#pair=..., http://mbp.tail1234.ts.net:7323/#pair=...
@@ -1089,8 +1213,9 @@ can be copied into a consumer project.
 
 Inbox and Sessions open a session the same way. The list is on the left; drag
 its edge to resize it, or use the button at the left of the session's header to
-hide it. Tabs in that header switch between **Text**, **Terminal**,
-**Changes**, **Files** and **Widgets**, with plugin views under **More**. In any
+hide it. Switch between **Text** and **Terminal** in the header. The selected
+mode is highlighted, and any widget beside it stays in place. The other tabs
+open **Changes**, **Files** and **Widgets**, with plugin views under **More**. In any
 view but the chat, the speech bubble beside the list button, **Session
 alongside**, shows the agent's last reply beside it. Both icons are highlighted
 while what they show is open.
@@ -1130,13 +1255,21 @@ new replies stay unread until you open them. Settle, snooze, and pin are
 under **Agent**.
 
 In Text, Enter answers what the agent asks or sends a message between turns;
-Shift and Enter adds a new line. Answers apply only to the screen you saw.
+Shift and Enter adds a new line. **Send**, **Queue** and **Answer** return
+focus to the input. Answers apply only to the screen you saw.
+If a shortcut opens another question, answer it separately. Text sends
+Enter automatically only when the pane shows just the text you added
+and the agent still waits. Otherwise, check the pane and choose **Press
+Enter** if the current question needs it.
 You can check Changes or switch agents without losing an answer in this tab.
 If the screen changes, you can keep editing. **Answer** stays disabled
 until you review the current question and choose **Reuse answer**.
 It never becomes a message automatically. If input is unconfirmed, check
 Terminal before trying again. **Answer in Text** switches from a read-only
 snapshot to the answer box.
+
+Open **Hosts** in the header to see which daemon is serving the page,
+which hosts are online and why a peer is unreachable.
 
 Outside fields and dialogs, press **?** for help. In Inbox, **Shift+N** opens
 the next waiting agent and **Shift+R** focuses the Text composer. In Changes,
@@ -1289,7 +1422,7 @@ Pick a file to return to the diff.
 When the list and diff are side by side, drag the divider left or
 right to resize them. With the divider focused, use the arrow keys, Home or
 End. Double-click or press Enter to reset the width.
-On desktop, **Find file** (Ctrl/⌘+P) jumps by path. **Find** opens
+**Find file** (Ctrl/⌘+P) jumps by path. On phones, look under **More**. **Find** opens
 text search and hunk navigation. **More → High contrast** strengthens the
 line and search highlights. Use **Show earlier lines** or **Show later lines**
 inside the diff to reveal up to 50 unchanged lines at a time. Short gaps
@@ -1300,9 +1433,11 @@ much.
 
 Review starts one file at a time. **Next unviewed** skips files marked
 **Viewed** (on phones, look under **More**). Marks stay in this browser for the same
-comparison and file version. Hunk navigation can cross file boundaries. Tablets with enough
-room keep the tree open; on wide screens, choose split diffs, **Continuous review**, or the
-last reply alongside one file. This view has no terminal-picker counterpart.
+comparison and file version. Hunk navigation can cross file boundaries.
+Choose **Continuous review** to scroll through all matching files, and
+**Use split** or **Use unified** to change how the lines appear. In a narrow
+pane these controls move into **More**. Resizing or opening **Session alongside**
+keeps your choices. This view has no terminal-picker counterpart.
 
 Select text in an agent's reply and choose **Annotate**, or select a line
 number in **Changes** or **Files**. On touch screens, tap a line to reveal its comment
@@ -1331,7 +1466,7 @@ muxsy agent list|spawn|fork|send|wait|read|stopped|resume|log|adapter|mcp   # se
 muxsy repo list|status|trust    # see Repos and worktrees
 muxsy worktree create|list|remove|merge|adopt|prune|setup
 muxsy host pair|pairings|revoke # see Every host's sessions
-muxsy config types              # see Editor types under Configuration
+muxsy config path|show|types|validate|reload  # see Configuration
 muxsy --version
 ```
 
@@ -1342,14 +1477,35 @@ A name is another host's only when the text before its first `/` is a host in
 
 ### Agents over MCP
 
-`muxsy agent mcp` serves the agent commands to a coding agent as MCP tools on
-stdio, named as the commands are, noun first: `session_list`, `session_kill`,
-`session_set`; `agent_list`, `agent_spawn`, `agent_fork`, `agent_send`,
-`agent_send_status`, `agent_wait`, `agent_read`, `agent_models`,
-`agent_stopped`, `agent_resume`; `worktree_list`, `worktree_merge`,
-`worktree_remove`; and the `automation_*` tools (see
-[Automations](#automations)), each one call to this
-host's daemon, which it starts if needed. muxsy
+`muxsy agent mcp` serves the [agent workflows](../README.md#mcp-for-coding-agents)
+on stdio. Use the [configuration workflow](configuration.md#for-people-and-coding-agents)
+with the agent's own file editor. `session_list` with `all: true` includes
+hidden sessions. `agent_queue` reads pending messages and `agent_log`
+reads actions. `worktree_create` can open a checkout without an agent.
+
+The following decisions stay with a person:
+
+- Answer dialogs, mark the inbox or remove queued sends. An agent should
+  not approve another agent's work or hide it from the person reviewing it.
+- Grant repo trust, pair or revoke a host or browser, exchange SSH keys or
+  administer trusted plugins. Inspection does not grant access.
+- Restore or discard a saved layout. One can restart programs and the other
+  removes the recovery point.
+
+The other CLI-only commands belong to the environment running the agent:
+
+- `daemon` manages the process and its database. A tool cannot rely on
+  a daemon to start, stop or reset itself. Use `doctor` to check the running
+  version; `--version` identifies a particular executable on disk.
+- `agent adapter` prints installation code and `agent mcp` is the server
+  itself. `internal` helpers implement hook and terminal protocols.
+- `tui` takes over a terminal and `web` issues a browser credential.
+
+`worktree setup` retries interactively in the caller's terminal
+and can confirm review of a fork's code. The tool server does not expose the
+setup plan, environment or completion signal.
+
+The adapter reaches this host's daemon, which it starts if needed. Muxsy
 tells which agent is calling from its process, so the tools need no setup
 beyond registration. An agent `muxsy agent spawn` starts gets the server for
 that run: Claude Code through `--mcp-config`, Codex through `-c
@@ -1367,7 +1523,7 @@ An `agent_wait` call returns within about 25 seconds, since MCP clients time too
 calls out (Codex after a minute); while its result is `pending`, the agent
 calls `agent_wait` again with the `wait_id`. The server teaches an agent how the tools
 fit together in its MCP instructions, sent when the agent connects: handing a
-task off, replying to a message, worktrees and automations. Each tool
+task off, replying to a message, editing configuration, worktrees and automations. Each tool
 describes its own parameters, delivery states and outcomes, so no skill needs
 installing.
 

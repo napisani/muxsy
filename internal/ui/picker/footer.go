@@ -177,6 +177,9 @@ func (m Model) applies(mode core.Mode, action core.Action) bool {
 		switch action {
 		case core.AutomationPause, core.AutomationRun, core.AutomationDetail:
 			return ok
+		case core.AutomationPrevious, core.AutomationNext:
+			runs, _, _ := m.core.Runs(automation.Address)
+			return ok && !m.auto.hidden && len(runs) > 1
 		case core.AutomationRemove:
 			return ok && automation.Source != api.SourceConfig
 		case core.PreviewScrollUp, core.PreviewScrollDown:

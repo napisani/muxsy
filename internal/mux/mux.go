@@ -122,6 +122,9 @@ type View struct {
 	X, Y int
 	// InputDisabled means the multiplexer discards input to this pane.
 	InputDisabled bool
+	// InMode means a mode of the multiplexer's own, such as tmux's copy mode,
+	// takes the pane's keys while Screen still shows the program.
+	InMode bool
 }
 
 // Caps lists the optional groups a Backend supports. It is fixed for the

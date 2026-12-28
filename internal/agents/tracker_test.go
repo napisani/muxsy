@@ -20,6 +20,106 @@ func newTracker() *agents.Tracker {
 	return agents.NewTracker(kinds.All(), nil, 0, func() time.Time { return at })
 }
 
+func TestSelectionReportsCannotMoveOrReplaceARun(t *testing.T) {
+	tracker := newTracker()
+	event := agents.Event{Agent: pi.Kind, Pane: "%1", Session: "s", PID: 23, Event: agents.SelectionEvent,
+		Selection: agents.Tuning{Model: "provider/one", Effort: "high"}}
+	if tracker.Observe(event) != agents.ReportIgnored {
+		t.Fatal("a selection created a run")
+	}
+	start := event
+	start.Event = "session_start"
+	tracker.Observe(start)
+	tracker.Changes()
+	event.Selection = agents.Tuning{Model: "provider/two"}
+	if tracker.Observe(event) != agents.ReportChanged || tracker.Observe(event) != agents.ReportUnchanged {
+		t.Fatal("a selection change should be published once")
+	}
+	for _, stale := range []agents.Event{
+		{
+			Agent:   pi.Kind,
+			Session: "previous",
+			PID:     23,
+		},
+		{
+			Agent:   pi.Kind,
+			Session: "s",
+			PID:     42,
+		},
+		{
+			Agent:   claude.Kind,
+			Session: "s",
+			PID:     23,
+		},
+	} {
+		stale.Pane, stale.Event, stale.Selection = event.Pane, event.Event, start.Selection
+		if tracker.Observe(stale) != agents.ReportIgnored {
+			t.Fatal("accepted stale selection", stale)
+		}
+	}
+	got := tracker.Agents()[0]
+	if got.Selection != event.Selection || got.Starts != 0 || got.Settles != 1 || len(tracker.Changes()) != 0 {
+		t.Fatalf("after selection change: %+v", got)
+	}
+	start.Session, start.Selection = "fresh", agents.Tuning{}
+	tracker.Observe(start)
+	if got := tracker.Agents()[0]; got.Selection != (agents.Tuning{}) || !got.SelectionSince.IsZero() {
+		t.Fatalf("new run inherited selection: %+v", got)
+	}
+}
+
+func TestResourceReportsNeverCreateOrReopenTurns(t *testing.T) {
+	tracker := newTracker()
+	ms := int64(0)
+	event := agents.Event{Agent: pi.Kind, Pane: "%1", Session: "s", PID: 22, Event: agents.ResourceEvent,
+		Resources: agents.ResourceReport{Request: true, Usage: agents.Tokens{Input: 15}, DurationMS: &ms}}
+	if tracker.Observe(event) != agents.ReportIgnored {
+		t.Fatal("created a run")
+	}
+	start := event
+	start.Event = "session_start"
+	start.Resources = agents.ResourceReport{Window: 1000, Used: 345}
+	tracker.Observe(start)
+	a := tracker.Agents()[0]
+	if a.Resources.Used != 345 {
+		t.Fatal(a.Resources)
+	}
+	a.State = agents.Blocked
+	restored := agents.NewTracker(kinds.All(), map[string]agents.Agent{a.ID: a}, 1, func() time.Time { return at.Add(time.Minute) })
+	if restored.Observe(event) != agents.ReportChanged {
+		t.Fatal("dropped resource sample")
+	}
+	got := restored.Agents()[0]
+	if !got.Resources.Timed || got.Resources.Usage.Input != 15 || got.Resources.Window != 0 || !got.Restored || got.Activity != a.Activity || got.State != agents.Blocked || got.Since != a.Since || got.TurnsEnded != a.TurnsEnded || len(restored.Changes()) != 0 {
+		t.Fatalf("resource changed lifecycle: %+v", got)
+	}
+	event.Resources = agents.ResourceReport{Request: true}
+	restored.Observe(event)
+	if got := restored.Agents()[0].Resources; got.Timed || got.Usage.Input != 0 {
+		t.Fatal("carried over a previous request", got)
+	}
+	event.Resources = agents.ResourceReport{Compacted: true}
+	tracker.Observe(event)
+	if got := tracker.Agents()[0].Resources; got.CompactedAt != at || got.Window != 0 {
+		t.Fatal(got)
+	}
+	event.PID++
+	if tracker.Observe(event) != agents.ReportIgnored {
+		t.Fatal("accepted stale process")
+	}
+}
+
+func TestSelectionPreservesABlockAndStateAge(t *testing.T) {
+	agent := agents.Agent{State: agents.Blocked, Unblocked: agents.Working, Since: at, ScreenSince: at, Source: agents.ScreenSource, Restored: true}
+	event := agents.Event{Event: agents.SelectionEvent, Selection: agents.Tuning{Model: "provider/id", Effort: "off"}}
+	now := at.Add(time.Minute)
+	if !agent.Apply(pi.Program{}, event, now) || agent.Selection != event.Selection || agent.SelectionSince != now ||
+		agent.State != agents.Blocked || agent.Unblocked != agents.Working || !agent.Restored ||
+		agent.Source != agents.ScreenSource || agent.Since != at || agent.ScreenSince != at {
+		t.Fatalf("selection disturbed block: %+v", agent)
+	}
+}
+
 func TestOneAgentPerPaneAndANewSessionReplacesIt(t *testing.T) {
 	tracker := newTracker()
 	if observation := tracker.Observe(agents.Event{Agent: claude.Kind, Session: "s1", Pane: "%1", Event: "SessionStart", Detail: "startup"}); observation != agents.ReportCreated {
@@ -82,6 +182,49 @@ func TestDeadPaneBeforeFirstReportExitsOnlyItsLaunch(t *testing.T) {
 	}
 	if tracker.Reconcile(checks) {
 		t.Fatal("duplicate exit")
+	}
+}
+
+func TestUnmanagedReopenStartsAFreshRunInTheSamePane(t *testing.T) {
+	tracker := newTracker()
+	event := agents.Event{Agent: pi.Kind, Pane: "%1", Session: "saved", PID: 11, Event: "session_start"}
+	tracker.Observe(event)
+	before := stateOf(t, tracker)
+	tracker.Observe(agents.Event{Agent: pi.Kind, Pane: "%1", Session: "saved", PID: 11, Event: agents.ResourceEvent,
+		Selection: agents.Tuning{Model: "old"}, Resources: agents.ResourceReport{Compacted: true}})
+	event.Event = "session_shutdown"
+	tracker.Observe(event)
+	event.Event, event.PID = "session_start", 12
+	if tracker.Observe(event) != agents.ReportCreated {
+		t.Fatal("reopened conversation reused the exited run")
+	}
+	after := stateOf(t, tracker)
+	if after.ID == before.ID || after.Selection.Model != "" || !after.Resources.CompactedAt.IsZero() || after.Settles != 1 {
+		t.Fatalf("reopened: %+v", after)
+	}
+}
+
+func TestObservationsDoNotInvalidateScreenChecks(t *testing.T) {
+	tracker := newTracker()
+	event := agents.Event{Agent: claude.Kind, Pane: "%1", Session: "s", Event: "UserPromptSubmit", Turn: "first"}
+	tracker.Observe(event)
+	event.Event, event.Selection.Model = agents.SelectionEvent, "one"
+	tracker.Reconcile(agents.Checks{
+		Panes: map[mux.PaneID]bool{"%1": true},
+		Read:  at,
+		Screen: func(mux.PaneID) (string, bool) {
+			tracker.Observe(event)
+			return claude.InterruptNotice, true
+		},
+	})
+	if got := stateOf(t, tracker); got.Outcome != agents.Aborted || got.Selection.Model != "one" {
+		t.Fatalf("lost a concurrent observation or interrupt: %+v", got)
+	}
+	snapshot, _ := tracker.Unsaved()
+	tracker.Saved(snapshot)
+	tracker.Observe(event)
+	if _, changed := tracker.Unsaved(); changed {
+		t.Fatal("an identical selection dirtied the saved state")
 	}
 }
 

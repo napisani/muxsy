@@ -8,9 +8,11 @@ import (
 	"slices"
 
 	"github.com/napisani/muxsy/e2e/agents"
+	"github.com/napisani/muxsy/e2e/agents/antigravity"
 	"github.com/napisani/muxsy/e2e/agents/claude"
 	"github.com/napisani/muxsy/e2e/agents/codex"
 	"github.com/napisani/muxsy/e2e/agents/devin"
+	"github.com/napisani/muxsy/e2e/agents/opencode"
 	"github.com/napisani/muxsy/e2e/agents/pi"
 	agentsapi "github.com/napisani/muxsy/internal/agents"
 	"github.com/napisani/muxsy/internal/agents/kinds"
@@ -18,7 +20,10 @@ import (
 
 // All are the agent programs, in a fixed order.
 func All() []agents.Agent {
-	return []agents.Agent{claude.Agent{}, codex.Agent{}, pi.Agent{}, devin.Agent{}, devin.Cloud{}}
+	return []agents.Agent{
+		claude.Agent{}, codex.Agent{}, pi.Agent{}, devin.Agent{}, devin.Cloud{},
+		antigravity.Agent{}, opencode.Agent{},
+	}
 }
 
 // Names are the programs' kinds, as muxsy names them.

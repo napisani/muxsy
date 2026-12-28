@@ -1,0 +1,23 @@
+cp broken.lua $MUXSY_CONFIG
+exec muxsy config --help
+stdout '  validate  '
+exec muxsy config path
+stdout 'init.lua'
+! exec muxsy config validate
+stderr 'duplicate category'
+cp valid.lua $MUXSY_CONFIG
+exec muxsy config validate
+stdout 'Configuration valid'
+exec muxsy config show
+stdout '"Release"'
+cp broken.lua $MUXSY_CONFIG
+! exec muxsy config reload
+stderr 'duplicate category'
+exec muxsy config show
+stdout '"Release"'
+stdout 'last config'
+
+-- broken.lua --
+categories = {"Release", "release"}
+-- valid.lua --
+categories = {"Active", "Release"}

@@ -10,7 +10,9 @@ function skillToken(text: string, caret: number | undefined) {
     return undefined;
   }
 
-  const query = /(?:^|\s)\/([a-zA-Z0-9_-]{0,64})$/.exec(text.slice(0, caret))?.[1];
+  const query = /(?:^|\s)\/([a-zA-Z0-9_-]{0,64})$/.exec(
+    text.slice(0, caret),
+  )?.[1];
 
   if (query === undefined) {
     return undefined;
@@ -29,11 +31,26 @@ function skillToken(text: string, caret: number | undefined) {
 
 /** A prompt is new text for an agent: browsers and password managers have nothing to fill in. Spelling is still marked. */
 const noSuggestions = {
-  autoComplete: "off", autoCorrect: "off", writingsuggestions: "false", "data-1p-ignore": "true", "data-lpignore": "true",
+  autoComplete: "off",
+  autoCorrect: "off",
+  writingsuggestions: "false",
+  "data-1p-ignore": "true",
+  "data-lpignore": "true",
 };
 
 /** Edits a prompt and inserts a skill's native command without submitting it. */
-export function PromptInput({ id, describedBy, value, onChange, target, className, rows, placeholder, enterKeyHint, readOnly }: FieldIds & {
+export function PromptInput({
+  id,
+  describedBy,
+  value,
+  onChange,
+  target,
+  className,
+  rows,
+  placeholder,
+  enterKeyHint,
+  readOnly,
+}: FieldIds & {
   value: string;
   onChange: (text: string) => void;
   target?: SkillTarget;
@@ -50,12 +67,16 @@ export function PromptInput({ id, describedBy, value, onChange, target, classNam
   const [composing, setComposing] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [selected, setSelected] = useState(0);
-  const token = target && !hidden && !composing ? skillToken(value, caret) : undefined;
+
+  const token =
+    target && !hidden && !composing ? skillToken(value, caret) : undefined;
+
   const { listing, clearFailure } = useSkills(target, token !== undefined);
 
-  const matches = token && listing?.state === "ready"
-    ? matchingSkills(listing.skills, token.query)
-    : [];
+  const matches =
+    token && listing?.state === "ready"
+      ? matchingSkills(listing.skills, token.query)
+      : [];
 
   const active = Math.min(selected, matches.length - 1);
   const listId = `${id}-skills`;
@@ -90,7 +111,10 @@ export function PromptInput({ id, describedBy, value, onChange, target, classNam
   }, [value, caret, rows]);
 
   function readCaret(element: HTMLTextAreaElement) {
-    const next = element.selectionStart === element.selectionEnd ? element.selectionStart : undefined;
+    const next =
+      element.selectionStart === element.selectionEnd
+        ? element.selectionStart
+        : undefined;
 
     if (next !== caret) {
       setCaret(next);
@@ -176,9 +200,15 @@ export function PromptInput({ id, describedBy, value, onChange, target, classNam
         onSelect={(event) => readCaret(event.currentTarget)}
         onKeyUp={(event) => readCaret(event.currentTarget)}
         onClick={(event) => readCaret(event.currentTarget)}
-        onBlur={() => { setCaret(undefined); clearFailure(); }}
+        onBlur={() => {
+          setCaret(undefined);
+          clearFailure();
+        }}
         onCompositionStart={() => setComposing(true)}
-        onCompositionEnd={(event) => { setComposing(false); readCaret(event.currentTarget); }}
+        onCompositionEnd={(event) => {
+          setComposing(false);
+          readCaret(event.currentTarget);
+        }}
         onChange={(event) => {
           const element = event.currentTarget;
           setCaret(element.selectionEnd);
@@ -193,37 +223,50 @@ export function PromptInput({ id, describedBy, value, onChange, target, classNam
         }}
         onKeyDown={keys}
       />
-      {matches.length > 0
-        ? (
-          <div className={styles.menu}>
-            <p className={styles.note}>Skills · Tap or click · ↑ ↓ then Tab</p>
-            <div id={listId} className={styles.options} role="listbox" aria-label="Skills">
-              {matches.map((skill, index) => (
-                <button
-                  ref={index === active ? activeOption : undefined}
-                  id={`${listId}-${index}`}
-                  key={skill.insert}
-                  type="button"
-                  role="option"
-                  aria-label={skill.name}
-                  aria-describedby={skill.description ? `${listId}-desc-${index}` : undefined}
-                  aria-selected={index === active}
-                  tabIndex={-1}
-                  onMouseDown={(event) => {
-                    // Cancel focus transfer without suppressing the touch click in WebKit.
-                    event.preventDefault();
-                  }}
-                  onClick={() => insert(skill)}
-                >
-                  <strong>{skill.name}</strong>
-                  {skill.description ? <span id={`${listId}-desc-${index}`}>{skill.description}</span> : null}
-                </button>
-              ))}
-            </div>
+      {matches.length > 0 ? (
+        <div className={styles.menu}>
+          <p className={styles.note}>Skills · Tap or click · ↑ ↓ then Tab</p>
+          <div
+            id={listId}
+            className={styles.options}
+            role="listbox"
+            aria-label="Skills"
+          >
+            {matches.map((skill, index) => (
+              <button
+                ref={index === active ? activeOption : undefined}
+                id={`${listId}-${index}`}
+                key={skill.insert}
+                type="button"
+                role="option"
+                aria-label={skill.name}
+                aria-describedby={
+                  skill.description ? `${listId}-desc-${index}` : undefined
+                }
+                aria-selected={index === active}
+                tabIndex={-1}
+                onMouseDown={(event) => {
+                  // Cancel focus transfer without suppressing the touch click in WebKit.
+                  event.preventDefault();
+                }}
+                onClick={() => insert(skill)}
+              >
+                <strong>{skill.name}</strong>
+                {skill.description ? (
+                  <span id={`${listId}-desc-${index}`}>
+                    {skill.description}
+                  </span>
+                ) : null}
+              </button>
+            ))}
           </div>
-        )
-        : null}
-      {note ? <p className={styles.note} role="status">{note}</p> : null}
+        </div>
+      ) : null}
+      {note ? (
+        <p className={styles.note} role="status">
+          {note}
+        </p>
+      ) : null}
     </div>
   );
 }

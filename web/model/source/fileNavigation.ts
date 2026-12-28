@@ -26,7 +26,11 @@ export function fileKeys(event: KeyboardEvent<HTMLDivElement>) {
   }
 
   const rows = [...event.currentTarget.querySelectorAll("button")];
-  const next = rows[rows.findIndex((row) => row === document.activeElement) + (down ? 1 : -1)];
+
+  const next =
+    rows[
+      rows.findIndex((row) => row === document.activeElement) + (down ? 1 : -1)
+    ];
 
   if (next) {
     event.preventDefault();

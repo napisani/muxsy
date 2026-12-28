@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -53,18 +52,17 @@ func serveTerminals(t *testing.T) (*muxtest.Backend, apiclient.Paths, apiclient.
 	return backend, paths, remote, paired.Token
 }
 
-func openTerminal(t *testing.T, remote apiclient.Remote, token, pane string) (*websocket.Conn, *http.Response, error) {
+func openTerminal(t *testing.T, remote apiclient.Remote, token, pane string) (*apiclient.TerminalConn, int, error) {
 	t.Helper()
 	ticket, err := apiclient.Ticket(context.Background(), remote, token)
 	if err != nil {
 		t.Fatal(err)
 	}
-	query := url.Values{"ticket": {ticket}, "pane": {pane}, api.ProtocolQuery: {api.Current.String()}}
-	return websocket.Dial(context.Background(), "ws://"+remote.Address+api.TerminalPath+"?"+query.Encode(), nil)
+	return apiclient.DialTerminal(t.Context(), remote, ticket, pane)
 }
 
 // readTerminal reads the terminal's next message within a few seconds.
-func readTerminal(t *testing.T, conn *websocket.Conn) (websocket.MessageType, []byte) {
+func readTerminal(t *testing.T, conn *apiclient.TerminalConn) (websocket.MessageType, []byte) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -149,11 +147,10 @@ func TestABrowserStreamsAPaneTypesIntoItAndSeesItClose(t *testing.T) {
 
 func TestATerminalIsRefusedForAPaneOfNoSessionHereAndWithoutATicket(t *testing.T) {
 	_, _, remote, token := serveTerminals(t)
-	if _, response, err := openTerminal(t, remote, token, "%9"); err == nil || response == nil || response.StatusCode != http.StatusNotFound {
+	if _, response, err := openTerminal(t, remote, token, "%9"); err == nil || response != http.StatusNotFound {
 		t.Fatalf("a pane not here: %v", err)
 	}
-	query := url.Values{"ticket": {"made-up"}, "pane": {"%$1"}, api.ProtocolQuery: {api.Current.String()}}
-	if _, response, err := websocket.Dial(context.Background(), "ws://"+remote.Address+api.TerminalPath+"?"+query.Encode(), nil); err == nil || response.StatusCode != http.StatusUnauthorized {
+	if _, response, err := apiclient.DialTerminal(t.Context(), remote, "made-up", "%$1"); err == nil || response != http.StatusUnauthorized {
 		t.Fatalf("no ticket: %v", err)
 	}
 }

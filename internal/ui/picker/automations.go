@@ -21,8 +21,9 @@ type automationScreen struct {
 	// query is the screen's own filter.
 	query string
 	// selected is the selected automation's address, cursor its row.
-	selected string
-	cursor   int
+	selected  string
+	inspected string
+	cursor    int
 	// runs shows the selected automation's latest runs in the detail box,
 	// hidden hides the box, and scroll is how far down it is paged.
 	runs   bool
@@ -70,7 +71,7 @@ func (m *Model) reconcileAutomation() {
 	}
 	m.auto.cursor = min(max(m.auto.cursor, 0), max(len(shown)-1, 0))
 	if len(shown) > 0 {
-		m.auto.selected = shown[m.auto.cursor].Address
+		m.auto.selected, m.auto.inspected = shown[m.auto.cursor].Address, ""
 	}
 }
 
@@ -80,7 +81,7 @@ func (m *Model) moveAutomation(to int) tea.Cmd {
 		return nil
 	}
 	m.auto.cursor = min(max(to, 0), len(shown)-1)
-	m.auto.selected, m.auto.scroll = shown[m.auto.cursor].Address, 0
+	m.auto.selected, m.auto.scroll, m.auto.inspected = shown[m.auto.cursor].Address, 0, ""
 	return m.loadRuns()
 }
 
@@ -148,6 +149,20 @@ func (m Model) updateAutomations(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		default:
 			m.core.AskRemoveAutomation(automation)
 			m.say("", footerNormal)
+		}
+	case core.AutomationPrevious, core.AutomationNext:
+		runs, _, _ := m.core.Runs(automation.Address)
+		if selected && !m.auto.hidden && len(runs) > 0 {
+			index := m.inspectedRun(runs)
+			if action == core.AutomationPrevious {
+				index = max(0, index-1)
+			} else {
+				index = min(index+1, len(runs)-1)
+			}
+			m.auto.scroll, m.auto.inspected = 0, ""
+			if index < len(runs)-1 {
+				m.auto.inspected = runs[index].ID
+			}
 		}
 	case core.AutomationDetail:
 		m.auto.runs, m.auto.scroll = !m.auto.runs, 0
@@ -608,6 +623,9 @@ func (m Model) runLines(automation api.Automation, width int) []string {
 		run := runs[index]
 		started := run.Started.Local().Format("Mon 15:04")
 		lines = append(lines, fitCell(present.Printable(started+"  "+runSummary(run, m.now())), width))
+		if run.AgentWork != nil {
+			lines = append(lines, fitCell("  "+present.AgentWork(run.AgentWork), width))
+		}
 		for _, call := range run.Calls {
 			text := "  " + call.Fn
 			for _, part := range []string{call.Target, call.Send, call.Error} {

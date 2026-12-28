@@ -21,7 +21,15 @@ function positionOf(range: Range, scroller: HTMLElement) {
   const left = Math.max(0, bounds.left);
   const right = Math.min(window.innerWidth, bounds.right);
   const bottom = Math.min(window.innerHeight, bounds.bottom);
-  const visible = [...range.getClientRects()].filter((rect) => rect.right > left && rect.left < right && rect.bottom > top && rect.top < bottom);
+
+  const visible = [...range.getClientRects()].filter(
+    (rect) =>
+      rect.right > left &&
+      rect.left < right &&
+      rect.bottom > top &&
+      rect.top < bottom,
+  );
+
   const first = visible[0];
   const last = visible.at(-1);
 
@@ -30,16 +38,34 @@ function positionOf(range: Range, scroller: HTMLElement) {
   }
 
   const spaceAbove = first.top - top;
-  const y = spaceAbove >= 50 ? first.top - 50 : Math.max(top + 2, Math.min(last.bottom + 5, bottom - 46));
 
-  return { left: Math.min(Math.max(first.left, left + 4), right - 98) - bounds.left, top: y - bounds.top };
+  const y =
+    spaceAbove >= 50
+      ? first.top - 50
+      : Math.max(top + 2, Math.min(last.bottom + 5, bottom - 46));
+
+  return {
+    left: Math.min(Math.max(first.left, left + 4), right - 98) - bounds.left,
+    top: y - bounds.top,
+  };
 }
 
-export function TextAnnotation({ address, text, content, region, onJump }: Props) {
+export function TextAnnotation({
+  address,
+  text,
+  content,
+  region,
+  onJump,
+}: Props) {
   const tools = useAnnotationTools();
   const enabled = tools?.enabled ?? false;
   const jump = tools?.jump?.kind === "text" ? tools.jump : undefined;
-  const [selected, setSelected] = useState<{ anchor: TextAnchor; position: { left: number; top: number } }>();
+
+  const [selected, setSelected] = useState<{
+    anchor: TextAnchor;
+    position: { left: number; top: number };
+  }>();
+
   const ignored = useRef<Range>(undefined);
 
   useLayoutEffect(() => {
@@ -60,13 +86,21 @@ export function TextAnnotation({ address, text, content, region, onJump }: Props
       }
 
       const range = selection.getRangeAt(0);
-      const anchor = range === ignored.current ? undefined : captureTextAnchor(root, selection, text, href("inbox", address));
+
+      const anchor =
+        range === ignored.current
+          ? undefined
+          : captureTextAnchor(root, selection, text, href("inbox", address));
+
       const position = anchor ? positionOf(range, scroller) : undefined;
       setSelected(anchor && position ? { anchor, position } : undefined);
     }
 
     document.addEventListener("selectionchange", readSelection);
-    window.addEventListener("scroll", readSelection, { capture: true, passive: true });
+    window.addEventListener("scroll", readSelection, {
+      capture: true,
+      passive: true,
+    });
     window.addEventListener("resize", readSelection);
     const resize = new ResizeObserver(readSelection);
     resize.observe(scroller);
@@ -93,14 +127,18 @@ export function TextAnnotation({ address, text, content, region, onJump }: Props
       return;
     }
 
-    const top = range.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    const top =
+      range.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+
     onJump(scroller.scrollTop + top - 22);
     scroller.focus({ preventScroll: true });
 
     if (window.CSS?.highlights && window.Highlight) {
       CSS.highlights.set(highlightName, new Highlight(range));
 
-      return () => { CSS.highlights.delete(highlightName); };
+      return () => {
+        CSS.highlights.delete(highlightName);
+      };
     }
 
     const selection = window.getSelection();
@@ -117,16 +155,30 @@ export function TextAnnotation({ address, text, content, region, onJump }: Props
     };
   }, [content, jump, onJump, region, text]);
 
-  return <>
-    {jump && jump.reply !== text ? <p className={styles.annotationStatus} role="status">This reply changed. The original excerpt is in your draft.</p> : null}
-    {enabled && selected && selected.anchor.reply === text ? <button type="button" className={styles.annotate} style={selected.position}
-      onPointerDown={(event) => event.preventDefault()}
-      onClick={() => {
-        const { anchor } = selected;
-        setSelected(undefined);
-        window.getSelection()?.removeAllRanges();
-        tools?.clearJump();
-        tools?.open({ anchor }, region.current);
-      }}>Annotate</button> : null}
-  </>;
+  return (
+    <>
+      {jump && jump.reply !== text ? (
+        <p className={styles.annotationStatus} role="status">
+          This reply changed. The original excerpt is in your draft.
+        </p>
+      ) : null}
+      {enabled && selected && selected.anchor.reply === text ? (
+        <button
+          type="button"
+          className={styles.annotate}
+          style={selected.position}
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={() => {
+            const { anchor } = selected;
+            setSelected(undefined);
+            window.getSelection()?.removeAllRanges();
+            tools?.clearJump();
+            tools?.open({ anchor }, region.current);
+          }}
+        >
+          Annotate
+        </button>
+      ) : null}
+    </>
+  );
 }

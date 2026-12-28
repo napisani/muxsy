@@ -50,6 +50,41 @@ func widgetTarget(row snapshot.Session) widgetSession {
 	return widgetSession{string(row.Instance), row.ID, row.ShortID}
 }
 
+func (w *widgetStore) removeFile(id string) error {
+	if w.dir == "" {
+		return nil
+	}
+	err := os.Remove(filepath.Join(w.dir, id+".json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+func (s *Server) removeWidget(ctx context.Context, p api.WidgetRemoveParams) error {
+	if ctx.Value(pairingKindKey{}) != api.PairBrowser {
+		return &api.Error{Code: api.CodeForbidden, Message: "remove a widget from a paired browser"}
+	}
+	row, err := s.own(p.Session, "")
+	if err != nil {
+		return err
+	}
+	w := &s.widgets
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for i, e := range w.entries {
+		if e.Session == widgetTarget(row) && e.WidgetRef == p.WidgetRef && e.Version == p.Expected {
+			if err := w.removeFile(e.ID); err != nil {
+				return err
+			}
+			w.entries = slices.Delete(w.entries, i, i+1)
+			w.generation = rand.Text()
+			return nil
+		}
+	}
+	return errWidgetChanged
+}
+
 func (w *widgetStore) prune(live []api.Session, read time.Time) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -61,12 +96,7 @@ func (w *widgetStore) prune(live []api.Session, read time.Time) {
 		}) {
 			return false
 		}
-		if w.dir != "" {
-			if err := os.Remove(filepath.Join(w.dir, entry.ID+".json")); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return false
-			}
-		}
-		return true
+		return w.removeFile(entry.ID) == nil
 	})
 	if len(w.entries) != before {
 		w.generation = rand.Text()
@@ -125,7 +155,7 @@ func (s *Server) openWidget(ctx context.Context, p api.WidgetOpenParams) (api.Wi
 	if err != nil {
 		return api.WidgetRef{}, err
 	}
-	return s.addWidget(p, widgetEntry{Session: session, Widget: api.Widget{Run: a.ID, Pane: string(a.Pane)}})
+	return s.addWidget(p, widgetEntry{Session: session, Widget: api.Widget{Run: a.ID, Pane: string(a.Pane)}}, "")
 }
 
 func (s *Server) readWidgets(ctx context.Context, p api.WidgetReadParams) (api.WidgetList, error) {
@@ -194,10 +224,9 @@ func (s *Server) useWidget(ctx context.Context, p api.WidgetUseParams) (api.Widg
 					p.Data = json.RawMessage("{}")
 				}
 				session := widgetTarget(row)
-				if open, ok := s.widgets.opened(session, p.Template); ok {
-					return open, nil
-				}
-				return s.addWidget(api.WidgetOpenParams{Template: p.Template, Data: p.Data}, widgetEntry{Session: session, Blank: true, Widget: api.Widget{Run: p.Run, Pane: p.Pane}})
+				return s.addWidget(api.WidgetOpenParams{Template: p.Template, Data: p.Data}, widgetEntry{
+					Session: session, Blank: true, Widget: api.Widget{Run: p.Run, Pane: p.Pane},
+				}, p.Digest)
 			}
 		}
 	}
@@ -206,8 +235,6 @@ func (s *Server) useWidget(ctx context.Context, p api.WidgetUseParams) (api.Widg
 
 // opened is the newest widget of session opened from template.
 func (w *widgetStore) opened(session widgetSession, template string) (api.WidgetRef, bool) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
 	var newest widgetEntry
 	for _, e := range w.entries {
 		if e.Session == session && e.Template == template && !e.Updated.Before(newest.Updated) {
@@ -219,26 +246,37 @@ func (w *widgetStore) opened(session widgetSession, template string) (api.Widget
 
 // addWidget opens p as a new widget by owner, or revises the one p names. An
 // agent that opens a template fills the blank copy a person opened of it.
-func (s *Server) addWidget(p api.WidgetOpenParams, owner widgetEntry) (api.WidgetRef, error) {
+func (s *Server) addWidget(p api.WidgetOpenParams, owner widgetEntry, digest string) (api.WidgetRef, error) {
+	w := &s.widgets
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if owner.Blank {
+		if p.Template == "" {
+			return api.WidgetRef{}, invalidParams(errors.New("choose a library widget"))
+		}
+		if open, ok := w.opened(owner.Session, p.Template); ok {
+			return open, nil
+		}
+	}
 	if p.Template != "" {
 		if p.HTML != "" || p.Title != "" {
 			return api.WidgetRef{}, invalidParams(errors.New("choose template or inline HTML"))
 		}
 		source, err := s.readTemplate(p.Template)
+		if owner.Blank && (err != nil || source.digest != digest) {
+			return api.WidgetRef{}, invalidParams(errors.New("library widget changed or unavailable; choose again"))
+		}
 		if err != nil {
 			return api.WidgetRef{}, err
 		}
 		p.Title, p.HTML, owner.Template = source.Title, source.HTML, p.Template
 	}
-	w := &s.widgets
-	w.mu.Lock()
-	defer w.mu.Unlock()
 	revised := slices.IndexFunc(w.entries, func(e widgetEntry) bool {
 		if e.Session != owner.Session {
 			return false
 		}
 		if p.ID == "" {
-			return e.Blank && !owner.Blank && e.Template == p.Template
+			return e.Blank && !owner.Blank && p.Template != "" && e.Template == p.Template
 		}
 		return e.ID == p.ID && (p.Revision == 0 || e.Revision == p.Revision)
 	})
@@ -278,20 +316,28 @@ func (s *Server) addWidget(p api.WidgetOpenParams, owner widgetEntry) (api.Widge
 			}
 		}
 		if held >= 8 || len(w.entries) >= 128 {
-			return api.WidgetRef{}, invalidParams(errors.New("widget limit reached; revise an existing widget"))
+			return api.WidgetRef{}, invalidParams(errors.New("widget limit reached; revise an existing widget (widget_read lists them), or ask a person to remove one in the web client"))
 		}
 		next.ID, next.Boot, next.created = rand.Text(), w.boot, next.Updated
 	}
-	if err := w.persist(next); err != nil {
+	if err := w.storeLocked(revised, next); err != nil {
 		return api.WidgetRef{}, err
 	}
-	if revised < 0 {
+	return next.WidgetRef, nil
+}
+
+// A negative index appends. Readers must never see an unpersisted generation.
+func (w *widgetStore) storeLocked(index int, next widgetEntry) error {
+	if err := w.persist(next); err != nil {
+		return err
+	}
+	if index < 0 {
 		w.entries = append(w.entries, next)
 	} else {
-		w.entries[revised] = next
+		w.entries[index] = next
 	}
 	w.generation = rand.Text()
-	return next.WidgetRef, nil
+	return nil
 }
 
 var errWidgetChanged = invalidParams(errors.New("widget changed or expired; refresh first"))
@@ -348,12 +394,7 @@ func (s *Server) setWidgetState(_ context.Context, p api.WidgetStateParams) erro
 			next := *e
 			next.State = p.State
 			next.Version++
-			if err := w.persist(next); err != nil {
-				return err
-			}
-			*e = next
-			w.generation = rand.Text()
-			return nil
+			return w.storeLocked(i, next)
 		}
 	}
 	return errWidgetChanged

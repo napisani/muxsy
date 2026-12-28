@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { expect, it } from "bun:test";
 import { rememberLayout, useSessionChoice } from "./useSessionLayout.ts";
 
 it("keeps each session's choice apart, and what another tab saved", () => {
@@ -10,7 +10,10 @@ it("keeps each session's choice apart, and what another tab saved", () => {
   expect(first.result.current[0]).toBe("text");
   expect(second.result.current[0]).toBeUndefined();
 
-  localStorage.setItem("muxsy.session-layouts", JSON.stringify({ "local/b": { view: "terminal" } }));
+  localStorage.setItem(
+    "muxsy.session-layouts",
+    JSON.stringify({ "local/b": { view: "terminal" } }),
+  );
   act(() => first.result.current[1]("terminal"));
   expect(second.result.current[0]).toBe("terminal");
 });

@@ -23,6 +23,10 @@ type Program struct{}
 //go:embed hooks.json
 var hooks []byte
 
+func (Program) Features() agents.Features {
+	return agents.Features{Model: true, ConversationTuning: true}
+}
+
 func (Program) Command() []string { return []string{"codex"} }
 
 func (Program) QuitKeys() []string { return []string{"/", "q", "u", "i", "t", "Enter"} }
@@ -64,14 +68,15 @@ func (Program) Adapter() []byte { return hooks }
 
 // hook is what Codex passes a command hook on stdin.
 type hook struct {
-	Event          string `json:"hook_event_name"`
-	Session        string `json:"session_id"`
-	TurnID         string `json:"turn_id"`
-	Tool           string `json:"tool_name"`
-	Source         string `json:"source"`
-	AgentID        string `json:"agent_id"`
-	TranscriptPath string `json:"transcript_path"`
-	Cwd            string `json:"cwd"`
+	Event          string          `json:"hook_event_name"`
+	Session        string          `json:"session_id"`
+	TurnID         string          `json:"turn_id"`
+	Tool           string          `json:"tool_name"`
+	Source         string          `json:"source"`
+	AgentID        string          `json:"agent_id"`
+	Model          json.RawMessage `json:"model"`
+	TranscriptPath string          `json:"transcript_path"`
+	Cwd            string          `json:"cwd"`
 	// LastMessage is the turn's answer, on Stop: Codex writes it to its
 	// session file only after the hook runs.
 	LastMessage string `json:"last_assistant_message"`
@@ -86,7 +91,8 @@ func (Program) FromHook(stdin []byte) (agents.Event, bool) {
 	}
 	event := agents.Event{
 		Session: payload.Session, Event: payload.Event, Turn: payload.TurnID, Tool: payload.Tool,
-		Detail: payload.Source, Subagent: payload.AgentID, Transcript: payload.TranscriptPath, Dir: payload.Cwd,
+		Selection: agents.Tuning{Model: agents.HookModel(payload.Model)},
+		Detail:    payload.Source, Subagent: payload.AgentID, Transcript: payload.TranscriptPath, Dir: payload.Cwd,
 	}
 	// A subagent's stop carries the subagent's answer, not the turn's.
 	if payload.Event == "Stop" {

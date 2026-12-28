@@ -13,6 +13,8 @@ require (
 	github.com/charmbracelet/x/ansi v0.12.1
 	github.com/coder/websocket v1.8.17
 	github.com/evanw/esbuild v0.28.2
+	github.com/flynn/noise v1.1.0
+	github.com/fsnotify/fsnotify v1.9.0
 	github.com/google/jsonschema-go v0.4.4
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/yuin/gopher-lua v1.1.2
@@ -27,6 +29,7 @@ require (
 	github.com/lrstanley/bubblezone/v2 v2.0.0 // indirect
 	github.com/srwiley/oksvg v0.0.0-20221011165216-be6e8873101c // indirect
 	github.com/srwiley/rasterx v0.0.0-20220730225603-2ab79fcdd4ef // indirect
+	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/image v0.46.0 // indirect
 )
 

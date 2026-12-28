@@ -24,8 +24,10 @@ type inboxScreen struct {
 	// selected is the selected agent's address and cursor its place among the
 	// rows listed; offset is the first line drawn.
 	selected string
-	cursor   int
-	offset   int
+	// group tells apart an agent listed under two groups.
+	group  string
+	cursor int
+	offset int
 	// hidden lists the snoozed and settled agents, which the inbox folds.
 	hidden bool
 }
@@ -90,7 +92,7 @@ func (m Model) inboxFolded() int {
 	if m.inbox.hidden {
 		return 0
 	}
-	return len(m.matchingInboxRows()) - len(m.inboxRows())
+	return len(oneEach(m.matchingInboxRows())) - len(oneEach(m.inboxRows()))
 }
 
 func (m Model) selectedInboxRow() (present.InboxRow, bool) {
@@ -119,15 +121,19 @@ func (m *Model) reconcileInbox() {
 		m.inbox.selected, m.inbox.cursor, m.inbox.offset = "", 0, 0
 		return
 	}
+	found := -1
 	for index, row := range rows {
-		if core.InboxAddress(row) == m.inbox.selected {
-			m.inbox.cursor = index
-			m.clampInbox()
-			return
+		if core.InboxAddress(row) == m.inbox.selected && (found < 0 || row.Group == m.inbox.group) {
+			found = index
 		}
 	}
+	if found >= 0 {
+		m.inbox.cursor, m.inbox.group = found, rows[found].Group
+		m.clampInbox()
+		return
+	}
 	m.inbox.cursor = min(max(m.inbox.cursor, 0), len(rows)-1)
-	m.inbox.selected = core.InboxAddress(rows[m.inbox.cursor])
+	m.inbox.selected, m.inbox.group = core.InboxAddress(rows[m.inbox.cursor]), rows[m.inbox.cursor].Group
 	m.clampInbox()
 }
 
@@ -137,7 +143,7 @@ func (m *Model) moveInbox(to int) {
 		return
 	}
 	m.inbox.cursor = min(max(to, 0), len(rows)-1)
-	m.inbox.selected = core.InboxAddress(rows[m.inbox.cursor])
+	m.inbox.selected, m.inbox.group = core.InboxAddress(rows[m.inbox.cursor]), rows[m.inbox.cursor].Group
 	m.previewScroll = 0
 	m.clampInbox()
 }
@@ -147,7 +153,7 @@ func (m *Model) moveInbox(to int) {
 func (m Model) inboxLines(rows []present.InboxRow) []inboxLine {
 	var lines []inboxLine
 	counts := map[api.AttentionStatus]int{}
-	for _, row := range rows {
+	for _, row := range oneEach(rows) {
 		counts[row.Section]++
 	}
 	if len(rows) == 0 {
@@ -158,20 +164,14 @@ func (m Model) inboxLines(rows []present.InboxRow) []inboxLine {
 		lines = append(lines, inboxLine{text: text, row: -1})
 	}
 	var section api.AttentionStatus
-	category := -1
-	categories := m.core.Categories()
 	for index, row := range rows {
-		if index == 0 || row.Section != section {
-			section, category = row.Section, -1
-			lines = append(lines, inboxLine{text: fmt.Sprintf("%s (%d)", inboxTitles[section], counts[section]), row: -1})
+		first := index == 0 || row.Section != section
+		if first {
+			section = row.Section
+			lines = append(lines, inboxLine{text: fmt.Sprintf("%s (%d)", strings.ToUpper(row.SectionTitle), counts[section]), row: -1})
 		}
-		if m.core.InboxGrouped() {
-			nextCategory := row.CategoryIndex(categories)
-			if nextCategory != category {
-				category = nextCategory
-				name := present.InboxCategoryName(categories, category)
-				lines = append(lines, inboxLine{text: "  " + name, row: -1})
-			}
+		if row.GroupTitle != "" && (first || rows[index-1].Group != row.Group) {
+			lines = append(lines, inboxLine{text: "  " + present.Printable(row.GroupTitle), row: -1})
 		}
 		lines = append(lines, inboxLine{row: index})
 	}
@@ -181,34 +181,23 @@ func (m Model) inboxLines(rows []present.InboxRow) []inboxLine {
 	return lines
 }
 
-// inboxTitles name the groups.
-var inboxTitles = map[api.AttentionStatus]string{
-	api.AttentionNeedsYou: "NEEDS YOU", api.AttentionUnread: "UNREAD", api.AttentionWorking: "WORKING",
-	api.AttentionIdle: "IDLE", api.AttentionSnoozed: "SNOOZED", api.AttentionSettled: "SETTLED",
-}
-
 // clampInbox scrolls the list to show the selected agent, and the heading
 // above it when it is the group's first.
 func (m *Model) clampInbox() {
 	lines := m.inboxLines(m.inboxRows())
 	page, _ := m.layout(len(lines))
-	at := 0
-	for index, line := range lines {
-		if line.row == m.inbox.cursor {
-			at = index
-		}
-	}
-	want := at
-	for want > 0 && lines[want-1].row < 0 && at-want+1 < page {
-		want--
-	}
-	if want < m.inbox.offset {
-		m.inbox.offset = want
-	}
-	if at >= m.inbox.offset+page {
-		m.inbox.offset = at - page + 1
-	}
-	m.inbox.offset = min(max(m.inbox.offset, 0), max(len(lines)-page, 0))
+	m.inbox.offset = scrolledTo(lines, m.inbox.cursor, m.inbox.offset, page)
+}
+
+// oneEach is rows without the repeats a grouped inbox lists an agent under.
+func oneEach(rows []present.InboxRow) []present.InboxRow {
+	seen := map[string]bool{}
+	return slices.DeleteFunc(slices.Clone(rows), func(row present.InboxRow) bool {
+		address := core.InboxAddress(row)
+		repeated := seen[address]
+		seen[address] = true
+		return repeated
+	})
 }
 
 // updateInbox handles a key of the inbox.
@@ -278,7 +267,11 @@ func (m Model) updateInbox(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		}
 		return m, run(task)
 	case core.InboxGroup:
-		return m, run(m.core.ToggleInboxGrouping())
+		task := m.core.CycleGroup(core.ScreenInbox)
+		m.reconcileInbox()
+		return m, run(task)
+	case core.FacetMenu:
+		return m.openFacetMenu(), nil
 	case core.InboxHidden:
 		m.inbox.hidden = !m.inbox.hidden
 		m.reconcileInbox()
@@ -312,7 +305,7 @@ func (m Model) markMatching(action core.Action) (Model, tea.Cmd) {
 		return m, nil
 	}
 	var batch bulkMarks
-	for _, row := range m.matchingInboxRows() {
+	for _, row := range oneEach(m.matchingInboxRows()) {
 		task, err := m.core.MarkAgent(action, row)
 		if err != nil {
 			batch.failed++
@@ -393,6 +386,9 @@ func (m Model) inboxView(width int) tea.View {
 	listWidth, previewWidth := m.columns()
 	scrolled := m.inboxScrolled(body, page)
 	agentWidth, sessionWidth := inboxWidths(rows, listWidth)
+	if summary := m.facetSummary(core.ScreenInbox); summary != "" {
+		scrolled = strings.TrimPrefix(scrolled+" · "+summary, " · ")
+	}
 	var second string
 	if m.core.TypingFilter() || m.inbox.query != "" {
 		second = m.searchLine(m.inbox.query, scrolled, width)
@@ -444,7 +440,7 @@ func inboxWidths(rows []present.InboxRow, width int) (agent, session int) {
 func (m Model) inboxSummary(width int, scrolled string) string {
 	styles := m.activeStyles()
 	counts := map[api.AttentionStatus]int{}
-	for _, row := range m.core.Inbox() {
+	for _, row := range oneEach(m.core.Inbox()) {
 		counts[row.Section]++
 	}
 	var parts []string

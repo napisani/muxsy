@@ -13,6 +13,23 @@ stderr 'unknown setting "colour"'
 ! exec muxsy session set nowhere alert x
 stderr 'nowhere'
 
+exec muxsy session set beta label area=web
+! exec muxsy session set beta label host=other
+stderr 'built-in facet'
+exec muxsy session list --filter area=web
+stdout '^beta$'
+! stdout alpha
+exec muxsy session list --filter area=web --filter area=
+stdout '^alpha$'
+stdout '^beta$'
+exec muxsy session list --filter area=web --filter category=Active
+! stdout .
+! exec muxsy session list --filter area
+stderr 'KEY=VALUE'
+exec muxsy session set beta label area=
+exec muxsy session list --filter area=web
+! stdout .
+
 exec muxsy session set beta remove-blocked 'review still open'
 ! exec muxsy session kill beta
 stderr 'review still open'

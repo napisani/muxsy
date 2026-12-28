@@ -16,6 +16,7 @@ import (
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/ui/picker/core"
 	"github.com/napisani/muxsy/internal/ui/picker/theme"
+	"github.com/napisani/muxsy/internal/ui/present"
 )
 
 // Model is the popup view over a core.Core. It keeps only presentation state:
@@ -23,19 +24,23 @@ import (
 // about Sessions, the screen and dialog open, and every operation, come from
 // the core.
 type Model struct {
-	core         *core.Core
-	startup      tea.Cmd
-	keymap       core.Keymap
-	query        string
-	selected     core.EntryKey
-	cursor       int
-	offset       int
-	width        int
-	height       int
-	footer       string
-	footerTone   footerTone
-	createNotice *core.CreateFinished
-	now          func() time.Time
+	core     *core.Core
+	startup  tea.Cmd
+	keymap   core.Keymap
+	query    string
+	selected core.EntryKey
+	// selectedGroup tells apart a row listed under two groups.
+	selectedGroup string
+	facetCursor   int
+	labelText     string
+	cursor        int
+	offset        int
+	width         int
+	height        int
+	footer        string
+	footerTone    footerTone
+	createNotice  *core.CreateFinished
+	now           func() time.Time
 	// updates reports the next change to the Sessions; nil when nothing does.
 	updates func() core.Event
 	// updatesPaused is set while the footer says updates stopped.
@@ -309,6 +314,10 @@ func (m Model) update(message tea.Msg) (Model, tea.Cmd) {
 			return m.updateConfirm(msg)
 		case core.ModeCategoryChooser:
 			return m.updateCategoryChooser(msg)
+		case core.ModeFacets:
+			return m.updateFacetMenu(msg)
+		case core.ModeLabel:
+			return m.updateLabel(msg)
 		case core.ModeReply:
 			return m.updateReply(msg)
 		case core.ModeAnswer:
@@ -320,7 +329,13 @@ func (m Model) update(message tea.Msg) (Model, tea.Cmd) {
 		}
 		return m.updateKey(msg)
 	case tea.PasteMsg:
-		if m.createNotice != nil || m.diffChoice != nil || m.recovery != nil {
+		if m.recovery != nil {
+			if field := m.recovery.input(); field != nil {
+				*field += present.Line(msg.Content)
+			}
+			return m, nil
+		}
+		if m.createNotice != nil || m.diffChoice != nil {
 			return m, nil
 		}
 		switch m.core.Mode() {
@@ -440,17 +455,16 @@ func (m Model) handleEvent(event core.Event) (Model, tea.Cmd) {
 			m.say(failure("remember the sort", msg.Err), footerError)
 		}
 		return m, nil
-	case core.InboxGroupingSaved:
-		if m.core.Screen() == core.ScreenInbox {
-			m.reconcileInbox()
+	case core.FacetsSaved:
+		if msg.Err != nil {
+			m.say(failure("remember the filter", msg.Err), footerError)
 		}
-		switch {
-		case msg.Err != nil:
-			m.say(failure("remember Inbox grouping", msg.Err), footerError)
-		case msg.Grouped:
-			m.say("Grouped by category", footerSuccess)
-		default:
-			m.say("Category grouping off", footerSuccess)
+		return m, nil
+	case core.LabelSaved:
+		if msg.Err != nil {
+			m.say(failure("set the label", msg.Err), footerError)
+		} else {
+			m.say("Labelled "+msg.Label, footerSuccess)
 		}
 		return m, nil
 	case core.PreviewSaved:
@@ -678,6 +692,18 @@ func (m Model) updateKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m, run(m.core.OpenPR(row.Metadata.PullRequest.URL))
 	case core.SessionCreate:
 		return m.openCreateForm()
+	case core.FacetMenu:
+		return m.openFacetMenu(), nil
+	case core.SessionsGroup:
+		task := m.core.CycleGroup(core.ScreenSessions)
+		m.reconcileSelection(m.selected)
+		return m, run(task)
+	case core.SessionLabel:
+		if row, ok := m.selectedRow(); ok {
+			m.labelText = ""
+			m.say("", footerNormal)
+			m.core.EditLabels(row)
+		}
 	case core.SessionReassignCategory:
 		row, ok := m.selectedRow()
 		if !ok {
@@ -973,12 +999,16 @@ func (m Model) confirmQuestion() string {
 // further than its oldest line or its newest.
 func (m *Model) scrollPreview(pages int) {
 	entry, ok := m.selectedEntry()
-	_, box := m.layout(m.listLen())
-	rows := box - 2
-	if !ok || rows < 2 {
+	if !ok {
 		return
 	}
-	hidden := len(m.previewLines(entry, m.previewWidth())) - rows
+	_, box := m.layout(m.listLen())
+	width := m.previewWidth()
+	rows := box - 2 - len(m.previewFacts(entry, width+4, box))
+	if rows < 2 {
+		return
+	}
+	hidden := len(m.previewLines(entry, width)) - rows
 	m.previewScroll = min(max(m.previewScroll+pages*(rows-1), 0), max(hidden, 0))
 }
 
@@ -1044,7 +1074,7 @@ func (m *Model) selectFirst() {
 		m.selected = core.EntryKey{}
 		return
 	}
-	m.selected = entries[0].Key()
+	m.selected, m.selectedGroup = entries[0].Key(), entries[0].Group
 }
 
 // reconcileSelection selects preferred again, or the row of its Session when
@@ -1056,12 +1086,17 @@ func (m *Model) reconcileSelection(preferred core.EntryKey) {
 		return
 	}
 	for _, wanted := range []core.EntryKey{preferred, {Ref: preferred.Ref}} {
+		found := -1
 		for i, entry := range entries {
-			if entry.Key() == wanted {
-				m.selected, m.cursor = wanted, i
-				m.clampViewport()
-				return
+			// The same row under another group only stands in for this one.
+			if entry.Key() == wanted && (found < 0 || entry.Group == m.selectedGroup) {
+				found = i
 			}
+		}
+		if found >= 0 {
+			m.selected, m.selectedGroup, m.cursor = wanted, entries[found].Group, found
+			m.clampViewport()
+			return
 		}
 	}
 	if m.cursor >= len(entries) {
@@ -1070,7 +1105,7 @@ func (m *Model) reconcileSelection(preferred core.EntryKey) {
 	if m.cursor < 0 {
 		m.cursor = 0
 	}
-	m.selected = entries[m.cursor].Key()
+	m.selected, m.selectedGroup = entries[m.cursor].Key(), entries[m.cursor].Group
 	m.clampViewport()
 }
 
@@ -1086,7 +1121,7 @@ func (m *Model) move(delta int) {
 	if m.cursor >= len(entries) {
 		m.cursor = len(entries) - 1
 	}
-	m.selected = entries[m.cursor].Key()
+	m.selected, m.selectedGroup = entries[m.cursor].Key(), entries[m.cursor].Group
 	m.clampViewport()
 }
 
@@ -1100,24 +1135,9 @@ func (m *Model) clampViewport() {
 	if m.core.Screen() == core.ScreenInbox {
 		m.clampInbox()
 	}
-	entries := len(m.entries())
-	page, _ := m.layout(entries)
-	if m.cursor < m.offset {
-		m.offset = m.cursor
-	}
-	if m.cursor >= m.offset+page {
-		m.offset = m.cursor - page + 1
-	}
-	maxOffset := entries - page
-	if maxOffset < 0 {
-		maxOffset = 0
-	}
-	if m.offset > maxOffset {
-		m.offset = maxOffset
-	}
-	if m.offset < 0 {
-		m.offset = 0
-	}
+	lines := sessionLines(m.entries())
+	page, _ := m.layout(len(lines))
+	m.offset = scrolledTo(lines, m.cursor, m.offset, page)
 }
 
 // The chrome is the header, the filter, the column headings, the status
@@ -1134,7 +1154,7 @@ func (m Model) listLen() int {
 	if m.core.Screen() == core.ScreenInbox {
 		return len(m.inboxLines(m.inboxRows()))
 	}
-	return len(m.entries())
+	return len(sessionLines(m.entries()))
 }
 
 // besideWidth is the narrowest popup that puts the preview beside the list
@@ -1262,13 +1282,13 @@ func backspaced(query *string) bool {
 
 // visibleRows are the Sessions the filter shows.
 func (m Model) visibleRows() []api.Session {
-	return core.FilterRows(m.core.CategoryRows(), m.query, m.core.Tag)
+	return core.FilterRows(m.core.SessionRows(), m.query, m.core.Tag)
 }
 
 // entries are the rows listed: each Session the filter shows, and the
 // windows unfolded under it.
 func (m Model) entries() []core.Entry {
-	return m.core.Entries(m.visibleRows())
+	return m.sessionEntries()
 }
 
 func (m Model) selectedEntry() (core.Entry, bool) {

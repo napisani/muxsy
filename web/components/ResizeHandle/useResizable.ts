@@ -3,7 +3,12 @@ import { useLayoutEffect, useRef, useState } from "react";
 export type Limits = { min: number; max: number; initial: number };
 
 /** The width of a column beside a resize handle, kept within limits taken from the container's width in pixels. */
-export function useResizable({ active, limitsOf, saved, onSettle }: {
+export function useResizable({
+  active,
+  limitsOf,
+  saved,
+  onSettle,
+}: {
   active: boolean;
   limitsOf: (container: number, rem: number) => Limits;
   /** The width chosen earlier, or undefined for the initial one. */
@@ -13,7 +18,10 @@ export function useResizable({ active, limitsOf, saved, onSettle }: {
 }) {
   const container = useRef<HTMLDivElement>(null);
   const [dragged, setDragged] = useState<number>();
-  const [limits, setLimits] = useState<Limits>(() => limitsOf(window.innerWidth, 16));
+
+  const [limits, setLimits] = useState<Limits>(() =>
+    limitsOf(window.innerWidth, 16),
+  );
 
   useLayoutEffect(() => {
     const node = container.current;
@@ -22,7 +30,13 @@ export function useResizable({ active, limitsOf, saved, onSettle }: {
       return;
     }
 
-    const measure = (width: number) => setLimits(limitsOf(width, parseFloat(getComputedStyle(document.documentElement).fontSize)));
+    const measure = (width: number) =>
+      setLimits(
+        limitsOf(
+          width,
+          parseFloat(getComputedStyle(document.documentElement).fontSize),
+        ),
+      );
 
     const observer = new ResizeObserver(([entry]) => {
       if (entry) {
@@ -36,7 +50,8 @@ export function useResizable({ active, limitsOf, saved, onSettle }: {
     return () => observer.disconnect();
   }, [active, limitsOf]);
 
-  const clamp = (value: number) => Math.max(limits.min, Math.min(limits.max, Math.round(value)));
+  const clamp = (value: number) =>
+    Math.max(limits.min, Math.min(limits.max, Math.round(value)));
 
   return {
     container,

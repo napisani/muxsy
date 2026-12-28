@@ -81,6 +81,18 @@ func (t *Tracker) Observe(event Event) Observation {
 			return ReportIgnored
 		}
 	}
+	if event.ObservationOnly() {
+		if agent == nil || agent.State == Exited || agent.Kind != event.Agent || agent.Session == "" ||
+			agent.Session != event.Session || agent.Launch != event.Run || agent.PID != event.PID {
+			return ReportIgnored
+		}
+		// Metadata cannot invalidate an in-flight screen or process check.
+		if !agent.Apply(program, event, t.now()) {
+			return ReportUnchanged
+		}
+		t.version++
+		return ReportChanged
+	}
 	var plan *LaunchPlan
 	if agent != nil && agent.Kind == event.Agent && agent.Launch != "" && agent.Launch == event.Run {
 		plan = agent.Plan
@@ -91,7 +103,8 @@ func (t *Tracker) Observe(event Event) Observation {
 		agent.Session = event.Session
 	}
 	newLaunch := agent != nil && agent.Launch != "" && event.Run != "" && agent.Launch != event.Run
-	if agent == nil || agent.Kind != event.Agent || agent.Session != event.Session || newLaunch {
+	reopened := agent != nil && agent.State == Exited && event.Run == "" && event.PID != 0 && agent.PID != event.PID
+	if agent == nil || agent.Kind != event.Agent || agent.Session != event.Session || newLaunch || reopened {
 		if agent != nil {
 			delete(t.agents, agent.ID)
 		}
@@ -414,8 +427,14 @@ func (t *Tracker) Reconcile(checks Checks) bool {
 		case found.dead:
 			changed = agent.Exit(now) || changed
 		case found.screen != nil:
+			starts, ended := agent.Starts, agent.TurnsEnded
 			// SAFETY: a screen is read only for a program that is a ScreenWatcher.
-			changed = t.programs[agent.Kind].(ScreenWatcher).ApplyScreen(agent, *found.screen, now) || changed
+			if t.programs[agent.Kind].(ScreenWatcher).ApplyScreen(agent, *found.screen, now) {
+				if agent.Starts != starts || agent.TurnsEnded != ended {
+					agent.recordActivity(starts, ended, now)
+				}
+				changed = true
+			}
 		}
 		if found.view != nil && mayBlock(agent.State) {
 			agent.LookedAt = looked
@@ -437,6 +456,37 @@ func mayBlock(state State) bool {
 // lookEvery spaces the looks at one agent's screen, a multiplexer call each, far
 // inside BlockedAfter.
 const lookEvery = time.Second
+
+// ReadNow applies what a screen-followed agent shows after an input changed its
+// screen, so the caller does not answer with the state from before it.
+func (t *Tracker) ReadNow(id, screen string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	agent, ok := t.agents[id]
+	if !ok || agent.State == Exited {
+		return
+	}
+	watcher, ok := t.programs[agent.Kind].(ScreenWatcher)
+	if !ok {
+		return
+	}
+	starts, ended, now := agent.Starts, agent.TurnsEnded, t.now()
+	seen := watcher.ReadScreen(screen)
+	// A poll keeps a busy screen blocked, as a frozen spinner is; one an
+	// answer just changed is no longer asking.
+	answered := agent.State == Blocked && seen.Busy
+	if answered {
+		agent.unblock()
+		agent.Source, agent.Since = ScreenSource, now
+	}
+	if !watcher.ApplyScreen(agent, seen, now) && !answered {
+		return
+	}
+	if agent.Starts != starts || agent.TurnsEnded != ended {
+		agent.recordActivity(starts, ended, now)
+	}
+	t.version++
+}
 
 // Typing and Typed bracket an input to the agent with id; see Agent.Typing.
 func (t *Tracker) Typing(id string) {

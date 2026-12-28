@@ -19,6 +19,8 @@ type Session struct {
 	// metadata.Hydrate reads them.
 	Project     string
 	PullRequest string
+	// Labels is a JSON object of the person's labels, empty without any.
+	Labels string
 }
 
 // SessionField names one setting of a Session.
@@ -30,4 +32,5 @@ const (
 	SessionRemoveBlocked SessionField = "remove_blocked"
 	SessionProject       SessionField = "project"
 	SessionPullRequest   SessionField = "pull_request"
+	SessionLabels        SessionField = "labels"
 )

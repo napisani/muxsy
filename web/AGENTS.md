@@ -20,7 +20,7 @@ Organize by reuse, as labrat does:
 - Promote a piece to `components/`, `hooks/` or `model/` only when a second
   page needs it.
 
-Run `npm ci` here and read `node_modules/effect/AGENTS.md` in full before
+Run `bun install --frozen-lockfile` here and read `node_modules/effect/AGENTS.md` in full before
 writing Effect code. Keep RPC, cancellation and recovery in Effect. Read shared
 reactive state through `@effect/atom-react`, and scope view work at the React
 boundary using `hooks/effectTasks.ts`. Leave rendering and view-only state in
@@ -34,16 +34,16 @@ the Go test reads too (see `../docs/architecture/web.md`), so change both
 sides and the fixture together.
 
 Change lint rules in the shared catalog, `../../lint/rules.yaml`, then run
-`deno task --cwd pub/lint sync` from the monorepo root; `tools/oxlint` and
+`bun --cwd pub/lint run sync` from the monorepo root; `tools/oxlint` and
 `.oxlintrc.json` are generated. Consult `../.agents/skills/` (`frontend-design`,
 `responsive-design`, `vercel-react-best-practices`, `web-design-guidelines`)
 when changing React or UI behavior.
 
-Choose between Vitest examples, fast-check properties, and browser E2Es using
+Choose between `bun test` examples, fast-check properties, and browser E2Es using
 [Choosing a test](../docs/architecture/testing.md#choosing-a-test).
 
 Run `make web-check` from `pub/muxsy` (web and Pi adapter checks and builds), or
-`npm run dev` here with the daemon listening on `MUXSY_DAEMON`
+`bun run dev` here with Go on PATH and the daemon listening on `MUXSY_DAEMON`
 (default `http://127.0.0.1:7323`). For UI feedback without a daemon or a build,
-run `make web-mock` from `pub/muxsy`; Vite serves the app with `preview/` data
-at `http://127.0.0.1:5174`.
+run `make web-mock` from `pub/muxsy`; Bun serves the app with `preview/` data
+at `http://127.0.0.1:5174`. In either dev mode, refresh the browser after edits.

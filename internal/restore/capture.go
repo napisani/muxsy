@@ -9,6 +9,7 @@ import (
 // Settings are the session settings a snapshot keeps.
 type Settings struct {
 	Category, RemoveBlocked string
+	Labels                  map[string]string
 }
 
 // Capture reads a multiplexer's sessions into a Saved. settings and agentIn
@@ -18,7 +19,7 @@ func Capture(topology mux.Topology, boot string, now time.Time, settings func(mu
 	saved := Saved{Version: Version, TakenAt: now.UTC(), BootID: boot}
 	for _, found := range topology.Sessions {
 		keep := settings(found.ID)
-		session := SavedSession{Name: found.Name, Category: keep.Category, RemoveBlocked: keep.RemoveBlocked}
+		session := SavedSession{Name: found.Name, Category: keep.Category, RemoveBlocked: keep.RemoveBlocked, Labels: keep.Labels}
 		for _, window := range found.Windows {
 			panes := make(map[mux.PaneID]mux.Pane, len(window.Panes))
 			for _, pane := range window.Panes {

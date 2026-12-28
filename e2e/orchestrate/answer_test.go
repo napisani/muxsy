@@ -52,6 +52,11 @@ func TestAQuestionIsAnsweredFromTheCommandLine(t *testing.T) {
 		if got := wait(t, s, send); got != "needs_input" {
 			t.Fatalf("waiting on a turn that asks: %q", got)
 		}
+		// An agent can report its question before the dialog is drawn.
+		s.Eventually(10*time.Second, func() (bool, string) {
+			screen := muxsy(t, s, "agent", "read", id)
+			return strings.Contains(screen, "other.txt"), screen
+		})
 		seen := screenHash(t, s, id)
 		moved, hash := input(t, s, id, seen, "Down")
 		if !strings.Contains(moved, "2. other.txt") || hash == seen {

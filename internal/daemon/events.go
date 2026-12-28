@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"sync"
 	"time"
 
@@ -109,18 +110,35 @@ func (h *hub) notify(events []api.Event) {
 // sent on the channel, for the caller to skip.
 func (h *hub) subscribe(after uint64, generation string) (api.SubscribeResult, chan api.Event) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	events := make(chan api.Event, subscriberBuffer)
 	h.subscribers[events] = struct{}{}
 	result := api.SubscribeResult{Seq: h.seq, Generation: h.generation}
+	list := h.current
 	oldest := h.seq - uint64(len(h.ring)) + 1
 	if generation == h.generation && after > 0 && after <= h.seq && after+1 >= oldest {
 		result.Events = append([]api.Event{}, h.ring[after+1-oldest:]...)
-		return result, events
 	}
-	list := h.current
-	result.List = &list
+	h.mu.Unlock()
+
+	if result.Events == nil || !replayFits(result.Events) {
+		result.Events = nil
+		result.List = &list
+	}
 	return result, events
+}
+
+// The response must fit in a single message, including its JSON-RPC envelope.
+// Measure outside the hub lock and stop before building an oversized reply.
+func replayFits(events []api.Event) bool {
+	remaining := api.MaxMessageBytes - 1024
+	for _, event := range events {
+		encoded, err := json.Marshal(event)
+		remaining -= len(encoded) + 1
+		if err != nil || remaining < 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func (h *hub) unsubscribe(events chan api.Event) {

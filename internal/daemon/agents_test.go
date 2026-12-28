@@ -72,6 +72,18 @@ func TestAgentReportsBecomeStatesAndEvents(t *testing.T) {
 	if !sawAgents {
 		t.Fatal("no event carried the working agent")
 	}
+	report(t, paths, `{"v":1,"agent":"claude","session":"s1","pane":"%$1","event":"selection","selection":{"model":"sonnet","effort":"medium"}}`)
+	for {
+		event := next(t, subscription)
+		if event.Type != api.EventListChanged || len(event.List.Agents) != 1 || event.List.Agents[0].Model == "" {
+			continue
+		}
+		got := event.List.Agents[0]
+		if got.Model != "sonnet" || got.Effort != "medium" || got.SelectionSince.IsZero() || got.State != api.AgentWorking {
+			t.Fatalf("agent after switch: %+v", got)
+		}
+		break
+	}
 }
 
 func TestAgentsSurviveARestartAsRestoredUntilTheyReport(t *testing.T) {
@@ -87,7 +99,7 @@ func TestAgentsSurviveARestartAsRestoredUntilTheyReport(t *testing.T) {
 			break
 		}
 	}
-	report(t, paths, `{"v":1,"agent":"codex","session":"c1","pane":"%$1","event":"UserPromptSubmit","turn":"t1"}`)
+	report(t, paths, `{"v":1,"agent":"codex","session":"c1","pane":"%$1","event":"UserPromptSubmit","turn":"t1","selection":{"model":"test"}}`)
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
@@ -101,7 +113,7 @@ func TestAgentsSurviveARestartAsRestoredUntilTheyReport(t *testing.T) {
 	again := daemontest.ShortPaths(t)
 	daemontest.Serve(t, again, resumed)
 	list, err := dial(t, again).ListSessions(context.Background())
-	if err != nil || len(list.Agents) != 1 || !list.Agents[0].Restored {
+	if err != nil || len(list.Agents) != 1 || !list.Agents[0].Restored || list.Agents[0].Model != "test" {
 		t.Fatalf("list=%+v err=%v", list, err)
 	}
 	report(t, again, `{"v":1,"agent":"codex","session":"c1","pane":"%$1","event":"Stop","turn":"t1"}`)

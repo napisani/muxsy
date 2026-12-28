@@ -1,29 +1,32 @@
 package core
 
-import "github.com/napisani/muxsy/internal/ui/present"
+import (
+	"github.com/napisani/muxsy/api"
+	"github.com/napisani/muxsy/internal/ui/present"
+)
 
-// tabs are the Categories the daemon lists, in order: the first is the
-// default for a Session without one, and cycling wraps around.
-type tabs struct{ names []string }
+// tabs are the category facet's values as quick filters: names are the
+// configured ones, and shown adds the fallback while a Session is under it.
+type tabs struct {
+	names []string
+	shown []string
+}
 
-// newTabs takes the daemon's list, which init.lua's checks already passed;
-// an empty one leaves a single unnamed tab.
-func newTabs(names []string) tabs {
-	if len(names) == 0 {
-		return tabs{names: []string{""}}
+func newTabs(facets present.Facets, rows []api.Session) tabs {
+	values := make([]present.FacetValues, len(rows))
+	for index, row := range rows {
+		values[index] = row.Facets
 	}
-	return tabs{names: append([]string(nil), names...)}
+	return tabs{names: facets.Values(api.FacetCategory), shown: facets.Tabs(api.FacetCategory, values)}
 }
 
-func (t tabs) Names() []string             { return append([]string(nil), t.names...) }
-func (t tabs) Resolve(value string) string { return t.names[t.Index(value)] }
-
-// Index is the position of the tab named value, ignoring case; an unknown
-// name is the default's.
-func (t tabs) Index(value string) int {
-	return present.CategoryIndex(t.names, value)
-}
+// A stale UI selection is not a dangling Session assignment.
+func (t tabs) Selected(value string) string { return t.Next(value, 0) }
 
 func (t tabs) Next(value string, delta int) string {
-	return t.names[(t.Index(value)+delta+len(t.names))%len(t.names)]
+	count := len(t.shown)
+	if count == 0 {
+		return ""
+	}
+	return t.shown[(max(present.IndexFold(t.shown, value), 0)+delta+count)%count]
 }

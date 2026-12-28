@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { Deferred, Effect } from "effect";
-import { expect, it } from "vitest";
+import { expect, it } from "bun:test";
 import { usePoll } from "./usePoll.ts";
 
 it("cancels a superseded read, then reads anew after unmount and remount", async () => {
@@ -8,11 +8,18 @@ it("cancels a superseded read, then reads anew after unmount and remount", async
   const newer = Deferred.makeUnsafe<string>();
   const canceled: string[] = [];
 
-  const read = (key: string) => Deferred.await(key === "old" ? older : newer).pipe(
-    Effect.onInterrupt(() => Effect.sync(() => { canceled.push(key); })),
-  );
+  const read = (key: string) =>
+    Deferred.await(key === "old" ? older : newer).pipe(
+      Effect.onInterrupt(() =>
+        Effect.sync(() => {
+          canceled.push(key);
+        }),
+      ),
+    );
 
-  const first = renderHook(({ key }) => usePoll(key, () => read(key), 10_000), { initialProps: { key: "old" } });
+  const first = renderHook(({ key }) => usePoll(key, () => read(key), 10_000), {
+    initialProps: { key: "old" },
+  });
 
   expect(first.result.current).toEqual({ state: "loading" });
   first.rerender({ key: "new" });

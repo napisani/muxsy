@@ -79,6 +79,8 @@ func (Agent) MCPServer(args []string) (agents.MCPServer, bool) {
 // ReportsFailure: a failed turn runs Stop, as a turn that ended does.
 func (Agent) ReportsFailure() bool { return false }
 
+func (Agent) Resources() agents.ResourceSamples { return agents.ResourceSamples{} }
+
 func (Agent) Fidelity() []agents.Step {
 	return []agents.Step{
 		{Wait: 3500 * time.Millisecond},

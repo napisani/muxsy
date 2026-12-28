@@ -105,7 +105,7 @@
   color: var(--color-text-muted);
 }
 
-.history figcaption,
+.metric,
 .legend,
 .legend span {
   display: flex;
@@ -114,30 +114,53 @@
   gap: 2px 12px;
 }
 
-.history figcaption { justify-content: space-between; }
+.metric { justify-content: space-between; }
+.history figcaption { overflow-wrap: anywhere; }
 .history strong { font-size: var(--text-sm); color: var(--color-text); }
-.history p { overflow-wrap: anywhere; }
 .legend span { gap: 5px; color: var(--color-text); }
+.legend b { font-size: var(--text-sm); }
 .legend i { width: 8px; height: 8px; border-radius: 2px; }
+
+.plots {
+  position: relative;
+  min-width: 0;
+  width: min(100%, 34rem);
+}
 
 .plot {
   position: relative;
-  height: clamp(44px, 8vh, 72px);
-  border-bottom: 1px solid var(--color-rule-strong);
-  min-width: 0;
+  height: clamp(70px, 11vh, 104px);
 }
 
-.plot input {
+.columns {
   position: absolute;
-  inset: 0;
-  width: 100%;
+  inset: 8px 0 8px 52px;
+  display: flex;
+}
+
+.columns span {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  align-content: end;
+}
+
+.columns [data-selected="true"] {
+  background: color-mix(in srgb, var(--color-primary) 9%, transparent);
+  box-shadow: inset 0 -2px var(--color-primary);
+}
+
+.plots input {
+  position: absolute;
+  inset: 0 0 0 52px;
+  width: calc(100% - 52px);
   height: 100%;
   opacity: 0;
   margin: 0;
   cursor: crosshair;
 }
 
-.plot:has(:focus-visible) {
+.plots:has(:focus-visible) {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }

@@ -133,3 +133,26 @@
 @media (pointer: coarse) and (width >= 48rem) {
   .row, .confirm { gap: 12px; }
 }
+
+.labels { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.labels form { display: flex; gap: 4px; width: 100%; }
+.labels input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--control-height);
+  padding: 0 8px;
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-well);
+  font-family: var(--font-mono);
+}
+.labels button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--control-height);
+  padding: 0 8px;
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-md);
+  background: none;
+}

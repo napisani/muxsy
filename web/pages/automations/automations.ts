@@ -1,29 +1,67 @@
 // An automation in words, as the picker's automations screen says it
 // (present.Trigger, present.Does, and the screen's state, next and last
 // columns).
-import { LOCAL_HOST, type Automation, type AutomationRun } from "../../api/contracts.ts";
+import {
+  LOCAL_HOST,
+  type Automation,
+  type AutomationRun,
+} from "../../api/contracts.ts";
 import { ago, compareText } from "../../model/present.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export function hostName(host: string, self?: string): string {
-  return host === LOCAL_HOST ? self ?? host : host;
+  return host === LOCAL_HOST ? (self ?? host) : host;
 }
 
 export function hostGroups(jobs: Automation[], self?: string) {
   const groups = Map.groupBy(jobs, (job) => hostName(job.host, self));
 
-  return [...groups].map(([host, rows]) => ({
-    host,
-    current: host === LOCAL_HOST || host === self,
-    rows: rows.toSorted((a, b) => compareText(a.name, b.name)),
-  })).sort((a, b) => Number(b.current) - Number(a.current) || compareText(a.host, b.host));
+  return [...groups]
+    .map(([host, rows]) => ({
+      host,
+      current: host === LOCAL_HOST || host === self,
+      rows: rows.toSorted((a, b) => compareText(a.name, b.name)),
+    }))
+    .sort(
+      (a, b) =>
+        Number(b.current) - Number(a.current) || compareText(a.host, b.host),
+    );
 }
 
 export function durationMs(run: AutomationRun, now: number): number {
-  const elapsed = (run.ended ? Date.parse(run.ended) : now) - Date.parse(run.started);
+  const elapsed =
+    (run.ended ? Date.parse(run.ended) : now) - Date.parse(run.started);
 
   return Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0;
+}
+
+function units(peak: number, tokens: boolean): [number, string] {
+  if (tokens) {
+    return peak >= 1000 ? [1000, "k"] : [1, ""];
+  }
+
+  if (peak >= 3_600_000) {
+    return [3_600_000, "h"];
+  }
+
+  if (peak >= 60_000) {
+    return [60_000, "m"];
+  }
+
+  return peak >= 1000 ? [1000, "s"] : [1, "ms"];
+}
+
+// Match the picker's scaledPlot: round up in pairs so the middle tick is exact.
+export function chartScale(peak: number, tokens: boolean) {
+  const [unit, suffix] = units(peak, tokens);
+  const step = 10 ** Math.floor(Math.log10(Math.max(peak / unit / 2, 1)));
+  const half = Math.ceil(Math.max(peak / unit, 1) / (2 * step)) * step * unit;
+
+  return {
+    half,
+    label: (value: number) => (value === 0 ? "0" : value / unit + suffix),
+  };
 }
 
 export function durationLabel(ms: number): string {
@@ -45,7 +83,9 @@ export function trigger(automation: Automation): string {
   const event = automation.event;
 
   if (event) {
-    return ["on", event.on, event.session, event.kind, event.outcome].filter(Boolean).join(" ");
+    return ["on", event.on, event.session, event.kind, event.outcome]
+      .filter(Boolean)
+      .join(" ");
   }
 
   const schedule = automation.schedule;
@@ -59,7 +99,9 @@ export function trigger(automation: Automation): string {
   }
 
   if (schedule.daily) {
-    return schedule.weekdays.length > 0 ? `daily ${schedule.daily} ${schedule.weekdays.join(",")}` : `daily ${schedule.daily}`;
+    return schedule.weekdays.length > 0
+      ? `daily ${schedule.daily} ${schedule.weekdays.join(",")}`
+      : `daily ${schedule.daily}`;
   }
 
   return `at ${schedule.at ?? ""}`;
@@ -88,9 +130,12 @@ function running(run: AutomationRun | undefined): boolean {
 
 export function sourceLabel(source: Automation["source"]): string {
   switch (source) {
-    case "config": return "Config";
-    case "runtime": return "Runtime";
-    default: return "—";
+    case "config":
+      return "Config";
+    case "runtime":
+      return "Runtime";
+    default:
+      return "—";
   }
 }
 
@@ -116,7 +161,9 @@ export function stateLabel(automation: Automation): string {
 
 // nextText is when a scheduled automation is next due.
 export function nextText(automation: Automation, now: number): string {
-  const due = automation.next_due ? Date.parse(automation.next_due) : Number.NaN;
+  const due = automation.next_due
+    ? Date.parse(automation.next_due)
+    : Number.NaN;
 
   if (automation.pause || Number.isNaN(due) || due <= 0) {
     return "—";
@@ -130,7 +177,11 @@ export function nextText(automation: Automation, now: number): string {
     return `in ${ago(new Date(now).toISOString(), due)}`;
   }
 
-  return new Date(due).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  return new Date(due).toLocaleString([], {
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 function outcomeMark(outcome: string | undefined): string {
@@ -161,9 +212,33 @@ export function lastText(run: AutomationRun | undefined, now: number): string {
   return `${outcomeMark(run.outcome)} ${run.outcome ?? ""} ${age === "now" ? "just now" : `${age} ago`}`;
 }
 
+export function workLabel(run: AutomationRun): string {
+  const work = run.agent_work;
+
+  if (!work) {
+    return "";
+  }
+
+  const label = "Agent time " + durationLabel(work.duration_ms);
+  const usage = work.tokens;
+
+  return usage
+    ? label +
+        ` · ${(usage.input + usage.output).toLocaleString()} tokens (${usage.input.toLocaleString()} in, ${usage.output.toLocaleString()} out)`
+    : label;
+}
+
 // runSummary is one run in a line: how it came out, when and why.
 export function runSummary(run: AutomationRun, now: number): string {
-  return [lastText(run, now), run.trigger, durationLabel(durationMs(run, now)), run.reason].filter(Boolean).join(" · ");
+  return [
+    lastText(run, now),
+    run.trigger,
+    durationLabel(durationMs(run, now)),
+    workLabel(run),
+    run.reason,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 // creatorText is where an automation came from.
@@ -175,7 +250,13 @@ export function creatorText(automation: Automation): string {
   }
 
   if (creator.kind === "agent") {
-    return [`agent ${creator.agent ?? ""}`, creator.agent_kind ? `(${creator.agent_kind})` : "", creator.session ? `in ${creator.session}` : ""].filter(Boolean).join(" ");
+    return [
+      `agent ${creator.agent ?? ""}`,
+      creator.agent_kind ? `(${creator.agent_kind})` : "",
+      creator.session ? `in ${creator.session}` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
   }
 
   return creator.pairing ? `a person on ${creator.pairing}` : "a person";
@@ -185,10 +266,13 @@ export function targetFields(automation: Automation): [string, string][] {
   const target = automation.target;
 
   if (!target) {
-    return automation.run ? [["Launch", "The Lua program decides whether and how to start agents."]] : [];
+    return automation.run
+      ? [["Launch", "The Lua program decides whether and how to start agents."]]
+      : [];
   }
 
-  let launch = "Uses the existing agent, or starts one with these settings if needed.";
+  let launch =
+    "Uses the existing agent, or starts one with these settings if needed.";
 
   if (target.new) {
     launch = "Starts a new agent each run.";
@@ -197,7 +281,12 @@ export function targetFields(automation: Automation): [string, string][] {
   }
 
   const fields: [string, string][] = [
-    ["Target", target.new ? `New session: ${target.new}` : `Session: ${target.session ?? ""}`],
+    [
+      "Target",
+      target.new
+        ? `New session: ${target.new}`
+        : `Session: ${target.session ?? ""}`,
+    ],
     ["Agent", target.kind || "Host default"],
     ["Model", target.model || "Default"],
     ["Effort", target.effort || "Default"],
@@ -212,8 +301,23 @@ export function targetFields(automation: Automation): [string, string][] {
 
 // matches keeps the automations whose address, trigger or deed holds query,
 // as the picker's filter does.
-export function matches(automation: Automation, query: string, self?: string): boolean {
+export function matches(
+  automation: Automation,
+  query: string,
+  self?: string,
+): boolean {
   const lower = query.trim().toLowerCase();
 
-  return !lower || [hostName(automation.host, self), automation.address, trigger(automation), does(automation)].join(" ").toLowerCase().includes(lower);
+  return (
+    !lower ||
+    [
+      hostName(automation.host, self),
+      automation.address,
+      trigger(automation),
+      does(automation),
+    ]
+      .join(" ")
+      .toLowerCase()
+      .includes(lower)
+  );
 }

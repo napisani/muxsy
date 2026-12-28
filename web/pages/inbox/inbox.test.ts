@@ -1,70 +1,166 @@
 import { Schema } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import marks from "../../../internal/ui/picker/core/testdata/marks.json";
 import fixture from "../../../internal/ui/present/testdata/inbox.json";
 import { sessionListSchema, type Agent } from "../../api/contracts.ts";
+import { facets } from "../../model/facet.ts";
 import { agent, list, session } from "../../model/fixtures.ts";
-import { bulkMarks, filterInbox, inbox, inboxCategoryIndex, inboxCategoryName, what } from "./inbox.ts";
+import { bulkMarks, filterInbox, inbox, rowFacets, what } from "./inbox.ts";
 
-const attention = (status: string, returned: string, more = {}) => ({ status, returned_at: returned, ...more });
+const attention = (status: string, returned: string, more = {}) => ({
+  status,
+  returned_at: returned,
+  ...more,
+});
 
 describe("inbox", () => {
-  it.each(marks.bulk)("bulk marks for $status / $reason match the picker", ({ status, reason, seen, settle }) => {
-    const through = "2026-11-29T09:00:00.000002Z";
-    const rows = inbox(list({ agents: [agent("a1", { host: "beta", attention: attention(status, through, { reason }) })] }));
-    expect(bulkMarks(rows, "seen")).toEqual(seen ? [{ agent: "beta/a1", action: "seen", through }] : []);
-    expect(bulkMarks(rows, "settle")).toEqual(settle ? [{ agent: "beta/a1", action: "settle", through }] : []);
-  });
+  it.each(marks.bulk)(
+    "bulk marks for $status / $reason match the picker",
+    ({ status, reason, seen, settle }) => {
+      const through = "2026-11-29T09:00:00.000002Z";
 
-  it.each(fixture.cases)("filters and orders the shared fixture for $query", ({ query, want }) => {
-    const rows = inbox(Schema.decodeUnknownSync(sessionListSchema)(fixture.list));
-    expect(filterInbox(rows, query).map((row) => row.address)).toEqual(want);
-  });
+      const rows = inbox(
+        list({
+          agents: [
+            agent("a1", {
+              host: "beta",
+              attention: attention(status, through, { reason }),
+            }),
+          ],
+        }),
+      );
+
+      expect(bulkMarks(rows, "seen")).toEqual(
+        seen ? [{ agent: "beta/a1", action: "seen", through }] : [],
+      );
+      expect(bulkMarks(rows, "settle")).toEqual(
+        settle ? [{ agent: "beta/a1", action: "settle", through }] : [],
+      );
+    },
+  );
+
+  it.each(fixture.cases)(
+    "filters and orders the shared fixture for $query",
+    ({ query, want }) => {
+      const rows = inbox(
+        Schema.decodeUnknownSync(sessionListSchema)(fixture.list),
+      );
+
+      expect(filterInbox(rows, query).map((row) => row.address)).toEqual(want);
+    },
+  );
 
   it("groups by category within each attention section as the picker does", () => {
     const list = Schema.decodeUnknownSync(sessionListSchema)(fixture.list);
-    const rows = inbox(list, true);
-    expect(rows.map((row) => ({
-      address: row.address,
-      category: inboxCategoryName(list.categories, inboxCategoryIndex(row, list.categories)),
-    }))).toEqual(fixture.grouped);
+    const rules = facets(list.facets);
+
+    const grouped = [...Map.groupBy(inbox(list), (row) => row.section)].flatMap(
+      ([, members]) => rules.group(members, rowFacets, "category"),
+    );
+
+    expect(
+      grouped.flatMap((group) =>
+        group.rows.map((row) => ({
+          address: row.address,
+          category: group.title,
+        })),
+      ),
+    ).toEqual(fixture.grouped);
   });
 
   it("groups agents in reading order, pinned first, then the latest to return", () => {
-    const rows = inbox(list({
-      agents: [
-        agent("idle", { attention: attention("idle", "2026-12-01T09:00:00Z") }),
-        agent("old", { attention: attention("needs_you", "2026-12-01T09:00:00Z") }),
-        agent("new", { attention: attention("needs_you", "2026-12-01T10:00:00Z") }),
-        agent("pin", { attention: attention("needs_you", "2026-12-01T08:00:00Z", { pinned: true }) }),
-        agent("done", { attention: attention("unread", "2026-12-01T10:30:00Z") }),
-        agent("busy", { attention: attention("working", "2026-12-01T10:40:00Z") }),
-      ],
-    }));
+    const rows = inbox(
+      list({
+        agents: [
+          agent("idle", {
+            attention: attention("idle", "2026-12-01T09:00:00Z"),
+          }),
+          agent("old", {
+            attention: attention("needs_you", "2026-12-01T09:00:00Z"),
+          }),
+          agent("new", {
+            attention: attention("needs_you", "2026-12-01T10:00:00Z"),
+          }),
+          agent("pin", {
+            attention: attention("needs_you", "2026-12-01T08:00:00Z", {
+              pinned: true,
+            }),
+          }),
+          agent("done", {
+            attention: attention("unread", "2026-12-01T10:30:00Z"),
+          }),
+          agent("busy", {
+            attention: attention("working", "2026-12-01T10:40:00Z"),
+          }),
+        ],
+      }),
+    );
 
-    expect(rows.map((row) => row.agent.id)).toEqual(["pin", "new", "old", "done", "busy", "idle"]);
+    expect(rows.map((row) => row.agent.id)).toEqual([
+      "pin",
+      "new",
+      "old",
+      "done",
+      "busy",
+      "idle",
+    ]);
   });
 
   it("places an agent in the session showing its pane on its own host", () => {
     const here = session("web");
     const there = session("web", { host: "supermicro", short_id: "s-remote" });
-    const rows = inbox(list({ all: [here, there], agents: [agent("web", { host: "supermicro" })] }));
+
+    const rows = inbox(
+      list({
+        all: [here, there],
+        agents: [agent("web", { host: "supermicro" })],
+      }),
+    );
+
     expect(rows[0]?.session).toBe(there);
     expect(rows[0]?.address).toBe("supermicro/web");
-  });
-
-  it("files an agent from a daemon that sends no attention by its state", () => {
-    const rows = inbox(list({ agents: [agent("a", { state: "awaiting_input" }), agent("b", { state: "working" })] }));
-    expect(rows.map((row) => row.section)).toEqual(["needs_you", "working"]);
   });
 });
 
 describe("what", () => {
   const now = Date.parse("2026-12-01T10:20:00Z");
   it("says what the agent needs and how long ago, as the picker does", () => {
-    const row = (more: Partial<Agent>) => ({ agent: agent("a", more), section: "", address: "a" });
-    expect(what(row({ state: "awaiting_approval", attention: attention("needs_you", "2026-12-01T10:16:00Z", { reason: "asking" }) }), now)).toEqual({ text: "waiting for approval", age: "4m" });
-    expect(what(row({ state: "settled", attention: attention("needs_you", "2026-12-01T10:00:00Z", { reason: "failed" }) }), now)).toEqual({ text: "its turn failed", age: "20m" });
-    expect(what(row({ state: "settled", attention: attention("unread", "2026-12-01T08:20:00Z") }), now)).toEqual({ text: "finished", age: "2h" });
+    const row = (more: Partial<Agent>) => ({
+      agent: agent("a", more),
+      section: "",
+      address: "a",
+    });
+
+    expect(
+      what(
+        row({
+          state: "awaiting_approval",
+          attention: attention("needs_you", "2026-12-01T10:16:00Z", {
+            reason: "asking",
+          }),
+        }),
+        now,
+      ),
+    ).toEqual({ text: "waiting for approval", age: "4m" });
+    expect(
+      what(
+        row({
+          state: "settled",
+          attention: attention("needs_you", "2026-12-01T10:00:00Z", {
+            reason: "failed",
+          }),
+        }),
+        now,
+      ),
+    ).toEqual({ text: "its turn failed", age: "20m" });
+    expect(
+      what(
+        row({
+          state: "settled",
+          attention: attention("unread", "2026-12-01T08:20:00Z"),
+        }),
+        now,
+      ),
+    ).toEqual({ text: "finished", age: "2h" });
   });
 });

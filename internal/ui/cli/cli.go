@@ -57,12 +57,16 @@ func (c Command) Name() string {
 // holds them, the MCP tools and the daemon's methods to one table.
 var Commands = []Command{
 	{"", "doctor", bindDoctor},
+	{"config", "path", configCommand(api.MethodConfigShow, true)},
+	{"config", "show", configCommand(api.MethodConfigShow, false)},
+	{"config", "validate", configCommand(api.MethodConfigValidate, false)},
+	{"config", "reload", configCommand(api.MethodConfigReload, false)},
 	{"", "feedback", bindFeedback},
 	{"", "restore", bindRestore},
 	{"", "web", bindWeb},
 	{"", "widget", bindWidget},
 	{"", "plugins", bindPlugins},
-	{"session", "list", plain(runList)},
+	{"session", "list", bindSessionList},
 	{"session", "kill", plain(exactly(1, func(env Env, args []string) int { return runKill(env, args[0]) }))},
 	{"session", "set", plain(exactly(3, func(env Env, args []string) int { return runSet(env, args[0], args[1], args[2]) }))},
 	{"agent", "list", bindAgentList},

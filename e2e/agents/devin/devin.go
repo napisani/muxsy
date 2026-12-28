@@ -38,6 +38,8 @@ func (Agent) MCPServer([]string) (agents.MCPServer, bool) { return agents.MCPSer
 // ReportsFailure: Devin's hooks have no event for a failed turn.
 func (Agent) ReportsFailure() bool { return false }
 
+func (Agent) Resources() agents.ResourceSamples { return agents.ResourceSamples{} }
+
 func (Agent) Fidelity() []agents.Step {
 	return []agents.Step{
 		{Wait: 3500 * time.Millisecond, State: "replied"},
@@ -305,6 +307,8 @@ func (Cloud) AdapterPath(home string) string { return Agent{}.AdapterPath(home) 
 func (Cloud) MCPServer([]string) (agents.MCPServer, bool) { return agents.MCPServer{}, false }
 
 func (Cloud) ReportsFailure() bool { return false }
+
+func (Cloud) Resources() agents.ResourceSamples { return agents.ResourceSamples{} }
 
 func (Cloud) Fidelity() []agents.Step {
 	return []agents.Step{

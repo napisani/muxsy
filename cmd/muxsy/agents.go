@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -34,6 +35,40 @@ func runAdapter(env environment, args []string) int {
 	return 2
 }
 
+type agentContext struct {
+	Pane   mux.PaneID `json:"pane"`
+	Socket string     `json:"socket"`
+	Run    string     `json:"run,omitempty"`
+}
+
+func callerAgentContext() (agentContext, bool) {
+	pane := api.CallerFrom(os.Getenv).Pane
+	if pane == "" {
+		return agentContext{}, false
+	}
+	paths, err := apiclient.DefaultPaths()
+	if err != nil {
+		return agentContext{}, false
+	}
+	return agentContext{Pane: mux.PaneID(pane), Socket: paths.Socket(), Run: os.Getenv("MUXSY_AGENT")}, true
+}
+
+// runAgentContext gives extensions the reporting context without a daemon call.
+func runAgentContext(env environment, args []string) int {
+	if len(args) != 0 {
+		usage(env.stderr)
+		return 2
+	}
+	caller, ok := callerAgentContext()
+	if !ok {
+		return 1
+	}
+	if err := json.NewEncoder(env.stdout).Encode(caller); err != nil {
+		return 1
+	}
+	return 0
+}
+
 // maxHookInput is the most of a hook's stdin read.
 const maxHookInput = 1 << 20
 
@@ -46,8 +81,11 @@ const agentEventTimeout = time.Second
 // no daemon running. A hook another program ran from kind's settings
 // reports that program.
 func runAgentEvent(env environment, args []string) int {
-	pane := api.CallerFrom(os.Getenv).Pane
-	if len(args) != 1 || pane == "" || env.stdin == nil {
+	if len(args) != 1 || env.stdin == nil {
+		return 0
+	}
+	caller, ok := callerAgentContext()
+	if !ok {
 		return 0
 	}
 	kind := agents.Kind(args[0])
@@ -67,28 +105,41 @@ func runAgentEvent(env environment, args []string) int {
 	if !ok {
 		return 0
 	}
-	event.Run = os.Getenv("MUXSY_AGENT")
-	event.V, event.Agent, event.Pane, event.PID = agents.EventVersion, kind, mux.PaneID(pane), agentPID()
-	paths, err := apiclient.DefaultPaths()
-	if err != nil {
-		return 0
-	}
+	event.Run = caller.Run
+	event.V, event.Agent, event.Pane, event.PID = agents.EventVersion, kind, caller.Pane, agentPID()
 	ctx, cancel := context.WithTimeout(context.Background(), agentEventTimeout)
 	defer cancel()
-	_ = postAgentEvents(ctx, paths.Socket(), event)
+	_ = postAgentEvent(ctx, caller.Socket, event)
 	return 0
 }
 
-func postAgentEvents(ctx context.Context, socket string, events ...agents.Event) error {
-	var body bytes.Buffer
-	for _, event := range events {
-		line, err := json.Marshal(event)
-		if err != nil {
-			return err
-		}
-		body.Write(append(line, '\n'))
+func encodeAgentReport(event agents.Event) ([]byte, error) {
+	line, err := json.Marshal(event)
+	// Never lose a turn boundary to optional observations or a long reply.
+	if err == nil && len(line) >= agents.MaxReportBytes {
+		event.Selection = agents.Tuning{}
+		event.Resources = agents.ResourceReport{}
+		line, err = json.Marshal(event)
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://muxsy"+api.AgentPath, &body)
+	if err == nil && len(line) >= agents.MaxReportBytes {
+		event.Reply = ""
+		line, err = json.Marshal(event)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(line) >= agents.MaxReportBytes {
+		return nil, fmt.Errorf("agent report exceeds %d bytes", agents.MaxReportBytes)
+	}
+	return append(line, '\n'), nil
+}
+
+func postAgentEvent(ctx context.Context, socket string, event agents.Event) error {
+	body, err := encodeAgentReport(event)
+	if err != nil {
+		return err
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://muxsy"+api.AgentPath, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}

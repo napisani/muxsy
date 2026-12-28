@@ -29,6 +29,14 @@ The code is the source of truth, and the docs describe it as built:
   `cmd/muxsy/automations_test.go`, and the golden files `e2e/mcp/testdata/tools.json`
   and `cmd/muxsy/testdata/muxsy-types.lua`.
 
+## Configuration and agent workflows
+
+Follow [ADR 0044](docs/adr/0044-declare-settings-and-store-references.md):
+declare reproducible settings in Lua, store operational references and
+handle removed definitions without losing them. Muxsy never edits Lua.
+Design CLI help for people. Cover every agent-permitted workflow in MCP
+without CLI fallback; document human-only exceptions in the parity table.
+
 ## Layout
 
 - `api` is the contract between the daemon and its clients and imports
@@ -40,7 +48,7 @@ The code is the source of truth, and the docs describe it as built:
 - `internal/ui/...` are the clients. They reach the daemon only through
   `api` and `apiclient`; `internal/ui/boundary_test.go` enforces it, so a
   client needing more means a new API method.
-- `web/` is the browser client (React, Vite, CSS modules), built into
+- `web/` is the browser client (React, Bun, CSS modules), built into
   `internal/webui/dist` and embedded; read `web/AGENTS.md` before changing it.
   `make build` builds it first, and `make web-check` typechecks, lints, tests
   and builds it.
@@ -53,7 +61,7 @@ The code is the source of truth, and the docs describe it as built:
   `agents.Approver`, and a program that differs gets a method in its
   package. A new agent needs both packages; a test fails until it has the
   second. For Pi adapter changes, follow `web/AGENTS.md` for Effect and
-  rebuild the embedded extension with `npm run build:adapter` in `web/`.
+  rebuild the embedded extension with `bun run build:adapter` in `web/`.
   Commit the generated extension with its source; Go-only builds embed it.
 - Only `internal/command` imports `os/exec` in muxsy's own non-test code,
   and only `internal/vcs/git` runs git (`internal/vcs/git/boundary_test.go`);
@@ -72,7 +80,8 @@ Check the core promise where it is decided and user-visible behavior on the real
 surface. Read the harness guide before adding a driver or fake.
 
 The end-to-end suite is the `e2e` module, a Go module of its own beside
-muxsy's, on the same Go version; change both `go.mod` files together. Each
+muxsy's, on the same Go version; change both `go.mod` files together. Run
+`make update-vendor-hash` after changing the main module's dependencies. Each
 test builds its world with `sandbox.New(t)`: its own directories, daemon and
 tmux server, and a check that nothing it started outlives it. Every
 package's `TestMain` calls `sandbox.Main`, which builds muxsy and the fake
@@ -94,8 +103,10 @@ agents once.
   whose config must start with `browser.Listen`. Find elements as a screen
   reader would (`Role`, `Fill` by label, `Choose`) and wait with `Expect`,
   `ExpectIn` and `ExpectRoute`. The package's `TestMain` calls
-  `browser.Main`; `make e2e` builds the page first. A failed test leaves a
-  screenshot and a Playwright trace under `e2e/artifacts/<test>`.
+  `browser.Main`; `make e2e` builds the page first. On NixOS, use the
+  [Chromium library setup](docs/architecture/testing.md#one-driver-per-surface).
+  A failed test leaves a screenshot and a Playwright trace under
+  `e2e/artifacts/<test>`.
   When the picker gains a behaviour the page has too, test it on both.
 - Agents in tests are the fakes in `e2e/agents`, driven by directives in a
   prompt (`[slow 3s]`, `[ask]`, `[question]`, `[fail]`); agent flows are in

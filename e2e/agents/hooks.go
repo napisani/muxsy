@@ -52,13 +52,27 @@ func RunHooks[P any](path, event, subject string, payload P) {
 			if hook.Type != "command" {
 				continue
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), hookTimeout)
-			command := exec.CommandContext(ctx, "sh", "-c", hook.Command)
-			command.Stdin = strings.NewReader(string(stdin))
-			_ = command.Run()
-			cancel()
+			runHook(hook.Command, stdin)
 		}
 	}
+}
+
+// RunHook runs and records a single command hook with a native payload.
+func RunHook[P any](command string, payload P) {
+	stdin, err := json.Marshal(payload)
+	if err != nil {
+		return
+	}
+	keepHook(stdin)
+	runHook(command, stdin)
+}
+
+func runHook(command string, stdin []byte) {
+	ctx, cancel := context.WithTimeout(context.Background(), hookTimeout)
+	defer cancel()
+	hook := exec.CommandContext(ctx, "sh", "-c", command)
+	hook.Stdin = strings.NewReader(string(stdin))
+	_ = hook.Run()
 }
 
 // keepHook appends a hook's payload where a test can compare it with the

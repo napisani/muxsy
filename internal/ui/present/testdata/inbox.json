@@ -8,6 +8,7 @@
     "id": "$web",
     "name": "web",
     "category": "retired",
+    "facets": {"category": ["retired"]},
     "last_attached": "",
     "metadata": {
      "pull_request": {
@@ -36,6 +37,7 @@
     "id": "$db",
     "name": "db",
     "category": "rEviews",
+    "facets": {"category": ["rEviews"]},
     "last_attached": "",
     "metadata": {
      "pull_request": {
@@ -60,10 +62,12 @@
    }
   ],
   "categories": ["Work", "Reviews"],
+  "facets": [{"key": "host", "title": "Host"}, {"key": "category", "title": "Category", "values": ["Work", "Reviews"], "default": "Work", "other": "Uncategorized", "none": "No session"}, {"key": "state", "title": "State", "values": ["needs_you", "unread", "working", "idle", "snoozed", "settled"], "names": {"needs_you": "Needs you", "unread": "Unread", "working": "Working", "idle": "Idle", "snoozed": "Snoozed", "settled": "Settled"}, "none": "No agent"}],
   "host_states": [],
   "agents": [
    {
     "id": "a1",
+    "facets": {"state": ["needs_you"]},
     "kind": "claude",
     "session": "",
     "pane": "%1",
@@ -78,6 +82,7 @@
    },
    {
     "id": "a2",
+    "facets": {"state": ["needs_you"]},
     "kind": "claude",
     "session": "",
     "pane": "%9",
@@ -92,6 +97,7 @@
    },
    {
     "id": "a3",
+    "facets": {"state": ["needs_you"]},
     "kind": "claude",
     "session": "",
     "pane": "%1",
@@ -107,6 +113,7 @@
    },
    {
     "id": "a4",
+    "facets": {"state": ["working"]},
     "kind": "claude",
     "session": "",
     "pane": "%4",
@@ -116,6 +123,7 @@
    },
    {
     "id": "a5",
+    "facets": {"state": ["unread"]},
     "kind": "claude",
     "session": "",
     "pane": "%5",
@@ -130,6 +138,7 @@
    },
    {
     "id": "a6",
+    "facets": {"state": ["settled"]},
     "kind": "claude",
     "session": "",
     "pane": "%6",
@@ -143,6 +152,7 @@
    },
    {
     "id": "a7",
+    "facets": {"state": ["needs_you"]},
     "kind": "claude",
     "session": "",
     "pane": "%7",
@@ -153,8 +163,8 @@
   ]
  },
  "grouped": [
-  { "address": "a1", "category": "Work" },
   { "address": "supermicro/a3", "category": "Reviews" },
+  { "address": "a1", "category": "Uncategorized" },
   { "address": "a2", "category": "No session" },
   { "address": "a7", "category": "No session" },
   { "address": "a5", "category": "No session" },

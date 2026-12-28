@@ -2,26 +2,23 @@ package present
 
 import (
 	"cmp"
-	"slices"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/napisani/muxsy/api"
 )
-
-// sections are the inbox's groups in the order a person reads them: an
-// agent's Attention status names its group.
-var sections = []api.AttentionStatus{
-	api.AttentionNeedsYou, api.AttentionUnread, api.AttentionWorking, api.AttentionIdle, api.AttentionSnoozed, api.AttentionSettled,
-}
 
 // InboxRow is one agent of the inbox with the session that shows its pane.
 type InboxRow struct {
 	Agent api.Agent
 	// Session is nil when no visible session lists the agent's pane.
 	Session *api.Session
-	Section api.AttentionStatus
+	// Section is the agent's state facet, and SectionTitle how it reads.
+	Section      api.AttentionStatus
+	SectionTitle string
+	// Group is the facet value the row is listed under, when the inbox is
+	// grouped, and GroupTitle how it reads.
+	Group, GroupTitle string
 }
 
 // MatchesSearch filters by the agent's kind or address, or its session name.
@@ -34,77 +31,50 @@ func (row InboxRow) MatchesSearch(query string) bool {
 	return SearchMatches(query, name, row.Agent.Kind, address)
 }
 
-// Inbox is the list's agents grouped by what they need from a person, the
-// groups in reading order. Within a group a pinned agent comes first and then
+// Inbox is the list's agents grouped by their state facet: what they need from
+// a person, in its reading order. Within a group a pinned agent comes first and then
 // the one that returned most recently, so every client orders an inbox alike.
 func Inbox(list api.SessionList) []InboxRow {
 	placement := Place(list.Visible())
 	rows := make([]InboxRow, len(list.Agents))
 	for index, agent := range list.Agents {
-		rows[index] = InboxRow{Agent: agent, Session: placement.SessionOf(agent), Section: sectionOf(agent)}
+		rows[index] = InboxRow{Agent: agent, Session: placement.SessionOf(agent)}
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return before(rows[i], rows[j]) })
-	return rows
-}
-
-// CategoryIndex resolves a session's category, falling back to the first
-// configured category when it is unset or unknown.
-func CategoryIndex(categories []string, name string) int {
-	return max(slices.IndexFunc(categories, func(category string) bool {
-		return strings.EqualFold(category, name)
-	}), 0)
-}
-
-func (row InboxRow) CategoryIndex(categories []string) int {
-	if row.Session == nil {
-		return max(len(categories), 1)
-	}
-	return CategoryIndex(categories, row.Session.Category)
-}
-
-func InboxCategoryName(categories []string, index int) string {
-	switch {
-	case index >= max(len(categories), 1):
-		return "No session"
-	case len(categories) == 0 || categories[index] == "":
-		return "Default"
-	default:
-		return categories[index]
-	}
-}
-
-// InboxByCategory keeps attention first and the original order within each
-// category. Its input is the sorted result of Inbox.
-func InboxByCategory(rows []InboxRow, categories []string) []InboxRow {
-	grouped := slices.Clone(rows)
-	slices.SortStableFunc(grouped, func(a, b InboxRow) int {
-		if a.Section != b.Section {
-			return cmp.Or(cmp.Compare(rank(a.Section), rank(b.Section)), cmp.Compare(a.Section, b.Section))
+	ordered := make([]InboxRow, 0, len(rows))
+	state := func(row InboxRow) FacetValues { return row.Agent.Facets }
+	for _, section := range GroupByFacet(NewFacets(list.Facets), rows, state, api.FacetState) {
+		for _, row := range section.Rows {
+			row.Section, row.SectionTitle = api.AttentionStatus(section.Value), section.Title
+			ordered = append(ordered, row)
 		}
-		return cmp.Compare(a.CategoryIndex(categories), b.CategoryIndex(categories))
-	})
+	}
+	return ordered
+}
+
+// InboxGrouped groups the rows of each section by their values of key, keeping
+// the order within a group. A row with two values is listed under both. Its
+// input is the sorted result of Inbox.
+func InboxGrouped(rows []InboxRow, facets Facets, key string) []InboxRow {
+	var grouped []InboxRow
+	for start := 0; start < len(rows); {
+		end := start + 1
+		for end < len(rows) && rows[end].Section == rows[start].Section {
+			end++
+		}
+		for _, group := range GroupByFacet(facets, rows[start:end], InboxRow.Facets, key) {
+			for _, row := range group.Rows {
+				row.Group, row.GroupTitle = group.Value, group.Title
+				grouped = append(grouped, row)
+			}
+		}
+		start = end
+	}
 	return grouped
 }
 
-// sectionOf is the group of agent. A peer older than the protocol that
-// carries Attention sends none, so its agents are placed by their state.
-func sectionOf(agent api.Agent) api.AttentionStatus {
-	if agent.Attention != nil {
-		return agent.Attention.Status
-	}
-	switch {
-	case agent.State.Asking():
-		return api.AttentionNeedsYou
-	case agent.State == api.AgentWorking:
-		return api.AttentionWorking
-	}
-	return api.AttentionIdle
-}
-
+// before orders the agents of one section.
 func before(a, b InboxRow) bool {
-	if a.Section != b.Section {
-		return rank(a.Section) < rank(b.Section)
-	}
 	if pinned(a) != pinned(b) {
 		return pinned(a)
 	}
@@ -112,16 +82,6 @@ func before(a, b InboxRow) bool {
 		return c < 0
 	}
 	return cmp.Compare(Qualified(AgentHost(a.Agent), a.Agent.ID), Qualified(AgentHost(b.Agent), b.Agent.ID)) < 0
-}
-
-// rank puts a group this build does not know last.
-func rank(section api.AttentionStatus) int {
-	for index, known := range sections {
-		if known == section {
-			return index
-		}
-	}
-	return len(sections)
 }
 
 func pinned(row InboxRow) bool { return row.Agent.Attention != nil && row.Agent.Attention.Pinned }

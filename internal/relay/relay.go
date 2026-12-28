@@ -16,6 +16,7 @@ import (
 
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/api/apiclient"
+	"github.com/napisani/muxsy/internal/facets"
 	"github.com/napisani/muxsy/internal/host"
 	"github.com/napisani/muxsy/internal/snapshot"
 )
@@ -570,6 +571,9 @@ func (l *link) local(session api.Session) api.Session {
 			window.Panes[position].Program = snapshot.Printable(window.Panes[position].Program)
 		}
 	}
+	session.Labels = printableLabels(session.Labels)
+	// Derived here, from what this host shows, so an older peer's rows have them.
+	session.Facets = facets.Session(session)
 	return session
 }
 
@@ -593,7 +597,7 @@ func cleanLayout(layout *api.Layout, depth int) *api.Layout {
 // its rows, without control characters.
 func (l *link) agent(agent api.Agent) api.Agent {
 	agent.Host = string(l.config.Name)
-	for _, field := range []*string{&agent.ID, &agent.Kind, &agent.Session, &agent.Pane, &agent.Source} {
+	for _, field := range []*string{&agent.ID, &agent.Kind, &agent.Session, &agent.Pane, &agent.Source, &agent.Model, &agent.Effort, &agent.Activity.LastTool, &agent.Resources.Failure} {
 		*field = snapshot.Printable(*field)
 	}
 	agent.State = api.AgentState(snapshot.Printable(string(agent.State)))
@@ -604,14 +608,20 @@ func (l *link) agent(agent api.Agent) api.Agent {
 		printable := api.Initiator{Kind: snapshot.Printable(agent.Initiator.Kind), ID: snapshot.Printable(agent.Initiator.ID)}
 		agent.Initiator = printable.RelayedFrom(string(l.config.Name))
 	}
-	if len(agent.Labels) > 0 {
-		labels := make(map[string]string, len(agent.Labels))
-		for key, value := range agent.Labels {
-			labels[snapshot.Printable(key)] = snapshot.Printable(value)
-		}
-		agent.Labels = labels
-	}
+	agent.Labels = printableLabels(agent.Labels)
+	agent.Facets = facets.Agent(agent)
 	return agent
+}
+
+func printableLabels(labels map[string]string) map[string]string {
+	if len(labels) == 0 {
+		return nil
+	}
+	printable := make(map[string]string, len(labels))
+	for key, value := range labels {
+		printable[snapshot.Printable(key)] = snapshot.Printable(value)
+	}
+	return printable
 }
 
 // linkedAttention is a peer's Attention as a client may be shown it. One

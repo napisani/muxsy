@@ -27,7 +27,7 @@ type WebLink struct {
 
 // PageLink is one address of the page and how a browser reaches it:
 // "tailnet", "loopback" (only this computer), or "lan", a local network's
-// address, where the code and the browser's token cross it unencrypted.
+// address. The application is served over HTTP on all three routes.
 type PageLink struct {
 	URL   string `json:"url"`
 	Reach string `json:"reach"`
@@ -35,7 +35,7 @@ type PageLink struct {
 
 // reachText introduces a link, by how a browser reaches it.
 var reachText = map[pageKind]string{
-	lanPage:      "On your local network (plain HTTP: the code and the browser's token cross it unencrypted):",
+	lanPage:      "On your local network (encrypted session, HTTP page; use a trusted LAN):",
 	tailnetPage:  "Over Tailscale:",
 	loopbackPage: "On this computer only:",
 }

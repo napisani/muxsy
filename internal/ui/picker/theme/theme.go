@@ -28,6 +28,9 @@ type Palette struct {
 	Warning  string
 	Stale    string
 
+	AgentTime   string
+	InputTokens string
+
 	PullRequestOpen   string
 	PullRequestDraft  string
 	PullRequestMerged string
@@ -90,6 +93,8 @@ type Styles struct {
 	Success     lipgloss.Style
 	Warning     lipgloss.Style
 	Stale       lipgloss.Style
+	AgentTime   lipgloss.Style
+	InputTokens lipgloss.Style
 	Project     Ramp
 	Host        Ramp
 	Stack       Ramp
@@ -115,6 +120,10 @@ func (t Theme) Styles() Styles {
 		Success:  foreground(palette.Success),
 		Warning:  foreground(palette.Warning),
 		Stale:    foreground(palette.Stale),
+
+		AgentTime:   foreground(palette.AgentTime),
+		InputTokens: foreground(palette.InputTokens),
+
 		Project:  newRamp(palette.Projects),
 		Host:     newRamp(palette.Hosts),
 		Stack:    newRamp(palette.Stacks),
@@ -150,6 +159,7 @@ func (t Theme) Validate() error {
 		{"Header", p.Header}, {"Filter", p.Filter}, {"Heading", p.Heading},
 		{"Selected", p.Selected}, {"Footer", p.Footer}, {"Text", p.Text}, {"Key", p.Key}, {"Error", p.Error},
 		{"Success", p.Success}, {"Warning", p.Warning}, {"Stale", p.Stale},
+		{"AgentTime", p.AgentTime}, {"InputTokens", p.InputTokens},
 		{"PullRequestOpen", p.PullRequestOpen}, {"PullRequestDraft", p.PullRequestDraft},
 		{"PullRequestMerged", p.PullRequestMerged}, {"PullRequestClosed", p.PullRequestClosed},
 	} {
@@ -186,6 +196,9 @@ func CatppuccinMocha() Theme {
 		Success:  "#a6e3a1",
 		Warning:  "#f9e2af",
 		Stale:    "#7f849c",
+
+		AgentTime:   "#94e2d5",
+		InputTokens: "#89b4fa",
 
 		PullRequestOpen:   "#a6e3a1",
 		PullRequestDraft:  "#9399b2",

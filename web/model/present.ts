@@ -4,14 +4,7 @@
 import type { Agent, Pane, Session, Window } from "../api/contracts.ts";
 import { LOCAL_HOST } from "../api/rpc-methods.ts";
 
-// A daemon leaves its own agents' host empty and lists its own sessions as
-// local; pane ids repeat from host to host, so a pane is named with its host.
-export function categoryIndex(categories: readonly string[], name: string | undefined): number {
-  const lower = name?.toLowerCase();
-
-  return Math.max(categories.findIndex((category) => category.toLowerCase() === lower), 0);
-}
-
+// Local agents have an empty host, while sessions use local.
 export function hostOf(host: string | undefined): string {
   return host ? host : LOCAL_HOST;
 }
@@ -27,7 +20,8 @@ function paneKey(host: string | undefined, pane: string): string {
 // privateUse are the characters only a patched font, such as a Nerd Font,
 // draws; a name that starts with one, such as a branch icon, shows a box
 // anywhere else.
-const privateUse = /[\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]/gu;
+const privateUse =
+  /[\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]/gu;
 
 // displayName is a name as the page draws it: without the private-use
 // characters a browser has no font for.
@@ -38,8 +32,18 @@ export function displayName(name: string): string {
 // paneProgram is what a pane runs, as a person names it: the kind of the agent
 // in it, whose process the multiplexer may name by its runtime (Pi runs on
 // Node), else the program the multiplexer reports (present.PaneProgram).
-export function paneProgram(host: string, pane: Pane, agents: readonly Agent[]): string | undefined {
-  const window: Window = { id: "", index: 0, name: "", active: false, panes: [pane] };
+export function paneProgram(
+  host: string,
+  pane: Pane,
+  agents: readonly Agent[],
+): string | undefined {
+  const window: Window = {
+    id: "",
+    index: 0,
+    name: "",
+    active: false,
+    panes: [pane],
+  };
 
   return agentsIn(host, [window], agents)[0]?.kind ?? pane.program;
 }
@@ -47,10 +51,18 @@ export function paneProgram(host: string, pane: Pane, agents: readonly Agent[]):
 // windowName is a window's name as a person reads it: one tmux still names
 // after its active pane's program takes that program's name as paneProgram
 // gives it (present.WindowName).
-export function windowName(host: string, window: Window, agents: readonly Agent[]): string {
-  const active = window.panes.find((pane) => pane.active && pane.program && pane.program === window.name);
+export function windowName(
+  host: string,
+  window: Window,
+  agents: readonly Agent[],
+): string {
+  const active = window.panes.find(
+    (pane) => pane.active && pane.program && pane.program === window.name,
+  );
 
-  return active ? paneProgram(host, active, agents) ?? window.name : window.name;
+  return active
+    ? (paneProgram(host, active, agents) ?? window.name)
+    : window.name;
 }
 
 // sessionKey names a session across hosts, as the page's address holds it.
@@ -76,7 +88,11 @@ export function place(sessions: readonly Session[]): Placement {
 }
 
 // agentsIn are the agents in the panes of windows on host, in pane order.
-export function agentsIn(host: string, windows: readonly Window[], agents: readonly Agent[]): Agent[] {
+export function agentsIn(
+  host: string,
+  windows: readonly Window[],
+  agents: readonly Agent[],
+): Agent[] {
   const found: Agent[] = [];
 
   for (const window of windows) {
@@ -105,7 +121,11 @@ export const AgentState = {
 // askingState reports whether an agent in state waits on a person, which
 // agent.input answers.
 export function askingState(state: string): boolean {
-  return state === AgentState.awaitingApproval || state === AgentState.awaitingInput || state === AgentState.blocked;
+  return (
+    state === AgentState.awaitingApproval ||
+    state === AgentState.awaitingInput ||
+    state === AgentState.blocked
+  );
 }
 
 export function asking(agent: Agent): boolean {
@@ -113,7 +133,9 @@ export function asking(agent: Agent): boolean {
 }
 
 export function projectBranch(session: Session): string {
-  return [session.metadata.project, session.metadata.branch].filter(Boolean).join(" · ");
+  return [session.metadata.project, session.metadata.branch]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 // stateText is an agent's state in words, as the picker writes it.
@@ -186,7 +208,11 @@ function settledIcon(outcome: string | undefined): string {
 
 // statusIcons are the icons of the agents in windows, each distinct icon once
 // in pane order, as the picker's session row shows them (present.Status).
-export function statusIcons(host: string, windows: readonly Window[], agents: readonly Agent[]): string[] {
+export function statusIcons(
+  host: string,
+  windows: readonly Window[],
+  agents: readonly Agent[],
+): string[] {
   const icons: string[] = [];
 
   for (const agent of agentsIn(host, windows, agents)) {
@@ -234,7 +260,11 @@ export function byRecency(sessions: readonly Session[]): Session[] {
 // with no labels.
 export function originText(agent: Pick<Agent, "initiator" | "labels">): string {
   const parts: string[] = [];
-  const who = agent.initiator?.kind === "person" ? undefined : agent.initiator?.id || agent.initiator?.kind;
+
+  const who =
+    agent.initiator?.kind === "person"
+      ? undefined
+      : agent.initiator?.id || agent.initiator?.kind;
 
   if (who) {
     parts.push(`by ${who}`);
@@ -243,10 +273,40 @@ export function originText(agent: Pick<Agent, "initiator" | "labels">): string {
   const keys = Object.keys(agent.labels ?? {}).sort();
 
   if (keys.length > 0) {
-    parts.push(keys.map((key) => `${key}=${agent.labels?.[key] ?? ""}`).join(", "));
+    parts.push(
+      keys.map((key) => `${key}=${agent.labels?.[key] ?? ""}`).join(", "),
+    );
   }
 
   return parts.join(" · ");
+}
+
+export function elapsed(start: string, end: number): string {
+  const seconds = Math.floor(Math.max(0, end - Date.parse(start)) / 1000);
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+
+  return [
+    hours ? `${hours}h` : "",
+    minutes ? `${minutes % 60}m` : "",
+    `${seconds % 60}s`,
+  ].join("");
+}
+
+export function contextLeft(agent: Agent) {
+  const sample = agent.resources?.context;
+
+  if (!sample || sample.window <= 0 || sample.used < 0) {
+    return undefined;
+  }
+
+  const remaining = Math.max(0, sample.window - sample.used);
+
+  return {
+    ...sample,
+    remaining,
+    percent: Math.round((remaining / sample.window) * 100),
+  };
 }
 
 // ago is how long ago a moment was, short: "now", "4m", "3h", "2d".

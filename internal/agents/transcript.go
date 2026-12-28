@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 )
@@ -23,7 +24,12 @@ func ReadTranscript(path string, line func([]byte)) error {
 		return fmt.Errorf("%w: %v", ErrNoTranscript, err)
 	}
 	defer file.Close()
-	lines := bufio.NewScanner(file)
+	return ScanTranscript(file, line)
+}
+
+// ScanTranscript calls line for each record in an already opened transcript.
+func ScanTranscript(input io.Reader, line func([]byte)) error {
+	lines := bufio.NewScanner(input)
 	lines.Buffer(make([]byte, 1<<20), 64<<20)
 	for lines.Scan() {
 		line(lines.Bytes())

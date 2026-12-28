@@ -28,6 +28,9 @@ func read(program agentsapi.Program, view mux.View) reading {
 	var r reading
 	if prompt, ok := program.(agentsapi.Prompt); ok {
 		r.Composer = prompt.Composer(view)
+		if r.Composer.Session != "" {
+			r.Composer.Session = "session"
+		}
 	}
 	if watcher, ok := program.(agentsapi.ScreenWatcher); ok {
 		r.Screen = watcher.ReadScreen(view.Screen)
@@ -113,6 +116,7 @@ func TestEachFakeReadsAsTheRealProgram(t *testing.T) {
 type hookReading struct {
 	Event, Detail, Tool                                string
 	Session, Turn, Transcript, Reply, Subagent, Prompt bool
+	Model, Effort                                      bool
 }
 
 func readHooks(t *testing.T, hooks agentsapi.Hooks, path string) map[string][]hookReading {
@@ -131,6 +135,7 @@ func readHooks(t *testing.T, hooks agentsapi.Hooks, path string) map[string][]ho
 			Event: event.Event, Detail: event.Detail, Tool: event.Tool,
 			Session: event.Session != "", Turn: event.Turn != "", Transcript: event.Transcript != "",
 			Reply: event.Reply != "", Subagent: event.Subagent != "", Prompt: event.Prompt != "",
+			Model: event.Selection.Model != "", Effort: event.Selection.Effort != "",
 		}
 		if !slices.Contains(read[event.Event], reading) {
 			read[event.Event] = append(read[event.Event], reading)

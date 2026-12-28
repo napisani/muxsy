@@ -13,7 +13,7 @@ description: Build or mount a custom Muxsy browser client, such as a live sessio
    and their permission, version, and error contracts. Keep the consumer's
    framework if it already has one.
 
-2. **Use the shared connection code.** Run `npm ci && npm run build:client`
+2. **Use the shared connection code.** Run `bun install --frozen-lockfile && bun run build:client`
    from Muxsy's `web/` and copy `dist/web-client/muxsy-client.js` from the
    Muxsy module beside the consumer's app scripts. Use `BrowserClient` for
    ticket exchange, reconnect, and session replay. Pass an app-specific

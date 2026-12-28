@@ -12,7 +12,7 @@ import (
 var Defaults = []string{"Active", "PR", "Parked"}
 
 // CategorySet is the configured categories in order: the first is the default
-// for a session without one, and cycling wraps around.
+// for a session without one.
 type CategorySet struct{ names []string }
 
 func New(values []string) (CategorySet, error) {
@@ -34,20 +34,8 @@ func New(values []string) (CategorySet, error) {
 	}
 	return CategorySet{names: names}, nil
 }
-func (s CategorySet) Names() []string             { return append([]string(nil), s.names...) }
-func (s CategorySet) Default() string             { return s.names[0] }
-func (s CategorySet) Resolve(value string) string { return s.names[s.Index(value)] }
-func (s CategorySet) Index(value string) int {
-	for i, name := range s.names {
-		if strings.EqualFold(name, value) {
-			return i
-		}
-	}
-	return 0
-}
-func (s CategorySet) Next(value string, delta int) string {
-	return s.names[(s.Index(value)+delta+len(s.names))%len(s.names)]
-}
+
+func (s CategorySet) Names() []string { return append([]string(nil), s.names...) }
 
 // Setting is init.lua's categories list.
 var Setting = hook.NewSetting("categories", func(names []name) ([]string, error) {

@@ -38,7 +38,7 @@ func TestAForkAsTheFormOpensGoesInAWorktreeTheDaemonNames(t *testing.T) {
 	}
 }
 
-func TestAForkFormTakesANameAPlaceAndAPrompt(t *testing.T) {
+func TestAForkFormTakesANamePlacePromptAndTuning(t *testing.T) {
 	session, agents := agentsIn("supermicro", []string{"%1"}, "%1")
 	fake := &coretest.Fake{}
 	c := openWith(fake, session, agents)
@@ -51,12 +51,17 @@ func TestAForkFormTakesANameAPlaceAndAPrompt(t *testing.T) {
 	c.ForkInput(core.FormChooseNext, "")
 	c.ForkInput(core.FormNext, "")
 	c.ForkPaste("try the other way\nthen test")
+	c.ForkInput(core.FormNext, "")
+	c.ForkPaste("reviewer")
+	c.ForkInput(core.FormNext, "")
+	c.ForkPaste("highx")
+	c.ForkInput(core.FormBackspace, "")
 	task, err := c.ForkInput(core.FormSubmit, "")
 	if err != nil || task == nil {
 		t.Fatalf("task=%v err=%v", task, err)
 	}
 	task()
-	want := api.ForkParams{Agent: "supermicro/a%1", Name: "web-retry", Here: true, Prompt: "try the other way\nthen test"}
+	want := api.ForkParams{AgentTuning: api.AgentTuning{Model: "reviewer", Effort: "high"}, Agent: "supermicro/a%1", Name: "web-retry", Here: true, Prompt: "try the other way\nthen test"}
 	if len(fake.Forks) != 1 || !reflect.DeepEqual(fake.Forks[0], want) {
 		t.Fatalf("forks=%+v", fake.Forks)
 	}

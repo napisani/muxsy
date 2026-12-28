@@ -6,7 +6,11 @@
 // what the fakes share: a terminal, keys, turns and hooks.
 package agents
 
-import "time"
+import (
+	"time"
+
+	"github.com/napisani/muxsy/api"
+)
 
 // Agent is one agent program: the fake that stands in for it, and what
 // tests may expect of the real one.
@@ -23,12 +27,21 @@ type Agent interface {
 	// ReportsFailure is whether the program reports a turn that failed
 	// apart from one that ended.
 	ReportsFailure() bool
+	Resources() ResourceSamples
 	// Fidelity is the steps that drive the fake, after the common ones,
 	// through the states its real program was recorded in.
 	Fidelity() []Step
 	// Recordings is the directory, under muxsy's module root, holding the
 	// real program's recorded screens and hooks.
 	Recordings() string
+}
+
+// ResourceSamples are the fake's successful turn measurements and its failure code.
+type ResourceSamples struct {
+	Context    *api.ContextEstimate
+	Usage      *api.TokenUsage
+	DurationMS *int64
+	Failure    string
 }
 
 // MCPServer is an MCP server a program is told to start.

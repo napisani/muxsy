@@ -1,5 +1,7 @@
 # A browser streams its own host's panes live
 
+The terminal upgrade URL: superseded by [ADR 0045](0045-noise-for-direct-network-connections.md).
+
 The browser client draws a pane live and types into it, through xterm.js and a
 WebSocket per pane at `/v1/terminal` (3.15). A phone has no terminal of its own
 to attach, which is why ADR 0016 could reject streaming terminals through the

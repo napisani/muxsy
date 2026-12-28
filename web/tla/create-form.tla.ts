@@ -73,6 +73,8 @@ export function ACallMatchesVisibleFieldsAndNeverFallsBackToAnotherAgent(): bool
     return request.call.method === Method.openRepo;
   }
 
-  return request.call.method === (prompt ? Method.spawn : Method.create) &&
-    request.call.params.host === undefined;
+  return (
+    request.call.method === (prompt ? Method.spawn : Method.create) &&
+    request.call.params.host === undefined
+  );
 }

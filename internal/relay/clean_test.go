@@ -13,8 +13,8 @@ import (
 func TestAPeersWindowsAndAgentsLoseTheirControlCharacters(t *testing.T) {
 	l := &link{config: host.Config{Name: "box"}}
 	session := l.local(api.Session{Name: "web", Windows: []api.Window{{Name: "logs\x1b]8;;https://x\x07"}}})
-	agent := l.agent(api.Agent{ID: "a1\x1b[2J", Kind: "claude\x1b]0;title\x07", State: "work\x1bing"})
-	for _, text := range []string{session.Windows[0].Name, agent.ID, agent.Kind, string(agent.State)} {
+	agent := l.agent(api.Agent{ID: "a1\x1b[2J", Kind: "claude\x1b]0;title\x07", State: "work\x1bing", Model: "test\x1b", Effort: "high\x07"})
+	for _, text := range []string{session.Windows[0].Name, agent.ID, agent.Kind, string(agent.State), agent.Model, agent.Effort} {
 		if strings.ContainsRune(text, '\x1b') || strings.ContainsRune(text, '\x07') {
 			t.Errorf("%q kept a control character", text)
 		}

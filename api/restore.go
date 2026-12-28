@@ -16,9 +16,10 @@ var RestoreProtocol = Protocol{Major: 3, Minor: 9}
 // RestoreRunParams restores Host's sessions; with DryRun it changes nothing
 // and reports what it would do. The result is a RestoreReport.
 type RestoreRunParams struct {
-	Host       string `json:"host,omitempty"`
-	DryRun     bool   `json:"dry_run,omitempty"`
-	LayoutOnly bool   `json:"layout_only,omitempty"`
+	Host       string  `json:"host,omitempty"`
+	DryRun     bool    `json:"dry_run,omitempty"`
+	LayoutOnly bool    `json:"layout_only,omitempty"`
+	From       *Sender `json:"from,omitempty"`
 }
 
 // RequiredProtocol prevents a host ignoring LayoutOnly from launching programs.
@@ -67,5 +68,6 @@ type RestoreFailure struct {
 
 // RestoreDiscardParams removes Host's pinned layout.
 type RestoreDiscardParams struct {
-	Host string `json:"host,omitempty"`
+	Host string  `json:"host,omitempty"`
+	From *Sender `json:"from,omitempty"`
 }

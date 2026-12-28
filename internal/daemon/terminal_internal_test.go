@@ -2,10 +2,44 @@ package daemon
 
 import (
 	"bytes"
+	"context"
 	"testing"
+	"testing/synctest"
+	"time"
 
+	"github.com/napisani/muxsy/internal/host"
 	"github.com/napisani/muxsy/internal/mux"
+	"github.com/napisani/muxsy/internal/mux/muxtest"
+	"github.com/napisani/muxsy/internal/snapshot"
 )
+
+type stalledTerminal struct{ *muxtest.Backend }
+
+func (stalledTerminal) OpenTerminal(ctx context.Context, _ mux.PaneID, _ func(mux.TerminalOutput)) (mux.Terminal, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+type openingConn struct{ messageConn }
+
+func (openingConn) SetReadLimit(int64) {}
+
+func TestStalledAttachmentReleasesTheTerminalSlot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		backend := stalledTerminal{muxtest.New()}
+		backend.Supports.Terminals = true
+		row := snapshot.Session{Host: host.Local, Windows: []snapshot.Window{{Panes: []snapshot.Pane{{ID: "%1"}}}}}
+		s := &Server{deps: Deps{Backend: backend, Snapshots: fakeSnapshots{All: []snapshot.Session{row}}}}
+		start := time.Now()
+		s.serveTerminal(t.Context(), openingConn{}, "browser", "%1")
+		if elapsed := time.Since(start); elapsed != terminalAttachTimeout {
+			t.Fatalf("attachment lasted %v", elapsed)
+		}
+		if n := s.terminals.open["browser"]; n != 0 {
+			t.Fatalf("still holding %d terminal slots", n)
+		}
+	})
+}
 
 func TestAScreenOverTheLimitIsKeptAndOnlyOutputBehindItIsDropped(t *testing.T) {
 	queue := newTerminalQueue()

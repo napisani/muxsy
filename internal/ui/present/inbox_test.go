@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/napisani/muxsy/api"
+	"github.com/napisani/muxsy/internal/facets/facetstest"
 )
 
 var base = time.Date(2026, 11, 29, 9, 0, 0, 0, time.UTC)
@@ -37,10 +38,10 @@ func TestTheInboxReadsNeedsYouFirstThenPinnedThenNewest(t *testing.T) {
 		agent("later", api.AttentionSnoozed, 4, false),
 	}}
 	want := []string{"asks", "pinned-old", "new", "old", "busy", "idle", "later", "settled"}
-	if got := ids(Inbox(list)); !slices.Equal(got, want) {
+	if got := ids(Inbox(facetstest.List(list))); !slices.Equal(got, want) {
 		t.Fatalf("order %v, want %v", got, want)
 	}
-	rows := Inbox(list)
+	rows := Inbox(facetstest.List(list))
 	if rows[0].Section != api.AttentionNeedsYou || rows[len(rows)-1].Section != api.AttentionSettled {
 		t.Fatalf("sections: %+v", rows)
 	}
@@ -50,9 +51,9 @@ func TestTiesInTheInboxKeepOneOrder(t *testing.T) {
 	list := api.SessionList{Agents: []api.Agent{
 		agent("a2", api.AttentionUnread, 1, false), agent("a10", api.AttentionUnread, 1, false), agent("a1", api.AttentionUnread, 1, false),
 	}}
-	first := ids(Inbox(list))
+	first := ids(Inbox(facetstest.List(list)))
 	slices.Reverse(list.Agents)
-	if second := ids(Inbox(list)); !slices.Equal(first, second) {
+	if second := ids(Inbox(facetstest.List(list))); !slices.Equal(first, second) {
 		t.Fatalf("the order depends on the list's: %v then %v", first, second)
 	}
 }
@@ -67,7 +68,7 @@ func TestAnInboxRowJoinsItsAgentToTheVisibleSessionThatShowsItsPane(t *testing.T
 		agent("a1", api.AttentionIdle, 2, false), remote, agent("a3", api.AttentionIdle, 1, false), agent("a4", api.AttentionIdle, 0, false),
 	}}
 	byAgent := map[string]*api.Session{}
-	for _, row := range Inbox(list) {
+	for _, row := range Inbox(facetstest.List(list)) {
 		byAgent[row.Agent.ID] = row.Session
 	}
 	if byAgent["a1"] == nil || byAgent["a1"].Name != "web" {
@@ -86,7 +87,7 @@ func TestAnAgentFromAnOlderPeerIsPlacedByItsState(t *testing.T) {
 	list := api.SessionList{Agents: []api.Agent{
 		older("idle", api.AgentSettled), older("busy", api.AgentWorking), older("asks", api.AgentAwaitingApproval), older("stuck", api.AgentBlocked),
 	}}
-	rows := Inbox(list)
+	rows := Inbox(facetstest.List(list))
 	got := map[string]api.AttentionStatus{}
 	for _, row := range rows {
 		got[row.Agent.ID] = row.Section
@@ -101,7 +102,7 @@ func TestAnAgentFromAnOlderPeerIsPlacedByItsState(t *testing.T) {
 
 func TestAStatusThisBuildDoesNotKnowSortsLast(t *testing.T) {
 	list := api.SessionList{Agents: []api.Agent{agent("odd", "escalated", 9, false), agent("settled", api.AttentionSettled, 0, false)}}
-	if got := ids(Inbox(list)); !slices.Equal(got, []string{"settled", "odd"}) {
+	if got := ids(Inbox(facetstest.List(list))); !slices.Equal(got, []string{"settled", "odd"}) {
 		t.Fatalf("order %v", got)
 	}
 }

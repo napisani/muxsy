@@ -88,6 +88,11 @@ from a newer muxsy, is refused with an error naming its slot and left as it is.
 
 ## Restoring
 
+The receiving daemon checks caller provenance before routing a restore or
+discard, including a dry run. A tracked agent, a daemon-run command or an
+agent named by a paired peer cannot make that decision. MCP offers neither
+operation. People can still use the CLI and paired browser.
+
 `restore.run` (`muxsy restore`) runs on the host it names. It first runs
 `keepLayout`, since a restart the next refresh has not seen yet has not pinned
 its layout; with hooks gone with the old server, that look may be up to a poll

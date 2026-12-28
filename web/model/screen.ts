@@ -148,13 +148,20 @@ function applySGR(style: Style, params: string[]): Style {
 
 // escapeEnd is where the escape sequence at start ends, and its SGR
 // parameters when it is one.
-function escapeEnd(text: string, start: number): [number, string[] | undefined] {
+function escapeEnd(
+  text: string,
+  start: number,
+): [number, string[] | undefined] {
   const kind = text[start + 1];
 
   if (kind === "[") {
     let index = start + 2;
 
-    while (index < text.length && text.charCodeAt(index) >= 0x20 && text.charCodeAt(index) <= 0x3f) {
+    while (
+      index < text.length &&
+      text.charCodeAt(index) >= 0x20 &&
+      text.charCodeAt(index) <= 0x3f
+    ) {
       index++;
     }
 
@@ -172,7 +179,13 @@ function escapeEnd(text: string, start: number): [number, string[] | undefined] 
     return [index + 1, undefined];
   }
 
-  if (kind === "]" || kind === "P" || kind === "_" || kind === "^" || kind === "X") {
+  if (
+    kind === "]" ||
+    kind === "P" ||
+    kind === "_" ||
+    kind === "^" ||
+    kind === "X"
+  ) {
     for (let index = start + 2; index < text.length; index++) {
       if (text[index] === "\u0007") {
         return [index + 1, undefined];
@@ -237,6 +250,12 @@ export function parseScreen(screen: string): Line[] {
   return lines;
 }
 
+export function screenText(lines: readonly Line[]): string {
+  return lines
+    .map((line) => line.map((segment) => segment.text).join(""))
+    .join("\n");
+}
+
 function blank(line: Line): boolean {
   return line.every((segment) => segment.text.trim() === "");
 }
@@ -248,7 +267,10 @@ export function tidy(lines: readonly Line[]): Line[] {
   const kept: Line[] = [];
 
   for (const line of lines) {
-    if (blank(line) && (kept.length === 0 || blank(kept[kept.length - 1] ?? []))) {
+    if (
+      blank(line) &&
+      (kept.length === 0 || blank(kept[kept.length - 1] ?? []))
+    ) {
       continue;
     }
 

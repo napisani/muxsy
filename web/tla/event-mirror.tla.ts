@@ -40,8 +40,8 @@ export function removeHost(seq: Seq) {
     hasPeerState = false;
   }
 
-  stable = stable &&
-    before.all.some((row) => row.host === peer.name) === hadPeer;
+  stable =
+    stable && before.all.some((row) => row.host === peer.name) === hadPeer;
 }
 
 export function announceRemote(seq: Seq) {
@@ -72,7 +72,9 @@ export function reconnect(
 
   const startAt = snapshot ? base : cursor;
 
-  const valid = (snapshot || next === generation) && event <= startAt + 1 &&
+  const valid =
+    (snapshot || next === generation) &&
+    event <= startAt + 1 &&
     Math.max(startAt, event) >= base;
 
   if (valid) {
@@ -103,11 +105,16 @@ export function reconnect(
 }
 
 export function stateFollowsSnapshotAndNewerEventsOnly(): boolean {
-  return stable && mirror.seq === cursor &&
-    mirror.list.all.filter((row) => row.host === "local").map((row) => row.name)
-        .join() === localName &&
+  return (
+    stable &&
+    mirror.seq === cursor &&
+    mirror.list.all
+      .filter((row) => row.host === "local")
+      .map((row) => row.name)
+      .join() === localName &&
     mirror.list.all.filter((row) => row.host === peer.name).length ===
       Number(hasPeerRow) &&
     mirror.list.host_states.length === Number(hasPeerState) &&
-    mirror.list.agents.length === Number(hasPeerState);
+    mirror.list.agents.length === Number(hasPeerState)
+  );
 }

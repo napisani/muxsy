@@ -10,12 +10,16 @@ export function mountEffect(effect: Effect.Effect<void>) {
 
 /** Runs user actions in a scope owned by the mounted view. */
 export function useRunEffect() {
-  const run = useRef<((effect: Effect.Effect<void>) => void) | undefined>(undefined);
+  const run = useRef<((effect: Effect.Effect<void>) => void) | undefined>(
+    undefined,
+  );
 
   useEffect(() => {
     const scope = Scope.makeUnsafe();
 
-    run.current = Effect.runSync(Scope.provide(FiberSet.makeRuntime<never, void, never>(), scope));
+    run.current = Effect.runSync(
+      Scope.provide(FiberSet.makeRuntime<never, void, never>(), scope),
+    );
 
     return () => {
       run.current = undefined;

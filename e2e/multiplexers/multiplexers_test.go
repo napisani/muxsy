@@ -251,7 +251,13 @@ func TestAQuestionIsAnsweredKeyByKey(t *testing.T) {
 		if got := wait(t, s, send); got != "needs_input" {
 			t.Fatalf("waiting on a turn that asks: %q", got)
 		}
-		moved, hash := input(t, s, id, screenHash(t, s, id), "Down")
+		// An agent can report its question before the dialog is drawn.
+		var asked api.ReadResult
+		s.Eventually(10*time.Second, func() (bool, string) {
+			err := json.Unmarshal([]byte(muxsy(t, s, "agent", "read", "--json", id)), &asked)
+			return err == nil && strings.Contains(asked.Screen, "other.txt"), asked.Screen
+		})
+		moved, hash := input(t, s, id, asked.ScreenHash, "Down")
 		if !strings.Contains(moved, "2. other.txt") {
 			t.Fatalf("after Down:\n%s", moved)
 		}

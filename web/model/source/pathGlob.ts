@@ -1,9 +1,11 @@
 /** The portable workspace path dialect shared with Muxsy and Neovim scope. */
 
-export type GlobParse = { globs: string[]; error?: undefined } | {
-  globs?: undefined;
-  error: string;
-};
+export type GlobParse =
+  | { globs: string[]; error?: undefined }
+  | {
+      globs?: undefined;
+      error: string;
+    };
 
 const tokens = new Map([
   ["**/", "(?:.*/)?"],
@@ -31,9 +33,8 @@ export function globRegExp(glob: string): RegExp | undefined {
   const anchored = pattern.includes("/") ? pattern : `**/${pattern}`;
   let source = "";
 
-  for (
-    const piece of anchored.match(/\[!?[A-Za-z0-9_.-]+\]|\*\*\/|\*\*|./g) ?? []
-  ) {
+  for (const piece of anchored.match(/\[!?[A-Za-z0-9_.-]+\]|\*\*\/|\*\*|./g) ??
+    []) {
     if (piece === "[" || piece === "]") {
       return undefined;
     }
@@ -61,8 +62,7 @@ export function parseGlobs(text: string): GlobParse {
   for (const pattern of text.split(/[\s,]+/).filter(Boolean)) {
     if (!globRegExp(pattern)) {
       return {
-        error:
-          `${pattern}: invalid workspace glob (use relative paths and well-formed character classes, without .. or braces)`,
+        error: `${pattern}: invalid workspace glob (use relative paths and well-formed character classes, without .. or braces)`,
       };
     }
 

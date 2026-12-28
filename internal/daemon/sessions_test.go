@@ -3,6 +3,8 @@ package daemon_test
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -126,6 +128,42 @@ func TestSetChangesWhatListsShowAndASwitchClearsTheAlert(t *testing.T) {
 		var rpcErr *api.Error
 		if err := client.SetSession(ctx, bad.params); !errors.As(err, &rpcErr) || rpcErr.Code != bad.code {
 			t.Fatalf("%+v: err=%v", bad.params, err)
+		}
+	}
+}
+
+func TestALabelIsSetReplacedAndRemovedAndIsAFacet(t *testing.T) {
+	paths := daemontest.ShortPaths(t)
+	daemontest.Serve(t, paths, daemontest.Deps(t, muxtest.New(muxtest.Session("$1", "alpha")), nil))
+	client := dial(t, paths)
+	ctx := context.Background()
+	set := func(label string) error {
+		return client.SetSession(ctx, api.SessionSetParams{Session: "alpha", Setting: api.SettingLabel, Value: label})
+	}
+	for _, step := range []struct {
+		label string
+		want  map[string]string
+	}{
+		{"area=ui", map[string]string{"area": "ui"}},
+		{"team=core=1", map[string]string{"area": "ui", "team": "core=1"}},
+		{"area=api", map[string]string{"area": "api", "team": "core=1"}},
+		{"team=", map[string]string{"area": "api"}},
+	} {
+		if err := set(step.label); err != nil {
+			t.Fatalf("%s: %v", step.label, err)
+		}
+		list, err := client.ListSessions(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := list.All[0]; !maps.Equal(got.Labels, step.want) || !slices.Equal(got.Facets["area"], []string{step.want["area"]}) {
+			t.Fatalf("after %s: labels=%v facets=%v", step.label, got.Labels, got.Facets)
+		}
+	}
+	for _, bad := range []string{"area", "host=beta", "category=PR", "Area=ui", "area=" + strings.Repeat("x", 65)} {
+		var rpcErr *api.Error
+		if err := set(bad); !errors.As(err, &rpcErr) || rpcErr.Code != api.CodeInvalidParams {
+			t.Errorf("%.20s: err=%v", bad, err)
 		}
 	}
 }

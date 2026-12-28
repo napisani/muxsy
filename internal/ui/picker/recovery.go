@@ -7,6 +7,7 @@ import (
 
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/ui/picker/core"
+	"github.com/napisani/muxsy/internal/ui/present"
 )
 
 // recoveryOption recovers a failed pane, or, with resume set, starts that
@@ -18,6 +19,8 @@ type recoveryOption struct {
 }
 
 type recoveryMenu struct {
+	tuning  api.AgentTuning
+	field   core.ForkField
 	name    string
 	choices []recoveryOption
 	index   int
@@ -81,7 +84,12 @@ func (m Model) recoveryView(width int) tea.View {
 	menu := m.recovery
 	styles := m.activeStyles()
 	lines := []string{styles.Header.Render(fitCell("Recover · "+menu.name, width))}
-	height := max(1, m.height-3)
+	if menu.input() != nil {
+		lines = append(lines, fitCell(menu.choices[menu.index].label, width))
+		lines = append(lines, tuningLines(menu.tuning, menu.field, width)...)
+		return m.screen(lines, core.ModeResumeForm, width)
+	}
+	height := max(1, m.height-4)
 	start := max(0, menu.index-height+1)
 	for i := start; i < min(len(menu.choices), start+height); i++ {
 		line := fitCell("  "+menu.choices[i].label, width)
@@ -90,25 +98,60 @@ func (m Model) recoveryView(width int) tea.View {
 		}
 		lines = append(lines, line)
 	}
+	if menu.choices[menu.index].resume != "" {
+		lines = append(lines, "Tab: choose model and effort")
+	}
 	return m.screen(lines, core.ModeRecovery, width)
+}
+
+func (menu *recoveryMenu) input() *string {
+	switch menu.field {
+	case core.ForkModel:
+		return &menu.tuning.Model
+	case core.ForkEffort:
+		return &menu.tuning.Effort
+	}
+	return nil
 }
 
 func (m Model) updateRecovery(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	menu := *m.recovery
-	action, _ := m.keymap.Lookup(core.ModeRecovery, msg.String())
+	mode := core.ModeRecovery
+	input := menu.input()
+	if input != nil {
+		mode = core.ModeResumeForm
+	}
+	action, _ := m.keymap.Lookup(mode, msg.String())
 	switch action {
-	case core.ChooserCancel:
+	case core.ChooserCancel, core.FormCancel:
 		m.recovery = nil
 		return m, nil
+	case core.FormNext, core.FormPrev:
+		if menu.choices[menu.index].resume != "" {
+			if menu.field == core.ForkModel {
+				menu.field = core.ForkEffort
+			} else {
+				menu.field = core.ForkModel
+			}
+		}
+	case core.FormBackspace:
+		if input != nil {
+			runes := []rune(*input)
+			*input = string(runes[:max(0, len(runes)-1)])
+		}
+	case "":
+		if input != nil {
+			*input += present.Line(msg.Text)
+		}
 	case core.ChooserPrev:
 		menu.index = max(0, menu.index-1)
 	case core.ChooserNext:
 		menu.index = min(len(menu.choices)-1, menu.index+1)
-	case core.SessionRecover:
+	case core.SessionRecover, core.FormSubmit:
 		m.recovery = nil
 		if chosen := menu.choices[menu.index]; chosen.resume != "" {
 			m.say("Resuming the agent…", footerProgress)
-			return m, run(m.core.Resume(chosen.resume, menu.name))
+			return m, run(m.core.Resume(chosen.resume, menu.name, menu.tuning))
 		}
 		m.say("Recovering pane…", footerProgress)
 		return m, run(m.core.Recover(menu.choices[menu.index].params))

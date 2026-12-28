@@ -10,7 +10,10 @@ export function useListPane() {
   const { settings } = useDaemon();
   const store = useDaemonStore();
   const run = useRunEffect();
-  const save = (key: string, value: string) => run(store.setSetting(key, value).pipe(Effect.ignore));
+
+  const save = (key: string, value: string) =>
+    run(store.setSetting(key, value).pipe(Effect.ignore));
+
   const hidden = settings[SETTING_HIDDEN] === "on";
   const width = Number(settings[SETTING_WIDTH]);
 
@@ -18,6 +21,7 @@ export function useListPane() {
     hidden,
     toggle: () => save(SETTING_HIDDEN, hidden ? "" : "on"),
     width: width > 0 ? width : undefined,
-    resize: (next: number | undefined) => save(SETTING_WIDTH, next === undefined ? "" : String(next)),
+    resize: (next: number | undefined) =>
+      save(SETTING_WIDTH, next === undefined ? "" : String(next)),
   };
 }

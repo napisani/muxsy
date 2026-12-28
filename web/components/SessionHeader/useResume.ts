@@ -11,9 +11,18 @@ export function useResume() {
   const { views } = useRegistry();
   const desktop = useMediaQuery(DESKTOP);
 
-  return (chat: string, session: Session | undefined, agent?: { pane: string; fromAgent: string }) => {
-    const left = desktop && session ? layouts[sessionKey(session)]?.["section"] : undefined;
+  return (
+    chat: string,
+    session: Session | undefined,
+    agent?: { pane: string; fromAgent: string },
+  ) => {
+    const left =
+      desktop && session
+        ? layouts[sessionKey(session)]?.["section"]
+        : undefined;
 
-    return left && session ? resumeHref(left, session, views, agent) ?? chat : chat;
+    return left && session
+      ? (resumeHref(left, session, views, agent) ?? chat)
+      : chat;
   };
 }

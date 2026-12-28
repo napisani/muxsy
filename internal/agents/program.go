@@ -49,6 +49,18 @@ type Program interface {
 	Adapter
 }
 
+// Features describes adapter support independently of what a run has reported.
+type Features struct {
+	Model, Effort, Context, Usage, Duration, Compaction, Failure, ConversationTuning bool
+}
+
+func FeaturesOf(program Program) Features {
+	if capable, ok := program.(interface{ Features() Features }); ok {
+		return capable.Features()
+	}
+	return Features{}
+}
+
 // Hooks turns what a command hook reads on stdin into a report, for an
 // agent whose adapter is a set of hooks running `muxsy internal agent-event`.
 type Hooks interface {

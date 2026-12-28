@@ -24,10 +24,12 @@ type Saved struct {
 
 // SavedSession is a session's name and settings, and its windows in order.
 type SavedSession struct {
-	Name          string        `json:"name"`
-	Category      string        `json:"category,omitempty"`
-	RemoveBlocked string        `json:"remove_blocked,omitempty"`
-	Windows       []SavedWindow `json:"windows"`
+	Name          string `json:"name"`
+	Category      string `json:"category,omitempty"`
+	RemoveBlocked string `json:"remove_blocked,omitempty"`
+	// Labels are the person's tags on the session.
+	Labels  map[string]string `json:"labels,omitempty"`
+	Windows []SavedWindow     `json:"windows"`
 }
 
 // SavedWindow is a window's name and the layout of its panes.

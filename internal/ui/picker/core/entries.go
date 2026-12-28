@@ -14,6 +14,9 @@ type Entry struct {
 	// does: a reply, an answer and the preview go to that agent, not to
 	// whichever agent shares its window.
 	Pane string
+	// Group is the facet value the row is listed under in a grouped list, and
+	// GroupTitle how it reads.
+	Group, GroupTitle string
 }
 
 // EntryKey names an Entry across refreshes; Window is empty on a Session's

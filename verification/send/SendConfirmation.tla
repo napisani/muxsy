@@ -3,7 +3,9 @@ EXTENDS Naturals
 
 \* ReleaseAfterTurn lets a held second Send go once the agent has ended a turn
 \* since the first; ReleaseOnRest counts a rest with no start report as one.
-CONSTANTS ReportNamesSend, HoldAfterTimeout, ReleaseAfterTurn, ReleaseOnRest
+\* PersonDismisses lets a person release it with no report at all.
+CONSTANTS ReportNamesSend, HoldAfterTimeout, ReleaseAfterTurn, ReleaseOnRest,
+          PersonDismisses
 
 VARIABLES step, secondRan, reported, starts, baseline, submitted, ended
 
@@ -61,6 +63,14 @@ ReleaseSecond ==
     /\ baseline' = starts
     /\ UNCHANGED <<reported, starts, submitted, ended>>
 
+Dismiss ==
+    /\ step = "Held"
+    /\ PersonDismisses
+    /\ step' = "WaitingForSecond"
+    /\ secondRan' \in BOOLEAN
+    /\ baseline' = starts
+    /\ UNCHANGED <<reported, starts, submitted, ended>>
+
 \* After the first Send's report, only the second's own can follow.
 ReportSecondStart ==
     /\ step = "WaitingForSecond"
@@ -80,7 +90,7 @@ ConfirmSecond ==
 
 Next ==
     \/ TimeoutFirst \/ HoldSecond \/ TrySecond \/ ReportStart
-    \/ EndTurn \/ ReleaseSecond \/ ReportSecondStart \/ ConfirmSecond
+    \/ EndTurn \/ ReleaseSecond \/ Dismiss \/ ReportSecondStart \/ ConfirmSecond
 Spec == Init /\ [][Next]_vars
 
 SubmissionNeedsItsOwnReport == submitted => secondRan /\ reported = "Second"

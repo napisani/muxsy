@@ -18,11 +18,19 @@ type Composer struct {
 	Draft bool
 	// Dialog is a question or approval the agent is waiting on.
 	Dialog bool
+	Busy   bool
+	// Scoped composers identify the native conversation they can submit to.
+	// An empty Session on a scoped composer is a new conversation.
+	Scoped  bool
+	Session string
 }
 
 // Deliverable reports whether a message may be pasted now without
 // answering a dialog or joining someone's draft.
-func (c Composer) Deliverable() bool { return c.Found && !c.Draft && !c.Dialog }
+func (c Composer) Deliverable() bool { return c.Found && !c.Draft && !c.Dialog && !c.Busy }
+
+// Targets reports whether the composer belongs to the intended conversation.
+func (c Composer) Targets(session string) bool { return !c.Scoped || c.Session == session }
 
 // composerReach is how many rows above the cursor a composer's first row
 // may sit, for a draft of several lines.

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { Effect } from "effect";
-import { expect, it, vi } from "vitest";
+import { expect, it, vi } from "bun:test";
 import { routeOf } from "../app/route-fragment.ts";
 import { RegistryContext, collect } from "../extensions/registry.ts";
 import { session } from "../model/fixtures.ts";
@@ -15,8 +15,17 @@ import { MockDaemon } from "./MockDaemon.ts";
 import { previewList } from "./data.ts";
 
 it("shows the agent, project, pull request and checks in the Inbox row", () => {
-  render(<DaemonContext value={new MockDaemon(0)}><AnnotationDrafts><InboxPage /></AnnotationDrafts></DaemonContext>);
-  const row = within(screen.getByRole("link", { name: /Checkout accessibility/ }));
+  render(
+    <DaemonContext value={new MockDaemon(0)}>
+      <AnnotationDrafts>
+        <InboxPage />
+      </AnnotationDrafts>
+    </DaemonContext>,
+  );
+
+  const row = within(
+    screen.getByRole("link", { name: /Checkout accessibility/ }),
+  );
 
   expect(row.getByRole("img", { name: "claude" })).toBeTruthy();
   expect(row.getByText("#142")).toBeTruthy();
@@ -35,17 +44,25 @@ it("keeps Inbox actions on the displayed session when a hidden session shares th
   const shown = session("search");
   const hidden = session("hidden", { hidden: true, windows: shown.windows });
   const store = new MockDaemon(0, { ...list, all: [...list.all, hidden] });
-  render(<DaemonContext value={store}>
-    <RegistryContext value={registry.registry}>
-      <AnnotationDrafts><InboxPage selected="search" /></AnnotationDrafts>
-    </RegistryContext>
-  </DaemonContext>);
-  expect(screen.getByRole("heading", { name: "Search results layout" })).toBeTruthy();
+  render(
+    <DaemonContext value={store}>
+      <RegistryContext value={registry.registry}>
+        <AnnotationDrafts>
+          <InboxPage selected="search" />
+        </AnnotationDrafts>
+      </RegistryContext>
+    </DaemonContext>,
+  );
+  expect(
+    screen.getByRole("heading", { name: "Search results layout" }),
+  ).toBeTruthy();
 
   for (const name of ["Changes", "Files"]) {
     const link = screen.getByRole("link", { name });
     expect(routeOf(link.getAttribute("href") ?? "")).toMatchObject({
-      selected: "local/s-search", pane: "%search", fromAgent: "search",
+      selected: "local/s-search",
+      pane: "%search",
+      fromAgent: "search",
     });
   }
 });
@@ -53,10 +70,20 @@ it("keeps Inbox actions on the displayed session when a hidden session shares th
 it("says that another host's terminal is read-only, and offers its message box", async () => {
   const store = new MockDaemon(0);
   Effect.runSync(store.setSetting("inbox_view", "terminal"));
-  render(<DaemonContext value={store}><AnnotationDrafts><InboxPage selected="studio/docs" /></AnnotationDrafts></DaemonContext>);
-  expect(await screen.findByText(/To type in this terminal, open muxsy on studio/)).toBeTruthy();
+  render(
+    <DaemonContext value={store}>
+      <AnnotationDrafts>
+        <InboxPage selected="studio/docs" />
+      </AnnotationDrafts>
+    </DaemonContext>,
+  );
+  expect(
+    await screen.findByText(/To type in this terminal, open muxsy on studio/),
+  ).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Message the agent" }));
-  expect(await screen.findByRole("textbox", { name: /^Message / })).toBeTruthy();
+  expect(
+    await screen.findByRole("textbox", { name: /^Message / }),
+  ).toBeTruthy();
 });
 
 it("requires deliberate reuse when a waiting screen changes, even for the same agent", () => {
@@ -68,17 +95,25 @@ it("requires deliberate reuse when a waiting screen changes, even for the same a
     throw new Error("Missing preview agent");
   }
 
-  const view = (hash: string, waiting = true) => <DaemonContext value={store}>
-    <AnnotationDrafts><Reply agent={agent} address={agent.id} waiting={waiting} hash={hash} /></AnnotationDrafts>
-  </DaemonContext>;
+  const view = (hash: string, waiting = true) => (
+    <DaemonContext value={store}>
+      <AnnotationDrafts>
+        <Reply agent={agent} address={agent.id} waiting={waiting} hash={hash} />
+      </AnnotationDrafts>
+    </DaemonContext>
+  );
 
   const { rerender } = render(view("first"));
-  fireEvent.change(screen.getByRole("textbox"), { target: { value: "choice" } });
+  fireEvent.change(screen.getByRole("textbox"), {
+    target: { value: "choice" },
+  });
   rerender(view("second"));
   const answer = screen.getByRole("button", { name: "Answer" });
   expect(answer).toHaveProperty("disabled", true);
   expect(screen.getByRole("textbox")).toHaveProperty("readOnly", false);
-  fireEvent.change(screen.getByRole("textbox"), { target: { value: "choice two" } });
+  fireEvent.change(screen.getByRole("textbox"), {
+    target: { value: "choice two" },
+  });
   expect(answer).toHaveProperty("disabled", true);
   rerender(view(""));
   expect(screen.getByRole("textbox")).toHaveProperty("readOnly", false);
@@ -97,8 +132,15 @@ it("requires deliberate reuse when a waiting screen changes, even for the same a
 
 it("keeps private prompts and repository choices separate and blocks offline creation", async () => {
   const store = new MockDaemon(0);
-  render(<DaemonContext value={store}><CreatePage onCheckout={vi.fn()} /></DaemonContext>);
-  const fill = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  render(
+    <DaemonContext value={store}>
+      <CreatePage onCheckout={vi.fn()} />
+    </DaemonContext>,
+  );
+
+  const fill = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
   await screen.findByRole("option", { name: "storefront" });
   fill("Where", "/demo/storefront");
   fill("Name", "local-only");
@@ -109,11 +151,16 @@ it("keeps private prompts and repository choices separate and blocks offline cre
   expect(screen.getByLabelText("Where")).toHaveProperty("value", "");
   fill("Prompt", "on studio");
   fill("Host", "lab");
-  expect(screen.getByRole("button", { name: "Create and open" })).toHaveProperty("disabled", true);
+  expect(
+    screen.getByRole("button", { name: "Create and open" }),
+  ).toHaveProperty("disabled", true);
   fill("Host", "local");
   await screen.findByRole("option", { name: "storefront" });
   expect(screen.getByLabelText("Prompt")).toHaveProperty("value", "private");
-  expect(screen.getByLabelText("Where")).toHaveProperty("value", "/demo/storefront");
+  expect(screen.getByLabelText("Where")).toHaveProperty(
+    "value",
+    "/demo/storefront",
+  );
   expect(screen.getByLabelText("Name")).toHaveProperty("value", "local-only");
   fill("Host", "studio");
   expect(screen.getByLabelText("Prompt")).toHaveProperty("value", "on studio");

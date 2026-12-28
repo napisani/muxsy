@@ -5,6 +5,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/ui/picker/core"
 	"github.com/napisani/muxsy/internal/ui/present"
 )
@@ -104,7 +105,20 @@ func (m Model) forkFormLines(width int) []string {
 	}
 	lines = append(lines, rows...)
 	lines = append(lines, m.skillRows(width)...)
+	lines = append(lines, tuningLines(form.AgentTuning, form.Focus(), width)...)
 	return append(lines, "", styles.Heading.Render(fitCell("  "+forkSummary(form), width)), "")
+}
+
+func tuningLines(tuning api.AgentTuning, focus core.ForkField, width int) []string {
+	line := func(field core.ForkField, name, value string) string {
+		prefix := "  "
+		if focus == field {
+			prefix = "› "
+			value += "▌"
+		}
+		return fitCell(prefix+fmt.Sprintf("%-9s  %s", name, present.Line(value)), width)
+	}
+	return []string{line(core.ForkModel, "Model", tuning.Model), line(core.ForkEffort, "Effort", tuning.Effort)}
 }
 
 // forkSummary says in words what Enter starts.

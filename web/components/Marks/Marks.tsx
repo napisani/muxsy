@@ -26,22 +26,43 @@ export function Marks({ agent, address }: { agent: Agent; address: string }) {
   function make(mark: Mark) {
     setPending(mark.kind);
     setProblem(undefined);
-    run(store.call(Method.mark, mark.params, markResultSchema).pipe(
-      Effect.catch(({ message }) => Effect.sync(() => setProblem(`Could not ${mark.label.toLowerCase()}: ${message}`))),
-      Effect.ensuring(Effect.sync(() => setPending(undefined))),
-      Effect.asVoid,
-    ));
+    run(
+      store.call(Method.mark, mark.params, markResultSchema).pipe(
+        Effect.catch(({ message }) =>
+          Effect.sync(() =>
+            setProblem(`Could not ${mark.label.toLowerCase()}: ${message}`),
+          ),
+        ),
+        Effect.ensuring(Effect.sync(() => setPending(undefined))),
+        Effect.asVoid,
+      ),
+    );
   }
 
   return (
     <div className={styles.marks} role="group" aria-label="Agent marks">
       {marks.map((mark) => (
-        <button key={mark.kind} type="button" aria-describedby={mark.kind === "settle" ? id : undefined} disabled={pending !== undefined} aria-busy={pending === mark.kind} onClick={() => make(mark)}>
+        <button
+          key={mark.kind}
+          type="button"
+          aria-describedby={mark.kind === "settle" ? id : undefined}
+          disabled={pending !== undefined}
+          aria-busy={pending === mark.kind}
+          onClick={() => make(mark)}
+        >
           {mark.label}
         </button>
       ))}
-      <p id={id} className={styles.help}>Settle hides this agent from Inbox until its state changes. It keeps running. Show snoozed or settled agents and choose Unsettle to bring it back.</p>
-      {problem ? <p className={styles.problem} role="alert">{problem}</p> : null}
+      <p id={id} className={styles.help}>
+        Settle hides this agent from Inbox until its state changes. It keeps
+        running. Show snoozed or settled agents and choose Unsettle to bring it
+        back.
+      </p>
+      {problem ? (
+        <p className={styles.problem} role="alert">
+          {problem}
+        </p>
+      ) : null}
     </div>
   );
 }

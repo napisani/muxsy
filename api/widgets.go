@@ -64,6 +64,7 @@ type WidgetUseParams struct {
 	Pane     string          `json:"pane"`
 	Run      string          `json:"run,omitempty"`
 	Template string          `json:"template"`
+	Digest   string          `json:"digest"`
 	Data     json.RawMessage `json:"data,omitempty"`
 }
 
@@ -85,11 +86,24 @@ type WidgetStateParams struct {
 	State    json.RawMessage `json:"state"`
 }
 
+// WidgetRemoveParams identifies the session copy and state the person saw (3.46).
+type WidgetRemoveParams struct {
+	WidgetRef
+	Session  string `json:"session"`
+	Expected uint64 `json:"expected"`
+}
+
 type WidgetTemplates struct {
-	Templates []WidgetTemplate `json:"templates"`
+	Templates []WidgetLibraryEntry `json:"templates"`
 }
 
 type WidgetTemplate struct {
 	Template string `json:"template"`
 	Title    string `json:"title"`
+}
+
+// WidgetLibraryEntry identifies the files listed for a fresh copy or removal (3.46).
+type WidgetLibraryEntry struct {
+	WidgetTemplate
+	Digest string `json:"digest"`
 }

@@ -212,6 +212,56 @@ func sessionAgents(t *testing.T, s *sandbox.Sandbox, name string, prefix bool) m
 	return found
 }
 
+func TestProgramWorkIncludesAllItsSpawnedTurns(t *testing.T) {
+	t.Parallel()
+	s := sandbox.New(t)
+	const program = `muxsy.spawn({dir="~", kind="pi"}, "one", "first")
+ muxsy.spawn({dir="~", kind="pi"}, "two", "second")`
+	path := filepath.Join(t.TempDir(), "pair.lua")
+	if err := os.WriteFile(path, []byte(program), 0600); err != nil {
+		t.Fatal(err)
+	}
+	muxsy(t, s, "automation", "add", "--name", "pair", "--every", "1h", "--run", path)
+	muxsy(t, s, "automation", "run", "pair")
+	if run := done(t, s, "pair", 1); run.Outcome != api.RunDone {
+		t.Fatalf("spawn: %+v", run)
+	}
+	s.Eventually(15*time.Second, func() (bool, string) {
+		w := runs(t, s, "pair")[0].AgentWork
+		if w == nil || w.Tokens == nil {
+			return false, "waiting for the two agent turns"
+		}
+		return w.Tokens.Input == 200 && w.Tokens.Output == 40, fmt.Sprintf("usage: %+v", w.Tokens)
+	})
+}
+
+func TestAgentWorkSurvivesTheNextPromptAndRestart(t *testing.T) {
+	t.Parallel()
+	s := sandbox.New(t)
+	muxsy(t, s, "automation", "add", "--name", "report", "--every", "1h", "--session", "report", "--dir", "~", "--kind", "pi", "measure me")
+	runOnce(t, s, "report", 1)
+	var first api.AutomationWork
+	s.Eventually(15*time.Second, func() (bool, string) {
+		r := runs(t, s, "report")[0]
+		if r.AgentWork == nil || r.AgentWork.Tokens == nil {
+			return false, fmt.Sprintf("waiting for turn: %+v", r)
+		}
+		first = *r.AgentWork
+		return first.Tokens.Input == 100 && first.Tokens.Output == 20, fmt.Sprintf("usage: %+v", first.Tokens)
+	})
+	runOnce(t, s, "report", 2)
+	s.Eventually(15*time.Second, func() (bool, string) {
+		r := runs(t, s, "report")[1]
+		return r.AgentWork != nil && r.AgentWork.Tokens != nil, "waiting for a second turn"
+	})
+	s.StopDaemon()
+	listed := runs(t, s, "report")
+	got := listed[0].AgentWork
+	if got == nil || got.Tokens == nil || *got.Tokens != *first.Tokens || got.DurationMS != first.DurationMS || listed[1].AgentWork == nil {
+		t.Fatalf("restored work: %+v", listed)
+	}
+}
+
 // runOnce runs the automation by hand, waits for run number count to finish
 // and for its prompt's turn, and returns the run.
 func runOnce(t *testing.T, s *sandbox.Sandbox, name string, count int) api.AutomationRun {

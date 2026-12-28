@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/napisani/muxsy/api"
+	"github.com/napisani/muxsy/internal/facets/facetstest"
 	"github.com/napisani/muxsy/internal/ui/picker/core"
 	"github.com/napisani/muxsy/internal/ui/picker/core/coretest"
 	"github.com/napisani/muxsy/internal/ui/picker/sortorder"
@@ -63,7 +64,7 @@ func newModelFromSnapshot(current api.SessionList, fake *fakeActions) Model {
 	if fake.Rows == nil {
 		fake.Rows = current.All
 	}
-	model := New(fake.NewCore(current))
+	model := New(fake.NewCore(facetstest.List(current)))
 	// A command a test runs waits out its timer; a message's is cut short.
 	model.footerLife = time.Millisecond
 	model.core.TypeFilter(false)
@@ -288,7 +289,7 @@ func TestConfiguredCategoryScopesCycleMutuallyExclusively(t *testing.T) {
 		{Host: api.LocalHost, ID: "$3", Name: "parked", Category: "parked"},
 		{Host: api.LocalHost, ID: "$4", Name: "old category", Category: "retired"},
 	}, []string{"Active", "PR", "Parked"}, &fakeActions{})
-	if rows := model.visibleRows(); len(rows) != 2 || rows[0].ID != "$1" || rows[1].ID != "$4" {
+	if rows := model.visibleRows(); len(rows) != 1 || rows[0].ID != "$1" {
 		t.Fatalf("active rows = %#v", rows)
 	}
 	updated, _ := model.Update(ctrl('n'))
@@ -664,7 +665,7 @@ func TestEscLeavesTheFilterForCommandsAndSlashReturns(t *testing.T) {
 	if cmd != nil || model.core.Mode() != core.ModeNormal || model.query != "a" || !strings.Contains(plain(model.View().Content), "NORMAL  / a") {
 		t.Fatalf("esc: mode=%s query=%q quit=%v", model.core.Mode(), model.query, cmd != nil)
 	}
-	model, cmd = keys(t, model, special(tea.KeyEscape), key("b"))
+	model, cmd = keys(t, model, special(tea.KeyEscape), key("y"))
 	if cmd != nil || model.query != "a" || model.core.Mode() != core.ModeNormal {
 		t.Fatalf("esc and a letter in normal mode: query=%q mode=%s", model.query, model.core.Mode())
 	}

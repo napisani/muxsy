@@ -49,11 +49,13 @@ func TestWebReusesSavedWidgetsWithoutAnAgent(t *testing.T) {
 	if files, err := os.ReadDir(library); err != nil || len(files) > 0 {
 		t.Fatalf("unsaved source: %v %v", files, err)
 	}
-	page.Click(playwright.AriaRoleButton, "Save")
-	if err := playwright.NewPlaywrightAssertions(5000).Locator(page.Role(playwright.AriaRoleButton, "Save")).ToHaveCount(0); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(library, "daily-poll", "index.html")); err != nil {
+	page.Click(playwright.AriaRoleButton, "Widget actions")
+	page.Click(playwright.AriaRoleButton, "Add to library")
+	page.Expect("In widget library")
+	page.Click(playwright.AriaRoleButton, "Hide from chat")
+	page.Expect("Show in chat")
+	pollHTML, err := os.ReadFile(filepath.Join(library, "daily-poll", "index.html"))
+	if err != nil {
 		t.Fatal(err)
 	}
 	s.StopDaemon()
@@ -75,8 +77,11 @@ func TestWebReusesSavedWidgetsWithoutAnAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	restored.ExpectIn(picker, "Weekly poll", "a revised widget keeps its place in the list")
-	picker.Focus()
-	restored.Choose("Widget", "Daily poll")
+	if err := playwright.NewPlaywrightAssertions(5000).Locator(options).ToHaveCount(1); err != nil {
+		t.Fatalf("library leaked into the session picker: %v", err)
+	}
+	restored.Click(playwright.AriaRoleButton, "Add from library")
+	restored.Click(playwright.AriaRoleButton, "Add to session")
 	restored.ExpectIn(output, "Empty new", "a saved widget opens empty")
 	if err := restored.Playwright().FrameLocator("iframe").GetByText("Offer").Click(); err != nil {
 		t.Fatal(err)
@@ -97,7 +102,20 @@ func TestWebReusesSavedWidgetsWithoutAnAgent(t *testing.T) {
 
 	other := browser.Open(t, s, browser.Phone, sessionRoute(t, s, "beta"))
 	other.Click(playwright.AriaRoleLink, "Widgets")
-	other.Choose("Widget", "Daily poll")
+	other.Expect("No widgets in this session.")
+	other.Click(playwright.AriaRoleButton, "Add from library")
+	other.Expect("Daily poll")
+	other.Click(playwright.AriaRoleButton, "Close")
+	other.ExpectGone("Daily poll")
+	other.Expect("No widgets in this session.")
+	other.Click(playwright.AriaRoleButton, "Add from library")
+	other.Expect("Daily poll")
+	if err := os.WriteFile(filepath.Join(library, "daily-poll", "index.html"), append(pollHTML, ' '), 0600); err != nil {
+		t.Fatal(err)
+	}
+	other.Click(playwright.AriaRoleButton, "Add to session")
+	other.Expect("choose again")
+	other.Click(playwright.AriaRoleButton, "Add to session")
 	fresh := other.Playwright().FrameLocator("iframe")
 	other.ExpectIn(fresh.Locator("output"), "Empty new", "independent copy without an agent")
 	expectMajority(t, other.Locator("iframe"), browser.Phone.Height)
@@ -109,6 +127,107 @@ func TestWebReusesSavedWidgetsWithoutAnAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	other.Expect("No agent here can receive messages")
+	other.Click(playwright.AriaRoleButton, "Add from library")
+	other.Click(playwright.AriaRoleButton, "Open")
+	other.ExpectIn(fresh.Locator("output"), "Empty done", "opening again keeps local state")
+	other.Click(playwright.AriaRoleButton, "Widget actions")
+	other.Click(playwright.AriaRoleButton, "Remove from session")
+	other.Click(playwright.AriaRoleButton, "Discard copy")
+	other.Expect("No widgets in this session.")
+	other.Click(playwright.AriaRoleButton, "Add from library")
+	other.Click(playwright.AriaRoleButton, "Remove from library")
+	other.Expect("widget.json")
+	other.Click(playwright.AriaRoleButton, "Delete files")
+	other.Expect("No widgets in the library.")
+	if _, err := os.Stat(filepath.Join(library, "daily-poll")); !os.IsNotExist(err) {
+		t.Fatalf("library folder after removal: %v", err)
+	}
+	restored.Choose("Widget", "Daily poll")
+	restored.ExpectIn(output, "Filled new", "removal left the other session alone")
+	restored.Click(playwright.AriaRoleButton, "Widget actions")
+	restored.Expect("Add to library")
+}
+
+func TestPhoneWidgetToolbarFitsOneRow(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	id := spawn(t, s, "author", "make")
+	_, err := s.Client().OpenWidget(t.Context(), api.WidgetOpenParams{
+		Run: id, Title: "Daily orchestration and project status report", HTML: "<p>Ready</p>",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	size := browser.Size{Width: 393, Height: 663, Phone: true}
+	page := browser.Open(t, s, size, sessionRoute(t, s, "author"))
+	page.Click(playwright.AriaRoleLink, "Widgets")
+	picker := page.Role(playwright.AriaRoleCombobox, "Widget")
+	page.ExpectVisible(picker, "the widget selector")
+	add := page.Role(playwright.AriaRoleButton, "Add from library")
+	page.ExpectIn(add, "Add from library", "the full library label")
+	actions := page.Role(playwright.AriaRoleButton, "Widget actions")
+	for _, width := range []int{393, 320} {
+		if err := page.Playwright().SetViewportSize(width, size.Height); err != nil {
+			t.Fatal(err)
+		}
+		box, err := picker.BoundingBox()
+		if err != nil || box == nil || box.Width <= 0 {
+			t.Fatalf("no selector at %d: %+v (%v)", width, box, err)
+		}
+		for _, control := range []playwright.Locator{add, actions} {
+			button, err := control.BoundingBox()
+			if err != nil || button == nil || button.Y+button.Height/2 != box.Y+box.Height/2 || button.X+button.Width > float64(width) {
+				t.Fatalf("toolbar at %d: selector %+v, button %+v (%v)", width, box, button, err)
+			}
+		}
+	}
+	tap(t, actions)
+	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Add to library"), "widget actions")
+}
+
+func TestSessionModeKeepsTheWidgetInPlace(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	id := spawnReplied(t, s)
+	_, err := s.Client().OpenWidget(t.Context(), api.WidgetOpenParams{
+		Run: id, Title: "Choices", HTML: `<label><input type="checkbox">Blue</label>`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := browser.Open(t, s, browser.Size{Width: 1569, Height: 780, Phone: true}, sessionRoute(t, s, "agent"))
+	page.Click(playwright.AriaRoleButton, "Text")
+	widget := page.Role(playwright.AriaRoleComplementary, "Choices")
+	page.ExpectVisible(widget, "the widget beside the chat")
+	choice := page.Playwright().FrameLocator("iframe").GetByLabel("Blue")
+	if err := choice.Check(); err != nil {
+		t.Fatal(err)
+	}
+	before, err := widget.BoundingBox()
+	if err != nil || before == nil {
+		t.Fatalf("widget has no box: %v", err)
+	}
+	need := playwright.NewPlaywrightAssertions(5000)
+	for _, mode := range []string{"Terminal", "Text"} {
+		page.Click(playwright.AriaRoleButton, mode)
+		if mode == "Terminal" {
+			page.ExpectIn(page.Role(playwright.AriaRoleRegion, "claude in agent's terminal"), "-- INSERT --", "the live terminal")
+		} else {
+			page.Expect("ok: say hello")
+		}
+		switcher := page.Role(playwright.AriaRoleGroup, "Agent view")
+		pressed := switcher.GetByRole(*playwright.AriaRoleButton, playwright.LocatorGetByRoleOptions{Pressed: playwright.Bool(true)})
+		if err := need.Locator(pressed).ToHaveText(mode); err != nil {
+			t.Fatal(err)
+		}
+		page.ExpectVisible(widget, "the widget beside "+mode)
+		if after, err := widget.BoundingBox(); err != nil || after == nil || *after != *before {
+			t.Fatalf("switching to %s moved the widget: %+v to %+v (%v)", mode, before, after, err)
+		}
+		if err := need.Locator(choice).ToBeChecked(); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestWebQueuesWhatIsTypedAndWhatAWidgetSends(t *testing.T) {
@@ -142,6 +261,9 @@ func TestWebQueuesWhatIsTypedAndWhatAWidgetSends(t *testing.T) {
 	page.ExpectVisible(frame.Locator("body[data-first=true][data-second=false]"), "one message for one click")
 	page.Fill("Message claude", "Then test it")
 	page.Click(playwright.AriaRoleButton, "Queue")
+	if err := playwright.NewPlaywrightAssertions(5000).Locator(page.Role(playwright.AriaRoleTextbox, "Message claude")).ToBeFocused(); err != nil {
+		t.Fatal(err)
+	}
 	page.Fill("Message claude", "Then ship it")
 	page.Click(playwright.AriaRoleButton, "Queue")
 	rows := page.Role(playwright.AriaRoleList, "Queued messages").GetByRole(*playwright.AriaRoleListitem)

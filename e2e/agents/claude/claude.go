@@ -76,6 +76,10 @@ func (Agent) MCPServer(args []string) (agents.MCPServer, bool) {
 // ReportsFailure: a failed turn runs StopFailure, not Stop.
 func (Agent) ReportsFailure() bool { return true }
 
+func (Agent) Resources() agents.ResourceSamples {
+	return agents.ResourceSamples{Failure: "rate_limit"}
+}
+
 func (Agent) Fidelity() []agents.Step {
 	return []agents.Step{
 		{Wait: 3500 * time.Millisecond, State: "replied"},
@@ -180,20 +184,21 @@ func interrupted(s *agents.Session) {
 // hook is what Claude Code passes a command hook on stdin, as far as muxsy
 // reads it.
 type hook struct {
-	Event            string `json:"hook_event_name"`
-	SessionID        string `json:"session_id"`
-	TranscriptPath   string `json:"transcript_path"`
-	Cwd              string `json:"cwd"`
-	PermissionMode   string `json:"permission_mode"`
-	Source           string `json:"source,omitempty"`
-	Model            string `json:"model,omitempty"`
-	PromptID         string `json:"prompt_id,omitempty"`
-	Prompt           string `json:"prompt,omitempty"`
-	ToolName         string `json:"tool_name,omitempty"`
-	NotificationType string `json:"notification_type,omitempty"`
-	LastMessage      string `json:"last_assistant_message,omitempty"`
-	Error            string `json:"error,omitempty"`
-	Reason           string `json:"reason,omitempty"`
+	Event            string            `json:"hook_event_name"`
+	SessionID        string            `json:"session_id"`
+	TranscriptPath   string            `json:"transcript_path"`
+	Cwd              string            `json:"cwd"`
+	PermissionMode   string            `json:"permission_mode"`
+	Source           string            `json:"source,omitempty"`
+	Model            string            `json:"model,omitempty"`
+	Effort           map[string]string `json:"effort,omitempty"`
+	PromptID         string            `json:"prompt_id,omitempty"`
+	Prompt           string            `json:"prompt,omitempty"`
+	ToolName         string            `json:"tool_name,omitempty"`
+	NotificationType string            `json:"notification_type,omitempty"`
+	LastMessage      string            `json:"last_assistant_message,omitempty"`
+	Error            string            `json:"error,omitempty"`
+	Reason           string            `json:"reason,omitempty"`
 }
 
 func report(s *agents.Session, event agents.Event) {
@@ -202,6 +207,10 @@ func report(s *agents.Session, event agents.Event) {
 	run := func(name, subject string, payload hook) {
 		payload.Event, payload.SessionID, payload.TranscriptPath, payload.Cwd = name, s.ID, transcript(s), s.Dir
 		payload.PermissionMode = "default"
+		switch name {
+		case "PreToolUse", "PermissionRequest", "Stop":
+			payload.Effort = map[string]string{"level": "medium"}
+		}
 		agents.RunHooks(settings, name, subject, payload)
 	}
 	switch event.Name {
@@ -226,7 +235,7 @@ func report(s *agents.Session, event agents.Event) {
 	case agents.EventReply:
 		run("Stop", "", hook{PromptID: event.Turn, LastMessage: event.Reply})
 	case agents.EventFail:
-		run("StopFailure", "", hook{PromptID: event.Turn, Error: "the fake was told to fail"})
+		run("StopFailure", "", hook{PromptID: event.Turn, Error: "rate_limit"})
 	case agents.EventExit:
 		run("SessionEnd", "", hook{Reason: "prompt_input_exit"})
 	}

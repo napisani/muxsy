@@ -43,6 +43,7 @@ func TestWebInstallsIndependentReaders(t *testing.T) {
 	absent("Changes")
 	page.Click(playwright.AriaRoleButton, "first.txt, Implementation")
 	page.Expect("first body")
+	expectPageSDK(t, page)
 	page.Click(playwright.AriaRoleButton, "Annotate worktree line 1")
 	page.Fill("Annotation", "Keep this too.")
 	page.Click(playwright.AriaRoleButton, "Add annotation")

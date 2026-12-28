@@ -9,7 +9,7 @@ This adds one Go dependency and about 4 MB to the binary. Building takes
 milliseconds and always answers the same way for the same source, so a
 failed build waits for an edit instead of retrying.
 
-The page's build uses Vite and lists the names its SDK exports beside the
+The page's Bun build lists the names its SDK exports beside the
 page it embeds. Plugin builds check imports against that list. A plugin that
 needs a newer muxsy fails its build and names the missing export, instead of
 breaking in the browser. A binary built without the page has no list and

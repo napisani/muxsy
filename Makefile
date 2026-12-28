@@ -9,9 +9,12 @@ LDFLAGS := -X 'main.Version=$(VERSION)' \
 # Skill assets contain illustrative Go snippets, not buildable module packages.
 GO_PACKAGES := ./api/... ./cmd/... ./internal/... ./examples/tui
 
-.PHONY: all build test-web-plugins test test-mutations vet lint e2e e2e-multiplexers clean install web web-check web-lint web-mock web-example
+.PHONY: all build test-web-plugins test test-mutations vet lint e2e e2e-multiplexers clean install web web-check web-lint web-mock web-example update-vendor-hash
 
 WEB_EXAMPLE_OUT ?= $(CURDIR)/dist/session-board
+WEB_EXAMPLE_ASSETS := examples/web/index.html examples/web/board.css
+WEB_BUILD_BOARD := bun run build:client --mode board --outDir
+WEB_INSTALL_STAMP := web/node_modules/.bun-installed
 
 all: build
 
@@ -19,39 +22,58 @@ all: build
 build: web
 	go build -ldflags "$(LDFLAGS)" -o muxsy ./cmd/muxsy
 
-# web/ is the browser client: React built by Vite into internal/webui/dist.
-web/node_modules/.package-lock.json: web/package-lock.json
-	cd web && npm ci --no-audit --no-fund
+# web/ is the browser client: React built by Bun into internal/webui/dist.
+$(WEB_INSTALL_STAMP): web/bun.lock web/package.json web/bunfig.toml
+	rm -f $@
+	cd web && bun --no-env-file install --frozen-lockfile
+	touch $@
 
-web: web/node_modules/.package-lock.json
-	cd web && npm run build && npm run build:adapter
+web: $(WEB_INSTALL_STAMP)
+	cd web && bun run build && bun run build:adapter
 
-test-web-plugins: web/node_modules/.package-lock.json
-	cd web && npx --no-install vite build --mode unbundled
+test-web-plugins: $(WEB_INSTALL_STAMP)
+	cd web && bun run build --mode unbundled
 	cd e2e && tests=$$(awk '/^func Test/ {sub(/\(.*/, "", $$2); print $$2}' web/files_test.go web/changes_test.go web/annotations_test.go web/unbundled_test.go | paste -sd '|' -) && \
-		MUXSY_E2E_UNBUNDLED=1 GOFLAGS=-tags=muxsy_unbundled go test -count=1 -parallel 2 -run "^($$tests)$$" ./web
+		MUXSY_E2E_UNBUNDLED=1 GOFLAGS=-tags=muxsy_unbundled $(GATE) go test -count=1 -parallel 2 -run "^($$tests)$$" ./web
 
-web-example: web/node_modules/.package-lock.json
-	cd web && npm run build:client -- --mode board --outDir "$(abspath $(WEB_EXAMPLE_OUT))"
-	cp examples/web/index.html examples/web/board.css "$(WEB_EXAMPLE_OUT)/"
+web-example: $(WEB_INSTALL_STAMP)
+	cd web && $(WEB_BUILD_BOARD) "$(abspath $(WEB_EXAMPLE_OUT))"
+	cp $(WEB_EXAMPLE_ASSETS) "$(WEB_EXAMPLE_OUT)/"
 
-web-mock: web/node_modules/.package-lock.json
-	cd web && npm run dev -- --mode mock --host 127.0.0.1 --port 5174 --strictPort
+web-mock: $(WEB_INSTALL_STAMP)
+	cd web && bun run dev --mode mock --host 127.0.0.1 --port 5174 --strictPort
 
-web-check: web/node_modules/.package-lock.json
-	cd web && npm run check
-	@out=$$(mktemp -d); trap 'rm -r "$$out"' EXIT; \
-		(cd web && npm run build:adapter -- --outDir "$$out" && npm run build:client -- --outDir "$$out") && \
+web-check: $(WEB_INSTALL_STAMP)
+	cd web && bun run check
+	@out=$$(mktemp -d) && trap 'rm -r "$$out"' EXIT && \
+		printf '%s\n' sentinel > "$$out/unrelated" && \
+		cp $(WEB_EXAMPLE_ASSETS) "$$out/" && \
+		(cd web && bun run build:adapter --outDir "$$out" && bun run build:client --outDir "$$out" && $(WEB_BUILD_BOARD) "$$out") && \
+		printf '%s\n' sentinel | cmp - "$$out/unrelated" && \
+		cmp examples/web/index.html "$$out/index.html" && \
+		cmp examples/web/board.css "$$out/board.css" && \
 		cmp "$$out/muxsy-agent-state.js" internal/agents/pi/bundled/muxsy-agent-state.js && \
-		node --input-type=module -e 'import assert from "node:assert/strict"; import { pathToFileURL } from "node:url"; const client = await import(pathToFileURL(process.argv[1])); assert.deepEqual(Object.keys(client).sort(), ["BrowserClient", "PROTOCOL", "Refused", "RpcError", "takePairCode"]);' "$$out/muxsy-client.js"
+		node web/tools/check-standalone-builds.mjs "$$out"
 
-web-lint: web/node_modules/.package-lock.json
-	cd web && npm run lint
+web-lint: $(WEB_INSTALL_STAMP)
+	cd web && bun run lint
 
 test:
 	go test $(GO_PACKAGES)
 
-test-mutations: web/node_modules/.package-lock.json
+update-vendor-hash:
+	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+		go mod vendor -o "$$tmp/vendor"; \
+		hash=$$(nix hash path "$$tmp/vendor"); \
+		awk -v hash="$$hash" ' \
+			/^[[:space:]]*vendorHash = "[^"]+";/ { sub(/"[^"]+"/, "\"" hash "\""); matches++ } \
+			{ print } \
+			END { if (matches != 1) exit 1 } \
+		' flake.nix > "$$tmp/flake.nix" || { echo "Expected one vendorHash in flake.nix" >&2; exit 1; }; \
+		cmp -s flake.nix "$$tmp/flake.nix" || cp "$$tmp/flake.nix" flake.nix; \
+		echo "vendorHash: $$hash"
+
+test-mutations: $(WEB_INSTALL_STAMP)
 	python3 -B -m unittest discover -v -s verification/mutations
 
 vet:
@@ -71,8 +93,11 @@ lint: web-lint
 # End-to-end tests: their own module, run against the real binary, which
 # embeds the web page its browser tests open. Two packages at a time: every
 # sandbox runs a tmux server and a daemon.
+# In the monorepo, the end-to-end suites wait for one of the machine's test slots.
+GATE ?= $(if $(wildcard $(CURDIR)/../../scripts/node_modules/effect),$(CURDIR)/../../scripts/gate.ts --)
+
 e2e: web test-web-plugins
-	cd e2e && go vet ./... && go test -count=1 -p 2 ./...
+	cd e2e && go vet ./... && $(GATE) go test -count=1 -p 2 ./...
 
 # The multiplexer matrix: each backend's checks against its real multiplexer
 # and e2e/multiplexers once per multiplexer, in a container that has them
@@ -80,7 +105,7 @@ e2e: web test-web-plugins
 MULTIPLEXERS ?= tmux,zellij,wezterm
 e2e-multiplexers:
 	docker build -q -t muxsy-multiplexers e2e/multiplexers
-	docker run --rm -v "$(CURDIR)":/src -w /src \
+	$(GATE) docker run --rm -v "$(CURDIR)":/src -w /src \
 		-v muxsy-multiplexers-go:/home/muxsy/go -v muxsy-multiplexers-cache:/home/muxsy/.cache \
 		-e MUXSY_E2E_MULTIPLEXERS=$(MULTIPLEXERS) muxsy-multiplexers sh e2e/multiplexers/run.sh
 

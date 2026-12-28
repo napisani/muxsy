@@ -1,6 +1,8 @@
 package api
 
 import (
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -45,6 +47,10 @@ type Session struct {
 	Alert        string    `json:"alert,omitempty"`
 	Metadata     Metadata  `json:"metadata"`
 	Freshness    Freshness `json:"freshness"`
+	// Labels are a person's key=value tags, and Facets the values the Session
+	// is filtered and grouped by, its agents' aside (4.2).
+	Labels map[string]string   `json:"labels,omitempty"`
+	Facets map[string][]string `json:"facets,omitempty"`
 	// Hidden is set when a session.listing hook leaves the Session unlisted.
 	Hidden bool `json:"hidden,omitempty"`
 	// ScannedAt is when a remote row's Host last answered; zero for local rows.
@@ -164,13 +170,24 @@ type HostState struct {
 // session.listing hooks hide marked, the categories init.lua configures, and
 // problems a view should show, such as an init.lua that failed to load.
 type SessionList struct {
-	All          []Session     `json:"all"`
-	Categories   []string      `json:"categories"`
+	All        []Session `json:"all"`
+	Categories []string  `json:"categories"`
+	// Facets define the built-in facets (4.2).
+	Facets       []Facet       `json:"facets,omitempty"`
 	HostStates   []HostState   `json:"host_states"`
 	Warnings     []string      `json:"warnings,omitempty"`
 	Capabilities *Capabilities `json:"capabilities,omitempty"`
 	// Agents are the coding agents running in every host's panes.
 	Agents []Agent `json:"agents,omitempty"`
+}
+
+// UncategorizedLabel avoids hiding a declared category with the same name.
+func UncategorizedLabel(categories []string) string {
+	name := "Uncategorized"
+	for slices.ContainsFunc(categories, func(c string) bool { return strings.EqualFold(c, name) }) {
+		name += " (missing)"
+	}
+	return name
 }
 
 // Visible is All without the Hidden Sessions, in order.
@@ -216,13 +233,18 @@ const (
 
 // Agent is a coding agent running in a pane.
 type Agent struct {
-	ID string `json:"id"`
+	Features  *AgentFeatures `json:"features,omitempty"`
+	Resources AgentResources `json:"resources,omitzero"`
+	ID        string         `json:"id"`
 	// Identity is the durable agent this run belongs to, such as g3, which
 	// outlives the run and resumes with agent.resume (3.38).
 	Identity string `json:"identity,omitempty"`
 	// Initiator is who started the agent, and Labels its labels (3.39).
 	Initiator *Initiator        `json:"initiator,omitempty"`
 	Labels    map[string]string `json:"labels,omitempty"`
+	// Facets are the values the agent is filtered and grouped by, its
+	// session's aside (4.2).
+	Facets map[string][]string `json:"facets,omitempty"`
 	// Host is the host the agent runs on, set on agents relayed from another
 	// host's daemon.
 	Host    string       `json:"host,omitempty"`
@@ -232,6 +254,12 @@ type Agent struct {
 	PID     int          `json:"pid,omitempty"`
 	State   AgentState   `json:"state"`
 	Outcome AgentOutcome `json:"outcome,omitempty"`
+	// Model and Effort are the run's last native reports, independently
+	// optional. SelectionSince is when this combination was first seen (3.49).
+	Model          string        `json:"model,omitempty"`
+	Effort         string        `json:"effort,omitempty"`
+	SelectionSince time.Time     `json:"selection_since,omitzero"`
+	Activity       AgentActivity `json:"activity,omitzero"`
 	// Source is what last told the daemon the agent's state: hook, screen,
 	// liveness or started.
 	Source string    `json:"source"`
@@ -242,6 +270,18 @@ type Agent struct {
 	// Attention is what the agent needs from a person (3.11). A peer older
 	// than 3.11 sends none.
 	Attention *Attention `json:"attention,omitempty"`
+}
+
+// AgentActivity holds owning-host observations (3.49). The last turn can
+// have a known end but no known start. Since on the agent times its state.
+type AgentActivity struct {
+	TurnStarted  time.Time `json:"turn_started,omitzero"`
+	LastStarted  time.Time `json:"last_started,omitzero"`
+	LastEnded    time.Time `json:"last_ended,omitzero"`
+	LastActivity time.Time `json:"last_activity,omitzero"`
+	LastTool     string    `json:"last_tool,omitempty"`
+	ToolAt       time.Time `json:"tool_at,omitzero"`
+	QueuedSince  time.Time `json:"queued_since,omitzero"`
 }
 
 // AttentionStatus is what an agent needs from a person.
@@ -327,6 +367,9 @@ type Send struct {
 	Automation string    `json:"automation,omitempty"`
 	Created    time.Time `json:"created"`
 	Updated    time.Time `json:"updated"`
+	// Dismissible is an indeterminate Send a person has not dismissed with
+	// agent.unsend (4.1).
+	Dismissible bool `json:"dismissible,omitempty"`
 }
 
 // A Send's states: queued is accepted, held waits behind a busy agent or a

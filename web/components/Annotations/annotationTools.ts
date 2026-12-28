@@ -1,7 +1,12 @@
 import { createContext, use } from "react";
 import type { Anchor } from "./annotation.ts";
 
-export type Editor = { anchor: Anchor; body?: string; id?: number; selectRange?: (body: string) => void };
+export type Editor = {
+  anchor: Anchor;
+  body?: string;
+  id?: number;
+  selectRange?: (body: string) => void;
+};
 
 export type Tools = {
   enabled: boolean;

@@ -33,6 +33,7 @@ func Server(ctx context.Context, connect Connect, version, dir string, caller ap
 	t := tools{connect: connect, dir: dir, caller: caller}
 	var defs []toolRegistration
 	addSessionTools(&defs, t)
+	addHostTools(&defs, t)
 	addAgentTools(&defs, t)
 	addWorktreeTools(&defs, t)
 	addAutomationTools(&defs, t)

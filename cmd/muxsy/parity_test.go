@@ -33,6 +33,10 @@ var parity = []struct {
 	method   string
 	cli, mcp surface
 }{
+	{api.MethodConfigShow, on("config path", "config show"), on("config_show")},
+	{api.MethodConfigValidate, on("config validate"), on("config_validate")},
+	{api.MethodConfigReload, on("config reload"), on("config_reload")},
+	{api.MethodConfigTypes, omit("config types generates the same declarations offline"), on("config_types")},
 	{api.MethodSessionList, on("session list", "agent list"), on("session_list", "agent_list")},
 	{api.MethodSessionSwitch, omit("the picker moves a person's terminal"), omit("an agent never moves a person's terminal")},
 	{api.MethodSessionCreate, omit("sessions come from tmux, agent spawn or worktree create"), omit("agent_spawn makes an agent's session")},
@@ -57,13 +61,15 @@ var parity = []struct {
 	{api.MethodWidgetTemplates, on("widget"), on("widget_templates")},
 	{api.MethodWidgetList, omit("browser widget view"), omit("browser widget view")},
 	{api.MethodWidgetSave, omit("paired browser decision"), omit("paired browser decision")},
+	{api.MethodWidgetRemove, omit("paired browser decision"), omit("paired browser decision")},
+	{api.MethodWidgetLibraryRemove, omit("paired browser decision"), omit("paired browser decision")},
 	{api.MethodWidgetState, omit("browser widget state"), omit("browser widget state")},
 	{api.MethodUIFeedback, omit("developer feedback from paired browsers only"), omit("developer feedback from paired browsers only")},
 	{api.MethodUIConfig, omit("read directly by UI clients"), omit("read directly by UI clients")},
 	{api.MethodUIGet, omit("a client's own settings, kept for it"), omit("a client's own settings, kept for it")},
 	{api.MethodUISet, omit("a client's own settings, kept for it"), omit("a client's own settings, kept for it")},
 	{api.MethodPairCreate, on("host pair", "web"), omit("pairing a host or a browser is a person's decision")},
-	{api.MethodPairList, on("host pairings"), omit("pairing a host is a person's decision")},
+	{api.MethodPairList, on("host pairings"), on("host_pairings")},
 	{api.MethodPairRevoke, on("host revoke"), omit("pairing a host is a person's decision")},
 	{api.MethodSessionGit, omit("serves other hosts' daemons"), omit("serves other hosts' daemons")},
 	{api.MethodSessionCache, omit("serves other hosts' daemons"), omit("serves other hosts' daemons")},
@@ -71,7 +77,7 @@ var parity = []struct {
 	{api.MethodClientSwitch, omit("one daemon asks another"), omit("one daemon asks another")},
 	{api.MethodSend, on("agent send"), on("agent_send")},
 	{api.MethodSendStatus, omit("agent wait --timeout 0 says where a send stands"), on("agent_send_status")},
-	{api.MethodQueue, on("agent queue"), omit("a person's view of what waits; an agent follows its own sends")},
+	{api.MethodQueue, on("agent queue"), on("agent_queue")},
 	{api.MethodUnsend, on("agent unsend"), omit("only a person removes a queued message")},
 	{api.MethodWait, on("agent wait"), on("agent_wait")},
 	{api.MethodRead, on("agent read"), on("agent_read")},
@@ -82,23 +88,23 @@ var parity = []struct {
 	{api.MethodStopped, on("agent stopped"), on("agent_stopped")},
 	{api.MethodResume, on("agent resume"), on("agent_resume")},
 	{api.MethodRestart, omit("the local picker restarts an agent in its pane"), omit("only a person can restart a running agent")},
-	{api.MethodAgentKinds, omit("agent spawn takes the kind; the picker offers the list"), omit("agent_spawn takes the kind and its description lists them")},
+	{api.MethodAgentKinds, omit("agent spawn takes the kind; the picker offers the list"), on("agent_kinds")},
 	{api.MethodAgentModels, on("agent models"), on("agent_models")},
-	{api.MethodAgentSkills, omit("catalog for prompt completion"), omit("an agent discovers its own skills")},
-	{api.MethodAuditQuery, on("agent log"), omit("the audit log is a person's record of what agents did")},
+	{api.MethodAgentSkills, omit("catalog for prompt completion"), on("agent_skills")},
+	{api.MethodAuditQuery, on("agent log"), on("agent_log")},
 	{api.MethodFeedbackSubmit, on("feedback"), on("send_feedback")},
 	{api.MethodFeedbackIntent, omit("intent is agent-supplied MCP telemetry"), omit("the adapter records optional intent for every tool, not a standalone tool")},
-	{api.MethodRepoList, on("repo list"), omit("an agent names a repo by its directory")},
-	{api.MethodRepoStatus, on("repo status"), omit("reviewing a repo's .muxsy.lua is a person's job")},
+	{api.MethodRepoList, on("repo list"), on("repo_list")},
+	{api.MethodRepoStatus, on("repo status"), on("repo_status")},
 	{api.MethodRepoTrust, on("repo trust"), omit("trusting a repo's code is a person's decision")},
 	{api.MethodRepoOpen, omit("the New forms open a separate session with a checkout fallback"), omit("agents request an explicit worktree with agent_spawn")},
 	{api.MethodWorktreeList, on("worktree list"), on("worktree_list")},
-	{api.MethodWorktreeCreate, on("worktree create"), omit("agent_spawn with worktree.create makes one with its agent")},
+	{api.MethodWorktreeCreate, on("worktree create"), on("worktree_create")},
 	{api.MethodWorktreeRemove, on("worktree remove"), on("worktree_remove")},
 	{api.MethodWorktreeMerge, on("worktree merge"), on("worktree_merge")},
-	{api.MethodWorktreeAdopt, on("worktree adopt"), omit("adopting worktrees made elsewhere is a person's housekeeping")},
-	{api.MethodWorktreePrune, on("worktree prune"), omit("pruning worktrees is a person's housekeeping")},
-	{api.MethodWorktreeSetup, omit("muxsy worktree setup, in cmd/muxsy, runs it in this terminal"), omit("setup runs in the worktree's own pane")},
+	{api.MethodWorktreeAdopt, on("worktree adopt"), on("worktree_adopt")},
+	{api.MethodWorktreePrune, on("worktree prune"), on("worktree_prune")},
+	{api.MethodWorktreeSetup, omit("muxsy worktree setup, in cmd/muxsy, runs it in this terminal"), omit("interactive retries require a terminal and can attest review of fork code")},
 	{api.MethodWorktreeSetupDone, omit("muxsy internal worktree-setup reports it"), omit("setup runs in the worktree's own pane")},
 	{api.MethodAutomationAdd, on("automation add"), on("automation_add")},
 	{api.MethodAutomationRemove, on("automation remove"), on("automation_remove")},
@@ -108,7 +114,8 @@ var parity = []struct {
 	{api.MethodAutomationRuns, on("automation runs"), on("automation_runs")},
 	{api.MethodRestoreRun, on("restore"), omit("rebuilding a host's sessions is a person's decision, and an agent runs in a pane the restore would not have made")},
 	{api.MethodRestoreDiscard, on("restore"), omit("a person decides which saved layout to keep")},
-	{api.MethodHostCheck, on("doctor"), omit("checking muxsy's setup is a person's job; an agent can run muxsy doctor")},
+	{api.MethodMeshStatus, omit("mesh status also runs before daemon startup, using the same SSH checks"), on("mesh_status")},
+	{api.MethodHostCheck, on("doctor"), on("doctor")},
 }
 
 func TestEveryMethodCommandAndToolIsInTheParityTable(t *testing.T) {
@@ -124,6 +131,18 @@ func TestEveryMethodCommandAndToolIsInTheParityTable(t *testing.T) {
 			t.Errorf("%s has two rows", row.method)
 		}
 		methods[row.method] = true
+		if len(row.cli.names) > 0 && len(row.mcp.names) == 0 {
+			switch row.method {
+			case api.MethodInput, api.MethodMark, api.MethodUnsend, api.MethodWebPlugins,
+				api.MethodPairCreate, api.MethodPairRevoke, api.MethodRepoTrust,
+				api.MethodRestoreRun, api.MethodRestoreDiscard:
+			default:
+				t.Errorf("%s needs an MCP workflow or an explicit human-only decision", row.method)
+			}
+		}
+		if len(row.mcp.names) > 0 && !api.MCPControl.Allows(row.method) {
+			t.Errorf("%s tools cannot reach the daemon", row.method)
+		}
 		for kind, side := range map[string]surface{"command": row.cli, "tool": row.mcp} {
 			exists := commands
 			if kind == "tool" {

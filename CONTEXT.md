@@ -32,7 +32,7 @@ _Avoid_: tmux, Rex, Zellij or WezTerm (outside their `internal/mux` packages), b
 
 **Terminal stream**:
 One pane streamed live to the browser client, which types into it: the
-Multiplexer's optional `Terminals` group, served at `/v1/terminal` for a
+Multiplexer's optional `Terminals` group, served over Noise for a
 pairing's ticket. It is no client of the Multiplexer; it resizes the pane's
 window only while the person types into it.
 _Avoid_: attach (a Terminal stream is not a client), console
@@ -94,9 +94,21 @@ showed and its quick-jump tags.
 _Avoid_: preferences, picker settings (on the daemon side)
 
 **Category**:
-One configured, ordered grouping for a Session. An unset or unknown grouping
-belongs to the default Category, which is the first configured Category.
+One configured, ordered grouping for a Session. An unset assignment belongs
+to the first Category. An unknown assignment keeps its name and appears
+under Uncategorized, a fallback view rather than an assignable Category.
 _Avoid_: tag, folder
+
+**Facet**:
+A key a list is filtered and grouped by: host, repo, category, state, agent
+kind, or any label. A row has none, one or several values of each
+([ADR 0046](docs/adr/0046-facets-filter-and-group-every-list.md)).
+_Avoid_: dimension, attribute, enumerable
+
+**Label**:
+A `key=value` tag on a Session, which a person or agent edits, or on an agent,
+fixed when it starts. Each label key is a Facet.
+_Avoid_: tag
 
 **Session Metadata**:
 The project identity, pull-request association, stack position and family (the
@@ -373,8 +385,9 @@ the selected artifact fails.
 **Widget**:
 A sandboxed HTML document and JSON data in a Session. Its owning Host shares
 instance state across paired browsers for the life of that Session, including
-across daemon restarts. Saving retains only the reusable definition. Opening
-a saved one opens an empty instance. A person's click in a Widget can queue a
+across daemon restarts, unless a person removes it. The Widget library on a
+Host holds reusable titles and HTML. Adding a Widget from the library starts
+with fresh data and state unless that Session already has a copy. A person's click in a Widget can queue a
 Send to the Agent shown with it. That Send names the Widget, so any Agent in the
 Session can answer by updating it.
 

@@ -6,7 +6,10 @@ import { qualified } from "../model/present.ts";
 import { mountEffect } from "./effectTasks.ts";
 import { useDaemonStore } from "./useDaemon.ts";
 
-export function useSeenOnOpen(opening: string | undefined, agent: Agent | undefined) {
+export function useSeenOnOpen(
+  opening: string | undefined,
+  agent: Agent | undefined,
+) {
   const store = useDaemonStore();
 
   // Only navigation acknowledges a result, never a live update to the open panel.
@@ -14,15 +17,19 @@ export function useSeenOnOpen(opening: string | undefined, agent: Agent | undefi
     const mark = agent && seenOnOpen(agent, qualified(agent.host, agent.id));
 
     if (mark) {
-      return mountEffect(store.call(Method.mark, mark, markResultSchema).pipe(
-        Effect.tapError(({ message }) => Effect.logWarning("Could not mark the opened result seen", message)),
-        Effect.ignore,
-        Effect.asVoid,
-      ));
+      return mountEffect(
+        store.call(Method.mark, mark, markResultSchema).pipe(
+          Effect.tapError(({ message }) =>
+            Effect.logWarning("Could not mark the opened result seen", message),
+          ),
+          Effect.ignore,
+          Effect.asVoid,
+        ),
+      );
     }
 
     return undefined;
   });
 
-  useEffect(() => opening ? acknowledge() : undefined, [opening]);
+  useEffect(() => (opening ? acknowledge() : undefined), [opening]);
 }

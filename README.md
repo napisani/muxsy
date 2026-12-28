@@ -39,6 +39,8 @@ muxsy agent read --last-reply review
 
 This example assumes a session named `review` with one tracked agent.
 If the turn needs input or approval, let a person answer before continuing.
+See [agent setup](docs/user-guide.md#agent-state) for Pi, Claude Code, Codex,
+Devin, Google Antigravity CLI (`agy`) and OpenCode 2.x.
 
 ### Layout snapshots and restore
 
@@ -77,7 +79,10 @@ automations = {
 
 ![Terminal Automations page showing the selected event-triggered review rule and a scheduled status check.](docs/images/picker-automations.webp)
 
-*The picker shows the rule’s trigger, prompt, target, and policy. Switch to run history to see what happened.*
+Use ← and → in the picker or browser to inspect recent runs. When muxsy
+can match the automation's prompts to completed agent turns, it shows
+agent time separately from program duration. Pi also reports input and
+output tokens. See [Automations](docs/user-guide.md#automations).
 
 An agent with permission to create automation rules can use
 `automation_add` over MCP. This example adds a separate recurring status
@@ -101,14 +106,20 @@ gives an agent access to Muxsy without requiring it to write a client:
 
 | Action | Tools |
 | --- | --- |
-| Find sessions and agents | `session_list`, `agent_list`, `agent_models` |
+| Find sessions and agents | `session_list`, `agent_list`, `agent_kinds`, `agent_models`, `agent_skills` |
+| Check the setup | `doctor`, `mesh_status`, `host_pairings`, `agent_queue`, `agent_log` |
+| Edit settings with your normal file editor | `config_show`, `config_types`, `config_validate`, `config_reload` |
+| Find repos and prepare checkouts | `repo_list`, `repo_status`, `worktree_create`, `worktree_adopt`, `worktree_prune` |
 | Start work and collect a result | `agent_spawn`, `agent_fork`, `agent_send`, `agent_send_status`, `agent_wait`, `agent_read` |
 | Organize sessions and checkouts | `session_set`, `session_kill`, `worktree_list`, `worktree_merge`, `worktree_remove` |
+| Find and resume conversations | `agent_stopped`, `agent_resume` |
+| Show interactive content | `widget_templates`, `widget_open`, `widget_read` |
 | Schedule and inspect follow-ups | `automation_list`, `automation_add`, `automation_pause`, `automation_resume`, `automation_run`, `automation_runs`, `automation_remove` |
 
 A coordinator can find a worker, send it a check, wait, and read its last
 reply. The host can make MCP read-only or turn it off. Tools cannot answer
-approval dialogs on a person's behalf.
+approval dialogs, grant trust, restore sessions or discard a saved layout
+on a person's behalf. See [agent workflows and exceptions](docs/user-guide.md#agents-over-mcp).
 
 #### Local feedback (opt-in)
 
@@ -191,7 +202,11 @@ muxsy host pairings        # List active pairings.
 ```
 
 For another device, configure a [reachable, trusted listener](docs/user-guide.md#the-web-page)
-before pairing. Use loopback for local-only access.
+before pairing. Use loopback for local-only access. Muxsy automatically
+encrypts pairing and session traffic against passive sniffing. The HTTP
+page does not authenticate the host; [use a trusted network](SECURITY.md).
+For the 4.0 upgrade, update all daemons and custom clients together and
+reload browser tabs. Existing typed pairings still work.
 
 Developers can opt in to [Give feedback](docs/user-guide.md#developer-feedback)
 with `dev_feedback = true` in `init.lua`. Reports stay on the serving host.
@@ -230,6 +245,10 @@ muxsy tui inbox        # or: automations, create
 - A stopped agent keeps its ID (`g3`): [resume it](docs/user-guide.md#resume-a-stopped-agent)
   on its conversation with `muxsy agent resume`, `u` in the picker or
   Resume in the web Inbox.
+- `muxsy agent list`, the picker preview, the web agent header and MCP
+  `agent_list` show the last reported model and reasoning effort when
+  known, observed turn times and native resource samples. [Refresh the
+  adapters](docs/user-guide.md#agent-state) after upgrading.
 - Every agent records who started it, and can carry `--label KEY=VALUE`
   tags its own spawns inherit, so `muxsy agent list --label job=x` or
   `--initiator g4` finds a job's agents. `muxsy agent send --wake g3` resumes
@@ -266,7 +285,13 @@ muxsy worktree list
 ### Lua configuration and lifecycle hooks
 
 Use [Lua configuration](docs/configuration.md) for host policy, client
-preferences, and repo rules. A lifecycle hook can keep temporary sessions
+preferences, and repo rules. `muxsy config path` prints the file to edit.
+Check it with `muxsy config validate`. Muxsy picks up saves automatically;
+`muxsy config reload` checks immediately and `muxsy config show` reports
+the last good settings. Removing a category preserves the stored name and
+puts its sessions in an Uncategorized tab until reassigned or restored.
+
+A lifecycle hook can keep temporary sessions
 out of the picker without closing them:
 
 ```lua
@@ -343,9 +368,14 @@ temporary storage on the owning host. They survive a muxsy daemon restart
 but expire when the Session closes, the multiplexer restarts or the host
 reboots.
 
-Only **Save** writes to the library. It exports a named folder with
-`widget.json` (title) and `index.html` (self-contained source). Keep private
-values in `data`, not in the HTML. Input, state and recipient aren't saved.
+The **Widgets** picker switches between widgets in this Session only.
+**Widget actions** → **Remove from session** discards that copy and its state.
+Hiding a widget from chat just dismisses it until the next revision.
+
+**Add to library** makes a widget reusable on this host. It writes a named
+folder with `widget.json` (title) and `index.html` (self-contained source).
+Keep private values in `data`, not in the HTML. Input, state and recipient
+stay in this Session.
 By default the library is `widgets/` under the daemon state directory.
 To track definitions in Git, set `web.widget_source` to a separate directory
 from [trusted plugins](docs/web-plugins.md) and restart the daemon.
@@ -358,9 +388,13 @@ web = {
 }
 ```
 
-The list in **Widgets** has this Session's widgets, then the saved ones it does
-not have open. Choosing a saved one opens it empty; an agent that opens the same
-template fills that copy. Saved widgets are listed on the owning host only.
+**Add from library** opens the **Widget library** without changing the Session.
+Choose **Add to session** to start a fresh copy, or **Open** to return to a
+copy already here. If the files changed before you added the widget, the
+library refreshes and asks you to choose again. An agent opening the same library widget fills the empty
+copy. **Remove from library** deletes the two files and removes the folder
+if empty. Other files and widgets already in Sessions stay intact. Use Git
+for history and recovery. Library and removal actions are local to the host.
 To supply data, agents can use `muxsy widget --templates` or `widget_templates`
 to find the folder ID, then pass `{"template":"ID","data":{}}`. A Session can
 hold eight widgets.
@@ -407,14 +441,17 @@ Run `muxsy --help` to browse commands, then `muxsy agent --help` or
    Rebuild and switch as usual. This installs the binary without registering
    a daemon service.
 
-   To build from source, use Go 1.26, Node 22.18 or later (or Node 24 LTS),
-   and npm. Make sure Go's binary install directory is on your `PATH`.
+   To build from source, use Go 1.26 and Bun 1.5 or later. Make sure Go's
+   binary install directory is on your `PATH`.
 
    ```sh
    git clone https://github.com/napisani/muxsy.git
    cd muxsy
    make install
    ```
+
+   After changing Go dependencies, run `make update-vendor-hash` with Go and
+   Nix on your path to refresh `vendorHash` in `flake.nix`.
 
 2. **Use your multiplexer.** Check the [backend setup guide](docs/configuration.md#multiplexer)
    to select a supported backend. To customize Muxsy, create

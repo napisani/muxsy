@@ -10,6 +10,7 @@ landed, and answers Waits on it.
 | `NoDuplicatePaste` | A Send is pasted at most once, across daemon crashes and restarts. | The agent runs the same instruction twice. | `send/SendDelivery`, `Recovery` | holds |
 | `NoRemovedPaste` | Nothing of a Send a person removed from the queue is typed. | The agent does what the person took back. | `send/SendDelivery`, `Recovery` | holds |
 | `SubmissionNeedsItsOwnReport` | `submitted` means that Send's own turn started, even after an earlier Send went `indeterminate`. | A caller trusts a receipt for a message the agent never got. | `send/SendConfirmation`, `IndeterminateHold` | holds |
+| `SubmissionNeedsItsOwnReport`, dismissed | Same, after a person dismissed the earlier Send. | Same. | `send/SendConfirmation`, `DismissedSend` | **finding**, accepted |
 | `QuestionIsTheSendsTurn`, `ReachedMeansItsTurnEnded` | A Wait on a Send answers from that Send's own turn: not a later turn's question, not the agent coming up ready. | An orchestrator moves on before the work is done, or waits on a question that is not its own. | `wait/WaitTurn`, `Turn` | holds |
 | `OnlySavedAnswers`, `FreshAnswerStays` | A Wait gives only an answer it saved, and keeps it 10 minutes from the answer, whatever its deadline. | A caller asking again gets a different answer, or none. | `wait/WaitStore`, `Store` | holds |
 | `NoPasteOverShownDraft` | A Send never lands in a draft the screen shows. | The person's draft and the Send are submitted as one prompt. | `send/SendDelivery`, `Recovery` | holds on tmux |
@@ -25,6 +26,11 @@ has not drawn it, the final check finds the composer empty, the paste lands
 after the key. No screen check can see a key the agent has not drawn;
 catching it needs the agent to say what it received.
 
+`DismissedSend` path: the first Send times out, a person dismisses it, the
+second is typed but starts nothing, and the first's late report marks it
+`submitted`. ADR 0011 accepts this so a paste that never landed cannot jam
+the queue.
+
 ## Guards
 
 | Guard in the code | Guard test | Variant that removes it |
@@ -32,7 +38,7 @@ catching it needs the agent to say what it received.
 | `typeIn` saves `submitting` before any pane write; `Restore` makes `submitting` `indeterminate`, never `queued` | `TestACrashAtEachStepNeverTypesASendTwice` | `RetryOnCrash`: paste, crash, requeue, paste again |
 | `Remove` refuses a Send being typed or that may have landed; `save` refuses to move one removed since its worker read it | `TestARemovedSendIsNeverTyped`, `TestASendBeingTypedCannotBeRemoved` | `UncheckedRemoval`: picked up, removed, saved `submitting`, pasted |
 | `typeIn` re-reads the screen after saving `submitting`, then pastes through `mux.Guarded` only onto that screen; tmux's `WriteIfShown` checks the cursor and each line's row and pastes in one `if-shell -F` | `TestASendReturnsToHeldIfDraftAppearsBeforePaste`, `TestAPasteIsHeldWhenADraftAppearsAfterTheLastCheck`, `TestAGuardedWriteLandsOnlyOnTheScreenItRead` (real tmux), the multiplexer contract | `UnguardedPaste`: a draft drawn after the check meets the paste |
-| `deliver` holds a Send while an earlier one to its agent is `indeterminate` or left `submitting` (`priorUnclearReason`); `prune` keeps that one while its agent is tracked | `TestAnIndeterminateSendHoldsItsAgentAcrossRestartAndExpiry`, `TestASendLeftSubmittingHoldsTheAgentsLaterSends`; e2e `TestALateStartReportCannotConfirmTheNextSend` | `DelayedReport`: first Send times out, second is typed but starts nothing, the first's late report marks the second `submitted` |
+| `deliver` holds a Send while an earlier one to its agent is `indeterminate` or left `submitting` (`priorUnclearReason`); `prune` keeps that one while its agent is tracked | `TestAnIndeterminateSendHoldsItsAgentAcrossRestartAndExpiry`, `TestASendLeftSubmittingHoldsTheAgentsLaterSends`, `TestAPersonDismissingAnIndeterminateSendReleasesTheHeldOnes`, `TestPiCountsATurnWhoseStartReportWasLost`; e2e `TestALateStartReportCannotConfirmTheNextSend` | `DelayedReport`: first Send times out, second is typed but starts nothing, the first's late report marks the second `submitted` |
 | `confirmed` waits for a reported start, not an emptied composer | `TestTheNextSendWaitsForTheTurnToStartThoughThePromptCleared`, `TestAnEmptiedPromptWithNoTurnStartingIsIndeterminate` | none modeled |
 | `waiter.outcome` counts `TurnsEnded` past the Send's before asking; `Agent.Set` counts a turn end only with an outcome | `TestAComingUpReadyAfterTheSendIsNotItsTurnEnding`; e2e `TestAWaitOnAFinishedSendDoesNotSeeTheNextTurnsQuestion` | `WrongTurn` (asking first), `ReadyIsNoTurnEnd` (any rest counts) |
 | `Waits.Add` prunes by the answer's time when answered; `Waits.Decide` returns `ErrNotFound` for a pruned Wait, which `waiter.decide` refuses | `TestAFreshWaitAnswerSurvivesAnOldDeadline`, `TestWaitsGetAnIdKeepTheirAnswerAndPruneWhatNothingWillAskAbout` | `FreshAnswerPruned`, `UnstoredAnswer` |

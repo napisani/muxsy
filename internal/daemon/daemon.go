@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -100,6 +101,11 @@ type Deps struct {
 	AutomationStore store.Automations
 	UIStore         store.UISettings
 	UIConfig        hook.Settings
+	ConfigStatus    func() (api.ConfigStatus, error)
+	ValidateConfig  func() error
+	ReloadConfig    func() error
+	ConfigTypes     func() string
+	MeshStatus      func(context.Context, api.MeshStatusParams) (api.MeshStatus, error)
 	WaitStore       store.Waits
 	// Listen is the network listener's address, such as 127.0.0.1:0; empty
 	// serves only the unix socket. Pairings decides who may use it.
@@ -295,6 +301,12 @@ func (s *Server) refresh() {
 	s.widgets.prune(list.All, read)
 	s.hub.publish(list, api.Diff(previous, list))
 	s.noteMoments(list)
+	// Either the program or its turn can finish first, even before delivery confirms Enter.
+	if s.automations != nil && s.deps.Deliverer != nil {
+		if err := s.automations.engine.RecordTurns(s.deps.Deliverer.AutomationTurns()); err != nil {
+			s.deps.Logger.Warn("automation.work", "err", err.Error())
+		}
+	}
 	s.keepLayout()
 	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 	defer cancel()
@@ -540,6 +552,14 @@ func (s *Server) compatible(w http.ResponseWriter, r *http.Request, required boo
 	return true
 }
 
+// Both the private WebSocket and the encrypted network transport carry whole messages.
+type messageConn interface {
+	Read(context.Context) (websocket.MessageType, []byte, error)
+	Write(context.Context, websocket.MessageType, []byte) error
+	Close(websocket.StatusCode, string) error
+	SetReadLimit(int64)
+}
+
 func (s *Server) serveRPC(w http.ResponseWriter, r *http.Request) {
 	if !s.compatible(w, r, true) {
 		return
@@ -550,11 +570,14 @@ func (s *Server) serveRPC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.CloseNow()
+	s.runRPC(r.Context(), conn)
+}
+
+func (s *Server) runRPC(ctx context.Context, conn messageConn) {
 	conn.SetReadLimit(api.MaxMessageBytes)
-	ctx := r.Context()
 	for {
-		_, data, err := conn.Read(ctx)
-		if err != nil {
+		kind, data, err := conn.Read(ctx)
+		if err != nil || kind != websocket.MessageText {
 			return
 		}
 		// Each call runs on its own, so a removal waiting on its hooks does
@@ -585,7 +608,7 @@ func (s *Server) serveRPC(w http.ResponseWriter, r *http.Request) {
 // dispatch answers one message; reply is false for a notification. then, when
 // set, runs after the reply, told whether it was written: a subscription's
 // events must not overtake its result.
-func (s *Server) dispatch(ctx context.Context, conn *websocket.Conn, data []byte) (response api.Response, reply bool, then func(written bool)) {
+func (s *Server) dispatch(ctx context.Context, conn messageConn, data []byte) (response api.Response, reply bool, then func(written bool)) {
 	response.JSONRPC = "2.0"
 	if trimmed := bytes.TrimSpace(data); len(trimmed) > 0 && trimmed[0] == '[' {
 		response.Error = &api.Error{Code: api.CodeInvalidRequest, Message: "batch requests are not supported"}
@@ -635,7 +658,7 @@ func (s *Server) dispatch(ctx context.Context, conn *websocket.Conn, data []byte
 		s.Refresh()
 	}
 	if request.ID == nil {
-		return response, false, nil
+		return response, false, then
 	}
 	if err != nil {
 		response.Error = wireError(err)
@@ -653,7 +676,7 @@ func (s *Server) dispatch(ctx context.Context, conn *websocket.Conn, data []byte
 // subscribe returns where the subscriber is synchronized, and the pump that
 // then sends it each later event until the connection ends. A subscriber
 // dropped for falling behind loses its connection, and resumes.
-func (s *Server) subscribe(ctx context.Context, conn *websocket.Conn, params json.RawMessage) (api.SubscribeResult, func(bool), error) {
+func (s *Server) subscribe(ctx context.Context, conn messageConn, params json.RawMessage) (api.SubscribeResult, func(bool), error) {
 	var subscribeParams api.SubscribeParams
 	if len(params) > 0 {
 		if err := json.Unmarshal(params, &subscribeParams); err != nil {
@@ -723,7 +746,7 @@ func (s *Server) ownSessions() (api.SessionList, error) {
 		list.Warnings = []string{problem}
 	}
 	if s.deps.Agents != nil {
-		list.Agents = wireAgents(s.deps.Agents.Agents(), time.Now())
+		list.Agents = s.wireAgents(s.deps.Agents.Agents(), time.Now())
 		s.wireFailures(list.All)
 	}
 	return list, err
@@ -819,10 +842,10 @@ func (s *Server) selectWindow(ctx context.Context, session, window string) error
 // goes anywhere.
 func checkSetting(_ *Server, _ context.Context, params *api.SessionSetParams) error {
 	switch Setting(params.Setting) {
-	case SettingCategory, SettingAlert, SettingRemoveBlocked:
+	case SettingCategory, SettingAlert, SettingRemoveBlocked, api.SettingLabel:
 		return nil
 	}
-	return &api.Error{Code: api.CodeInvalidParams, Message: fmt.Sprintf("unknown setting %q; use category, alert or remove-blocked", params.Setting)}
+	return &api.Error{Code: api.CodeInvalidParams, Message: fmt.Sprintf("unknown setting %q; use category, alert, remove-blocked or label", params.Setting)}
 }
 
 func (s *Server) setSession(ctx context.Context, params api.SessionSetParams) error {
@@ -833,6 +856,12 @@ func (s *Server) setSession(ctx context.Context, params api.SessionSetParams) er
 	session, err := s.deps.Sessions.Resolve(params.Session, current, s.deps.Self)
 	if err != nil {
 		return invalidParams(err)
+	}
+	if params.Setting == api.SettingCategory && strings.EqualFold(params.Value, api.UncategorizedLabel(current.Categories)) {
+		return &api.Error{Code: api.CodeInvalidParams, Message: "the missing-category tab is not a destination; choose a configured category or clear the assignment"}
+	}
+	if params.Setting == api.SettingLabel {
+		return s.deps.Sessions.SetLabel(ctx, session.ShortID, params.Value)
 	}
 	set := func() error { return s.deps.Sessions.Set(ctx, session.ShortID, Setting(params.Setting), params.Value) }
 	if Setting(params.Setting) == SettingRemoveBlocked && s.deps.Lifecycle != nil {

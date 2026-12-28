@@ -6,13 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/audit"
-	"github.com/napisani/muxsy/internal/auth"
 	"github.com/napisani/muxsy/internal/host"
 	"github.com/napisani/muxsy/internal/mux"
 )
@@ -26,7 +26,8 @@ const (
 	// maxTyped bounds one message of keys from the client, such as a paste.
 	maxTyped = 64 << 10
 	// terminalWrite bounds one write to the client, past which it is gone.
-	terminalWrite = 30 * time.Second
+	terminalWrite         = 30 * time.Second
+	terminalAttachTimeout = 8 * time.Second
 	// maxFitCols and maxFitRows bound the size a client may fit a pane to.
 	maxFitCols = 500
 	maxFitRows = 200
@@ -57,58 +58,38 @@ func (c *terminalCount) give(pairing string) {
 	c.open[pairing]--
 }
 
-// serveTerminal streams one of this host's panes to a paired client, which
-// types into it: a terminal of its own, which a revoked pairing loses at
-// once. Another host's pane is not streamed (ADR 0030).
-func (s *Server) serveTerminal(w http.ResponseWriter, r *http.Request) {
-	if !s.compatible(w, r, true) {
-		return
-	}
-	pairing, err := s.deps.Pairings.SpendTicket(r.Context(), r.URL.Query().Get("ticket"))
-	if err != nil || s.admittedKind(r.Context(), pairing) != api.PairBrowser {
-		http.Error(w, auth.ErrDenied.Error(), http.StatusUnauthorized)
-		return
-	}
+func (s *Server) serveTerminal(ctx context.Context, conn messageConn, pairing string, pane mux.PaneID) {
 	terminals, err := mux.TerminalsOf(s.deps.Backend)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusNotImplemented)
+		sendStatus(ctx, conn, http.StatusNotImplemented)
 		return
 	}
-	pane := mux.PaneID(r.URL.Query().Get("pane"))
 	if !s.ownsPane(pane) {
-		http.Error(w, fmt.Sprintf("%s has no pane %q", s.deps.Self, pane), http.StatusNotFound)
+		sendStatus(ctx, conn, http.StatusNotFound)
 		return
 	}
 	if !s.terminals.take(pairing) {
-		http.Error(w, fmt.Sprintf("this browser has %d terminals open already", maxTerminals), http.StatusTooManyRequests)
+		sendStatus(ctx, conn, http.StatusTooManyRequests)
 		return
 	}
 	defer s.terminals.give(pairing)
-	ctx, cancel := context.WithCancel(r.Context())
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	key, ok, err := s.connections.track(pairing, cancel, func(id string) (bool, error) { return s.deps.Pairings.Paired(r.Context(), id) })
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	if !ok {
-		http.Error(w, auth.ErrDenied.Error(), http.StatusUnauthorized)
-		return
-	}
-	defer s.connections.untrack(pairing, key)
-	conn, err := websocket.Accept(w, r, nil)
-	if err != nil {
-		s.deps.Logger.Warn("daemon.accept", "err", err.Error())
-		return
-	}
-	defer conn.CloseNow()
 	conn.SetReadLimit(maxTyped)
-	by := s.pairedHost(context.WithValue(ctx, pairingKey{}, pairing))
+	by := s.pairedHost(ctx)
 	queue := newTerminalQueue()
+	// The backend keeps ctx for the stream's lifetime, so only arm the timeout during attachment.
+	startup := time.AfterFunc(terminalAttachTimeout, cancel)
 	stream, err := terminals.OpenTerminal(ctx, pane, queue.add)
+	if !startup.Stop() {
+		return
+	}
 	if err != nil {
 		s.deps.Logger.Warn("terminal.open", "pane", string(pane), "err", err.Error())
-		_ = conn.Close(websocket.StatusInternalError, truncateReason(err.Error()))
+		sendStatus(ctx, conn, http.StatusInternalServerError)
+		return
+	}
+	if !sendStatus(ctx, conn, http.StatusOK) {
 		return
 	}
 	s.auditTerminal(ctx, "terminal.open", pane, by)
@@ -154,7 +135,7 @@ func fitSize(message api.TerminalMessage) mux.Size {
 
 // typeInto passes the client's keys to the pane, and its asks for a redraw,
 // until the client goes, which ends the stream.
-func (s *Server) typeInto(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn, stream mux.Terminal) {
+func (s *Server) typeInto(ctx context.Context, cancel context.CancelFunc, conn messageConn, stream mux.Terminal) {
 	defer cancel()
 	for {
 		kind, data, err := conn.Read(ctx)
@@ -187,7 +168,7 @@ func (s *Server) typeInto(ctx context.Context, cancel context.CancelFunc, conn *
 
 // sendTerminal writes the stream's output to the client until it ends, and
 // says why it ended: empty when the pane closed or the client went.
-func (s *Server) sendTerminal(ctx context.Context, conn *websocket.Conn, queue *terminalQueue, stream mux.Terminal) string {
+func (s *Server) sendTerminal(ctx context.Context, conn messageConn, queue *terminalQueue, stream mux.Terminal) string {
 	for {
 		select {
 		case <-ctx.Done():
@@ -215,7 +196,7 @@ func (s *Server) sendTerminal(ctx context.Context, conn *websocket.Conn, queue *
 	}
 }
 
-func writeOutputs(ctx context.Context, conn *websocket.Conn, batch terminalBatch) error {
+func writeOutputs(ctx context.Context, conn messageConn, batch terminalBatch) error {
 	for _, output := range batch.outputs {
 		if output.Size != nil {
 			size, _ := json.Marshal(api.TerminalMessage{Type: api.TerminalSize, Cols: output.Size.Width, Rows: output.Size.Height})
@@ -224,18 +205,18 @@ func writeOutputs(ctx context.Context, conn *websocket.Conn, batch terminalBatch
 			}
 		}
 		for _, data := range [][]byte{output.Screen, output.Data} {
-			if len(data) == 0 {
-				continue
-			}
-			if err := writeWithin(ctx, conn, websocket.MessageBinary, data); err != nil {
-				return err
+			// A full screen can exceed the per-message limit; its bytes stay contiguous.
+			for part := range slices.Chunk(data, api.MaxMessageBytes) {
+				if err := writeWithin(ctx, conn, websocket.MessageBinary, part); err != nil {
+					return err
+				}
 			}
 		}
 	}
 	return nil
 }
 
-func writeWithin(ctx context.Context, conn *websocket.Conn, kind websocket.MessageType, data []byte) error {
+func writeWithin(ctx context.Context, conn messageConn, kind websocket.MessageType, data []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, terminalWrite)
 	defer cancel()
 	return conn.Write(ctx, kind, data)
@@ -249,14 +230,6 @@ func (s *Server) auditTerminal(ctx context.Context, action string, pane mux.Pane
 	if err := s.deps.Audit.Append(ctx, audit.Entry{Time: time.Now(), Action: action, Target: string(pane), Detail: detail}); err != nil {
 		s.deps.Logger.Warn("audit", "err", err.Error())
 	}
-}
-
-// truncateReason fits a WebSocket close reason, which may be 123 bytes.
-func truncateReason(reason string) string {
-	if len(reason) > 120 {
-		return reason[:120]
-	}
-	return reason
 }
 
 // terminalQueue holds a stream's output between the multiplexer, which must

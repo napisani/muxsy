@@ -67,8 +67,7 @@
 }
 
 @media (width < 26rem) {
-  .top { gap: 4px; }
-  .hostsNarrow { font-size: var(--text-xs); }
+  .top { gap: 4px; padding-inline: 8px; }
 }
 
 .settings {
@@ -98,106 +97,69 @@
 }
 
 .hosts {
-  display: none;
-  gap: 12px;
-  margin-left: auto;
-  overflow: hidden;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+  min-height: var(--field-height);
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
   color: var(--color-text-muted);
   font-size: var(--text-sm);
-  white-space: nowrap;
+}
+
+.hosts:hover,
+.hosts:has(+ :popover-open) {
+  background: var(--color-raised);
+  color: var(--color-text-strong);
+}
+
+.hostMenu {
+  width: min(20rem, 100% - 16px);
+  padding: 2px 12px;
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-raised);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
 }
 
 .host {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding-block: 10px;
 }
 
-.hostDown {
-  color: var(--color-text-faint);
-}
+.host + .host { border-top: 1px solid var(--color-rule-strong); }
+.host strong { display: block; font-weight: 500; }
+.host strong,
+.host small { font-size: var(--text-xs); color: var(--color-text-muted); }
+.host small { grid-column: 2 / -1; }
 
-.offline:empty {
-  display: none;
-}
-
-.offline {
-  font-size: var(--text-xs);
-}
-
-/* A down host's dot is hollow, so its state does not hang on red alone. */
 .dotUp,
 .dotDown {
-  flex: none;
   width: 8px;
   height: 8px;
   border-radius: 50%;
 }
 
-.dotUp {
-  background: var(--color-lamp-done);
-}
-
-.dotDown {
-  border: 2px solid var(--color-lamp-fail);
-}
-
-.hostsNarrow {
-  position: relative;
-  margin-left: auto;
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-}
-
-.hostsNarrow summary {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: var(--field-height);
-  list-style: none;
-  cursor: pointer;
-}
-
-.hostsNarrow summary::-webkit-details-marker {
-  display: none;
-}
-
-.hostMenu {
-  position: absolute;
-  top: 100%;
-  right: 0;
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 220px;
-  padding: 12px 14px;
-  border: 1px solid var(--color-rule-strong);
-  border-radius: var(--radius-md);
-  background: var(--color-panel);
-  color: var(--color-text);
-  white-space: nowrap;
-}
-
-.hostMenu .offline {
-  margin-left: auto;
-  padding-left: 12px;
-}
-
-@media (min-width: 768px) {
-  .hosts {
-    display: flex;
-  }
-
-  .hostsNarrow {
-    display: none;
-  }
-}
+.dotUp { background: var(--color-lamp-done); }
+.dotDown { border: 2px solid var(--color-lamp-fail); }
 
 .summary {
-  padding: 0 var(--gutter) 4px;
   color: var(--color-text-muted);
   font-size: var(--text-sm);
+}
+
+@media (width < 64rem) {
+  .top { flex-wrap: wrap; row-gap: 0; }
+  .summary { order: 1; flex-basis: 100%; padding-bottom: 4px; }
 }
 
 .summary b {

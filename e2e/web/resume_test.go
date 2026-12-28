@@ -50,7 +50,10 @@ func TestAStoppedAgentResumesFromTheInbox(t *testing.T) {
 	if err := page.Playwright().GetByText("Stopped agents", playwright.PageGetByTextOptions{Exact: playwright.Bool(true)}).Click(); err != nil {
 		t.Fatal(err)
 	}
+	page.Fill("Model for "+identity, "reviewer@v1")
+	page.Fill("Effort for "+identity, "high")
 	page.Click(playwright.AriaRoleButton, "Resume claude "+identity)
+	s.ExpectTuning("claude", "reviewer@v1", "high")
 	page.ExpectVisible(page.Role(playwright.AriaRoleHeading, "review"), "the resumed session")
 	s.Eventually(20*time.Second, func() (bool, string) {
 		agent := agentOf(t, s, "review")

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/napisani/muxsy/api"
+	"github.com/napisani/muxsy/internal/facets/facetstest"
 	"github.com/napisani/muxsy/internal/ui/picker/core"
 	"github.com/napisani/muxsy/internal/ui/picker/core/coretest"
 	"github.com/napisani/muxsy/internal/ui/picker/sortorder"
@@ -24,7 +25,7 @@ func remote(name string, id, sessionName string) api.Session {
 }
 
 func open(fake *coretest.Fake, rows ...api.Session) *core.Core {
-	return fake.NewCore(api.SessionList{All: rows, Categories: []string{"Active", "PR", "Parked"}})
+	return fake.NewCore(facetstest.List(api.SessionList{All: rows, Categories: []string{"Active", "PR", "Parked"}}))
 }
 
 func TestCoreImportsNoTerminalUI(t *testing.T) {
@@ -45,7 +46,7 @@ func TestNewResolvesTheRememberedCategoryAndSort(t *testing.T) {
 		{"Parked", "Parked"}, {"parked", "Parked"}, {"Retired", "Active"}, {"", "Active"},
 	} {
 		fake := &coretest.Fake{Remembered: map[string]string{core.SettingCategory: test.remembered, core.SettingSort: string(sortorder.Branch)}}
-		c := fake.NewCore(api.SessionList{All: rows, Categories: []string{"Active", "PR", "Parked"}})
+		c := fake.NewCore(facetstest.List(api.SessionList{All: rows, Categories: []string{"Active", "PR", "Parked"}}))
 		if c.ActiveCategory() != test.want || c.SortOrder() != sortorder.Branch {
 			t.Errorf("remembered %q: category=%q sort=%q", test.remembered, c.ActiveCategory(), c.SortOrder())
 		}
@@ -53,21 +54,21 @@ func TestNewResolvesTheRememberedCategoryAndSort(t *testing.T) {
 }
 
 func TestNoCategoriesLeaveOneTabForEverySession(t *testing.T) {
-	c := (&coretest.Fake{}).NewCore(api.SessionList{All: []api.Session{local("$1", "one"), {Host: api.LocalHost, ID: "$2", Name: "two", Category: "PR"}}})
+	c := (&coretest.Fake{}).NewCore(facetstest.List(api.SessionList{All: []api.Session{local("$1", "one"), {Host: api.LocalHost, ID: "$2", Name: "two", Category: "PR"}}}))
 	if len(c.Categories()) != 1 || len(c.CategoryRows()) != 2 {
 		t.Fatalf("categories=%q rows=%v", c.Categories(), c.CategoryRows())
 	}
 }
 
 func TestCategoryRowsFollowTheActiveCategoryAndSortOrder(t *testing.T) {
-	c := (&coretest.Fake{}).NewCore(api.SessionList{
+	c := (&coretest.Fake{}).NewCore(facetstest.List(api.SessionList{
 		Categories: []string{"Active", "PR"},
 		All: []api.Session{
 			{Host: api.LocalHost, ID: "$1", Name: "zeta"},
 			{Host: api.LocalHost, ID: "$2", Name: "pr", Category: "PR"},
-			{Host: api.LocalHost, ID: "$3", Name: "alpha", Category: "retired"},
+			{Host: api.LocalHost, ID: "$3", Name: "alpha", Category: "Active"},
 		},
-	})
+	}))
 	ids := func() (got []string) {
 		for _, row := range c.CategoryRows() {
 			got = append(got, row.ID)
@@ -84,6 +85,33 @@ func TestCategoryRowsFollowTheActiveCategoryAndSortOrder(t *testing.T) {
 	c.MoveCategory(1)
 	if got := ids(); !reflect.DeepEqual(got, []string{"$2"}) {
 		t.Fatalf("PR rows=%v", got)
+	}
+}
+
+func TestMissingCategoryIsAViewNotAnAssignment(t *testing.T) {
+	row := local("$1", "lost")
+	row.Category = "Old"
+	list := api.SessionList{All: []api.Session{row}, Categories: []string{"Active", "Uncategorized", "Old"}}
+	c := (&coretest.Fake{}).NewCore(facetstest.List(list))
+	c.ChooseCategory(row)
+	list.Categories = list.Categories[:2]
+	c.Apply(core.SnapshotChanged{Current: facetstest.List(list)})
+	if _, ok := c.Choice(); ok {
+		t.Fatal("stale choice survived reload")
+	}
+	c.MoveCategory(-1)
+	if c.ActiveCategory() != "Uncategorized (missing)" || len(c.CategoryRows()) != 1 || len(c.Categories()) != 2 {
+		t.Fatalf("tabs=%v rows=%v", c.Tabs(), c.CategoryRows())
+	}
+	c.ChooseCategory(row)
+	if choice, ok := c.Choice(); !ok || choice.Index != 0 {
+		t.Fatal("fallback offered as a destination")
+	}
+	list.Categories = append(list.Categories, "OLD")
+	c.Apply(core.SnapshotChanged{Current: facetstest.List(list)})
+	c.MoveCategory(-1)
+	if c.ActiveCategory() != "OLD" || len(c.CategoryRows()) != 1 || c.CategoryRows()[0].Category != "Old" {
+		t.Fatalf("restored rows=%v", c.CategoryRows())
 	}
 }
 

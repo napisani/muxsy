@@ -81,7 +81,7 @@ type listing struct {
 	Sessions []struct {
 		Name, ID, Category, Alert string
 	}
-	Agents []struct{ ID, Kind, Session, State string }
+	Agents []struct{ ID, Kind, Session, State, Model, Effort string }
 }
 
 func (l listing) session(name string) (struct{ Name, ID, Category, Alert string }, bool) {
@@ -138,11 +138,16 @@ capabilities = { mcp = { multiplexer_tools = "` + string(mode) + `", install_mcp
 				t.Fatalf("unexpected tools: %+v", result.Tools)
 			}
 			for _, tool := range result.Tools {
-				if tool.Name == "session_kill" || tool.Name == "agent_send" || tool.Name == "worktree_remove" {
+				if slices.Contains([]string{"session_kill", "agent_send", "worktree_remove", "worktree_create", "worktree_adopt", "worktree_prune", "config_reload"}, tool.Name) {
 					t.Fatalf("%s exposed %s", mode, tool.Name)
 				}
 			}
 			if mode == api.MCPReadOnly {
+				for _, tool := range []string{"config_show", "config_types", "config_validate"} {
+					if got := call(t, session, tool, nil, nil); got.IsError {
+						t.Fatalf("%s: %s", tool, text(got))
+					}
+				}
 				var listed listing
 				if result := call(t, session, "session_list", map[string]string{}, &listed); result.IsError {
 					t.Fatal(text(result))
@@ -160,6 +165,9 @@ capabilities = { mcp = { multiplexer_tools = "` + string(mode) + `", install_mcp
 			var refused *api.Error
 			if !errors.As(err, &refused) || refused.Code != api.CodeForbidden {
 				t.Fatalf("restricted MCP transport accepted a mutation: %v", err)
+			}
+			if err := rpc.Call(ctx, api.MethodConfigReload, nil, nil); !errors.As(err, &refused) || refused.Code != api.CodeForbidden {
+				t.Fatalf("restricted MCP transport allowed config reload: %v", err)
 			}
 			list, err := s.Client().ListSessions(ctx)
 			if err != nil || len(list.All) != 1 || list.All[0].Alert != "" {
@@ -219,6 +227,78 @@ func TestConnectedMCPClientSeesToolPolicyChangeAfterDaemonRestart(t *testing.T) 
 			slices.Contains(names, "session_kill") != (mode == api.MCPControl) ||
 			mode == api.MCPOff && len(names) != 0 {
 			t.Fatalf("%s offered the wrong tools: %v", mode, names)
+		}
+	}
+}
+
+func TestConfigFromMCPWithAnOrdinaryEditor(t *testing.T) {
+	t.Parallel()
+	s := sandbox.New(t)
+	home, err := filepath.EvalSymlinks(s.Home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(home, "settings.lua")
+	if err := os.WriteFile(source, []byte(`categories = {"Today"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(source, s.Config); err != nil {
+		t.Fatal(err)
+	}
+	s.NewSession("main")
+	client := connect(t, s)
+	var info api.ConfigStatus
+	if got := call(t, client, "config_show", nil, &info); got.IsError || info.Source != source || !slices.Equal(info.Categories, []string{"Today"}) {
+		t.Fatalf("show: %s", text(got))
+	}
+	var types api.ConfigTypes
+	if got := call(t, client, "config_types", nil, &types); got.IsError || !strings.Contains(types.Lua, "categories") {
+		t.Fatalf("types: %s", text(got))
+	}
+	s.WriteConfig(`categories = {"Today","today"}`)
+	for _, tool := range []string{"config_validate", "config_reload"} {
+		got := call(t, client, tool, nil, nil)
+		if !got.IsError || !strings.Contains(text(got), "duplicate category") {
+			t.Fatalf("%s: %s", tool, text(got))
+		}
+	}
+	var retained api.ConfigStatus
+	if got := call(t, client, "config_show", nil, &retained); got.IsError || retained.Problem == "" || !slices.Equal(retained.Categories, info.Categories) {
+		t.Fatalf("last good: %s", text(got))
+	}
+	s.WriteConfig(`categories = {"Today","Release"}`)
+	for _, tool := range []string{"config_validate", "config_reload", "agent_kinds", "agent_log", "repo_list", "doctor", "mesh_status"} {
+		if got := call(t, client, tool, nil, nil); got.IsError {
+			t.Fatalf("%s: %s", tool, text(got))
+		}
+	}
+	if got := call(t, client, "session_set", map[string]string{"session": "main", "setting": "category", "value": "Release"}, nil); got.IsError {
+		t.Fatal(text(got))
+	}
+	var list struct {
+		Categories []string
+		Sessions   []struct {
+			Category string
+			Unknown  bool `json:"unknown_category"`
+		}
+	}
+	if got := call(t, client, "session_list", nil, &list); got.IsError || !slices.Equal(list.Categories, []string{"Today", "Release"}) || len(list.Sessions) != 1 || list.Sessions[0].Category != "Release" {
+		t.Fatalf("sessions: %s", text(got))
+	}
+	s.WriteConfig(`categories = {"Today"}`)
+	if got := call(t, client, "config_reload", nil, nil); got.IsError {
+		t.Fatal(text(got))
+	}
+	if got := call(t, client, "session_set", map[string]string{"session": "main", "setting": "category", "value": "Uncategorized"}, nil); !got.IsError {
+		t.Fatal("assigned the fallback view")
+	}
+	if got := call(t, client, "session_list", nil, &list); got.IsError || len(list.Sessions) != 1 || !list.Sessions[0].Unknown || list.Sessions[0].Category != "Release" {
+		t.Fatalf("missing reference: %s", text(got))
+	}
+	for _, verb := range []string{"path", "show", "validate", "reload"} {
+		got := s.Muxsy("config", verb)
+		if got.Code != 0 || verb == "path" && strings.TrimSpace(got.Stdout) != source {
+			t.Fatalf("%s: %+v", verb, got)
 		}
 	}
 }
@@ -309,6 +389,9 @@ func TestAnAgentSpawnsMessagesWaitsOnAndReadsAnother(t *testing.T) {
 	if got := wait(t, session, spawned.Send); got != "reached" {
 		t.Fatalf("wait=%q", got)
 	}
+	if result := call(t, session, "agent_queue", api.QueueParams{Agent: spawned.Agent}, nil); result.IsError {
+		t.Fatal(text(result))
+	}
 	var sent struct{ ID, State string }
 	call(t, session, "agent_send", map[string]any{"agent": spawned.Agent, "text": "second"}, &sent)
 	got := wait(t, session, sent.ID)
@@ -319,15 +402,13 @@ func TestAnAgentSpawnsMessagesWaitsOnAndReadsAnother(t *testing.T) {
 	}
 	var listed listing
 	call(t, session, "agent_list", nil, &listed)
-	if len(listed.Agents) != 1 || listed.Agents[0].Kind != "codex" || listed.Agents[0].Session != "helper" {
+	if len(listed.Agents) != 1 || listed.Agents[0].Kind != "codex" || listed.Agents[0].Session != "helper" || listed.Agents[0].Model != "gpt-fake" || listed.Agents[0].Effort != "" {
 		t.Fatalf("agents=%+v", listed.Agents)
 	}
 }
 
-// An agent starts another in a worktree of its own, then merges its work.
-func TestAnAgentSpawnsAnotherInAWorktreeAndMergesIt(t *testing.T) {
-	t.Parallel()
-	s := sandbox.New(t)
+func newAppRepo(t *testing.T, s *sandbox.Sandbox) {
+	t.Helper()
 	repo := filepath.Join(s.Home, "app")
 	for _, args := range [][]string{
 		{"init", "-q", "-b", "main", repo},
@@ -337,6 +418,39 @@ func TestAnAgentSpawnsAnotherInAWorktreeAndMergesIt(t *testing.T) {
 			t.Fatalf("git %v: %v %s", args, err, output)
 		}
 	}
+}
+func TestMCPWorktreesWithoutAnAgent(t *testing.T) {
+	t.Parallel()
+	s := sandbox.New(t)
+	newAppRepo(t, s)
+	client := connect(t, s)
+	var repo api.Repo
+	if got := call(t, client, "repo_status", api.RepoParams{Dir: "app"}, &repo); got.IsError || repo.Name != "app" {
+		t.Fatal(text(got))
+	}
+	var made api.WorktreeCreated
+	in := api.WorktreeCreateParams{Dir: "app", CreateWorktree: api.CreateWorktree{Start: api.Start{New: &api.StartNew{Line: "scratch"}}}}
+	if got := call(t, client, "worktree_create", in, &made); got.IsError || made.Agent != "" || made.Worktree.Line != "scratch" || made.Session == "" {
+		t.Fatalf("create: %s", text(got))
+	}
+	if output, err := s.Command("git", "-C", repo.Root, "worktree", "add", "-b", "other", filepath.Join(s.Home, "other")).CombinedOutput(); err != nil {
+		t.Fatalf("worktree add: %s %v", output, err)
+	}
+	var adopted api.Worktrees
+	if got := call(t, client, "worktree_adopt", api.WorktreeAdoptParams{Dir: "other"}, &adopted); got.IsError || len(adopted.Worktrees) != 1 || adopted.Worktrees[0].Line != "other" {
+		t.Fatalf("adopt: %s", text(got))
+	}
+	var pruned api.WorktreePruned
+	if got := call(t, client, "worktree_prune", api.WorktreePruneParams{Dir: "app"}, &pruned); got.IsError || len(pruned.Removed) != 0 {
+		t.Fatalf("prune: %s", text(got))
+	}
+}
+
+// An agent starts another in a worktree of its own, then merges its work.
+func TestAnAgentSpawnsAnotherInAWorktreeAndMergesIt(t *testing.T) {
+	t.Parallel()
+	s := sandbox.New(t)
+	newAppRepo(t, s)
 	session := connect(t, s)
 	var spawned struct{ Agent, Send, Worktree string }
 	worktree := map[string]any{"create": map[string]any{"start": map[string]any{"new": map[string]any{"line": "feat"}}}}

@@ -4,11 +4,18 @@ export type * from "./contracts.ts";
 
 // Plugins run with the page's authority (ADR 0041): they get its live state,
 // its daemon connection with every method and decoder, and its unsent messages.
-export { useDaemon, useDaemonStore, type WebDaemon } from "../hooks/useDaemon.ts";
+export {
+  useDaemon,
+  useDaemonStore,
+  type WebDaemon,
+} from "../hooks/useDaemon.ts";
 
 export * from "../api/contracts.ts";
 
-export { emptyDraft, useAnnotationDrafts } from "../components/Annotations/draftContext.ts";
+export {
+  emptyDraft,
+  useAnnotationDrafts,
+} from "../components/Annotations/draftContext.ts";
 
 export { deliveryBusy, type Delivery } from "../model/delivery-state.ts";
 
@@ -20,21 +27,37 @@ export { PartMount, ViewMount } from "./Mount.tsx";
 
 export { useViewAvailable } from "./registry.ts";
 
-export { sourceHref, viewHref, type SourceTarget } from "../app/route-fragment.ts";
+export {
+  sourceHref,
+  viewHref,
+  type SourceTarget,
+} from "../app/route-fragment.ts";
 
 export { FeedbackButton, FeedbackDetails } from "../app/Feedback/Feedback.tsx";
 
 export { HelpButton } from "../app/HelpButton.tsx";
 
-export { sideName, type Anchor, type FileAnchor, type DiffAnchor } from "../components/Annotations/annotation.ts";
+export {
+  sideName,
+  type Anchor,
+  type FileAnchor,
+  type DiffAnchor,
+} from "../components/Annotations/annotation.ts";
 
 export { useAnnotationTools } from "../components/Annotations/annotationTools.ts";
 
-export { Row, type Gutters, type Markup } from "../components/Source/CodeLines.tsx";
+export {
+  Row,
+  type Gutters,
+  type Markup,
+} from "../components/Source/CodeLines.tsx";
 
 export { default as sourceStyles } from "../components/Source/Source.module.css";
 
-export { useCodeMarkup, useLineSelection } from "../components/Source/useCodeLines.tsx";
+export {
+  useCodeMarkup,
+  useLineSelection,
+} from "../components/Source/useCodeLines.tsx";
 
 export { useSourcePanel } from "../components/Source/useSourcePanel.ts";
 
@@ -50,7 +73,10 @@ export { FileSplit } from "../components/Source/FileSplit.tsx";
 
 export { mountEffect, useRunEffect } from "../hooks/effectTasks.ts";
 
-export { useSessionChoice, useSessionSwitch } from "../hooks/useSessionLayout.ts";
+export {
+  useSessionChoice,
+  useSessionSwitch,
+} from "../hooks/useSessionLayout.ts";
 
 export { usePageKeys } from "../hooks/usePageKeys.ts";
 
@@ -58,31 +84,81 @@ export { useWidgets } from "./Widgets/useWidgets.ts";
 
 export { DESKTOP, TABLET, useMediaQuery } from "../hooks/useWide.ts";
 
-export { useChanges, type ChangesSource, type Load } from "../hooks/source/useChanges.ts";
+export {
+  useChanges,
+  type ChangesSource,
+  type Load,
+} from "../hooks/source/useChanges.ts";
 
-export { useFileReading, type FileReading } from "../hooks/source/useFileReading.ts";
+export {
+  useFileReading,
+  type FileReading,
+} from "../hooks/source/useFileReading.ts";
 
-export { useRoot, useKindCounts, useFindPaths, useDirectory, useFile, useSearch, type Checkout } from "../hooks/source/useFiles.ts";
+export {
+  useRoot,
+  useKindCounts,
+  useFindPaths,
+  useDirectory,
+  useFile,
+  useSearch,
+  type Checkout,
+} from "../hooks/source/useFiles.ts";
 
 export * from "../model/present.ts";
 
-export { changeKinds, describeFile, emptyFilters, fileKind, fileKinds, fileTree, isViewed, matchingFiles,
-  type FileChange, type FileKind, type Filters, type Folder, type Hunk, type Line, type Viewed } from "../model/source/changeModel.ts";
+export {
+  changeKinds,
+  describeFile,
+  emptyFilters,
+  fileKind,
+  fileKinds,
+  fileTree,
+  isViewed,
+  matchingFiles,
+  type FileChange,
+  type FileKind,
+  type Filters,
+  type Folder,
+  type Hunk,
+  type Line,
+  type Viewed,
+} from "../model/source/changeModel.ts";
 
-export { anchorDiff, includesLine, lineNumber, type Checkout as DiffCheckout, type LinePoint } from "../model/source/diffAnchor.ts";
+export {
+  anchorDiff,
+  includesLine,
+  lineNumber,
+  type Checkout as DiffCheckout,
+  type LinePoint,
+} from "../model/source/diffAnchor.ts";
 
-export { contextGap, hunkStops, wordEdits, type Span } from "../model/source/diffRead.ts";
+export {
+  contextGap,
+  hunkStops,
+  wordEdits,
+  type Span,
+} from "../model/source/diffRead.ts";
 
 export { fileKeys, fuzzy } from "../model/source/fileNavigation.ts";
 
 export { parseGlobs } from "../model/source/pathGlob.ts";
 
-export function useNoteCounts(address: string | undefined, kind: "file" | "diff", key?: string) {
+export function useNoteCounts(
+  address: string | undefined,
+  kind: "file" | "diff",
+  key?: string,
+) {
   const { drafts } = useAnnotationDrafts();
   const notes = new Map<string, number>();
 
-  for (const { anchor } of address ? drafts.get(address)?.annotations ?? [] : []) {
-    if (anchor.kind === kind && (anchor.kind === "file" ? anchor.checkout : anchor.reviewKey) === key) {
+  for (const { anchor } of address
+    ? (drafts.get(address)?.annotations ?? [])
+    : []) {
+    if (
+      anchor.kind === kind &&
+      (anchor.kind === "file" ? anchor.checkout : anchor.reviewKey) === key
+    ) {
       notes.set(anchor.path, (notes.get(anchor.path) ?? 0) + 1);
     }
   }

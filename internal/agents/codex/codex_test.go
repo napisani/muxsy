@@ -122,6 +122,14 @@ func TestTheAdapterInstallsTheHooksReportReads(t *testing.T) {
 	}
 }
 
+func TestCodexReportsTheModelEvenWhenStateDoesNotChange(t *testing.T) {
+	agent := agents.Agent{State: agents.Working, Since: agentstest.At, Source: agents.ScreenSource}
+	event, ok := program.FromHook([]byte(`{"hook_event_name":"PreToolUse","model":"gpt-test"}`))
+	if !ok || !agent.Apply(program, event, agentstest.At) || agent.Selection.Model != "gpt-test" || agent.Source != agents.ScreenSource {
+		t.Fatalf("agent=%+v", agent)
+	}
+}
+
 func TestAHookNamesTheTurnByTurnID(t *testing.T) {
 	event, ok := program.FromHook([]byte(`{"hook_event_name":"SessionStart","prompt_id":"p1","turn_id":"t9","source":"startup"}`))
 	if !ok || event.Turn != "t9" || event.Detail != "startup" {

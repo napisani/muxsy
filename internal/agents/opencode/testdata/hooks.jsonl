@@ -1,0 +1,3 @@
+{"type":"ready","session":"ses_example","dir":"/tmp/example","model":"test/test-model","busy":true}
+{"type":"started","session":"ses_example","dir":"/tmp/example","model":"test/test-model","busy":false}
+{"type":"succeeded","session":"ses_example","dir":"/tmp/example","model":"test/test-model","reply":"pong","busy":false}

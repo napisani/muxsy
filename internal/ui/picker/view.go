@@ -47,6 +47,8 @@ func (m Model) View() tea.View {
 		return m.screen(m.forkFormLines(width), core.ModeForkForm, width)
 	case core.ModeHelp:
 		return m.screen(append([]string{m.headerLine(width)}, m.helpView(width)...), core.ModeHelp, width)
+	case core.ModeFacets:
+		return m.screen(m.facetMenuView(width), core.ModeFacets, width)
 	case core.ModeAnswer:
 		answering, _ := m.core.Answer()
 		return m.screen(m.answerBox(answering, width, m.answerHeight()), core.ModeAnswer, width)
@@ -67,13 +69,17 @@ func (m Model) View() tea.View {
 	// The category chooser takes the filter's place, under the tabs it moves
 	// a session between.
 	second := m.filterLine(len(visible), width)
-	if m.core.Mode() == core.ModeCategoryChooser {
+	switch m.core.Mode() {
+	case core.ModeCategoryChooser:
 		second = m.categoryChooser(width)
+	case core.ModeLabel:
+		second = m.labelLine(width)
 	}
 	lines := []string{m.headerLine(width), second}
 
-	entries := m.core.Entries(visible)
-	page, box := m.layout(len(entries))
+	entries := m.entries()
+	body := sessionLines(entries)
+	page, box := m.layout(len(body))
 	listWidth, previewWidth := m.columns()
 	jumpWidth := 6
 	stateWidth := m.stateColumnWidth(visible)
@@ -88,10 +94,14 @@ func (m Model) View() tea.View {
 	if len(entries) == 0 {
 		lines = append(lines, fitCell("  No matching sessions", listWidth))
 	}
-	end := min(m.offset+page, len(entries))
-	for index := m.offset; index < end; index++ {
-		entry := entries[index]
-		selected := entry.Key() == m.selected
+	end := min(m.offset+page, len(body))
+	for _, listed := range body[min(m.offset, end):end] {
+		if listed.row < 0 {
+			lines = append(lines, styles.Heading.Render(fitCell(" "+listed.text, listWidth)))
+			continue
+		}
+		entry := entries[listed.row]
+		selected := entry.Key() == m.selected && entry.Group == m.selectedGroup
 		marker := ""
 		if entry.Window != nil {
 			line := renderColumnsWithPR(marker, m.windowStatus(entry), "", "", m.sessionCell(entry), "", "", widths)
@@ -230,7 +240,7 @@ func plural(count int, noun string) string {
 // categoryTabs are the categories, the shown one marked, and their width;
 // none when there is only the default one.
 func (m Model) categoryTabs() (string, int) {
-	categories := m.core.Categories()
+	categories := m.core.Tabs()
 	if len(categories) < 2 {
 		return "", 0
 	}
@@ -253,8 +263,13 @@ func (m Model) categoryTabs() (string, int) {
 // the right.
 func (m Model) filterLine(shown, width int) string {
 	right := fmt.Sprintf("%d of %d · sort: %s", shown, len(m.core.CategoryRows()), m.core.SortOrder().Label())
-	// The count and sort give way to the query on a narrow popup.
-	if lipgloss.Width(right) > width/2 {
+	// A filter in force is never hidden; the sort, then the count, give way.
+	if summary := m.facetSummary(core.ScreenSessions); summary != "" {
+		right = summary + " · " + right
+		if lipgloss.Width(right) > width*2/3 {
+			right = fitCell(summary, width*2/3)
+		}
+	} else if lipgloss.Width(right) > width/2 {
 		right = ""
 	}
 	return m.searchLine(m.query, right, width)

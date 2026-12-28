@@ -12,7 +12,9 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/napisani/muxsy/api"
+	"github.com/napisani/muxsy/internal/transport/noisews"
 )
 
 // networkTransport reaches daemons' network listeners directly: a proxy
@@ -100,6 +102,10 @@ func post[B, A any](ctx context.Context, remote Remote, path, token string, body
 // Pair exchanges a pairing code minted by the daemon at remote for this
 // host's token.
 func Pair(ctx context.Context, remote Remote, code string) (api.PairToken, error) {
+	if remote.Socket == "" {
+		_, reply, _, err := openNetwork(ctx, remote, api.NetworkOpen{Op: "pair", Code: code})
+		return api.PairToken{ID: reply.ID, Token: reply.Token}, err
+	}
 	var token api.PairToken
 	err := post(ctx, remote, api.PairPath, "", api.PairExchange{Code: code}, &token)
 	return token, err
@@ -112,14 +118,84 @@ func DialNetwork(ctx context.Context, remote Remote, token string) (*Client, err
 	if err != nil {
 		return nil, err
 	}
+	if remote.Socket == "" {
+		conn, _, version, err := openNetwork(ctx, remote, api.NetworkOpen{Op: "rpc", Ticket: ticket})
+		if err != nil {
+			return nil, err
+		}
+		client := newClient(conn)
+		client.Daemon = version
+		return client, nil
+	}
 	return dialRPC(ctx, remote.client(), "ws://"+remote.host()+api.RPCPath+"?ticket="+url.QueryEscape(ticket))
 }
 
 // Ticket buys, with the host's token, a ticket for one WebSocket to remote.
 func Ticket(ctx context.Context, remote Remote, token string) (string, error) {
+	if remote.Socket == "" {
+		_, reply, _, err := openNetwork(ctx, remote, api.NetworkOpen{Op: "ticket", Token: token})
+		return reply.Ticket, err
+	}
 	var ticket api.Ticket
 	err := post(ctx, remote, api.TicketPath, token, struct{}{}, &ticket)
 	return ticket.Ticket, err
+}
+
+// TerminalConn carries text controls and binary terminal bytes.
+type TerminalConn = noisews.Conn
+
+// DialTerminal spends a browser ticket for one encrypted pane stream.
+func DialTerminal(ctx context.Context, remote Remote, ticket, pane string) (*TerminalConn, int, error) {
+	conn, reply, _, err := openNetwork(ctx, remote, api.NetworkOpen{Op: "terminal", Ticket: ticket, Pane: pane})
+	return conn, reply.Status, err
+}
+
+func openNetwork(ctx context.Context, remote Remote, request api.NetworkOpen) (*noisews.Conn, api.NetworkReply, api.Protocol, error) {
+	var reply api.NetworkReply
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	ws, version, err := upgrade(ctx, remote.client(), "ws://"+remote.host()+api.NoisePath)
+	if err != nil {
+		return nil, reply, version, err
+	}
+	keep := false
+	defer func() {
+		if !keep {
+			_ = ws.CloseNow()
+		}
+	}()
+	conn, err := noisews.Handshake(ctx, ws, true)
+	if err != nil {
+		return nil, reply, version, err
+	}
+	data, err := json.Marshal(request)
+	if err != nil {
+		return nil, reply, version, err
+	}
+	if err = conn.Write(ctx, websocket.MessageText, data); err != nil {
+		return nil, reply, version, err
+	}
+	conn.SetReadLimit(4096)
+	kind, data, err := conn.Read(ctx)
+	if err != nil {
+		return nil, reply, version, err
+	}
+	if kind != websocket.MessageText || json.Unmarshal(data, &reply) != nil {
+		return nil, reply, version, errors.New("invalid network reply")
+	}
+	switch reply.Status {
+	case http.StatusOK:
+		if request.Op != "rpc" && request.Op != "terminal" {
+			return nil, reply, version, nil
+		}
+		keep = true
+		conn.SetReadLimit(api.MaxMessageBytes)
+		return conn, reply, version, nil
+	case http.StatusUnauthorized:
+		return nil, reply, version, ErrNotPaired
+	default:
+		return nil, reply, version, fmt.Errorf("open %s: status %d", request.Op, reply.Status)
+	}
 }
 
 // FetchHelloAt asks the daemon at remote to describe itself; it needs no

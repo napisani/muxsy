@@ -102,11 +102,24 @@ func (p *Pairings) NewCode(label string, kind api.PairingKind) (string, time.Tim
 	return code, expires, nil
 }
 
+// ExchangePeer confines the loopback SSH endpoints to peer credentials.
+func (p *Pairings) ExchangePeer(ctx context.Context, code string) (string, string, error) {
+	return p.exchange(ctx, code, api.PairPeer)
+}
+
 // Exchange spends code and records a pairing; the token it returns is shown
 // this once and never stored.
 func (p *Pairings) Exchange(ctx context.Context, code string) (token, id string, err error) {
+	return p.exchange(ctx, code, "")
+}
+
+func (p *Pairings) exchange(ctx context.Context, code string, required api.PairingKind) (token, id string, err error) {
 	p.mu.Lock()
 	entry, ok := p.codes[hash(code)]
+	if required != "" && entry.kind != required {
+		p.mu.Unlock()
+		return "", "", ErrDenied
+	}
 	delete(p.codes, hash(code))
 	p.mu.Unlock()
 	if !ok || !p.now().Before(entry.expires) {
@@ -124,19 +137,19 @@ func (p *Pairings) Exchange(ctx context.Context, code string) (token, id string,
 	return token, id, nil
 }
 
-// Verify returns the id of the pairing token belongs to.
-func (p *Pairings) Verify(ctx context.Context, token string) (string, error) {
+// Verify returns the pairing without exposing the stored token hash.
+func (p *Pairings) Verify(ctx context.Context, token string) (Pairing, error) {
 	digest := hash(token)
 	pairings, err := p.store.List(ctx)
 	if err != nil {
-		return "", err
+		return Pairing{}, err
 	}
 	for _, pairing := range pairings {
 		if subtle.ConstantTimeCompare([]byte(pairing.TokenHash), []byte(digest)) == 1 {
-			return pairing.ID, nil
+			return publicPairing(pairing), nil
 		}
 	}
-	return "", ErrDenied
+	return Pairing{}, ErrDenied
 }
 
 // NewTicket mints a single-use ticket that opens one WebSocket for pairing,
@@ -153,24 +166,23 @@ func (p *Pairings) NewTicket(pairing string) (string, error) {
 	return ticket, nil
 }
 
-// SpendTicket returns the pairing ticket was minted for, once, and only
-// while that pairing stands.
-func (p *Pairings) SpendTicket(ctx context.Context, ticket string) (string, error) {
+// SpendTicket returns the pairing once, and only while it stands.
+func (p *Pairings) SpendTicket(ctx context.Context, ticket string) (Pairing, error) {
 	p.mu.Lock()
 	entry, ok := p.tickets[hash(ticket)]
 	delete(p.tickets, hash(ticket))
 	p.mu.Unlock()
 	if !ok || !p.now().Before(entry.expires) {
-		return "", ErrDenied
+		return Pairing{}, ErrDenied
 	}
-	paired, err := p.Paired(ctx, entry.pairing)
+	pairing, ok, err := p.store.Get(ctx, entry.pairing)
 	if err != nil {
-		return "", err
+		return Pairing{}, err
 	}
-	if !paired {
-		return "", ErrDenied
+	if !ok {
+		return Pairing{}, ErrDenied
 	}
-	return entry.pairing, nil
+	return publicPairing(pairing), nil
 }
 
 // sweep drops expired codes and tickets; the caller holds mu.
@@ -183,18 +195,6 @@ func (p *Pairings) sweep() {
 			}
 		}
 	}
-}
-
-// Kind returns the purpose recorded for an existing pairing.
-func (p *Pairings) Kind(ctx context.Context, id string) (api.PairingKind, error) {
-	pairing, ok, err := p.store.Get(ctx, id)
-	if err != nil {
-		return "", err
-	}
-	if !ok {
-		return "", ErrDenied
-	}
-	return pairing.Kind, nil
 }
 
 // Paired reports whether the pairing with id stands.
@@ -211,6 +211,10 @@ type Pairing struct {
 	Created time.Time
 }
 
+func publicPairing(p store.Pairing) Pairing {
+	return Pairing{ID: p.ID, Label: p.Label, Kind: p.Kind, Created: p.Created}
+}
+
 func (p *Pairings) List(ctx context.Context) ([]Pairing, error) {
 	stored, err := p.store.List(ctx)
 	if err != nil {
@@ -218,7 +222,7 @@ func (p *Pairings) List(ctx context.Context) ([]Pairing, error) {
 	}
 	listed := make([]Pairing, 0, len(stored))
 	for _, pairing := range stored {
-		listed = append(listed, Pairing{ID: pairing.ID, Label: pairing.Label, Kind: pairing.Kind, Created: pairing.Created})
+		listed = append(listed, publicPairing(pairing))
 	}
 	slices.SortFunc(listed, func(a, b Pairing) int { return a.Created.Compare(b.Created) })
 	return listed, nil

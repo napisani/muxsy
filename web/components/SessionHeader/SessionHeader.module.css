@@ -69,6 +69,36 @@
   scrollbar-width: none;
 }
 
+.mode {
+  display: flex;
+  flex: none;
+  align-self: center;
+  border-radius: var(--radius-sm);
+  background: var(--color-well);
+  box-shadow: inset 0 0 0 1px var(--color-rule-strong);
+}
+
+.mode button {
+  min-width: var(--touch);
+  min-height: var(--control-height);
+  padding-inline: 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.mode button:hover { color: var(--color-text-strong); }
+.mode button:focus-visible { outline-offset: -3px; }
+
+.mode button[aria-pressed="true"] {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  outline-color: currentColor;
+}
+
 .tabs > :is(a, button) {
   display: inline-flex;
   flex: none;
@@ -168,16 +198,24 @@
 
 @container (width < 40rem) {
   .identity { padding-block: 6px 2px; }
-  .identity > .title { display: block; }
-  .title :is(h2, .facts) { overflow: visible; overflow-wrap: anywhere; white-space: normal; }
+  .identity > .title { display: block; position: relative; container: identity / inline-size; }
+  .facts a { position: relative; }
+  a.action span { display: none; }
+  a.action { min-width: var(--touch); padding: 0; }
+}
+
+@container (width < 30rem) {
+  .header { column-gap: 4px; padding-inline: 4px; }
+  .identity { gap: 2px; }
+  .actions { gap: 0; }
+  .action { padding-inline: 4px; }
 }
 
 @container (width >= 72rem) {
   .header { grid-template-columns: minmax(0, 1fr) auto auto; }
-  .identity { min-height: 44px; }
+  .identity { min-height: var(--field-height); }
   .tabs { grid-area: 1 / 2; align-self: stretch; }
   .actions { grid-column: 3; }
-  .tabs > :is(a, button) { min-height: 44px; }
 }
 
 @media (width < 48rem) {
@@ -186,4 +224,5 @@
 
 @media (pointer: coarse) and (width >= 48rem) {
   .actions, .tabs { gap: 12px; }
+  .mode button { min-height: var(--field-height); }
 }

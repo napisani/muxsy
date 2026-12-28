@@ -402,18 +402,36 @@ func TestInboxTextFollowsUntilTheReaderScrollsUp(t *testing.T) {
 
 func TestNarrowPhoneKeepsDetailNamesAndActionsReadable(t *testing.T) {
 	t.Parallel()
-	s := world(t, "")
+	s := world(t, "dev_feedback = true\n")
 	const name = "improve-mobile-session-list-and-agent-inbox"
 	id := spawnWaiting(t, s, name, "write the file [ask]", api.AgentAwaitingApproval)
 	phone := browser.Size{Width: 320, Height: 720, Phone: true}
 	page := browser.Open(t, s, phone, "#/inbox/"+id)
 
-	expectUnclippedHeading(t, page.Role(playwright.AriaRoleHeading, name))
+	heading := page.Role(playwright.AriaRoleHeading, name)
+	expectSingleLineHeading(t, heading)
+	tap(t, page.Playwright().Locator("button[title='Show agent details']"))
+	details := page.Role(playwright.AriaRoleDialog, "Agent details")
+	page.ExpectIn(details, "Waiting for input", "the approval wait")
+	box, err := details.BoundingBox()
+	if err != nil || box == nil || box.X != 0 || box.Width != float64(phone.Width) || box.Y+box.Height != float64(phone.Height) {
+		t.Fatalf("agent details should be a bottom sheet: %+v, error=%v", box, err)
+	}
+	tap(t, page.Role(playwright.AriaRoleButton, "Close agent details"))
+	page.ExpectRoute("#/inbox/" + id)
+	if err := page.Playwright().SetViewportSize(393, 424); err != nil {
+		t.Fatal(err)
+	}
+	tap(t, page.Role(playwright.AriaRoleButton, "Terminal"))
+	expectSingleLineHeading(t, heading)
+	if err := page.Playwright().SetViewportSize(phone.Width, phone.Height); err != nil {
+		t.Fatal(err)
+	}
 	tap(t, page.Role(playwright.AriaRoleButton, "Agent actions"))
 	expectSideBySide(t, page.Role(playwright.AriaRoleButton, "Settle"), page.Role(playwright.AriaRoleButton, "Snooze 1h"))
 
 	page.Goto(sessionRoute(t, s, name))
-	expectUnclippedHeading(t, page.Role(playwright.AriaRoleHeading, name))
+	expectSingleLineHeading(t, page.Role(playwright.AriaRoleHeading, name))
 	trigger := page.Role(playwright.AriaRoleButton, "Session actions")
 	page.ExpectVisible(page.Link("Changes"), "Changes outside the menu")
 	tap(t, trigger)
@@ -453,11 +471,15 @@ func expectMajority(t *testing.T, content playwright.Locator, viewportHeight int
 	}
 }
 
-func expectUnclippedHeading(t *testing.T, heading playwright.Locator) {
+func expectSingleLineHeading(t *testing.T, heading playwright.Locator) {
 	t.Helper()
-	fits, err := heading.Evaluate(`heading => heading.scrollWidth <= heading.clientWidth`, nil)
+	fits, err := heading.Evaluate(`heading => {
+		const style = getComputedStyle(heading);
+		return heading.clientWidth > 0 && heading.clientHeight <= Math.ceil(parseFloat(style.lineHeight))
+			&& style.textOverflow === "ellipsis" && heading.title === heading.textContent;
+	}`, nil)
 	if err != nil || fits != true {
-		t.Fatalf("the heading's text is clipped: fits=%v, error=%v", fits, err)
+		t.Fatalf("expected a one-line heading with its full name available: fits=%v, error=%v", fits, err)
 	}
 }
 

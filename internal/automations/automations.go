@@ -232,6 +232,7 @@ const (
 
 // Call is one muxsy function a run called.
 type Call struct {
+	Work   *Work  `json:"work,omitempty"`
 	Fn     string `json:"fn"`
 	Target string `json:"target,omitempty"`
 	// Send is the delivery a prompt or spawn queued.

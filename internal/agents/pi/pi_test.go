@@ -41,6 +41,32 @@ func TestPiSequencesFromTheSpike(t *testing.T) {
 	}
 }
 
+// A send held behind an unconfirmed one waits for a turn counted as begun and
+// ended, which one lost agent_start must not prevent.
+func TestPiCountsATurnWhoseStartReportWasLost(t *testing.T) {
+	for name, events := range map[string][]string{
+		"found by its tool call":           {"session_start", "tool_execution_start 1 bash", "agent_settled 1 - ok"},
+		"found by its end":                 {"session_start", "agent_settled 1 - ok"},
+		"the start arriving after the end": {"session_start", "agent_settled 1 - ok", "agent_start 1"},
+		"an ordinary turn":                 {"session_start", "agent_start 1", "tool_execution_start 1 bash", "agent_settled 1 - ok"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			agent, states := agentstest.Replay(program, events...)
+			if agent.Starts != 1 || agent.TurnsEnded != 1 || agent.State != agents.Settled {
+				t.Fatalf("starts=%d ended=%d states=%v", agent.Starts, agent.TurnsEnded, states)
+			}
+		})
+	}
+}
+
+func TestPiTurnNumbersRestartWithTheExtension(t *testing.T) {
+	agent, states := agentstest.Replay(program,
+		"session_start", "agent_start 1", "agent_settled 1 - ok", "session_start", "agent_start 1")
+	if agent.Starts != 2 || agent.State != agents.Working {
+		t.Fatalf("starts=%d states=%v", agent.Starts, states)
+	}
+}
+
 func TestSettledPiWithAnUnrecognizedEditorStaysSettled(t *testing.T) {
 	now := time.Now()
 	a := agents.Agent{State: agents.Settled, Since: now, Outcome: agents.OK}
@@ -90,7 +116,7 @@ func TestPisLastReplyComesFromItsSessionFile(t *testing.T) {
 
 // events are the Pi events Report reads; the extension must send exactly
 // them.
-var events = []string{"agent_settled", "agent_start", "session_shutdown", "session_start", "tool_execution_start", "ui_prompt_end", "ui_prompt_start"}
+var events = []string{"agent_settled", "agent_start", "resources", "selection", "session_shutdown", "session_start", "tool_execution_start", "ui_prompt_end", "ui_prompt_start"}
 
 //go:embed muxsy-agent-state.ts
 var extensionSource []byte
