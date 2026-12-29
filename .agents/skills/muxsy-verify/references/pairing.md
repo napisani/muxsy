@@ -15,7 +15,7 @@ to open a connection. Revoking the pairing closes its connections at once
 
 | Guard in the code | Guard test | Variant that removes it |
 | --- | --- | --- |
-| `connections.track` checks `Paired` and records the connection under `c.mu`; `connections.revoke` removes the pairing and cancels its connections under the same lock | `TestARevocationDuringTheCheckClosesTheConnection`, `TestAConnectionCannotOpenAfterItsPairingIsRevoked`, `TestRevokingAPairingClosesItsConnections`, `TestRevokingAPairingClosesItsTerminals` | `CheckThenRegister`: the check passes, the revoke runs, the connection is recorded after it and never closed |
+| `connections.track` checks `Paired` and records the connection under `c.mu`; `connections.revoke` removes the pairing and cancels its connections under the same lock | `TestARevocationDuringTheCheckClosesTheConnection`, `TestAConnectionCannotOpenAfterItsPairingIsRevoked`, `TestRevokingAPairingClosesItsConnections`, `TestRevokingAPairingClosesItsTerminals`, `TestAPeersPaneIsLetGoWhenTheBrowserLeavesOrIsRevoked` | `CheckThenRegister`: the check passes, the revoke runs, the connection is recorded after it and never closed |
 | `SpendTicket` spends a ticket once and only while its pairing stands | `TestATicketOpensOneConnectionWhileItsPairingStands` | none: `track` checks again |
 
 ## Scope

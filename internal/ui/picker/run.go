@@ -22,7 +22,7 @@ import (
 const UI = "picker"
 
 // connectTimeout bounds reaching the daemon, which may have to start first.
-const connectTimeout = 8 * time.Second
+const connectTimeout = 15 * time.Second
 
 // ErrUnavailable is a daemon the picker could not reach before it opened.
 var ErrUnavailable = errors.New("the muxsy daemon is unavailable")

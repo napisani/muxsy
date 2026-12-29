@@ -31,8 +31,16 @@ function lastReply(messages) {
   for (const message of messages) {
     if (message.type === "user") return "";
     if (message.type !== "assistant") continue;
-    if (message.error || message.finish === "tool-calls" || !message.time.completed) return "";
-    return message.content.filter((part) => part.type === "text").map((part) => part.text).join("\n\n");
+    if (
+      message.error ||
+      message.finish === "tool-calls" ||
+      !message.time.completed
+    )
+      return "";
+    return message.content
+      .filter((part) => part.type === "text")
+      .map((part) => part.text)
+      .join("\n\n");
   }
   return "";
 }
@@ -40,13 +48,18 @@ function lastReply(messages) {
 export default {
   id: "muxsy",
   setup({ client, data, ui, renderer }) {
-    const context = spawnSync("muxsy", ["internal", "agent-context"], { stdio: "ignore", timeout: 1000 });
+    const context = spawnSync("muxsy", ["internal", "agent-context"], {
+      stdio: "ignore",
+      timeout: 1000,
+    });
     if (context.status !== 0) return;
     const unslot = ui.slot({
       prepend: "prompt.footer",
       render: (input) => {
         const label = new TextRenderable(renderer, { flexShrink: 0 });
-        createRenderEffect(() => { label.content = `muxsy:${input.sessionID ?? "new"}`; });
+        createRenderEffect(() => {
+          label.content = `muxsy:${input.sessionID ?? "new"}`;
+        });
         return label;
       },
     });
@@ -60,14 +73,29 @@ export default {
       const model = selection && `${selection.providerID}/${selection.modelID}`;
       const dir = data.session.get(session)?.location.directory;
       // Bound worst-case JSON escaping within Muxsy's report size limit.
-      const payload = { type, session, dir, model, effort: selection?.variant, reply: text?.trim().slice(0, 8192), busy };
+      const payload = {
+        type,
+        session,
+        dir,
+        model,
+        effort: selection?.variant,
+        reply: text?.trim().slice(0, 8192),
+        busy,
+      };
       pending = pending.then(() => hook(payload)).catch(() => {});
     }
 
     async function restoreReply(session, version) {
       try {
-        const page = await client.message.list({ sessionID: session, limit: 32, order: "desc" }, { signal: AbortSignal.timeout(2000) });
-        if (epoch === version && active === session && data.session.status(session) === "idle") {
+        const page = await client.message.list(
+          { sessionID: session, limit: 32, order: "desc" },
+          { signal: AbortSignal.timeout(2000) },
+        );
+        if (
+          epoch === version &&
+          active === session &&
+          data.session.status(session) === "idle"
+        ) {
           report("reply", session, lastReply(page.data));
         }
       } catch {
@@ -77,7 +105,10 @@ export default {
 
     function currentSession() {
       const route = ui.router.current();
-      const next = route.type === "session" && /^ses_[\w-]+$/.test(route.sessionID) ? route.sessionID : undefined;
+      const next =
+        route.type === "session" && /^ses_[\w-]+$/.test(route.sessionID)
+          ? route.sessionID
+          : undefined;
       if (next !== active) {
         if (active) report("detached", active);
         active = next;
@@ -94,9 +125,15 @@ export default {
 
     const unlisten = data.listen(({ details: { type, data: event } }) => {
       const name = events.get(type);
-      if (!name && type !== "session.text.ended" && type !== "session.step.started") return;
+      if (
+        !name &&
+        type !== "session.text.ended" &&
+        type !== "session.step.started"
+      )
+        return;
       const session = currentSession();
-      const source = type === "form.created" ? event.form.sessionID : event.sessionID;
+      const source =
+        type === "form.created" ? event.form.sessionID : event.sessionID;
       if (!session || source !== session) return;
       switch (type) {
         case "session.step.started":

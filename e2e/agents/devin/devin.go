@@ -291,7 +291,7 @@ type Cloud struct{}
 func (Cloud) Program() agents.Program {
 	return agents.Program{
 		Name: "devin-cloud", Draw: drawCloud, Report: func(*agents.Session, agents.Event) {}, Record: func(*agents.Session, string, string) {},
-		Interrupted: interrupted, QuitCtrlD: 1, Think: 2 * time.Second,
+		Interrupted: interrupted, QuitCtrlD: 1, Think: 700 * time.Millisecond,
 	}
 }
 

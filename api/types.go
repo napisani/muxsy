@@ -164,6 +164,9 @@ type HostState struct {
 	// Err is the reason this launch's refresh failed.
 	Err          string        `json:"error,omitempty"`
 	Capabilities *Capabilities `json:"capabilities,omitempty"`
+	// Terminals is set when a browser may stream the host's panes through the
+	// daemon that lists it (4.3).
+	Terminals bool `json:"terminals,omitempty"`
 }
 
 // SessionList is session.list's result: every host's Sessions, with the ones

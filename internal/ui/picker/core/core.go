@@ -331,6 +331,9 @@ func (c *Core) Apply(event Event) bool {
 			return false
 		}
 		c.operation = operation{}
+		if ev.Refreshed {
+			c.replaceRows(ev.Current)
+		}
 	case ResumeFinished:
 		if c.operation.kind != operationResuming {
 			return false

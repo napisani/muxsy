@@ -25,7 +25,7 @@ function defaultWhenNull<S extends Schema.Constraint>(
 }
 
 // The protocol this page speaks; the daemon refuses another major version.
-export const PROTOCOL = "4.2";
+export const PROTOCOL = "4.3";
 
 export const pluginStatusSchema = Schema.Struct({
   plugins: Schema.Array(
@@ -273,6 +273,7 @@ const hostStateSchema = Schema.Struct({
   freshness: Schema.Finite,
   scanned_at: Schema.String,
   error: Schema.optional(Schema.String),
+  terminals: Schema.optional(Schema.Boolean),
 });
 
 export const sessionListSchema = Schema.Struct({

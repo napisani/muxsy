@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
 	"golang.org/x/term"
 )
 
@@ -167,8 +168,11 @@ type Session struct {
 	// interrupts the Escape that interrupts a turn.
 	answers    chan int
 	interrupts chan struct{}
-	out        *os.File
-	exited     chan struct{}
+	// ending is closed once a turn whose end was reported leaves the session
+	// idle.
+	ending chan struct{}
+	out    *os.File
+	exited chan struct{}
 }
 
 // Run is a fake's main: it records its arguments, reports the session's
@@ -246,6 +250,12 @@ func recordArgs(name string) {
 
 // press handles one key.
 func (s *Session) press(k key) {
+	s.mu.Lock()
+	ending := s.ending
+	s.mu.Unlock()
+	if ending != nil {
+		<-ending
+	}
 	s.mu.Lock()
 	state := s.State
 	s.mu.Unlock()
@@ -428,7 +438,7 @@ func (s *Session) turn(turn, prompt string) {
 		case found[1] == "ask":
 			s.program.Report(s, Event{Name: EventTool, Turn: turn, Tool: "Write"})
 			if s.dialog(Asking, Event{Name: EventAsk, Turn: turn, Tool: "Write"}, Dialog{}) < 0 {
-				s.program.Report(s, Event{Name: EventDenied, Turn: turn, Tool: "Write"})
+				s.end(Event{Name: EventDenied, Turn: turn, Tool: "Write"})
 				s.finish(Line{Kind: Note, Text: "User rejected write to probe.txt"})
 				return
 			}
@@ -455,7 +465,7 @@ func (s *Session) turn(turn, prompt string) {
 	}
 	for _, found := range directives {
 		if found[1] == "fail" {
-			s.program.Report(s, Event{Name: EventFail, Turn: turn})
+			s.end(Event{Name: EventFail, Turn: turn})
 			s.finish(Line{Kind: Note, Text: "API Error: the fake was told to fail"})
 			return
 		}
@@ -471,17 +481,17 @@ func (s *Session) turn(turn, prompt string) {
 	s.Log = append(s.Log, Line{Kind: Reply, Text: reply})
 	s.mu.Unlock()
 	s.program.Record(s, "assistant", reply)
-	s.program.Report(s, Event{Name: EventReply, Turn: turn, Reply: reply})
+	s.end(Event{Name: EventReply, Turn: turn, Reply: reply})
 	s.finish()
 }
 
 // interrupt ends turn as Escape does.
 func (s *Session) interrupt(turn string) {
-	s.program.Report(s, Event{Name: EventInterrupt, Turn: turn})
-	s.mu.Lock()
-	s.State = Idle
-	s.mu.Unlock()
+	s.end(Event{Name: EventInterrupt, Turn: turn})
 	s.program.Interrupted(s)
+	s.mu.Lock()
+	s.rest()
+	s.mu.Unlock()
 	s.draw()
 }
 
@@ -532,9 +542,29 @@ func (s *Session) finish(lines ...Line) {
 	elapsed := max(1, int(time.Since(s.Started).Seconds()))
 	s.Log = append(s.Log, lines...)
 	s.Log = append(s.Log, Line{Kind: Done, Text: strconv.Itoa(elapsed) + "s · done " + time.Now().Format("3:04 PM")})
-	s.State = Idle
+	s.rest()
 	s.mu.Unlock()
 	s.draw()
+}
+
+// end reports event, which ends the turn. muxsy may type the next message
+// as soon as it hears, before the program's last hook returns; a real program
+// takes it, so keys pressed from here on wait for rest.
+func (s *Session) end(event Event) {
+	s.mu.Lock()
+	s.ending = make(chan struct{})
+	s.mu.Unlock()
+	s.program.Report(s, event)
+}
+
+// rest leaves the session idle and takes the keys that waited for it; the
+// caller holds mu.
+func (s *Session) rest() {
+	s.State = Idle
+	if s.ending != nil {
+		close(s.ending)
+		s.ending = nil
+	}
 }
 
 // Snapshot is the session's state, for a program's Draw.
@@ -565,18 +595,43 @@ func (s *Session) Append(lines ...Line) {
 // draw redraws the whole screen from the program's rows.
 func (s *Session) draw() {
 	rows, x, y := s.program.Draw(s)
+	text, x, y := fit(rows, x, y, s.Cols, s.Rows)
 	var frame bytes.Buffer
-	frame.WriteString("\x1b[H\x1b[2J")
-	for index, row := range rows {
-		if index > 0 {
-			frame.WriteString("\r\n")
-		}
-		frame.WriteString(row)
-	}
+	frame.WriteString("\x1b[H\x1b[2J" + text)
 	fmt.Fprintf(&frame, "\x1b[%d;%dH", y+1, x+1)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, _ = s.out.Write(frame.Bytes())
+}
+
+// fit is the text that draws rows in a pane, without the first ones it has no
+// room for once the terminal wraps the wide ones, and the cursor's place on
+// the text it was at. A pane drawn past its end would scroll from under the
+// cursor. The terminal does the wrapping, so that a multiplexer can join a
+// wrapped row again.
+func fit(rows []string, x, y, width, height int) (text string, column, line int) {
+	var wrapped, ends []string
+	for index, row := range rows {
+		if index == y {
+			line = len(wrapped) + x/width
+		}
+		// A prompt's row holds its own line breaks.
+		for part := range strings.SplitSeq(row, "\n") {
+			for piece := range strings.SplitSeq(ansi.Hardwrap(part, width, true), "\n") {
+				wrapped, ends = append(wrapped, piece), append(ends, "")
+			}
+			ends[len(ends)-1] = "\r\n"
+		}
+	}
+	dropped := max(len(wrapped)-height, 0)
+	var out strings.Builder
+	for index := dropped; index < len(wrapped); index++ {
+		out.WriteString(wrapped[index])
+		if index < len(wrapped)-1 {
+			out.WriteString(ends[index])
+		}
+	}
+	return out.String(), x % width, max(line-dropped, 0)
 }
 
 // Layout fits the conversation above a program's composer rows, scrolling

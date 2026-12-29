@@ -1,5 +1,6 @@
 import { Effect, Result } from "effect";
 import {
+  useCallback,
   useDeferredValue,
   useEffect,
   useLayoutEffect,
@@ -41,6 +42,7 @@ import { useFacetView } from "../../hooks/useFacetView.ts";
 import { facets, type Facets } from "../../model/facet.ts";
 import { FeedbackDetails } from "../../app/Feedback/Feedback.tsx";
 import { usePageKeys } from "../../hooks/usePageKeys.ts";
+import { useMetadataRefresh } from "../../hooks/useMetadataRefresh.ts";
 import { useNow } from "../../hooks/useNow.ts";
 import { TABLET, useMediaQuery } from "../../hooks/useWide.ts";
 import { Attention } from "../../model/lamp.ts";
@@ -73,6 +75,7 @@ function InboxViewOptions({
   const run = useRunEffect();
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState("");
+  const metadata = useMetadataRefresh();
   useEffect(() => {
     if (!report || busy) {
       return;
@@ -146,8 +149,16 @@ function InboxViewOptions({
             );
           })}
         </div>
+        <button
+          type="button"
+          disabled={metadata.busy}
+          onClick={metadata.refresh}
+        >
+          Refresh all session metadata
+        </button>
       </ListOptions>
       {report ? <p role="status">{report}</p> : null}
+      {metadata.message ? <p role="status">{metadata.message}</p> : null}
     </>
   );
 }
@@ -320,9 +331,21 @@ function useReturnToRow(
   const scroll = useRef(0);
   const openedRow = useRef<string | undefined>(undefined);
   const wasInDetail = useRef(false);
+  const returnedTo = useRef<string | undefined>(undefined);
+
+  const focusRow = useCallback((address: string | undefined) => {
+    const links = Array.from(listing.current?.querySelectorAll("a") ?? []);
+
+    const row = links.find(
+      (link) => link.getAttribute("href") === href("inbox", address),
+    );
+
+    (row ?? listing.current)?.focus({ preventScroll: true });
+  }, []);
 
   useLayoutEffect(() => {
     if (focused && panel.current) {
+      returnedTo.current = undefined;
       openedRow.current ??= selected;
 
       if (!panel.current.contains(document.activeElement)) {
@@ -332,18 +355,20 @@ function useReturnToRow(
       wasInDetail.current = true;
     } else if (!selected && wasInDetail.current && listing.current) {
       wasInDetail.current = false;
-      const links = Array.from(listing.current.querySelectorAll("a"));
-
-      const row = links.find(
-        (link) =>
-          link.getAttribute("href") === href("inbox", openedRow.current),
-      );
-
       listing.current.scrollTop = scroll.current;
-      (row ?? listing.current).focus({ preventScroll: true });
+      focusRow(openedRow.current);
+      returnedTo.current = openedRow.current;
       openedRow.current = undefined;
     }
-  }, [focused, selected, loaded]);
+  }, [focused, selected, loaded, focusRow]);
+
+  // Opening an agent marks it seen, which moves its row to another section
+  // and takes the focus with the old one, perhaps after the return.
+  useLayoutEffect(() => {
+    if (returnedTo.current && document.activeElement === document.body) {
+      focusRow(returnedTo.current);
+    }
+  });
 
   return {
     listing,

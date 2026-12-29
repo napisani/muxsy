@@ -96,7 +96,11 @@ vendor directory and its Nix build. The module reaches muxsy through a
 
 Package `e2e/sandbox` gives every test its own world:
 
-- **The real binary,** built once per test process from `cmd/muxsy`.
+- **The real binary,** built from `cmd/muxsy` once per run by `make e2e`
+  (`MUXSY_E2E_BUILT` names the directory), or once per test process without
+  it. It is linked with `internal/pace`'s rate at 4, so the waits muxsy
+  itself chooses, such as ten seconds of a still screen, pass four times as
+  fast. A timeout that bounds a failure keeps its length.
 - **Private directories:** home, XDG directories, state directory, config
   (`init.lua`), and a runtime directory under a short `/tmp` path, since a
   unix socket path is limited to about 100 bytes.
@@ -107,11 +111,19 @@ Package `e2e/sandbox` gives every test its own world:
   overrides `TMUX_TMPDIR`, and a test must never reach the user's server.
 - **Cleanup that checks itself:** it stops the daemon and the tmux server,
   and fails the test when a process started in the sandbox outlives it.
-- **Evidence on failure:** the daemon's log, and for terminal tests
-  tui-test's trace and recording.
+- **Evidence on failure:** the daemon's log, what every tmux pane shows, and
+  for terminal tests tui-test's trace and recording.
 
-`make e2e` runs the suite; the monorepo runs it as the `test-e2e` task
-(`make test-e2e FILTER=muxsy`). It is not part of `make check`.
+`make e2e` runs the suite in a Linux container (`e2e/Dockerfile`,
+`e2e/run.sh`), which takes about 80 seconds on an 18-core Mac with Docker's
+image and caches warm. The tests start some fifty thousand processes, and
+macOS, above all with endpoint security, starts them some fifty times slower
+than Linux: on the host the same suite takes over ten minutes and its slowness
+shows as flakes. `make e2e ARGS='./picker -run TestQCloses -count=20'` runs a
+part, or repeats one test to find how often it fails. `make e2e-native` runs
+the suite on the host, for what only macOS does. The monorepo runs `make e2e`
+as the `test-e2e` task (`make test-e2e FILTER=muxsy`). It is not part of
+`make check`.
 
 ## One driver per surface
 
@@ -275,8 +287,10 @@ OpenSSH reads `~/.ssh/config` from the user database, not from `$HOME`, so
 everything else to the real ssh.
 Tests that need a container skip when no Docker is running (Docker Desktop,
 OrbStack or colima locally; GitHub's ubuntu runners have one), and the mosh
-test skips without `mosh` here (`nix shell nixpkgs#mosh -c make e2e`). The
-mosh test publishes UDP port 60001 as itself, so it runs alone.
+test skips without `mosh`, which `make e2e`'s image has. `make e2e` starts the
+other hosts beside its own container, through the Docker socket mounted in it,
+and reaches them by address. On the host the mosh test publishes UDP port
+60001 as itself, so it runs alone.
 
 ## Multiplexers
 
@@ -295,11 +309,10 @@ a person would: `s.NewSession`, `s.KillSession` and `s.Show`, which attaches a
 client in a terminal of the sandbox's tmux server, as Zellij needs to open a
 tab. A tmux server runs in every sandbox, for terminals and viewers.
 
-`make e2e-multiplexers` runs the backends' checks and the matrix in a
-container (`e2e/multiplexers/Dockerfile`: tmux, Zellij, WezTerm, Go and Node)
-with the source mounted and Go's caches in named volumes, so nothing but
-Docker need be installed; `MULTIPLEXERS=zellij` narrows it. Outside the
-container `go test ./multiplexers/` runs the multiplexers installed and skips
+`make e2e-multiplexers` runs the backends' checks and the matrix in
+the image `make e2e` uses, which has tmux, Zellij and WezTerm;
+`MULTIPLEXERS=zellij` narrows it. `make e2e` runs the matrix on tmux alone.
+Outside the container `go test ./multiplexers/` runs the multiplexers installed and skips
 the rest; `MUXSY_E2E_MULTIPLEXERS` names those that must run, and fails a test
 on one that is missing. The image builds tmux from its release: Ubuntu's 3.4
 escapes the control characters muxsy's tmux formats separate fields with.
@@ -317,8 +330,7 @@ failure.
 ## CI
 
 `.github/workflows/check-muxsy.yml` runs vet, build and the unit tests on
-Linux and macOS, and `make e2e` on Linux with tmux, mosh, Node and Docker.
-CI installs Chromium with its system libraries through playwright-go's
-`playwright install --with-deps`. A failed run keeps `e2e/artifacts`, the
-terminal traces of the failed picker and host tests and the screenshots and
-Playwright traces of the failed web tests; the daemon logs are in the test output.
+Linux and macOS, and `make e2e` on Linux. A failed run keeps `e2e/artifacts`,
+the terminal traces of the failed picker and host tests and the screenshots of
+the failed web tests; the daemon logs are in the test output. Playwright's own
+trace slows every web test, so it is recorded only with `MUXSY_E2E_TRACE=1`.

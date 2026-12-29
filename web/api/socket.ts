@@ -22,7 +22,7 @@ type Request =
   | { op: "pair"; code: string }
   | { op: "ticket"; token: string }
   | { op: "rpc"; ticket: string }
-  | { op: "terminal"; ticket: string; pane: string };
+  | { op: "terminal"; ticket: string; host: string; pane: string };
 
 const invalid = () =>
   new HttpProblem({ message: "Invalid encrypted daemon response." });

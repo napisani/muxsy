@@ -70,6 +70,14 @@ function advanceOf(fontFamily: string): number {
   return context.measureText("M").width / 100;
 }
 
+// tabStop keeps Tab out of a terminal nobody types in: xterm.js takes the key
+// there, and focus could not leave again.
+function tabStop(term: Xterm, typing: boolean) {
+  if (term.textarea) {
+    term.textarea.tabIndex = typing ? 0 : -1;
+  }
+}
+
 // swallowQueries keeps the page's terminal from answering what the program
 // asks its terminal: the pane's own terminal answers, and a second answer
 // would be typed into the pane.
@@ -124,7 +132,15 @@ function stateNote(state: TerminalState): string | undefined {
   }
 }
 
-export function Terminal({ pane, label }: { pane: string; label: string }) {
+export function Terminal({
+  host,
+  pane,
+  label,
+}: {
+  host: string;
+  pane: string;
+  label: string;
+}) {
   const store = useDaemonStore();
   const frame = useRef<HTMLDivElement>(null);
   const screen = useRef<HTMLDivElement>(null);
@@ -169,6 +185,7 @@ export function Terminal({ pane, label }: { pane: string; label: string }) {
     });
 
     term.open(element);
+    tabStop(term, false);
     const handlers = swallowQueries(term);
     let advance = advanceOf(fallbackFont);
     let framePinned = true;
@@ -230,7 +247,7 @@ export function Terminal({ pane, label }: { pane: string; label: string }) {
     setState({ state: "connecting" });
     setAway(false);
 
-    const stream = new TerminalStream(pane, () => store.ticket(), {
+    const stream = new TerminalStream({ host, pane }, () => store.ticket(), {
       onSize: (cols, rows) => {
         term.resize(cols, rows);
         fit();
@@ -339,7 +356,7 @@ export function Terminal({ pane, label }: { pane: string; label: string }) {
       term.dispose();
       live.current = null;
     };
-  }, [pane, store, opening]);
+  }, [host, pane, store, opening]);
 
   useEffect(() => {
     const current = live.current;
@@ -349,6 +366,7 @@ export function Terminal({ pane, label }: { pane: string; label: string }) {
     }
 
     current.term.options.disableStdin = !typing;
+    tabStop(current.term, typing);
     current.fitTo(typing);
 
     if (typing) {

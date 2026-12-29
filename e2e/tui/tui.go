@@ -24,8 +24,10 @@ const (
 )
 
 // wait bounds every wait for the screen; the picker answers in milliseconds,
-// but a daemon may be starting.
-const wait = 10 * time.Second
+// but a daemon may be starting, on a machine with other work.
+const wait = 20 * time.Second
+
+const escapeGap = 200 * time.Millisecond
 
 // Terminal is one terminal window with a tmux client in it.
 type Terminal struct {
@@ -125,6 +127,11 @@ func (term *Terminal) Press(keys ...string) {
 	for _, key := range keys {
 		if err := term.client.Press(key); err != nil {
 			term.t.Fatalf("press %s: %v", key, err)
+		}
+		// Only time tells Escape and a key from Alt and that key, so a key
+		// after Escape waits as long as a person would.
+		if key == "Escape" {
+			time.Sleep(escapeGap)
 		}
 	}
 }

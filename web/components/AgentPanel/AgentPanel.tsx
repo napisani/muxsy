@@ -1,9 +1,12 @@
 import type { SourceTarget } from "../../app/route.ts";
 import type { ReactNode } from "react";
-import { LOCAL_HOST, type Agent } from "../../api/contracts.ts";
+import type { Agent } from "../../api/contracts.ts";
 import { useAgentScreen } from "../../hooks/useAgentScreen.ts";
 import { useDaemon } from "../../hooks/useDaemon.ts";
-import { hostCapabilities } from "../../model/capabilities.ts";
+import {
+  hostCapabilities,
+  streamsTerminals,
+} from "../../model/capabilities.ts";
 import { screenText } from "../../model/screen.ts";
 import { AgentState, asking, hostOf, stateText } from "../../model/present.ts";
 import { AnnotationWorkspace } from "../Annotations/AnnotationWorkspace.tsx";
@@ -44,14 +47,13 @@ export function AgentPanel({
   /** Switches to the other panes of the agent's window. */
   panes?: ReactNode;
 }) {
-  const { terminals, list } = useDaemon();
+  const daemon = useDaemon();
   const view = useAgentView(surface, source?.session);
   const { mode } = view;
   const waiting = asking(agent);
   const host = hostOf(agent.host);
-  const policy = hostCapabilities(list, host);
-  // Only this host's panes stream; another host's screen is polled.
-  const live = terminals === true && host === LOCAL_HOST;
+  const policy = hostCapabilities(daemon.list, host);
+  const live = streamsTerminals(daemon, host);
 
   const screen = useAgentScreen(
     address,
@@ -257,7 +259,9 @@ function TerminalView({
   label: string;
 }) {
   if (live) {
-    return <LiveTerminal pane={pane} label={`${label}'s terminal`} />;
+    return (
+      <LiveTerminal host={host} pane={pane} label={`${label}'s terminal`} />
+    );
   }
 
   if (screen.state === "ready") {

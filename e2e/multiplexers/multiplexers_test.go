@@ -257,12 +257,12 @@ func TestAQuestionIsAnsweredKeyByKey(t *testing.T) {
 			err := json.Unmarshal([]byte(muxsy(t, s, "agent", "read", "--json", id)), &asked)
 			return err == nil && strings.Contains(asked.Screen, "other.txt"), asked.Screen
 		})
-		moved, hash := input(t, s, id, asked.ScreenHash, "Down")
+		moved, hash := s.Input(id, asked.ScreenHash, "Down")
 		if !strings.Contains(moved, "2. other.txt") {
 			t.Fatalf("after Down:\n%s", moved)
 		}
-		input(t, s, id, hash, "Enter")
-		if got := wait(t, s, send); got != "reached" {
+		s.Input(id, hash, "Enter")
+		if got := s.WaitAnswered(send); got != "reached" {
 			t.Fatalf("after the answer: %q", got)
 		}
 		if reply := muxsy(t, s, "agent", "read", "--last-reply", id); reply != "ok: pick a file (chose other.txt)" {
@@ -303,21 +303,4 @@ func screenHash(t *testing.T, s *sandbox.Sandbox, id string) string {
 		t.Fatalf("read=%+v err=%v", read, err)
 	}
 	return read.ScreenHash
-}
-
-// input runs `muxsy agent input` on the screen hashed screen, which must
-// succeed, and returns the screen it left and that screen's hash.
-func input(t *testing.T, s *sandbox.Sandbox, id, screen string, keys ...string) (after, hash string) {
-	t.Helper()
-	result := s.Muxsy(append([]string{"agent", "input", "--screen", screen, id}, keys...)...)
-	if result.Code != 0 {
-		t.Fatalf("agent input %s: exit %d\n%s%s", strings.Join(keys, " "), result.Code, result.Stdout, result.Stderr)
-	}
-	for line := range strings.Lines(result.Stderr) {
-		if found, ok := strings.CutPrefix(strings.TrimSpace(line), "screen "); ok {
-			return result.Stdout, found
-		}
-	}
-	t.Fatalf("agent input printed no hash:\n%s", result.Stderr)
-	return "", ""
 }

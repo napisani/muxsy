@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/napisani/muxsy/internal/mux"
+	"github.com/napisani/muxsy/internal/pace"
 )
 
 // Tracker holds every agent the daemon has heard from, one per pane.
@@ -455,7 +456,7 @@ func mayBlock(state State) bool {
 
 // lookEvery spaces the looks at one agent's screen, a multiplexer call each, far
 // inside BlockedAfter.
-const lookEvery = time.Second
+var lookEvery = pace.Of(time.Second)
 
 // ReadNow applies what a screen-followed agent shows after an input changed its
 // screen, so the caller does not answer with the state from before it.

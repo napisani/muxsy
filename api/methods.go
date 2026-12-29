@@ -789,6 +789,10 @@ type NetworkOpen struct {
 	Token  string `json:"token,omitempty"`
 	Ticket string `json:"ticket,omitempty"`
 	Pane   string `json:"pane,omitempty"`
+	// Host is the linked host whose pane a browser's terminal opens; empty is
+	// the daemon asked (4.3). A daemon before it opens its own pane instead, so
+	// send it only for a HostState with Terminals.
+	Host string `json:"host,omitempty"`
 }
 
 // NetworkReply uses HTTP status numbers inside the encrypted channel.

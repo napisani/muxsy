@@ -1,6 +1,7 @@
 package picker
 
 import (
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -24,6 +25,9 @@ type recoveryMenu struct {
 	name    string
 	choices []recoveryOption
 	index   int
+	// entry and stopped are what choices were made for.
+	entry   core.EntryKey
+	stopped []api.StoppedAgent
 }
 
 func failureLabel(pane api.Pane) string {
@@ -33,11 +37,46 @@ func failureLabel(pane api.Pane) string {
 	return pane.Failure.Kind + " exited"
 }
 
-// openRecovery offers what can bring the entry's session back to work: each
-// failed pane's recoveries, then each stopped agent of the session.
+// openRecovery offers what can bring the entry's session back to work.
 func (m *Model) openRecovery(entry core.Entry, stopped []api.StoppedAgent) {
+	choices := recoveryOptions(entry, stopped)
+	if len(choices) == 0 {
+		m.say("No failed pane or stopped agent in "+entry.Session.Name, footerNormal)
+		return
+	}
+	m.recovery = &recoveryMenu{name: entry.Session.Name, choices: choices, entry: entry.Key(), stopped: stopped}
+	m.say("", footerNormal)
+}
+
+// followRecovery brings the open menu up to date with its session, whose
+// failed launch may only now be known not to have sent its prompt. The choice
+// stays on the same recovery.
+func (m *Model) followRecovery() {
+	if m.recovery == nil || m.recovery.input() != nil {
+		return
+	}
+	for _, entry := range m.entries() {
+		if entry.Key() != m.recovery.entry {
+			continue
+		}
+		choices := recoveryOptions(entry, m.recovery.stopped)
+		chosen := m.recovery.choices[m.recovery.index]
+		index := slices.Index(choices, chosen)
+		if index < 0 {
+			return
+		}
+		menu := *m.recovery
+		menu.choices, menu.index = choices, index
+		m.recovery = &menu
+		return
+	}
+}
+
+// recoveryOptions are each failed pane's recoveries, then each stopped agent
+// of the entry's session.
+func recoveryOptions(entry core.Entry, stopped []api.StoppedAgent) []recoveryOption {
 	session := entry.Session
-	menu := recoveryMenu{name: session.Name}
+	var choices []recoveryOption
 	last := len(session.Windows) == 1 && len(session.Windows[0].Panes) == 1
 	for _, pane := range core.FailedPanes(entry) {
 		f := pane.Failure
@@ -46,7 +85,7 @@ func (m *Model) openRecovery(entry core.Entry, stopped []api.StoppedAgent) {
 				Host: session.Host, Session: session.ShortID, Pane: pane.ID, Run: f.Run,
 				Action: action, Resend: resend, Last: action == "dismiss" && last,
 			}
-			menu.choices = append(menu.choices, recoveryOption{label: pane.ID + " · " + f.Kind + " · " + label, params: params})
+			choices = append(choices, recoveryOption{label: pane.ID + " · " + f.Kind + " · " + label, params: params})
 		}
 		if f.Retry {
 			add("Retry launch without sending", "retry", false)
@@ -70,14 +109,9 @@ func (m *Model) openRecovery(entry core.Entry, stopped []api.StoppedAgent) {
 		if seen := agent.Seen; !seen.IsZero() {
 			label += " · stopped " + seen.Local().Format("Jan 2 15:04")
 		}
-		menu.choices = append(menu.choices, recoveryOption{label: label, resume: address})
+		choices = append(choices, recoveryOption{label: label, resume: address})
 	}
-	if len(menu.choices) == 0 {
-		m.say("No failed pane or stopped agent in "+session.Name, footerNormal)
-		return
-	}
-	m.recovery = &menu
-	m.say("", footerNormal)
+	return choices
 }
 
 func (m Model) recoveryView(width int) tea.View {

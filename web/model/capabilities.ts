@@ -14,6 +14,19 @@ export function hostCapabilities(list: SessionList | undefined, host: string) {
     : list?.host_states.find((peer) => peer.name === host)?.capabilities;
 }
 
+/** Whether the page may stream this host's panes, rather than poll them. */
+export function streamsTerminals(
+  { terminals, list }: { terminals?: boolean; list?: SessionList },
+  host: string,
+): boolean {
+  return (
+    (host === LOCAL_HOST
+      ? terminals
+      : list?.host_states.find((peer) => peer.name === host)?.terminals) ===
+    true
+  );
+}
+
 export function anyHostAllows(
   list: SessionList | undefined,
   key: "agent_track" | "automations",

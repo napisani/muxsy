@@ -183,7 +183,7 @@ selected item the full screen.
 - See what's waiting in the inbox, read agent replies, and answer questions.
   Use **Inbox view options** beside search to mark all matching results seen
   or settle them across hosts.
-- Browse sessions and use a live terminal for a pane on the connected host.
+- Browse sessions and use a live terminal for a pane on any linked host.
 - Browse and search the live worktree in **Files**. Include lines from
   unchanged files in the same agent draft as diff and reply annotations.
 - Review and annotate worktree changes, a published GitHub PR, or the PR

@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"time"
 
@@ -70,7 +71,10 @@ func (s *Server) causeOf(change agents.Change) string {
 	}
 	switch change.Kind {
 	case agents.SettledChange:
-		return s.deps.Deliverer.CauseOf(change.Agent.ID, change.Agent.Settles, change.Agent.Starts)
+		// The next turn may have begun before this look, and is not the one
+		// that ended.
+		starts := cmp.Or(change.Agent.Activity.LastStarts, change.Agent.Starts)
+		return s.deps.Deliverer.CauseOf(change.Agent.ID, change.Agent.Settles, starts)
 	case agents.AskedChange:
 		return s.deps.Deliverer.CauseOf(change.Agent.ID, change.Agent.Settles+1, change.Agent.Starts)
 	}

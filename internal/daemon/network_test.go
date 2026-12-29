@@ -58,7 +58,7 @@ func TestBrowserCredentialsNeverAuthorizePlaintext(t *testing.T) {
 	if resp == nil || resp.StatusCode != http.StatusUnauthorized {
 		t.Fatal("expected a refusal")
 	}
-	if _, _, err = apiclient.DialTerminal(ctx, remote, ticket, "%0"); !errors.Is(err, apiclient.ErrNotPaired) {
+	if _, _, err = apiclient.DialTerminal(ctx, remote, ticket, "", "%0"); !errors.Is(err, apiclient.ErrNotPaired) {
 		t.Fatal("spent ticket was reused")
 	}
 }

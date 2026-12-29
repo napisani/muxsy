@@ -110,9 +110,8 @@ func TestRRestartsAnIdleAgentOnTheSameConversationInTheSamePane(t *testing.T) {
 			if old := s.Muxsy("agent", "send", before.ID, "must not follow the replacement"); old.Code == 0 {
 				t.Fatalf("the old run ID still accepts a send: %+v", old)
 			}
-			if reply := s.Muxsy("agent", "read", "--last-reply", after.ID); reply.Code != 0 || strings.TrimSpace(reply.Stdout) != "ok: hello before restart" {
-				t.Fatalf("the resumed run could not read its old reply: %+v", reply)
-			}
+			// OpenCode's plugin reports the old reply after it reports ready.
+			lastReply(t, s, after.ID, "ok: hello before restart")
 
 			term.Type("r")
 			term.Expect("Reply to " + kind + " in restart-demo:")

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"slices"
 	"time"
 
@@ -184,17 +183,15 @@ func (b builder) resolvePane(ctx context.Context, session string, saved SavedAge
 // cannotResume says why an agent cannot be started on a conversation, or is
 // empty when it can.
 func (d Deps) cannotResume(kind agents.Kind, conversation agents.Conversation) string {
-	switch program, known := d.Agents[kind]; {
-	case d.Launcher == nil:
+	if d.Launcher == nil {
 		return "this daemon starts no agents"
-	case !known || !agents.CanResume(program, conversation):
-		return "muxsy knows no conversation of it to resume"
 	}
-	if conversation.ID == "" || !filepath.IsAbs(conversation.Transcript) {
-		return "no exact conversation and session file are known"
+	program, known := d.Agents[kind]
+	if !known {
+		return "muxsy does not know its program"
 	}
-	if info, err := os.Stat(conversation.Transcript); err != nil || !info.Mode().IsRegular() {
-		return "its session file is gone"
+	if err := agents.CheckResumable(program, conversation); err != nil {
+		return err.Error()
 	}
 	return ""
 }

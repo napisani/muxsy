@@ -91,7 +91,7 @@ and WezTerm provide the floor, sessions and splitting only.
   (*Backend)(nil)`, run `muxtest.Contract` and, with sessions and splitting,
   `muxtest.Drive` against it on a private server, and add it to `backendFor`
   and init.lua's `multiplexer` in `cmd/muxsy/multiplexer.go`. Add it to the
-  e2e sandbox's `Multiplexers` and to `e2e/multiplexers/Dockerfile`, so
+  e2e sandbox's `Multiplexers` and to `e2e/Dockerfile`, so
   `make e2e-multiplexers` runs the end-to-end matrix on it. A feature missing a group fails with
   `ErrUnsupported`. Keep `mux/muxtest` implementing every group and passing
   `muxtest.Contract` as tmux does, since the daemon's tests run on it: a
@@ -133,6 +133,7 @@ and WezTerm provide the floor, sessions and splitting only.
 | `SkillLister` | optional | skills discoverable from the host's files for a directory, with native insertion text; no program or extension runs |
 | `SetupChecker` | optional | for `muxsy doctor`, whether its own config files report to muxsy and register its MCP server |
 | `Resumer` | optional | its command rewritten to resume a conversation (`agents.Conversation`: its session id and session file), for restore; `agents.CanResume` asks whether it can |
+| `IDResumer` | optional | the program finds a conversation by its ID in a store of its own; `agents.CheckResumable`, which restart and restore ask, then needs no session file |
 | `Forker` | optional | its command rewritten to start a copy of a conversation in a directory, after putting in place what it needs to find it there, for a fork |
 | `HookImporter` | optional | whether a hook written for another program, run with this environment, was its run, with its own payload: `agent-event` reports it as this program's |
 | `ScreenOnly` | optional | it reports nothing: its `ScreenWatcher` runs its turns and its pane's process stands for it as a caller ([ADR 0039](../adr/0039-a-program-that-reports-nothing-is-followed-from-its-screen.md)) |

@@ -174,6 +174,8 @@ func start() {
 	// reach the terminal.
 	node := exec.Command("node", append([]string{"--no-warnings", script}, installed...)...)
 	node.Env = append(os.Environ(), "FAKE_PI_PID="+strconv.Itoa(os.Getpid()))
+	// An extension that breaks shows on the screen, where a test's log has it.
+	node.Stderr = os.Stderr
 	stdin, err := node.StdinPipe()
 	if err != nil {
 		return

@@ -3,6 +3,8 @@ package agents
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/napisani/muxsy/internal/command"
@@ -179,6 +181,29 @@ func CanResume(program Program, c Conversation) bool {
 	}
 	_, ok = resumer.Resume([]string{"agent"}, c)
 	return ok
+}
+
+// IDResumer is a Resumer that keeps conversations in a store of its own and
+// finds one by its ID, so there is no session file for muxsy to check.
+type IDResumer interface {
+	ResumesByID()
+}
+
+// CheckResumable is why program cannot reopen exactly c, or nil when it can.
+func CheckResumable(program Program, c Conversation) error {
+	if c.ID == "" || !CanResume(program, c) {
+		return ErrNoConversation
+	}
+	if _, ok := program.(IDResumer); ok {
+		return nil
+	}
+	if !filepath.IsAbs(c.Transcript) {
+		return errors.New("its session file is not known")
+	}
+	if info, err := os.Stat(c.Transcript); err != nil || !info.Mode().IsRegular() {
+		return errors.New("its session file is gone")
+	}
+	return nil
 }
 
 // Tuner starts the agent on a model and a reasoning effort of its own.

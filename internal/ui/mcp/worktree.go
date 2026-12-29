@@ -9,6 +9,9 @@ import (
 	"github.com/napisani/muxsy/api/apiclient"
 )
 
+const worktreeStartChoices = "choose exactly one: new (line, optional from), existing (line), remote (remote, line), " +
+	"pull_request (number), or derive (line for a new branch, source with branch or pull_request as a string)."
+
 // addWorktreeTools registers the worktree tools, as muxsy worktree's
 // commands.
 func addWorktreeTools(defs *[]toolRegistration, t tools) {
@@ -17,7 +20,9 @@ func addWorktreeTools(defs *[]toolRegistration, t tools) {
 		in.Dir = t.within(in.Host, in.Dir)
 		return c.RepoStatus(ctx, in)
 	})
-	direct(defs, t, api.MethodWorktreeCreate, "worktree_create", "Create a worktree and session in dir, optionally with an agent and prompt. Set exactly one start: new (line and optional from), derive (line and source), existing (line), remote (remote and line), or pull_request (number). Check repo_status first; never grant trust.", func(c *apiclient.Client, ctx context.Context, in api.WorktreeCreateParams) (api.WorktreeCreated, error) {
+	direct(defs, t, api.MethodWorktreeCreate, "worktree_create", "Create a worktree and session for the repo in dir. Check repo_status first; never grant trust. "+
+		"For start, "+worktreeStartChoices+
+		" To launch an agent too, set agent to a kind from agent_kinds and optionally supply prompt.", func(c *apiclient.Client, ctx context.Context, in api.WorktreeCreateParams) (api.WorktreeCreated, error) {
 		in.Dir = t.within(in.Host, in.Dir)
 		return c.WorktreeCreate(ctx, in)
 	})

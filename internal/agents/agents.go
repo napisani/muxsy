@@ -9,6 +9,7 @@ import (
 
 	"github.com/napisani/muxsy/internal/host"
 	"github.com/napisani/muxsy/internal/mux"
+	"github.com/napisani/muxsy/internal/pace"
 )
 
 // Kind names an agent program, as its adapter reports it.
@@ -211,7 +212,7 @@ type Agent struct {
 // BlockedAfter is how long an agent's screen must stand still, in a turn or
 // with a dialog between turns, before the agent counts as blocked. Each
 // program redraws a spinner or a timer while it works.
-const BlockedAfter = 10 * time.Second
+var BlockedAfter = pace.Of(10 * time.Second)
 
 // Look folds in a look at the agent's screen, begun at looked. A screen
 // standing still in a turn, or showing a dialog between turns, blocks the

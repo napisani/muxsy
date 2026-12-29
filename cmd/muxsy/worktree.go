@@ -15,6 +15,7 @@ import (
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/api/apiclient"
 	"github.com/napisani/muxsy/internal/command"
+	"github.com/napisani/muxsy/internal/pace"
 	"github.com/napisani/muxsy/internal/ui/cli"
 )
 
@@ -107,7 +108,7 @@ func runWorktreeSetupPane(env environment, args []string) int {
 }
 
 // awaitPoll is how often a waiting pane asks after its worktree.
-const awaitPoll = 500 * time.Millisecond
+var awaitPoll = pace.Of(500 * time.Millisecond)
 
 // runAwaitWorktree is an agent pane's command while its worktree is set up:
 // `muxsy internal await-worktree PATH -- ARGV`. It becomes ARGV, the agent,

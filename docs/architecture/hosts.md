@@ -129,6 +129,29 @@ qualified with the peer's name. A call an agent made carries `from`, so the
 peer's audit log names it, and an automation an agent adds on another host
 records the pairing it came through.
 
+## Terminals on another host
+
+A browser's live terminal on a peer's pane passes through the daemon it paired
+with ([ADR 0048](../adr/0048-a-daemon-passes-on-its-peers-terminals.md)).
+`relay.Connection.OpenTerminal` opens one more WebSocket through the live link's
+tunnel, with the link's token, and `relayTerminal` in `internal/daemon` copies
+messages both ways without reading them.
+
+- **Either end closing ends both.** The peer gives a fitted pane its size back
+  only when its stream closes.
+- **A slow browser** holds up its own copy only. The peer drops what it falls
+  behind on, past 1 MiB, and draws the screen again. ssh and the sockets buffer
+  some output before that, so it can lag further behind than on its own host.
+- **A lost link** ends its terminals; the page opens them again as it does its
+  own host's. Opening one is given up after ten seconds.
+- **A home host that vanishes**, such as a laptop put to sleep, closes nothing,
+  and sshd can hold the tunnel's connections open for hours. The home daemon
+  therefore says it is alive every 15 seconds, and the owner ends a stream that
+  is silent for a minute, giving the pane its size back.
+- **`HostState.Terminals`** is set for a peer at protocol 4.3 or later whose
+  multiplexer streams. It stays set while the link is stale, so an open terminal
+  retries rather than falling back to a polled screen.
+
 ## Host windows
 
 Another host's session opens only from a host of the same multiplexer, which

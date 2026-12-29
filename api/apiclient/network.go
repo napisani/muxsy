@@ -144,9 +144,10 @@ func Ticket(ctx context.Context, remote Remote, token string) (string, error) {
 // TerminalConn carries text controls and binary terminal bytes.
 type TerminalConn = noisews.Conn
 
-// DialTerminal spends a browser ticket for one encrypted pane stream.
-func DialTerminal(ctx context.Context, remote Remote, ticket, pane string) (*TerminalConn, int, error) {
-	conn, reply, _, err := openNetwork(ctx, remote, api.NetworkOpen{Op: "terminal", Ticket: ticket, Pane: pane})
+// DialTerminal spends a ticket for one encrypted stream of a pane of host, a
+// host linked to remote, or of remote itself when host is empty.
+func DialTerminal(ctx context.Context, remote Remote, ticket, host, pane string) (*TerminalConn, int, error) {
+	conn, reply, _, err := openNetwork(ctx, remote, api.NetworkOpen{Op: "terminal", Ticket: ticket, Host: host, Pane: pane})
 	return conn, reply.Status, err
 }
 

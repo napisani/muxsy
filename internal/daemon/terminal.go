@@ -18,8 +18,11 @@ import (
 )
 
 const (
-	// maxTerminals bounds the streams one pairing holds open at once.
+	// maxTerminals bounds the streams one browser holds open at once, on this
+	// host and its peers together.
 	maxTerminals = 8
+	// maxPeerTerminals bounds a peer's, which carry all of its browsers'.
+	maxPeerTerminals = 64
 	// terminalBacklog bounds the output queued for a slow reader, past which
 	// it is dropped and the reader gets the screen drawn again instead.
 	terminalBacklog = 1 << 20
@@ -28,6 +31,10 @@ const (
 	// terminalWrite bounds one write to the client, past which it is gone.
 	terminalWrite         = 30 * time.Second
 	terminalAttachTimeout = 8 * time.Second
+	// aliveInterval is how often a relayed stream tells its owner it is there,
+	// and peerSilence how long the owner waits for a peer that says nothing.
+	aliveInterval = 15 * time.Second
+	peerSilence   = time.Minute
 	// maxFitCols and maxFitRows bound the size a client may fit a pane to.
 	maxFitCols = 500
 	maxFitRows = 200
@@ -39,10 +46,10 @@ type terminalCount struct {
 	open map[string]int
 }
 
-func (c *terminalCount) take(pairing string) bool {
+func (c *terminalCount) take(pairing string, limit int) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.open[pairing] >= maxTerminals {
+	if c.open[pairing] >= limit {
 		return false
 	}
 	if c.open == nil {
@@ -58,7 +65,36 @@ func (c *terminalCount) give(pairing string) {
 	c.open[pairing]--
 }
 
-func (s *Server) serveTerminal(ctx context.Context, conn messageConn, pairing string, pane mux.PaneID) {
+// openTerminal streams the pane request names: one of this host's, or for a
+// browser one of a linked host's. A peer asks only for this host's own, so a
+// stream passes through one daemon at most.
+func (s *Server) openTerminal(ctx context.Context, conn messageConn, pairing string, request api.NetworkOpen) {
+	limit := maxTerminals
+	if ctx.Value(pairingKindKey{}) == api.PairPeer {
+		if request.Host != "" {
+			sendStatus(ctx, conn, http.StatusForbidden)
+			return
+		}
+		limit = maxPeerTerminals
+	}
+	peer, err := s.resolve(host.Name(request.Host))
+	if err != nil {
+		sendStatus(ctx, conn, http.StatusNotFound)
+		return
+	}
+	if !s.terminals.take(pairing, limit) {
+		sendStatus(ctx, conn, http.StatusTooManyRequests)
+		return
+	}
+	defer s.terminals.give(pairing)
+	if peer == "" {
+		s.serveTerminal(ctx, conn, mux.PaneID(request.Pane))
+	} else {
+		s.relayTerminal(ctx, conn, peer, request.Pane)
+	}
+}
+
+func (s *Server) serveTerminal(ctx context.Context, conn messageConn, pane mux.PaneID) {
 	terminals, err := mux.TerminalsOf(s.deps.Backend)
 	if err != nil {
 		sendStatus(ctx, conn, http.StatusNotImplemented)
@@ -68,11 +104,6 @@ func (s *Server) serveTerminal(ctx context.Context, conn messageConn, pairing st
 		sendStatus(ctx, conn, http.StatusNotFound)
 		return
 	}
-	if !s.terminals.take(pairing) {
-		sendStatus(ctx, conn, http.StatusTooManyRequests)
-		return
-	}
-	defer s.terminals.give(pairing)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	conn.SetReadLimit(maxTyped)
@@ -92,15 +123,18 @@ func (s *Server) serveTerminal(ctx context.Context, conn messageConn, pairing st
 	if !sendStatus(ctx, conn, http.StatusOK) {
 		return
 	}
-	s.auditTerminal(ctx, "terminal.open", pane, by)
+	s.auditTerminal(ctx, "terminal.open", string(pane), by)
 	opened := time.Now()
 	go s.typeInto(ctx, cancel, conn, stream)
 	reason := s.sendTerminal(ctx, conn, queue, stream)
-	s.auditTerminal(context.WithoutCancel(ctx), "terminal.close", pane, fmt.Sprintf("%s after %s", by, time.Since(opened).Round(time.Second)))
-	end, _ := json.Marshal(api.TerminalMessage{Type: api.TerminalEnd, Reason: reason})
-	writeCtx, done := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
-	defer done()
-	_ = conn.Write(writeCtx, websocket.MessageText, end)
+	s.auditTerminal(context.WithoutCancel(ctx), "terminal.close", string(pane), fmt.Sprintf("%s after %s", by, time.Since(opened).Round(time.Second)))
+	// A canceled stream says nothing of its pane, which a client may open again.
+	if ctx.Err() == nil {
+		end, _ := json.Marshal(api.TerminalMessage{Type: api.TerminalEnd, Reason: reason})
+		writeCtx, done := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+		defer done()
+		_ = conn.Write(writeCtx, websocket.MessageText, end)
+	}
 	_ = conn.Close(websocket.StatusNormalClosure, "")
 }
 
@@ -137,11 +171,20 @@ func fitSize(message api.TerminalMessage) mux.Size {
 // until the client goes, which ends the stream.
 func (s *Server) typeInto(ctx context.Context, cancel context.CancelFunc, conn messageConn, stream mux.Terminal) {
 	defer cancel()
+	// TCP keepalive notices a browser that vanished. A peer's stream arrives
+	// from this host's sshd, which can hold it open for hours.
+	heard := func() {}
+	if ctx.Value(pairingKindKey{}) == api.PairPeer {
+		silence := time.AfterFunc(peerSilence, cancel)
+		defer silence.Stop()
+		heard = func() { silence.Reset(peerSilence) }
+	}
 	for {
 		kind, data, err := conn.Read(ctx)
 		if err != nil {
 			return
 		}
+		heard()
 		if kind == websocket.MessageBinary {
 			if err := stream.Input(ctx, data); err != nil {
 				s.deps.Logger.Warn("terminal.input", "err", err.Error())
@@ -222,12 +265,12 @@ func writeWithin(ctx context.Context, conn messageConn, kind websocket.MessageTy
 	return conn.Write(ctx, kind, data)
 }
 
-func (s *Server) auditTerminal(ctx context.Context, action string, pane mux.PaneID, detail string) {
-	s.deps.Logger.Info(action, "pane", string(pane), "by", detail)
+func (s *Server) auditTerminal(ctx context.Context, action, pane, detail string) {
+	s.deps.Logger.Info(action, "pane", pane, "by", detail)
 	if s.deps.Audit == nil {
 		return
 	}
-	if err := s.deps.Audit.Append(ctx, audit.Entry{Time: time.Now(), Action: action, Target: string(pane), Detail: detail}); err != nil {
+	if err := s.deps.Audit.Append(ctx, audit.Entry{Time: time.Now(), Action: action, Target: pane, Detail: detail}); err != nil {
 		s.deps.Logger.Warn("audit", "err", err.Error())
 	}
 }

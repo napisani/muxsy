@@ -1,6 +1,7 @@
 package web_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -58,6 +59,8 @@ func TestPhoneSessionContainsFocusAndReturnsItOnEscape(t *testing.T) {
 	if err := expect.Locator(closeButton).ToBeFocused(); err != nil {
 		t.Fatal(err)
 	}
+	// The dialog's last control comes with the terminal, and Tab wraps after it.
+	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Type"), "the terminal's controls")
 	page.Press("Shift+Tab")
 	if err := expect.Locator(page.Locator("dialog[open] :focus")).ToBeVisible(); err != nil {
 		t.Fatal(err)
@@ -473,26 +476,54 @@ func expectMajority(t *testing.T, content playwright.Locator, viewportHeight int
 
 func expectSingleLineHeading(t *testing.T, heading playwright.Locator) {
 	t.Helper()
-	fits, err := heading.Evaluate(`heading => {
-		const style = getComputedStyle(heading);
-		return heading.clientWidth > 0 && heading.clientHeight <= Math.ceil(parseFloat(style.lineHeight))
-			&& style.textOverflow === "ellipsis" && heading.title === heading.textContent;
-	}`, nil)
-	if err != nil || fits != true {
-		t.Fatalf("expected a one-line heading with its full name available: fits=%v, error=%v", fits, err)
+	var fits any
+	var err error
+	// A page just resized or opened is still laying itself out.
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		fits, err = heading.Evaluate(`heading => {
+			const style = getComputedStyle(heading);
+			return heading.clientWidth > 0 && heading.clientHeight <= Math.ceil(parseFloat(style.lineHeight))
+				&& style.textOverflow === "ellipsis" && heading.title === heading.textContent;
+		}`, nil)
+		if err == nil && fits == true {
+			return
+		}
 	}
+	t.Fatalf("expected a one-line heading with its full name available: fits=%v, error=%v", fits, err)
+}
+
+// settledBoxes measures controls once two reads in a row agree: a page that is
+// opening a menu or was just resized is still laying itself out.
+func settledBoxes(t *testing.T, controls ...playwright.Locator) []playwright.Rect {
+	t.Helper()
+	read := func() []playwright.Rect {
+		var boxes []playwright.Rect
+		for _, control := range controls {
+			box, err := control.BoundingBox(playwright.LocatorBoundingBoxOptions{Timeout: playwright.Float(5000)})
+			if err != nil || box == nil {
+				return nil
+			}
+			boxes = append(boxes, *box)
+		}
+		return boxes
+	}
+	last := read()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		time.Sleep(100 * time.Millisecond)
+		next := read()
+		if next != nil && slices.Equal(last, next) {
+			return next
+		}
+		last = next
+	}
+	t.Fatalf("the controls did not settle: %+v", last)
+	return nil
 }
 
 func expectSideBySide(t *testing.T, left, right playwright.Locator) {
 	t.Helper()
-	a, err := left.BoundingBox()
-	if err != nil || a == nil {
-		t.Fatalf("the first action is not visible: %v", err)
-	}
-	b, err := right.BoundingBox()
-	if err != nil || b == nil {
-		t.Fatalf("the second action is not visible: %v", err)
-	}
+	boxes := settledBoxes(t, left, right)
+	a, b := boxes[0], boxes[1]
 	if a.Height < 44 || b.Height < 44 {
 		t.Fatalf("actions are shorter than 44px: first=%.1fpx, second=%.1fpx", a.Height, b.Height)
 	}

@@ -213,6 +213,26 @@ type Connection struct {
 	Destination string
 	// RouteFailures names routes tried before this one in the same sweep.
 	RouteFailures []string
+	// Terminals is whether the peer streams its panes to this daemon.
+	Terminals bool
+
+	// remote and token open further connections beside Client.
+	remote apiclient.Remote
+	token  string
+}
+
+// peerTerminals is the first protocol whose daemon streams its panes to a
+// peer.
+var peerTerminals = api.Protocol{Major: 4, Minor: 3}
+
+// OpenTerminal streams one of the peer's panes over a connection of its own,
+// which the caller closes. A refusal comes with the peer's HTTP status.
+func (c Connection) OpenTerminal(ctx context.Context, pane string) (*apiclient.TerminalConn, int, error) {
+	ticket, err := apiclient.Ticket(ctx, c.remote, c.token)
+	if err != nil {
+		return nil, 0, err
+	}
+	return apiclient.DialTerminal(ctx, c.remote, ticket, "", pane)
 }
 
 // Names are the peers, by name.
@@ -358,11 +378,12 @@ func (l *link) connect(ctx context.Context, route host.Config, failures []string
 	if err != nil {
 		return fmt.Errorf("tunnel: %w", err)
 	}
-	if err := waitForHello(ctx, remote, tunnelDone, reach.Host); err != nil {
+	hello, err := waitForHello(ctx, remote, tunnelDone, reach.Host)
+	if err != nil {
 		return err
 	}
 	step, cancel = context.WithTimeout(ctx, stepTimeout)
-	client, err := l.dial(step, remote, route, transport)
+	client, token, err := l.dial(step, remote, route, transport)
 	cancel()
 	if err != nil {
 		return err
@@ -385,6 +406,7 @@ func (l *link) connect(ctx context.Context, route host.Config, failures []string
 	l.synchronized(Connection{
 		Client: client, Protocol: theirs, Caps: reach.Caps, Multiplexer: multiplexer, Capabilities: reach.Capabilities,
 		Destination: route.Target, RouteFailures: failures,
+		Terminals: hello.Terminals && !theirs.Before(peerTerminals), remote: remote, token: token,
 	}, result)
 	for {
 		events := make(chan api.Event, 1)
@@ -408,8 +430,9 @@ func (l *link) connect(ctx context.Context, route host.Config, failures []string
 	}
 }
 
-// waitForHello waits for the tunnel to forward to a daemon that answers.
-func waitForHello(ctx context.Context, remote apiclient.Remote, tunnelDone <-chan error, hostName string) error {
+// waitForHello waits for the tunnel to forward to a daemon that answers, and
+// returns its answer.
+func waitForHello(ctx context.Context, remote apiclient.Remote, tunnelDone <-chan error, hostName string) (api.Hello, error) {
 	deadline := time.Now().Add(tunnelReady)
 	for {
 		probe, cancel := context.WithTimeout(ctx, time.Second)
@@ -417,51 +440,53 @@ func waitForHello(ctx context.Context, remote apiclient.Remote, tunnelDone <-cha
 		cancel()
 		if err == nil {
 			if hello.Host != hostName {
-				return fmt.Errorf("tunnel answered for %q, not %q", hello.Host, hostName)
+				return api.Hello{}, fmt.Errorf("tunnel answered for %q, not %q", hello.Host, hostName)
 			}
-			return nil
+			return hello, nil
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("no answer through the tunnel: %w", err)
+			return api.Hello{}, fmt.Errorf("no answer through the tunnel: %w", err)
 		}
 		select {
 		case err := <-tunnelDone:
-			return fmt.Errorf("tunnel closed: %w", err)
+			return api.Hello{}, fmt.Errorf("tunnel closed: %w", err)
 		case <-ctx.Done():
-			return ctx.Err()
+			return api.Hello{}, ctx.Err()
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
 }
 
-// dial connects as this host, pairing first when the peer has not given it
-// a token, or no longer accepts the one it gave. Pairing needs ssh access to
-// the peer, which already is full control of it.
-func (l *link) dial(ctx context.Context, remote apiclient.Remote, route host.Config, transport Transport) (*apiclient.Client, error) {
+// dial connects as this host, and returns the token it used. It pairs first
+// when the peer has not given it a token, or no longer accepts the one it
+// gave. Pairing needs ssh access to the peer, which already is full control
+// of it.
+func (l *link) dial(ctx context.Context, remote apiclient.Remote, route host.Config, transport Transport) (*apiclient.Client, string, error) {
 	tokens := l.relay.tokens
 	token, err := tokens.Token(ctx, route)
 	if err != nil {
-		return nil, fmt.Errorf("read the pairing: %w", err)
+		return nil, "", fmt.Errorf("read the pairing: %w", err)
 	}
 	if token != "" {
 		client, err := apiclient.DialNetwork(ctx, remote, token)
 		if !errors.Is(err, apiclient.ErrNotPaired) {
-			return client, err
+			return client, token, err
 		}
 	}
 	code, err := transport.Code(ctx, string(l.relay.self))
 	if err != nil {
-		return nil, fmt.Errorf("pair: %w", err)
+		return nil, "", fmt.Errorf("pair: %w", err)
 	}
 	paired, err := apiclient.Pair(ctx, remote, code)
 	if err != nil {
-		return nil, fmt.Errorf("pair: %w", err)
+		return nil, "", fmt.Errorf("pair: %w", err)
 	}
 	if err := tokens.SetToken(ctx, route, paired.Token); err != nil {
-		return nil, fmt.Errorf("keep the pairing: %w", err)
+		return nil, "", fmt.Errorf("keep the pairing: %w", err)
 	}
 	l.relay.logger.Info("relay.paired", "peer", string(l.config.Name), "pairing", paired.ID)
-	return apiclient.DialNetwork(ctx, remote, paired.Token)
+	client, err := apiclient.DialNetwork(ctx, remote, paired.Token)
+	return client, paired.Token, err
 }
 
 // synchronized takes a subscription's result: a fresh snapshot, or the
@@ -483,7 +508,7 @@ func (l *link) synchronized(live Connection, result api.SubscribeResult) {
 		l.mirror.Apply(event)
 	}
 	l.generation, l.live, l.liveAt = result.Generation, live, time.Now()
-	l.state = api.HostState{Name: string(l.config.Name), Freshness: api.Live, ScannedAt: l.liveAt, Capabilities: live.Capabilities}
+	l.state = api.HostState{Name: string(l.config.Name), Freshness: api.Live, ScannedAt: l.liveAt, Capabilities: live.Capabilities, Terminals: live.Terminals}
 	current := l.mirror.List()
 	l.mu.Unlock()
 	l.attempted()

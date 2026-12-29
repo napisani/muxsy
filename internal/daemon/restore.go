@@ -10,11 +10,12 @@ import (
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/agents"
 	"github.com/napisani/muxsy/internal/mux"
+	"github.com/napisani/muxsy/internal/pace"
 	"github.com/napisani/muxsy/internal/restore"
 )
 
 // layoutSettle is how long a layout stands still before it is saved.
-const layoutSettle = 3 * time.Second
+var layoutSettle = pace.Of(3 * time.Second)
 
 // keepLayout saves the layout the multiplexer has now, unless this daemon
 // saves none or the multiplexer has no boot id to tell its runs apart.

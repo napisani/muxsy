@@ -15,16 +15,16 @@ import (
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/agents"
 	"github.com/napisani/muxsy/internal/mux"
+	"github.com/napisani/muxsy/internal/pace"
 	"github.com/napisani/muxsy/internal/process"
 )
 
-const (
-	// agentSaveInterval is how long agents' changes may wait to be saved;
-	// they are observations, rebuilt from the agents if lost.
-	agentSaveInterval = time.Second
-	// screenTimeout bounds reading one pane's screen.
-	screenTimeout = 2 * time.Second
-)
+// agentSaveInterval is how long agents' changes may wait to be saved;
+// they are observations, rebuilt from the agents if lost.
+var agentSaveInterval = pace.Of(time.Second)
+
+// screenTimeout bounds reading one pane's screen.
+const screenTimeout = 2 * time.Second
 
 // serveAgentEvents takes adapters' reports, one JSON line each. A line this
 // daemon cannot read is skipped, so a newer adapter's extra events are

@@ -23,3 +23,13 @@ func TestTheProtocolDocumentNamesEveryMethodAndEvent(t *testing.T) {
 		t.Errorf("docs/api.md does not give the current protocol, %s", Current)
 	}
 }
+
+func TestTheWebClientSpeaksTheCurrentProtocol(t *testing.T) {
+	contracts, err := os.ReadFile("../web/api/contracts.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `export const PROTOCOL = "` + Current.String() + `";`; !strings.Contains(string(contracts), want) {
+		t.Errorf("web/api/contracts.ts does not have %s", want)
+	}
+}

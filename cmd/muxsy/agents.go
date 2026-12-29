@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -19,8 +18,8 @@ import (
 	"github.com/napisani/muxsy/api/apiclient"
 	"github.com/napisani/muxsy/internal/agents"
 	"github.com/napisani/muxsy/internal/agents/kinds"
-	"github.com/napisani/muxsy/internal/command"
 	"github.com/napisani/muxsy/internal/mux"
+	"github.com/napisani/muxsy/internal/process"
 )
 
 // runAdapter prints an agent adapter, for dotfiles or a person to install.
@@ -158,32 +157,22 @@ func postAgentEvent(ctx context.Context, socket string, event agents.Event) erro
 var shells = []string{"sh", "bash", "zsh", "dash", "fish"}
 
 // agentPID is the agent process that ran this hook: the parent, unless that
-// is a shell running the hook's command, whose parent is the agent.
+// is a shell running the hook's command, whose parent is the agent. It is 0
+// when that cannot be told: the shell ends with the hook, and muxsy would
+// take its end for the agent's.
 func agentPID() int {
 	pid := os.Getppid()
 	for range 2 {
-		parent, command, ok := processParent(pid)
-		if !ok || !slices.Contains(shells, strings.TrimPrefix(filepath.Base(command), "-")) {
+		name, err := process.Name(pid)
+		if err != nil {
+			return 0
+		}
+		if !slices.Contains(shells, strings.TrimPrefix(filepath.Base(name), "-")) {
 			return pid
 		}
-		pid = parent
+		if pid, err = process.Parent(pid); err != nil {
+			return 0
+		}
 	}
 	return pid
-}
-
-// processParent reads a process's parent and command with ps, which every
-// host muxsy runs on has.
-func processParent(pid int) (int, string, bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), agentEventTimeout/2)
-	defer cancel()
-	output, err := command.Local{}.Run(ctx, "ps", "-o", "ppid=,comm=", "-p", strconv.Itoa(pid))
-	if err != nil {
-		return 0, "", false
-	}
-	fields := strings.Fields(string(output))
-	if len(fields) < 2 {
-		return 0, "", false
-	}
-	parent, err := strconv.Atoi(fields[0])
-	return parent, fields[1], err == nil
 }

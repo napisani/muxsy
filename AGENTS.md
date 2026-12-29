@@ -42,7 +42,8 @@ without CLI fallback; document human-only exceptions in the parity table.
 - `api` is the contract between the daemon and its clients and imports
   nothing else of muxsy's; `api/apiclient` is the Go client. A change to
   either is a protocol change: bump `api.Current` (a minor version only adds)
-  and update `docs/api.md`, which a test holds to every method and event.
+  and `PROTOCOL` in `web/api/contracts.ts`, and update `docs/api.md`. Tests hold
+  the page to the version, and the document to it and every method and event.
 - `internal/daemon` serves the API. Its own types become the API's in
   `internal/daemon/wire.go` and nowhere else.
 - `internal/ui/...` are the clients. They reach the daemon only through
@@ -105,8 +106,8 @@ agents once.
   `ExpectIn` and `ExpectRoute`. The package's `TestMain` calls
   `browser.Main`; `make e2e` builds the page first. On NixOS, use the
   [Chromium library setup](docs/architecture/testing.md#one-driver-per-surface).
-  A failed test leaves a screenshot and a Playwright trace under
-  `e2e/artifacts/<test>`.
+  A failed test leaves a screenshot under `e2e/artifacts/<test>`, and a
+  Playwright trace with `MUXSY_E2E_TRACE=1`.
   When the picker gains a behaviour the page has too, test it on both.
 - Agents in tests are the fakes in `e2e/agents`, driven by directives in a
   prompt (`[slow 3s]`, `[ask]`, `[question]`, `[fail]`); agent flows are in
@@ -128,11 +129,13 @@ agents once.
   and skip without it.
 - When a test fails, read the daemon log it prints before changing code.
 
-Run `make test` for the unit tests and `make e2e` for the end-to-end suite
-(it needs tmux and Node, and Docker for other hosts); `make e2e-multiplexers`
-runs the multiplexer matrix in Docker. The manual GitHub check
-runs both. The Ubuntu end-to-end job uses tmux 3.4, so a test cannot rely on
-a newer tmux or on `TERM` being set.
+Run `make test` for the unit tests and `make e2e` for the end-to-end suite,
+which takes under two minutes in Docker (it needs Bun here). While working,
+run a part: `make e2e ARGS='./picker -run TestQCloses'`, with `-count=20` to
+see how often a test fails. `make e2e-multiplexers` runs the multiplexer
+matrix. The manual GitHub check runs the unit and end-to-end suites. A wait in
+muxsy that decides what it does next goes through `internal/pace`, so tests do
+not sit through it; a timeout that bounds a failure does not.
 
 `make lint` runs every anti-slop-go rule over muxsy and its e2e module. Fix
 a finding rather than escaping it; where a justification is the honest

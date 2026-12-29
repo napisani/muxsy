@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/napisani/muxsy/api"
+	"github.com/napisani/muxsy/internal/pace"
 )
 
 const (
@@ -20,10 +21,11 @@ const (
 	subscriberBuffer = 256
 	// debounce gathers the burst of hooks one change fires into one refresh.
 	debounce = 50 * time.Millisecond
-	// DefaultPollInterval catches what no hook reports, such as a pane's
-	// directory or command.
-	DefaultPollInterval = 5 * time.Second
 )
+
+// DefaultPollInterval catches what no hook reports, such as a pane's
+// directory or command.
+var DefaultPollInterval = pace.Of(5 * time.Second)
 
 // hub numbers the changes between the SessionLists the daemon publishes and
 // hands them to subscribers.

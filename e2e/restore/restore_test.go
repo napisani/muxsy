@@ -374,6 +374,7 @@ func agentResumes(t *testing.T, s *sandbox.Sandbox, fake agents.Agent) {
 	if _, ok := fakes.Program(fake).(agentsapi.Resumer); !ok {
 		t.Skip(program + " cannot be resumed")
 	}
+	_, byID := fakes.Program(fake).(agentsapi.IDResumer)
 	s.WriteConfig(polling + "restore = { programs = { " + program + " = true } }")
 	var started api.Spawned
 	if err := json.Unmarshal([]byte(muxsy(t, s, "agent", "spawn", "--json", "--name", "work", program, "hello")), &started); err != nil {
@@ -389,7 +390,7 @@ func agentResumes(t *testing.T, s *sandbox.Sandbox, fake agents.Agent) {
 			return false
 		}
 		for _, pane := range work.Windows[0].Layout.panes() {
-			if pane.Agent != nil && (pane.Agent.Conversation != "" || pane.Agent.Transcript != "") && pane.Agent.Transcript != "" {
+			if pane.Agent != nil && pane.Agent.Conversation != "" && (byID || pane.Agent.Transcript != "") {
 				conversation = *pane.Agent
 				return true
 			}
@@ -429,7 +430,11 @@ func agentResumes(t *testing.T, s *sandbox.Sandbox, fake agents.Agent) {
 	if !ok {
 		t.Fatalf("%s cannot resume", program)
 	}
-	want, ok := resumer.Resume([]string{program}, agentsapi.Conversation{ID: conversation.Conversation, Transcript: conversation.Transcript})
+	launcher, ok := fakes.Program(fake).(agentsapi.Launcher)
+	if !ok {
+		t.Fatalf("%s cannot be started", program)
+	}
+	want, ok := resumer.Resume(launcher.Command(), agentsapi.Conversation{ID: conversation.Conversation, Transcript: conversation.Transcript})
 	if !ok || !slices.Equal(resumed[:len(want)-1], want[1:]) {
 		t.Fatalf("started with %v, want it to begin with %v", resumed, want[1:])
 	}

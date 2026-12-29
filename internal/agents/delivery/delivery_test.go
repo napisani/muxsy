@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -366,6 +367,33 @@ func TestOpenCodeSwitchAfterPasteDoesNotPressEnter(t *testing.T) {
 	}
 }
 
+func TestOpenCodeIsGivenTimeToDrawThePasteBeforeEnter(t *testing.T) {
+	f := newFixture(t)
+	f.agents.set(agents.Agent{ID: "a1", Kind: opencode.Kind, Pane: "%1", State: agents.Settled, Session: "ses_target"})
+	f.backend.SetScreen("%1", openCodeScreen("ses_target", ""), 5, 1)
+	d := f.deliverer()
+	defer d.Close()
+	d.step = func(stage string, send Send) error {
+		if stage == "pasted" {
+			f.backend.SetScreen(send.Pane, openCodeScreen("ses_target", ""), 5, 1)
+			time.AfterFunc(400*time.Millisecond, func() {
+				f.backend.SetScreen(send.Pane, openCodeScreen("ses_target", "drawn late"), 15, 1)
+			})
+		}
+		return nil
+	}
+	send, err := d.Enqueue(Send{Agent: "a1", Pane: "%1", Kind: opencode.Kind, Text: "drawn late"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The fake agent starts no turn on a guarded Enter, so the send ends in
+	// doubt; what counts is that Enter was pressed.
+	f.settled(t, send.ID, Indeterminate)
+	if log := f.backend.Log(); !slices.Contains(log, "keys %1 Enter") {
+		t.Fatalf("Enter never pressed: %v", log)
+	}
+}
+
 func openCodeScreen(target, draft string) string {
 	return "  ┃\n  ┃  " + draft + "\n  ┃\n  ┃  Build · Test Model Test\n  ╹▀▀▀▀▀\n  muxsy:" + target + "  /tmp/example"
 }
@@ -422,6 +450,11 @@ func TestAutomationTurnsRequireTheExactConfirmedSend(t *testing.T) {
 		}
 	}
 	f.book.ledger.Sends["m1"] = send
+	agent.Settles++
+	f.agents.set(agent)
+	if got := d.AutomationTurns(); got["m1"] != agent.Activity {
+		t.Fatal("lost the turn of an agent that came up ready after the send took its counts")
+	}
 	agent.Activity.LastStarts++
 	f.agents.set(agent)
 	if len(d.AutomationTurns()) != 0 {
@@ -778,10 +811,55 @@ func TestASendToAGoneAgentIsDropped(t *testing.T) {
 	f := newFixture(t)
 	d := f.deliverer()
 	defer d.Close()
+	looked := make(chan struct{}, 1)
+	d.LookAgain(func() { looked <- struct{}{} })
 	send, _ := d.Enqueue(Send{Agent: "a9", Pane: "%9", Kind: claude.Kind, Text: "hi"})
 	if dropped := f.settled(t, send.ID, Dropped); dropped.Reason != "the agent is gone" {
 		t.Fatalf("dropped=%+v", dropped)
 	}
+	select {
+	case <-looked:
+	case <-time.After(time.Second):
+		t.Fatal("clients are not told that the prompt was never sent")
+	}
+}
+
+func TestWakeDropsWhatAGoneAgentNeverGotBeforeItReturns(t *testing.T) {
+	f := newFixture(t)
+	f.agents.set(agents.Agent{ID: "a1", Pane: "%1", Kind: claude.Kind, State: agents.Working})
+	d := f.deliverer()
+	defer d.Close()
+	send, err := d.Enqueue(Send{Agent: "a1", Pane: "%1", Kind: claude.Kind, Text: "hi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.settled(t, send.ID, Held)
+	for d.Writing("%1") {
+		time.Sleep(time.Millisecond)
+	}
+	f.agents.set(agents.Agent{ID: "a1", Pane: "%1", Kind: claude.Kind, State: agents.Exited})
+	d.Wake()
+	if got := f.book.Ledger().Sends[send.ID]; got.State != Dropped {
+		t.Fatalf("send: %+v", got)
+	}
+}
+
+func TestAWakeWhileAPaneIsBusyIsNotLost(t *testing.T) {
+	f := newFixture(t)
+	d := f.deliverer()
+	defer d.Close()
+	if !d.claim("%9") {
+		t.Fatal("an idle pane could not be claimed")
+	}
+	send, err := d.Enqueue(Send{Agent: "gone", Pane: "%9", Kind: claude.Kind, Text: "hi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.book.Ledger().Sends[send.ID]; got.State != Queued {
+		t.Fatalf("written by two: %+v", got)
+	}
+	d.release("%9")
+	f.settled(t, send.ID, Dropped)
 }
 
 var errCrash = errors.New("crash")

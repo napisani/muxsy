@@ -14,7 +14,7 @@ import (
 type Agent struct{}
 
 func (Agent) Program() agents.Program {
-	return agents.Program{Name: "opencode", Draw: draw, Report: report, Record: func(*agents.Session, string, string) {},
+	return agents.Program{Name: "opencode", Draw: draw, Report: report, Record: record,
 		Interrupted: func(*agents.Session) {}, Resume: resume, QuitCtrlD: 1}
 }
 
@@ -72,6 +72,27 @@ func report(s *agents.Session, event agents.Event) {
 		hook(s, "ready", "", true)
 	}
 	hook(s, name, event.Reply, false)
+	// The plugin reads a reopened conversation's last reply from its history.
+	if event.Name == agents.EventStart {
+		if reply, err := os.ReadFile(history(s)); err == nil {
+			hook(s, "reply", string(reply), false)
+		}
+	}
+}
+
+// history stands in for OpenCode's own database, which no report names.
+func history(s *agents.Session) string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".local", "share", "opencode", s.ID)
+}
+
+func record(s *agents.Session, role, text string) {
+	if role != "assistant" {
+		return
+	}
+	path := history(s)
+	_ = os.MkdirAll(filepath.Dir(path), 0o700)
+	_ = os.WriteFile(path, []byte(text), 0o600)
 }
 
 func hook(s *agents.Session, name, reply string, busy bool) {

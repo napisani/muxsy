@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -222,12 +223,13 @@ func TestConnectedMCPClientSeesToolPolicyChangeAfterDaemonRestart(t *testing.T) 
 		case <-time.After(8 * time.Second):
 			t.Fatalf("MCP client received no tool-list notification switching to %s", mode)
 		}
-		names := toolNames()
-		if slices.Contains(names, "session_list") != (mode != api.MCPOff) ||
-			slices.Contains(names, "session_kill") != (mode == api.MCPControl) ||
-			mode == api.MCPOff && len(names) != 0 {
-			t.Fatalf("%s offered the wrong tools: %v", mode, names)
-		}
+		// Tools leave and join the list in turn, each with a notification.
+		s.Eventually(5*time.Second, func() (bool, string) {
+			names := toolNames()
+			return slices.Contains(names, "session_list") == (mode != api.MCPOff) &&
+				slices.Contains(names, "session_kill") == (mode == api.MCPControl) &&
+				(mode != api.MCPOff || len(names) == 0), fmt.Sprintf("%s offered the wrong tools: %v", mode, names)
+		})
 	}
 }
 

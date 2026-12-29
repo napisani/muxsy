@@ -691,7 +691,9 @@ terminals takes the size of the one used last.
 Other hosts reach a daemon over the network once paired. The listener binds
 to 127.0.0.1 by default, so an SSH tunnel brings them there. A peer pairing
 is separate from a browser pairing. It authenticates the peer; the daemon
-still enforces its host policy. The receiving daemon stores only a hash of
+still enforces its host policy. A browser paired with one host can type into
+terminals on every host that one links to, even where browser access is off, so
+revoke a lost phone on the host it paired with. The receiving daemon stores only a hash of
 the token:
 
 ```sh
@@ -1072,7 +1074,7 @@ In normal mode:
   current launch settings. If the old process has not exited in time, Muxsy
   leaves `remain-on-exit` on for the pane and does not start a replacement.
   Inspect the pane before trying again.
-- `M` to refresh project, branch and pull-request metadata for all listed sessions, across hosts and categories, regardless of the filter
+- `M` to refresh project, branch and pull-request metadata for all listed sessions, across hosts and categories, regardless of the filter; also in the inbox
 - `s` to cycle sorting through recency, branch, and PR number
 - `o` to open the selected session's pull request
 - `q` or `Ctrl-C` to close; `Esc` does nothing in normal mode
@@ -1294,15 +1296,17 @@ Both open the session they made. Automations lists every host's automations,
 with each one's definition and latest runs, and pauses, resumes, runs or
 removes them.
 
-On the host whose page you opened, Terminal is the pane itself, live, always
+On any linked host, Terminal is the pane itself, live, always
 scrolled to its end until you scroll up. Click or tap it, or press Type, and
 the keyboard types into it, as the terminal at your desk would, with Esc, Tab,
 Ctrl and arrow keys under it on a phone. While you type, the pane's window
 takes the browser's size so its text is readable, and your desk shows it at
 that size until you stop typing or close the page. Reading only, it shows the
-pane at its own size, scaled down to fit. Another host's panes are read every
-second or so; open that host's page to type into them. `muxsy agent log
---action terminal` lists each terminal a browser opened. The listener admits
+pane at its own size, scaled down to fit. Pair with one host that is usually on
+and links to the others, and one page reaches them all. A host whose multiplexer
+cannot stream, or whose muxsy is too old to, shows a read-only screen that is
+read every second or so. `muxsy agent log --action terminal` lists each terminal
+a browser opened; for a pane on another host, both hosts log it. The listener admits
 only loopback, private and tailnet addresses, and the page loads nothing from
 anywhere else.
 

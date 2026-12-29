@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -95,6 +96,9 @@ const moshPort = "60001"
 // Mosh publishes the port mosh-server listens on, for a test attaching over
 // mosh; one such host runs at a time.
 func Mosh(customizers *[]testcontainers.ContainerCustomizer) {
+	if inContainer {
+		return
+	}
 	*customizers = append(*customizers,
 		testcontainers.WithExposedPorts(moshPort+"/udp"),
 		testcontainers.WithHostConfigModifier(func(config *container.HostConfig) {
@@ -123,12 +127,13 @@ func Start(t *testing.T, s *sandbox.Sandbox, name string, options ...Option) *Ho
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	customizers := []testcontainers.ContainerCustomizer{
-		testcontainers.WithExposedPorts("22/tcp"),
 		testcontainers.WithFiles(
 			testcontainers.ContainerFile{HostFilePath: muxsy, ContainerFilePath: "/usr/local/bin/muxsy", FileMode: 0o755},
 			testcontainers.ContainerFile{HostFilePath: key + ".pub", ContainerFilePath: "/home/muxsy/.ssh/authorized_keys", FileMode: 0o644},
 		),
-		testcontainers.WithWaitStrategy(wait.ForListeningPort("22/tcp")),
+	}
+	if !inContainer {
+		customizers = append(customizers, testcontainers.WithExposedPorts("22/tcp"), testcontainers.WithWaitStrategy(wait.ForListeningPort("22/tcp")))
 	}
 	for _, option := range options {
 		option(&customizers)
@@ -140,16 +145,46 @@ func Start(t *testing.T, s *sandbox.Sandbox, name string, options ...Option) *Ho
 	}
 	host := &Host{t: t, Name: name, container: container}
 	host.Run(`mkdir -p ~/.config/muxsy && printf '%s\n' 'capabilities = { federation = { accept = true } }' > ~/.config/muxsy/init.lua`)
-	address, err := container.Host(ctx)
+	address, port, err := reach(ctx, container)
 	if err != nil {
 		t.Fatal(err)
 	}
-	port, err := container.MappedPort(ctx, "22/tcp")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.AddSSHHost(name, fmt.Sprintf("HostName %s\n  Port %s\n  User muxsy\n  IdentityFile %s\n  IdentitiesOnly yes\n  StrictHostKeyChecking no\n  UserKnownHostsFile /dev/null\n  LogLevel ERROR\n  SendEnv LANG", address, port.Port(), key))
+	s.AddSSHHost(name, fmt.Sprintf("HostName %s\n  Port %s\n  User muxsy\n  IdentityFile %s\n  IdentitiesOnly yes\n  StrictHostKeyChecking no\n  UserKnownHostsFile /dev/null\n  LogLevel ERROR\n  SendEnv LANG", address, port, key))
 	return host
+}
+
+// inContainer is whether the tests run in a container beside the hosts, as
+// make e2e runs them, and so on their network.
+var inContainer = os.Getenv("MUXSY_E2E_IN_CONTAINER") != ""
+
+// reach is where ssh finds the container: its own address from beside it,
+// else the port Docker publishes on this machine.
+func reach(ctx context.Context, container *testcontainers.DockerContainer) (address, port string, err error) {
+	if inContainer {
+		if address, err = container.ContainerIP(ctx); err != nil {
+			return "", "", err
+		}
+		return address, "22", listening(ctx, net.JoinHostPort(address, "22"))
+	}
+	if address, err = container.Host(ctx); err != nil {
+		return "", "", err
+	}
+	mapped, err := container.MappedPort(ctx, "22/tcp")
+	return address, mapped.Port(), err
+}
+
+// listening waits until address takes a connection.
+func listening(ctx context.Context, address string) error {
+	for {
+		conn, err := new(net.Dialer).DialContext(ctx, "tcp", address)
+		if err == nil {
+			return conn.Close()
+		}
+		if ctx.Err() != nil {
+			return err
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 // Run runs a shell command on the host as its user, in a login shell, and

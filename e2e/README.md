@@ -15,13 +15,19 @@ version equal to muxsy's.
 From `pub/muxsy`:
 
 ```sh
-make e2e                      # the whole suite, two packages at a time
+make e2e                      # the whole suite, in Docker, under two minutes
+make e2e ARGS='./picker'      # one package
+make e2e ARGS='./picker -run TestQCloses -count=20'   # one test, repeated
+make e2e-native               # on this machine, much slower on a Mac
 ```
+
+`make e2e` needs Docker and Bun. The first run builds the image and fills
+Go's caches, which takes several minutes.
 
 From the monorepo root, `make test-e2e FILTER=muxsy` does the same. Neither
 is part of `make check`.
 
-To run one kind of test, run its package from this directory. Running
+To run tests on this machine, run a package from this directory. Running
 inside tmux is fine: the sandbox unsets `TMUX` before it starts anything, so
 your own tmux server and daemon are never touched.
 
@@ -47,7 +53,7 @@ go test -count=1 ./cli/ -run TestScripts/session                      # one CLI 
 | --- | --- |
 | all | Go, tmux, git |
 | picker | the tui-test engine, downloaded on first use |
-| web | the page built (`make web`, which `make e2e` runs); Playwright's Chromium, downloaded on first use |
+| web | the page built (`make web`); Playwright's Chromium, downloaded on first use |
 | orchestrate, agents, multiplexers | Node 22.18 or later, for the Pi fake |
 | multiplexers | each multiplexer it runs; `make e2e-multiplexers` runs them all in Docker |
 | hosts | Docker running; skipped without it |
@@ -72,6 +78,8 @@ will not do that for you, since it changes your Codex settings.
 
 | Directory | What it is |
 | --- | --- |
+| `Dockerfile`, `run.sh` | What `make e2e` and `make e2e-multiplexers` run in, and what they run there |
+| `build/` | Builds what every package's sandboxes share, once per `make e2e` |
 | `sandbox/` | Each test's own world: the built binary, private directories, a multiplexer server (tmux unless `sandbox.On` picks another), a daemon, and a check that nothing outlives the test |
 | `tui/` | A real terminal running a tmux client, driven by [tui-test](https://github.com/microsoft/tui-test) |
 | `remote/` | Another host: a container with sshd, tmux, git, mosh and a Linux muxsy |
@@ -85,7 +93,7 @@ will not do that for you, since it changes your Codex settings.
 | `orchestrate/` | Agent flows, run once for each agent program |
 | `worktrees/` | Repos and worktrees: trust, layouts, setup, removal, merges, pull requests (a fake `gh`) |
 | `hosts/` | Linking to another host, its sessions, and windows onto it |
-| `multiplexers/` | The daemon, CLI and fake agents once per multiplexer, and the image (`Dockerfile`, `run.sh`) that holds them all |
+| `multiplexers/` | The daemon, CLI and fake agents once per multiplexer |
 | `conformance/` | The real agents, when asked |
 
 Each test package's `TestMain` calls `sandbox.Main`, which builds muxsy and
@@ -128,7 +136,10 @@ report, re-record them as the testing plan says, then make
 
 ## When a test fails
 
-- The test prints the daemon's log. Read it first.
+- The test prints the daemon's log and what each tmux pane shows. Read them
+  first.
+- A failed web test leaves a screenshot under `artifacts/<test>/`. Run it
+  again with `MUXSY_E2E_TRACE=1` for Playwright's trace.
 - A failed picker or host test leaves tui-test's trace under
   `artifacts/<test>/`: `trace.md` describes the failure, and `current.txt`
   holds the last screen. Set `MUXSY_E2E_ARTIFACTS` to write traces

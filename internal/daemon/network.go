@@ -12,7 +12,6 @@ import (
 
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/auth"
-	"github.com/napisani/muxsy/internal/mux"
 	"github.com/napisani/muxsy/internal/transport/noisews"
 )
 
@@ -45,14 +44,10 @@ func (s *Server) noiseHandler() http.HandlerFunc {
 			sendReply(ctx, conn, reply)
 			_ = conn.Close(websocket.StatusNormalClosure, "")
 		case "rpc", "terminal":
-			var required api.PairingKind
-			if request.Op == "terminal" {
-				required = api.PairBrowser
-			}
-			s.withTicket(ctx, request.Ticket, required, func(ctx context.Context, pairing string) {
+			s.withTicket(ctx, request.Ticket, "", func(ctx context.Context, pairing string) {
 				release()
 				if request.Op == "terminal" {
-					s.serveTerminal(ctx, conn, pairing, mux.PaneID(request.Pane))
+					s.openTerminal(ctx, conn, pairing, request)
 				} else if sendStatus(ctx, conn, http.StatusOK) {
 					s.runRPC(ctx, conn)
 				}

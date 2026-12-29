@@ -4,6 +4,9 @@ import { terminalMessageSchema } from "./contracts.ts";
 import { type HttpProblem, Refused } from "./pairing.ts";
 import { daemonSocket, socketProblem } from "./socket.ts";
 
+/** A pane by its multiplexer's ID, which is unique only on its own host. */
+export type PaneAddress = { host: string; pane: string };
+
 export type Grid = { cols: number; rows: number };
 
 export type TerminalState =
@@ -52,11 +55,11 @@ export class TerminalStream {
   #fiber;
 
   constructor(
-    pane: string,
+    address: PaneAddress,
     ticket: () => Effect.Effect<string, HttpProblem | Refused>,
     events: TerminalEvents,
   ) {
-    this.#fiber = Effect.runFork(this.#observe(pane, ticket, events));
+    this.#fiber = Effect.runFork(this.#observe(address, ticket, events));
   }
 
   type(data: string): void {
@@ -90,7 +93,7 @@ export class TerminalStream {
 
   #observe = Effect.fnUntraced(function* (
     this: TerminalStream,
-    pane: string,
+    { host, pane }: PaneAddress,
     ticket: () => Effect.Effect<string, HttpProblem | Refused>,
     events: TerminalEvents,
   ) {
@@ -107,6 +110,7 @@ export class TerminalStream {
             const socket = yield* daemonSocket({
               op: "terminal",
               ticket: value,
+              host,
               pane,
             });
 

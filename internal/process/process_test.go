@@ -30,6 +30,20 @@ func TestDescendsFollowsTheTree(t *testing.T) {
 	}
 }
 
+func TestNameIsTheProgramAProcessRuns(t *testing.T) {
+	child := exec.Command("sleep", "5")
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = child.Process.Kill(); _ = child.Wait() })
+	if name, err := process.Name(child.Process.Pid); err != nil || name != "sleep" && name != "coreutils" {
+		t.Fatalf("name=%q err=%v", name, err)
+	}
+	if name, err := process.Name(1<<22 + 12345); err == nil {
+		t.Fatalf("a missing process is named %q", name)
+	}
+}
+
 func TestAncestryRunsFromAProcessToInit(t *testing.T) {
 	chain := process.Ancestry(os.Getpid())
 	if len(chain) < 2 || chain[0] != os.Getpid() || chain[1] != os.Getppid() || chain[len(chain)-1] != 1 {

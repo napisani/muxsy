@@ -35,7 +35,7 @@ type Env struct {
 }
 
 // connectTimeout bounds reaching the daemon, which may have to start first.
-const connectTimeout = 8 * time.Second
+const connectTimeout = 15 * time.Second
 
 // Command is one command of the command line: `muxsy NOUN VERB ...`, or
 // `muxsy VERB ...` with no Noun, and what runs it with the arguments after

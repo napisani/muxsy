@@ -10,6 +10,8 @@ stdout '\(this host\), build \S+, protocol [0-9]+\.[0-9]+$'
 stdout '✓ daemon: runs this muxsy''s build'
 stdout '! daemon: a command started this daemon'
 stdout '✓ config init.lua: loaded'
+stdout '! agent antigravity: muxsy''s MCP server is not registered in ~/.gemini/config/mcp_config.json'
+stdout '✓ agent opencode: adapter installed in ~/.config/opencode/plugins/muxsy/tui.js'
 stdout '✓ agent claude: hooks installed in ~/.claude/settings.json'
 stdout '! agent claude: muxsy''s MCP server is not registered in ~/.claude.json'
 stdout '✓ agent codex: muxsy''s MCP server registered in ~/.codex/config.toml'
@@ -18,13 +20,13 @@ stdout '✓ agent devin: hooks installed in ~/.config/devin/config.json'
 stdout '✓ agent devin: muxsy''s MCP server registered in ~/.config/devin/mcp_config.json'
 stdout '✓ agent pi: extension installed at ~/.pi/agent/extensions/muxsy-agent-state.ts'
 stdout '✓ worktree: 0 worktrees, none stuck or failed'
-stdout '^0 failures, 3 warnings$'
+stdout '^0 failures, 4 warnings$'
 
 rm $HOME/.pi/agent/extensions/muxsy-agent-state.ts
 ! exec muxsy doctor
 stdout '✗ agent pi: no extension at ~/.pi/agent/extensions/muxsy-agent-state.ts'
 stdout 'fix: mkdir -p -- .*\.pi/agent/extensions && muxsy agent adapter pi > .*\.pi/agent/extensions/muxsy-agent-state\.ts'
-stdout '^1 failure, 3 warnings$'
+stdout '^1 failure, 4 warnings$'
 ! exec muxsy doctor --json
 stdout '"status": "fail"'
 

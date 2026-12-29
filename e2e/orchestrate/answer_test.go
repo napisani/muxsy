@@ -24,23 +24,6 @@ func screenHash(t *testing.T, s *sandbox.Sandbox, id string) string {
 	return read.ScreenHash
 }
 
-// input runs `muxsy agent input` on the screen hashed screen, which must
-// succeed, and returns the screen it left and that screen's hash.
-func input(t *testing.T, s *sandbox.Sandbox, id, screen string, keys ...string) (after, hash string) {
-	t.Helper()
-	result := s.Muxsy(append([]string{"agent", "input", "--screen", screen, id}, keys...)...)
-	if result.Code != 0 {
-		t.Fatalf("agent input %s: exit %d\n%s%s", strings.Join(keys, " "), result.Code, result.Stdout, result.Stderr)
-	}
-	for line := range strings.Lines(result.Stderr) {
-		if found, ok := strings.CutPrefix(strings.TrimSpace(line), "screen "); ok {
-			return result.Stdout, found
-		}
-	}
-	t.Fatalf("agent input printed no hash:\n%s", result.Stderr)
-	return "", ""
-}
-
 // A person answers an agent's question from the command line, key by key,
 // each on the screen the one before it left; a key for a screen they never
 // saw, or for an agent that waits on nothing, is refused and typed nowhere.
@@ -58,7 +41,7 @@ func TestAQuestionIsAnsweredFromTheCommandLine(t *testing.T) {
 			return strings.Contains(screen, "other.txt"), screen
 		})
 		seen := screenHash(t, s, id)
-		moved, hash := input(t, s, id, seen, "Down")
+		moved, hash := s.Input(id, seen, "Down")
 		if !strings.Contains(moved, "2. other.txt") || hash == seen {
 			t.Fatalf("after Down, hash %s:\n%s", hash, moved)
 		}
@@ -70,8 +53,8 @@ func TestAQuestionIsAnsweredFromTheCommandLine(t *testing.T) {
 		if stale.Code != 1 || !strings.Contains(stale.Stderr, "screen changed") {
 			t.Fatalf("an input on a screen gone: exit %d\n%s%s", stale.Code, stale.Stdout, stale.Stderr)
 		}
-		input(t, s, id, hash, "Enter")
-		if got := wait(t, s, send); got != "reached" {
+		s.Input(id, hash, "Enter")
+		if got := s.WaitAnswered(send); got != "reached" {
 			t.Fatalf("after the answer: %q", got)
 		}
 		if reply := muxsy(t, s, "agent", "read", "--last-reply", id); reply != "ok: pick a file (chose other.txt)" {
@@ -109,20 +92,20 @@ end)
 			told, _ := os.ReadFile(heard)
 			return strings.HasPrefix(string(told), "blocked\n") && strings.Contains(string(told), "muxsy runs this command for a hook"), "agent.asked hooks heard " + string(told)
 		})
-		_, hash := input(t, s, id, screenHash(t, s, id), "Down")
+		_, hash := s.Input(id, screenHash(t, s, id), "Down")
 		// The screen the input left keeps the agent blocked: it is the
 		// person's doing, not the agent moving on.
 		time.Sleep(6 * time.Second)
 		if state := agent(t, s, id).State; state != api.AgentBlocked {
 			t.Fatalf("after moving the cursor, the agent is %s", state)
 		}
-		input(t, s, id, hash, "Enter")
+		s.Input(id, hash, "Enter")
 		// The agent is blocked until it reports or its screen moves on.
 		s.Eventually(15*time.Second, func() (bool, string) {
 			state := agent(t, s, id).State
 			return state != api.AgentBlocked, "the agent is " + string(state)
 		})
-		if got := wait(t, s, send); got != "reached" {
+		if got := s.WaitAnswered(send); got != "reached" {
 			t.Fatalf("after the answer: %q", got)
 		}
 		if reply := muxsy(t, s, "agent", "read", "--last-reply", id); reply != "ok: deploy it (chose production)" {
@@ -182,8 +165,8 @@ func TestAStartupDialogNothingReportsHoldsTheFirstPromptUntilAnswered(t *testing
 		if held := s.Muxsy("agent", "wait", "--timeout", "0", started.Send); !strings.Contains(held.Stdout, "held") {
 			t.Fatalf("the first prompt before the answer: %q", held.Stdout)
 		}
-		input(t, s, started.Agent, screenHash(t, s, started.Agent), "Enter")
-		if got := wait(t, s, started.Send); got != "reached" {
+		s.Input(started.Agent, screenHash(t, s, started.Agent), "Enter")
+		if got := s.WaitAnswered(started.Send); got != "reached" {
 			t.Fatalf("after the answer: %q", got)
 		}
 		if reply := muxsy(t, s, "agent", "read", "--last-reply", started.Agent); reply != "ok: hello there" {

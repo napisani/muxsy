@@ -42,6 +42,7 @@ reading.
 | `ScreenWatcher` | optional | what hooks miss: Claude's interrupted turn or denied action |
 | `Quitter` | optional | native quit keys for a verified idle composer |
 | `Resumer` | optional | arguments to reopen a known conversation |
+| `IDResumer` | optional | it finds a conversation by ID alone, so restart and restore look for no session file (OpenCode) |
 | `Launcher` | optional | the command that starts it (init.lua's `agents` setting may replace it) |
 | `MCPServer` | optional | arguments that give one run of it muxsy's MCP server |
 | `Tuner` | optional | the efforts it takes, and the arguments that start it on a model and effort, which `init.lua`'s `agents` and a spawn choose |

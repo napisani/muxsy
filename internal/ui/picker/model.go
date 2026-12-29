@@ -378,6 +378,7 @@ func (m Model) handleEvent(event core.Event) (Model, tea.Cmd) {
 			m.diffChoice = nil
 		}
 		m.reconcileSelection(m.selected)
+		m.followRecovery()
 		if m.core.Screen() == core.ScreenInbox {
 			m.reconcileInbox()
 		}

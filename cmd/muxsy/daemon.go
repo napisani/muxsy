@@ -554,7 +554,7 @@ func startDaemon(paths apiclient.Paths) apiclient.Starter {
 }
 
 // connectTimeout bounds reaching the daemon, including a cold start.
-const connectTimeout = 8 * time.Second
+const connectTimeout = 15 * time.Second
 
 // windowCommand is the program a window onto a peer runs: muxsy's reconnect
 // loop around ssh, or mosh, to `muxsy internal attach-client` there.

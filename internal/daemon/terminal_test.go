@@ -58,7 +58,7 @@ func openTerminal(t *testing.T, remote apiclient.Remote, token, pane string) (*a
 	if err != nil {
 		t.Fatal(err)
 	}
-	return apiclient.DialTerminal(t.Context(), remote, ticket, pane)
+	return apiclient.DialTerminal(t.Context(), remote, ticket, "", pane)
 }
 
 // readTerminal reads the terminal's next message within a few seconds.
@@ -150,7 +150,7 @@ func TestATerminalIsRefusedForAPaneOfNoSessionHereAndWithoutATicket(t *testing.T
 	if _, response, err := openTerminal(t, remote, token, "%9"); err == nil || response != http.StatusNotFound {
 		t.Fatalf("a pane not here: %v", err)
 	}
-	if _, response, err := apiclient.DialTerminal(t.Context(), remote, "made-up", "%$1"); err == nil || response != http.StatusUnauthorized {
+	if _, response, err := apiclient.DialTerminal(t.Context(), remote, "made-up", "", "%$1"); err == nil || response != http.StatusUnauthorized {
 		t.Fatalf("no ticket: %v", err)
 	}
 }

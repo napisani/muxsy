@@ -546,9 +546,8 @@ func TestWebChangesReviewThePanesWorktree(t *testing.T) {
 		{page.Role(playwright.AriaRoleButton, "Mark viewed"), 28},
 		{page.Playwright().GetByTitle("source.ts"), 26},
 	} {
-		box, err := test.control.BoundingBox()
-		if err != nil || box == nil || box.Height != test.height {
-			t.Fatalf("tablet: want %.0fpx, got %+v: %v", test.height, box, err)
+		if box := settledBoxes(t, test.control)[0]; box.Height != test.height {
+			t.Fatalf("tablet: want %.0fpx, got %+v", test.height, box)
 		}
 	}
 	if result, err := page.Role(playwright.AriaRoleButton, "Mark viewed").Evaluate(`button => {

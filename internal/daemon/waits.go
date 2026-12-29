@@ -11,6 +11,7 @@ import (
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/agents"
 	"github.com/napisani/muxsy/internal/agents/delivery"
+	"github.com/napisani/muxsy/internal/pace"
 	"github.com/napisani/muxsy/internal/store"
 )
 
@@ -21,11 +22,12 @@ const (
 	// waitDefault and waitLongest bound a wait's whole run.
 	waitDefault = 10 * time.Minute
 	waitLongest = 24 * time.Hour
-	waitPoll    = 200 * time.Millisecond
 	// waitKept is how long a decided wait, or one never asked again after
 	// its deadline, keeps its answer.
 	waitKept = 10 * time.Minute
 )
+
+var waitPoll = pace.Of(200 * time.Millisecond)
 
 // waitSends and waitAgents are what a wait reads of the sends and agents,
 // so its lifecycle tests without a Server.

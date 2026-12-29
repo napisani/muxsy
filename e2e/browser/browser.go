@@ -119,8 +119,10 @@ func open(t testing.TB, size Size, link string) *Page {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := context.Tracing().Start(playwright.TracingStartOptions{Screenshots: playwright.Bool(true), Snapshots: playwright.Bool(true)}); err != nil {
-		t.Fatal(err)
+	if tracing {
+		if err := context.Tracing().Start(playwright.TracingStartOptions{Screenshots: playwright.Bool(true), Snapshots: playwright.Bool(true)}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	page, err := context.NewPage()
 	if err != nil {
@@ -167,14 +169,21 @@ func (p *Page) close(context playwright.BrowserContext) {
 		dir := artifacts(p.t)
 		if err := os.MkdirAll(dir, 0o755); err == nil {
 			_, _ = p.page.Screenshot(playwright.PageScreenshotOptions{Path: playwright.String(filepath.Join(dir, "page.png")), FullPage: playwright.Bool(true)})
-			_ = context.Tracing().Stop(filepath.Join(dir, "trace.zip"))
-			p.t.Logf("the page's screenshot and trace are in %s (npx playwright show-trace %s)", dir, filepath.Join(dir, "trace.zip"))
+			p.t.Logf("the page's screenshot is in %s; run it again with %s=1 for a trace", dir, traceVariable)
+			if tracing {
+				_ = context.Tracing().Stop(filepath.Join(dir, "trace.zip"))
+				p.t.Logf("npx playwright show-trace %s", filepath.Join(dir, "trace.zip"))
+			}
 		}
-	} else {
-		_ = context.Tracing().Stop()
 	}
 	_ = context.Close()
 }
+
+// traceVariable records every page's trace, kept when its test fails. It
+// slows each page down, so a run asks for it.
+const traceVariable = "MUXSY_E2E_TRACE"
+
+var tracing = os.Getenv(traceVariable) != ""
 
 // artifacts is where a failed test leaves its screenshot and trace:
 // $MUXSY_E2E_ARTIFACTS, else e2e/artifacts, by test name.

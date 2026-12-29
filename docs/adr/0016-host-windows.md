@@ -19,4 +19,4 @@ window's own key table handles.
 Rejected:
 - One hidden window per remote session visited.
 - Streaming terminals through the daemons' API, for a terminal that can
-  attach; a browser, which cannot, streams its own host's panes (ADR 0030).
+  attach; a browser, which cannot, streams panes (ADR 0030, ADR 0048).

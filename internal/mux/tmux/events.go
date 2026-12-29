@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/napisani/muxsy/internal/mux"
@@ -42,11 +43,13 @@ func (b *Backend) Notify(ctx context.Context, change mux.Change) (func(context.C
 		return nil, err
 	}
 	entry := "run-shell -b '" + strings.Join(command, " ") + "'"
+	var install [][]string
 	for _, hook := range changeHooks {
-		if _, err := b.run(ctx, "set-hook", "-ga", hook, entry); err != nil {
-			_ = b.removeHooks(context.WithoutCancel(ctx), marker)
-			return nil, fmt.Errorf("install the %s hook: %w", hook, err)
-		}
+		install = append(install, []string{"set-hook", "-ga", hook, entry})
+	}
+	if err := b.runTogether(ctx, install); err != nil {
+		_ = b.removeHooks(context.WithoutCancel(ctx), marker)
+		return nil, fmt.Errorf("install the change hooks: %w", err)
 	}
 	return func(ctx context.Context) error { return b.removeHooks(ctx, marker) }, nil
 }
@@ -75,7 +78,7 @@ func (b *Backend) removeHooks(ctx context.Context, marker string) error {
 		}
 		return err
 	}
-	var failures []error
+	var remove [][]string
 	// Entries are removed from the last line up, so an index is never
 	// shifted by an earlier removal.
 	for index := len(lines) - 1; index >= 0; index-- {
@@ -83,11 +86,33 @@ func (b *Backend) removeHooks(ctx context.Context, marker string) error {
 		if match == nil || !strings.HasPrefix(match[2], "run-shell") || !strings.HasSuffix(match[2], marker) {
 			continue
 		}
-		if _, err := b.run(ctx, "set-hook", "-gu", match[1]); err != nil {
-			failures = append(failures, fmt.Errorf("remove %s: %w", match[1], err))
+		remove = append(remove, []string{"set-hook", "-gu", match[1]})
+	}
+	if b.runTogether(ctx, remove) == nil {
+		return nil
+	}
+	// tmux stops at the first that fails, and the others must still go.
+	var failures []error
+	for _, args := range remove {
+		if _, err := b.run(ctx, args...); err != nil {
+			failures = append(failures, fmt.Errorf("remove %s: %w", args[2], err))
 		}
 	}
 	return errors.Join(failures...)
+}
+
+// runTogether runs commands in one tmux process: a daemon answers nobody
+// until its hooks are in, and a busy machine is slow to start each process.
+func (b *Backend) runTogether(ctx context.Context, commands [][]string) error {
+	if len(commands) == 0 {
+		return nil
+	}
+	args := slices.Clone(commands[0])
+	for _, command := range commands[1:] {
+		args = append(append(args, ";"), command...)
+	}
+	_, err := b.run(ctx, args...)
+	return err
 }
 
 // globalHooks lists every global hook entry: tmux keeps window and pane hooks

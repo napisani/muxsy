@@ -15,6 +15,9 @@ const (
 	// TerminalFit, from the client, sizes the pane to Cols and Rows while it
 	// types; without them it gives the size back to the pane's clients.
 	TerminalFit = "fit"
+	// TerminalAlive, from a linked daemon passing a browser's stream on, says
+	// that it is still there. The owner ends a peer's stream that falls silent.
+	TerminalAlive = "alive"
 )
 
 // TerminalMessage is a terminal WebSocket's text message.

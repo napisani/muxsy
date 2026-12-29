@@ -242,7 +242,13 @@ func TestTextAnswerStopsAtTheNextQuestion(t *testing.T) {
 	page.Fill("Answer pi", "2")
 	tap(t, page.Role(playwright.AriaRoleButton, "Answer"))
 	page.ExpectIn(pane, "enter to answer", "the second question still needs its own answer")
-	tap(t, page.Role(playwright.AriaRoleButton, "Press Enter"))
+	enter := page.Role(playwright.AriaRoleButton, "Press Enter")
+	page.ExpectVisible(enter, "Enter for the typed answer")
+	boxes := settledBoxes(t, enter, page.Role(playwright.AriaRoleButton, "Answer"))
+	if boxes[0].Y != boxes[1].Y || boxes[1].X < boxes[0].X+boxes[0].Width || boxes[1].X > boxes[0].X+boxes[0].Width+12 {
+		t.Fatalf("Press Enter is not beside Answer: %+v", boxes)
+	}
+	tap(t, enter)
 	lastReply(t, s, "asker", "ok: choose twice (chose other.txt)")
 	page.Expect(agent.Agent + ": Answer input confirmed.")
 }

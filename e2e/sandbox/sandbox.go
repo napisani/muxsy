@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -48,23 +49,87 @@ func Run(m *testing.M) (int, error) {
 			return 0, err
 		}
 	}
+	if dir := os.Getenv(builtVariable); dir != "" {
+		built = dir
+		return m.Run(), nil
+	}
 	dir, err := os.MkdirTemp("", "muxsy-e2e-build")
 	if err != nil {
 		return 0, err
 	}
 	defer os.RemoveAll(dir)
-	muxsy := exec.Command("go", "build", "-o", filepath.Join(dir, "muxsy"), "./cmd/muxsy")
-	muxsy.Dir, muxsy.Stderr = ModuleRoot(), os.Stderr
-	if err := muxsy.Run(); err != nil {
-		return 0, fmt.Errorf("build muxsy: %w", err)
-	}
-	fake := exec.Command("go", "build", "-o", filepath.Join(dir, "fake"), "./agents/fake")
-	fake.Dir, fake.Stderr = filepath.Join(ModuleRoot(), "e2e"), os.Stderr
-	if err := fake.Run(); err != nil {
-		return 0, fmt.Errorf("build the fake agents: %w", err)
+	if err := Build(dir); err != nil {
+		return 0, err
 	}
 	built = dir
 	return m.Run(), nil
+}
+
+// builtVariable names a directory Build filled, so that the packages of one
+// run share its binaries. Without it each package builds its own.
+const builtVariable = "MUXSY_E2E_BUILT"
+
+// pace is how many times faster than released the tests' muxsy waits.
+const pace = "4"
+
+// Build puts everything the sandboxes run in dir: muxsy, the fake agents,
+// the adapters they load and the tmux shim.
+func Build(dir string) error {
+	root := ModuleRoot()
+	for _, target := range []struct{ name, from, pkg string }{
+		{"muxsy", root, "./cmd/muxsy"}, {"fake", filepath.Join(root, "e2e"), "./agents/fake"},
+	} {
+		cmd := exec.Command("go", "build", "-ldflags", "-X github.com/napisani/muxsy/internal/pace.rate="+pace, "-o", filepath.Join(dir, target.name), target.pkg)
+		cmd.Dir, cmd.Stderr = target.from, os.Stderr
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("build %s: %w", target.name, err)
+		}
+	}
+	for _, agent := range fakes.All() {
+		name := agent.Program().Name
+		adapter, err := exec.Command(filepath.Join(dir, "muxsy"), "agent", "adapter", name).Output()
+		if err != nil {
+			return fmt.Errorf("muxsy agent adapter %s: %w", name, err)
+		}
+		if err := os.WriteFile(adapterIn(dir, name), adapter, 0o600); err != nil {
+			return err
+		}
+	}
+	return buildTmux(filepath.Join(dir, "tmux"))
+}
+
+func adapterIn(dir, program string) string { return filepath.Join(dir, "adapter-"+program) }
+
+// buildTmux writes the shim that sends every tmux call, the daemon's
+// included, to a private server. A test makes about a hundred calls, and a
+// shell to start each costs more than tmux does, so it is compiled where
+// there is a C compiler.
+func buildTmux(path string) error {
+	realTmux, err := exec.LookPath("tmux")
+	if err != nil {
+		// New skips the tests that need it.
+		return nil
+	}
+	const source = `#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+int main(int argc, char **argv) {
+  char **args = malloc((argc + 5) * sizeof *args);
+  if (!args) return 1;
+  args[0] = "tmux", args[1] = "-L", args[2] = "mxe", args[3] = "-f", args[4] = "/dev/null";
+  memcpy(args + 5, argv + 1, argc * sizeof *args);
+  execv(TMUX, args);
+  return 127;
+}
+`
+	if compiler, err := exec.LookPath("cc"); err == nil {
+		cmd := exec.Command(compiler, "-x", "c", "-O1", "-DTMUX="+strconv.Quote(realTmux), "-o", path, "-")
+		cmd.Stdin = strings.NewReader(source)
+		if cmd.Run() == nil {
+			return nil
+		}
+	}
+	return os.WriteFile(path, fmt.Appendf(nil, "#!/bin/sh\nexec %q -L mxe -f /dev/null \"$@\"\n", realTmux), 0o755)
 }
 
 // ModuleRoot is muxsy's own module, the parent of this e2e module.
@@ -139,6 +204,7 @@ func New(t testing.TB, options ...Option) *Sandbox {
 		s.closeClients()
 		if t.Failed() {
 			t.Log(s.DaemonLog())
+			t.Log(s.screens())
 		}
 		if err := s.Close(); err != nil {
 			t.Error(err)
@@ -153,8 +219,7 @@ func Open(options ...Option) (*Sandbox, error) {
 	if built == "" {
 		return nil, errors.New("sandbox: call sandbox.Main from TestMain")
 	}
-	realTmux, err := exec.LookPath("tmux")
-	if err != nil {
+	if _, err := exec.LookPath("tmux"); err != nil {
 		return nil, ErrNoTmux
 	}
 	root, err := os.MkdirTemp("/tmp", "mxe")
@@ -177,7 +242,7 @@ func Open(options ...Option) (*Sandbox, error) {
 			return nil, err
 		}
 	}
-	links := map[string]string{"muxsy": "muxsy"}
+	links := map[string]string{"muxsy": "muxsy", "tmux": "tmux"}
 	if !s.real {
 		// The fake binary runs the fake its command says.
 		for _, name := range fakes.Commands() {
@@ -188,11 +253,6 @@ func Open(options ...Option) (*Sandbox, error) {
 		if err := os.Symlink(filepath.Join(built, target), filepath.Join(s.Bin, name)); err != nil {
 			return nil, err
 		}
-	}
-	// Every tmux call, the daemon's included, reaches the private server.
-	shim := fmt.Sprintf("#!/bin/sh\nexec %q -L mxe -f /dev/null \"$@\"\n", realTmux)
-	if err := os.WriteFile(filepath.Join(s.Bin, "tmux"), []byte(shim), 0o755); err != nil {
-		return nil, err
 	}
 	if err := s.Multiplexer.prepare(s); err != nil {
 		return nil, err
@@ -224,9 +284,9 @@ func (s *Sandbox) multiplexerLine() string {
 func (s *Sandbox) installAdapters() error {
 	for _, agent := range fakes.All() {
 		program, path := agent.Program().Name, agent.AdapterPath(s.Home)
-		adapter, err := s.Command("muxsy", "agent", "adapter", program).Output()
+		adapter, err := os.ReadFile(adapterIn(built, program))
 		if err != nil {
-			return fmt.Errorf("muxsy agent adapter %s: %w", program, err)
+			return err
 		}
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			return err
@@ -298,6 +358,22 @@ func (s *Sandbox) Tmux(args ...string) string {
 		s.t.Fatalf("tmux %s: %v\n%s", strings.Join(args, " "), err, output)
 	}
 	return strings.TrimSpace(string(output))
+}
+
+// screens is what every tmux pane shows, for a failed test's log: the only
+// trace of an agent that never reported.
+func (s *Sandbox) screens() string {
+	panes, err := s.Command("tmux", "list-panes", "-a", "-F", "#{pane_id} #{pane_current_command} #{session_name}").Output()
+	if err != nil {
+		return "no tmux panes"
+	}
+	var out strings.Builder
+	for pane := range strings.Lines(string(panes)) {
+		id, _, _ := strings.Cut(pane, " ")
+		screen, _ := s.Command("tmux", "capture-pane", "-p", "-t", id).Output()
+		fmt.Fprintf(&out, "--- pane %s%s\n", pane, strings.TrimSpace(string(screen)))
+	}
+	return out.String()
 }
 
 // Result is a finished muxsy command.

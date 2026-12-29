@@ -136,7 +136,8 @@ read -r done
 	s.Tmux("new-session", "-d", "-s", "diff-shell", "-c", root)
 	pick(term)
 	term.Type("diff-shell")
-	term.ExpectGone("beta")
+	// The picker can open before the daemon has listed the new session.
+	term.Expect("diff-shell · terminal")
 	term.Press("Escape")
 	term.Type("C")
 	term.Expect("CHECKOUT: " + root)

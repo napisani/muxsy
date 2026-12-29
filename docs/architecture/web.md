@@ -147,14 +147,18 @@ walks through mounting and pairing a runnable example that uses no bundled UI co
 
 ## Live terminals
 
-Where the hello says `terminals`, the Terminal view of one of this host's
-agents, and a session's screen where no agent runs, are the pane live
-([ADR 0030](../adr/0030-a-browser-streams-its-own-hosts-panes-live.md)): an
+Where a host says `terminals`, in the hello for this one and in its link state
+for another, the Terminal view of its agents, and a session's screen where no
+agent runs, are the pane live
+([ADR 0030](../adr/0030-a-browser-streams-its-own-hosts-panes-live.md),
+[ADR 0048](../adr/0048-a-daemon-passes-on-its-peers-terminals.md)): an
 xterm.js terminal (`components/Terminal/`) in a chunk of its own that loads
 when one opens. `api/terminal.ts` owns a separate socket and ticket sequence
 for that mounted view. It reopens the socket when it drops, gives up after
-six failed opens, and interrupts pending work when the view closes. Another
-host's panes stay polled.
+six failed opens, and interrupts pending work when the view closes. The
+request names the pane's host, and the serving daemon
+[passes a linked host's stream on](hosts.md#terminals-on-another-host). The
+panes of a host that cannot stream stay polled.
 The pane is drawn at its own size with the font scaled to fit, from 13px down
 to 7px, then scrolling sideways, and pinned to its end until the person scrolls
 up. On a grid taller than the frame, wheel scrolling reveals the rest

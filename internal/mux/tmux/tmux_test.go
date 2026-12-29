@@ -211,10 +211,35 @@ func TestSnapshotRejectsMalformedOutput(t *testing.T) {
 	}
 }
 
+// cutShort answers its first snapshots as a tmux too busy to finish a row.
+type cutShort struct {
+	scriptRunner
+	times int
+}
+
+func (r *cutShort) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	out, err := r.scriptRunner.Run(ctx, name, args...)
+	if len(r.calls) <= r.times {
+		return []byte("$1\x1fone\x1f\n"), err
+	}
+	return out, err
+}
+
+func TestSnapshotReadsAgainWhenTmuxCutsARowShort(t *testing.T) {
+	runner := &cutShort{times: 2, scriptRunner: scriptRunner{replies: map[string]string{
+		snapshotLine: row("$1", "one", "@1", 0, true, "%1", false, "editor"),
+	}}}
+	if topology, err := New(runner).Snapshot(context.Background()); err != nil || len(topology.Sessions) != 1 {
+		t.Fatalf("topology=%+v err=%v", topology, err)
+	}
+}
+
 func TestSnapshotTreatsAMissingServerAsNoSessionsAndReturnsOtherErrors(t *testing.T) {
-	missing := &scriptRunner{failing: map[string]error{snapshotLine: exitError("no server running on /tmp/tmux-1000/default")}}
-	if topology, err := New(missing).Snapshot(context.Background()); err != nil || len(topology.Sessions) != 0 {
-		t.Fatalf("topology=%#v err=%v", topology, err)
+	for _, stderr := range []string{"no server running on /tmp/tmux-1000/default", "no current target", "server exited unexpectedly"} {
+		missing := &scriptRunner{failing: map[string]error{snapshotLine: exitError(stderr)}}
+		if topology, err := New(missing).Snapshot(context.Background()); err != nil || len(topology.Sessions) != 0 {
+			t.Fatalf("%s: topology=%#v err=%v", stderr, topology, err)
+		}
 	}
 	failing := &scriptRunner{failing: map[string]error{snapshotLine: errFake}}
 	if _, err := New(failing).Snapshot(context.Background()); !errors.Is(err, errFake) {

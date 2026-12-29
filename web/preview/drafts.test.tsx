@@ -67,7 +67,7 @@ it("keeps Inbox actions on the displayed session when a hidden session shares th
   }
 });
 
-it("says that another host's terminal is read-only, and offers its message box", async () => {
+it("says that a host streams no terminals, and offers its message box", async () => {
   const store = new MockDaemon(0);
   Effect.runSync(store.setSetting("inbox_view", "terminal"));
   render(
@@ -78,7 +78,7 @@ it("says that another host's terminal is read-only, and offers its message box",
     </DaemonContext>,
   );
   expect(
-    await screen.findByText(/To type in this terminal, open muxsy on studio/),
+    await screen.findByText(/studio does not stream its terminals/),
   ).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Message the agent" }));
   expect(

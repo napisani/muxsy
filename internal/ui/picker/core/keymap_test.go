@@ -10,7 +10,7 @@ import (
 // the help.
 const normalHelp = "⏎ switch  / filter  r reply/answer  c new  C changes  F fork the agent  tab windows  v preview  t reply/terminal  x remove  o PR  ^u/^d scroll preview  k/j ↑/↓ select  g/G first/last row  n/p l/h →/← ^n/^p ^l/^h next/previous category  w every session's windows  f filter menu  b group by  L labels  m move to a category  U restore sessions after a restart  u recover/resume  R restart and resume agent  M refresh project and PR  s sort  a automations  I inbox  q close  ? keys"
 
-const inboxHelp = "S switch  c new  / filter  f filter menu  b group by  r reply/answer  e seen  C changes  d settle  E mark all seen  D settle all  z snooze  p pin  H snoozed and settled  P/I sessions  v preview  t reply/terminal  ^u/^d scroll preview  k/j ↑/↓ select  g/G first/last row  a automations  q close  ? keys"
+const inboxHelp = "S switch  c new  / filter  f filter menu  b group by  r reply/answer  e seen  C changes  d settle  E mark all seen  D settle all  z snooze  p pin  H snoozed and settled  M refresh project and PR  P/I sessions  v preview  t reply/terminal  ^u/^d scroll preview  k/j ↑/↓ select  g/G first/last row  a automations  q close  ? keys"
 
 const automationsHelp = "␣ pause/resume  r run now  P picker  I inbox  t definition/runs  x remove  / filter  v details  ←/→ inspect run  ^u/^d scroll details  k/j ↑/↓ select  g/G first/last row  q close  ? keys"
 

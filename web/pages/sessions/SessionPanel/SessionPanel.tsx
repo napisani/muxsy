@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  LOCAL_HOST,
-  type Agent,
-  type Pane,
-  type PullRequest,
-  type Session,
-  type Window,
+import type {
+  Agent,
+  Pane,
+  PullRequest,
+  Session,
+  Window,
 } from "../../../api/contracts.ts";
 import { href } from "../../../app/route.ts";
 import type { SourceTarget } from "../../../app/route.ts";
@@ -24,6 +23,7 @@ import {
   StatusIcons,
 } from "../../../components/StateIcon/StateIcon.tsx";
 import { ReadOnly } from "../../../components/Screen/ReadOnly.tsx";
+import { streamsTerminals } from "../../../model/capabilities.ts";
 import { Screen } from "../../../components/Screen/Screen.tsx";
 import { LiveTerminal } from "../../../components/Terminal/LiveTerminal.tsx";
 import { useSeenOnOpen } from "../../../hooks/useSeenOnOpen.ts";
@@ -434,11 +434,8 @@ function Chat({
   shown: ReturnType<typeof usePaneView>;
   source?: SourceTarget;
 }) {
-  const { terminals } = useDaemon();
-
-  // Only this host's panes stream; another host's screen is polled.
-  const live =
-    terminals === true && session.host === LOCAL_HOST && pane !== undefined;
+  const daemon = useDaemon();
+  const live = pane !== undefined && streamsTerminals(daemon, session.host);
 
   const preview = useSessionPreview(
     session,
@@ -475,6 +472,7 @@ function Chat({
             {live && pane ? (
               <LiveTerminal
                 key={pane}
+                host={session.host}
                 pane={pane}
                 label={`${name}'s terminal`}
               />

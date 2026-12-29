@@ -1,11 +1,6 @@
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import { useDeferredValue, useState } from "react";
-import {
-  LIFECYCLE_TIMEOUT_MS,
-  Method,
-  type Session,
-  type SessionList,
-} from "../../api/contracts.ts";
+import { type Session, type SessionList } from "../../api/contracts.ts";
 import { close, href } from "../../app/route.ts";
 import {
   ListOptions,
@@ -21,6 +16,7 @@ import { Split } from "../../components/Split/Split.tsx";
 import { useRunEffect } from "../../hooks/effectTasks.ts";
 import { useDaemon, useDaemonStore } from "../../hooks/useDaemon.ts";
 import { useFacetView } from "../../hooks/useFacetView.ts";
+import { useMetadataRefresh } from "../../hooks/useMetadataRefresh.ts";
 import { FeedbackDetails } from "../../app/Feedback/Feedback.tsx";
 import { TABLET, useMediaQuery } from "../../hooks/useWide.ts";
 import { facets, indexFold, sessionFacets } from "../../model/facet.ts";
@@ -44,48 +40,7 @@ function SessionViewOptions({
   /** Whether every session with several windows shows them. */
   fold?: { all: boolean; toggle: () => void };
 }) {
-  const store = useDaemonStore();
-  const run = useRunEffect();
-  const [busy, setBusy] = useState(false);
-  const [message, report] = useState("");
-
-  function refresh() {
-    setBusy(true);
-    report("Refreshing metadata for all sessions…");
-    run(
-      store
-        .call(
-          Method.refreshMetadata,
-          {},
-          Schema.Struct({
-            failed: Schema.Number,
-            already_running: Schema.Boolean,
-          }),
-          LIFECYCLE_TIMEOUT_MS,
-        )
-        .pipe(
-          Effect.match({
-            onSuccess: ({ already_running, failed }) => {
-              setBusy(false);
-
-              if (already_running) {
-                report("A metadata refresh is already running.");
-              } else {
-                report(
-                  failed
-                    ? `Metadata refresh failed for ${failed} session${failed === 1 ? "" : "s"}.`
-                    : "Refreshed metadata for all sessions.",
-                );
-              }
-            },
-            onFailure: ({ message }) => {
-              setBusy(false);
-              report(`Could not refresh session metadata: ${message}`);
-            },
-          }),
-        ),
-    );
-  }
+  const { busy, message, refresh } = useMetadataRefresh();
 
   return (
     <>

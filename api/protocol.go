@@ -16,7 +16,7 @@ import (
 
 // Current is the protocol this build speaks. Minor versions only add methods
 // and fields; a new major version is refused by peers on another major.
-var Current = Protocol{Major: 4, Minor: 2}
+var Current = Protocol{Major: 4, Minor: 3}
 
 const (
 	// ProtocolHeader carries the caller's protocol, as "major.minor", on every

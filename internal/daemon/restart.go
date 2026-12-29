@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/napisani/muxsy/api"
@@ -54,17 +53,14 @@ func (s *Server) replaceRun(ctx context.Context, backend mux.PaneRestarter, agen
 	if err != nil {
 		return api.Restarted{}, err
 	}
-	if !found || !agents.CanResume(program, entry.Conversation) {
+	if !found {
 		return api.Restarted{}, invalidParams(agents.ErrNoConversation)
 	}
 	if current.Transcript != "" && current.Transcript != entry.Conversation.Transcript {
 		return api.Restarted{}, invalidParams(errors.New("the saved transcript does not match this run"))
 	}
-	if entry.Conversation.Transcript == "" || !filepath.IsAbs(entry.Conversation.Transcript) {
-		return api.Restarted{}, invalidParams(errors.New("the agent has no saved transcript to reopen"))
-	}
-	if stat, err := os.Stat(entry.Conversation.Transcript); err != nil || !stat.Mode().IsRegular() {
-		return api.Restarted{}, invalidParams(errors.New("the agent's saved transcript is unavailable"))
+	if err := agents.CheckResumable(program, entry.Conversation); err != nil {
+		return api.Restarted{}, invalidParams(err)
 	}
 	if s.continuity.runsElsewhere(current.Kind, current.Session, current.ID) {
 		return api.Restarted{}, invalidParams(errors.New("another run is already using this conversation"))

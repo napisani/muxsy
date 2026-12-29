@@ -673,7 +673,7 @@
     }
   },
   {
-    "description": "Start a stopped agent again on its conversation, by its identity (g3, or host/g3 for another host's): in a new window of its last session, or a new session of that name when the session is gone. Refused while the agent still runs. It keeps its labels and initiator. agent_wait on its id for its next turn, or give it work with agent_send.",
+    "description": "Resume a stopped conversation by identity (g3 or host/g3) in a new window of its last session, recreating the session if needed. Keeps labels and initiator. Refused while running. To resume with a task, use agent_send with wake instead. agent_wait cannot wait on an agent id alone.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -790,7 +790,7 @@
     }
   },
   {
-    "description": "Where a send stands now: its state, and while held the reason.",
+    "description": "Check delivery once, including the reason for a held send. Use agent_wait for turn completion.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -897,7 +897,7 @@
     }
   },
   {
-    "description": "Start an agent in a new session, or a window of an existing one (in), in dir (this server's directory by default). Choose a kind from agent_kinds on the target host. worktree puts it in a worktree of dir's repo instead: create makes one (start sets exactly one of new {line, from}, existing {line}, remote {remote, line} or pull_request {number}) and opens its session laid out by the repo, with the agent in its agent pane; existing names one (repo/name, a name, or a path). prompt is its first message, held until the agent is ready, and until the worktree's setup is done; agent_wait on the returned send. host starts it on another linked host, with that host's paths (~ is its home). An untrusted repo is error 1012: ask the user to run muxsy repo trust.",
+    "description": "Start an agent in a new session or add a window to an existing session (in). Choose kind from agent_kinds. dir defaults to this server's directory locally or the linked host's home remotely. For a peer, set host and use its paths (~ is its home). To work in a checkout, set worktree.existing (repo/name, name or path) or worktree.create. For worktree.create.start, choose exactly one: new (line, optional from), existing (line), remote (remote, line), pull_request (number), or derive (line for a new branch, source with branch or pull_request as a string). Check repo_status first; on 1012 ask the user to run muxsy repo trust. If you supply prompt, it waits for setup and agent readiness. Pass its send to agent_wait.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1211,7 +1211,7 @@
     }
   },
   {
-    "description": "Wait for the turn a send started (send), or an agent's turn by its own id (agent and turn). result is reached (the turn ended; agent_read its last_reply), needs_input (the agent waits on an approval, a question or a dialog, which only a person answers; tell the user which agent waits), exited (its process or pane is gone), timed_out, or pending: each call returns within about 25 seconds, so call again with the wait_id it gave while the result is pending. timeout_seconds bounds the whole wait, 600 by default. A wait on an indeterminate send is an error: no turn is known to be its.",
+    "description": "Wait for a turn to finish. Pass send (agent_send's id or a prompted launch's send), or both agent and turn. On pending (after up to 25 seconds), call again with only wait_id. timeout_seconds bounds the whole wait (default 600). On reached, use agent_read with last_reply. On needs_input, tell the user which agent needs their answer. Other results: exited (agent gone or send dropped or removed), timed_out. An indeterminate send has no known turn and returns an error.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1266,7 +1266,7 @@
     }
   },
   {
-    "description": "Add an automation on a host (this one by default) that runs on a schedule (exactly one of every \"30m\", daily \"09:00\" with weekdays [\"mon\"], at \"2026-12-01 15:00\", in the host's zone) or on an event of that host's agents (on agent.settled, agent.asked or agent.exited, narrowed by session, kind and outcome). It does one of two things. run is a Lua program, the body of function(occ, muxsy): muxsy.prompt(session, text), muxsy.spawn(recipe, name, text), muxsy.run_command(host, argv), muxsy.alert(session, text), muxsy.skip(reason), muxsy.sessions(), muxsy.agents() and muxsy.last_reply(agent) are all it can reach. Or prompt is sent to target.session's agent, started from target's dir and kind when the session is gone, or to a new session per run named by target.new. A run lasts timeout (60s), never waits on an agent, and is skipped while its previous prompt is still queued; prompts it sends never trigger it again. It pauses after cap runs in an hour (20) or 3 failures in a row. You are recorded as its creator.",
+    "description": "Add a requested runtime job on host (default: this host). Choose one trigger: schedule or event. Use schedule.at \"YYYY-MM-DD HH:MM\" once, schedule.daily \"09:00\" with optional weekdays [\"fri\"] to repeat, or schedule.every \"30m\" (minimum 1m). Times use the host's zone. missed is skip (default) or once. For local agent events, set event.on to agent.settled, agent.asked or agent.exited. Filter by session, kind or (for agent.settled only) outcome. Choose one action: prompt or run. For prompt, set either target.session (set target.dir to start a missing local agent; target.continue_conversation keeps one local conversation) or target.new (name a fresh session per run). run is the Lua body of function(occ, muxsy), limited to muxsy.prompt(session, text), muxsy.spawn(recipe, name, text), muxsy.run_command(host, argv), muxsy.alert(session, text), muxsy.skip(reason), muxsy.sessions(), muxsy.agents() and muxsy.last_reply(agent). Runs time out after 60s by default, never wait for replies and skip while the previous prompt is queued. Prompts cannot retrigger the job. It pauses after cap acting runs per hour (default 20) or 3 consecutive failures. You are recorded as creator.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1666,7 +1666,7 @@
     }
   },
   {
-    "description": "List every host's automations: each one's address (host/name), trigger, what it does, who added it, its next run, its pause (user, cap, shadowed or failing) and its last run.",
+    "description": "List automations across hosts with address (host/name), source, creator, trigger, action, pause reason, next and last run. Check warnings for unreachable hosts before assuming a job is missing.",
     "inputSchema": {
       "additionalProperties": false,
       "type": "object"
@@ -4266,7 +4266,7 @@
     }
   },
   {
-    "description": "Create a worktree and session in dir, optionally with an agent and prompt. Set exactly one start: new (line and optional from), derive (line and source), existing (line), remote (remote and line), or pull_request (number). Check repo_status first; never grant trust.",
+    "description": "Create a worktree and session for the repo in dir. Check repo_status first; never grant trust. For start, choose exactly one: new (line, optional from), existing (line), remote (remote, line), pull_request (number), or derive (line for a new branch, source with branch or pull_request as a string). To launch an agent too, set agent to a kind from agent_kinds and optionally supply prompt.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {

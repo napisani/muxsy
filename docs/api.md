@@ -73,7 +73,7 @@ five seconds including the handshake). The encrypted JSON reply has a numeric
 | `{"op":"pair","code":"…"}` | `id`, `token`; store the token per origin, close |
 | `{"op":"ticket","token":"…"}` | `ticket`; close. Single use, expires in 30 seconds |
 | `{"op":"rpc","ticket":"…"}` | Continue with JSON-RPC text messages |
-| `{"op":"terminal","ticket":"…","pane":"%12"}` | Continue with text controls and binary data; browser pairing only |
+| `{"op":"terminal","ticket":"…","pane":"%12"}` | Continue with text controls and binary data. A browser may add `host`, a linked host whose pane it is (4.3) |
 
 A 401 on a ticket purchase means the token was refused. A transport error
 does not invalidate a saved pairing. Get a new ticket for every reconnect.
@@ -86,7 +86,7 @@ methods and fields; a client ignores fields it does not know. A daemon refuses
 a client of another major version with `426 Upgrade Required`, naming its
 host in `Muxsy-Host` and saying which side to upgrade. `apiclient.Connect`
 also refuses a daemon older than itself, which may lack what it needs. The
-current protocol is `4.2`. Upgrade participating daemons together, reload
+current protocol is `4.3`. Upgrade participating daemons together, reload
 open browser tabs and rebuild custom clients with the matching browser
 module. Stored typed pairings still work. Stop older clients before
 upgrading: their requests may disclose a token even if the daemon refuses it.
@@ -184,7 +184,7 @@ MCP read-only allows inspection and validation; reload requires control.
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `session.list` | none | `SessionList`: every host's sessions, the ones `session.listing` hooks hide marked `hidden`, the configured categories, the built-in `facets` (4.2), other hosts' link states, every host's agents, its effective capabilities and those last reported by each peer, and warnings such as an `init.lua` that failed to load |
+| `session.list` | none | `SessionList`: every host's sessions, the ones `session.listing` hooks hide marked `hidden`, the configured categories, the built-in `facets` (4.2), other hosts' link states, every host's agents, its effective capabilities and those last reported by each peer, whether each peer streams its `terminals` (4.3), and warnings such as an `init.lua` that failed to load |
 | `events.subscribe` | `SubscribeParams` | `SubscribeResult`, then `events.event` notifications; see Events |
 | `session.switch` | `SessionSwitchParams` | `{}`; moves the caller's client, opening a window onto another host when the session is there; `window` shows one of the session's windows (3.4). From a Rex host, the Rex app shows another Rex host's session itself (3.13). A session on a host of another multiplexer is `1001` |
 | `session.create` | `SessionCreateParams` | `Created`, after `session.creating` hooks; `dir` starts it there, `~` for the host's home (3.1); `unique` takes the name, or it with the first `-N` no session of the host has, hidden ones too (3.2) |
@@ -512,11 +512,17 @@ A daemon calls these on another host's daemon; a client has no use for them.
 ## Terminals
 
 The encrypted `terminal` operation streams one pane of the host
-whose daemon answers, as the browser client's live terminal does (3.15). A
-pane of another host is not streamed: open that host's own page. The answer is
-`404` for a pane the host does not list, `501` when its multiplexer cannot
-stream (`terminals` is false in the hello) and `429` past 8 open terminals for
-one pairing.
+whose daemon answers, as the browser client's live terminal does (3.15). With
+`host` it streams a pane of a linked host through that daemon (4.3). Send `host`
+only when that host's `HostState` has `terminals`: an older daemon ignores the
+field and opens its own pane of the same id. `local` and the daemon's own name
+mean the daemon asked.
+
+The answer is `404` for a pane the host does not list or a host the daemon does
+not link to, `501` when the host cannot stream (`terminals` is false in the hello
+or its `HostState`), `502` when the link to it is down, and `429` past 8 open
+terminals for one browser, on all hosts together. A peer may open 64, and gets
+`403` if it sends `host`: a stream passes through one daemon at most.
 
 The stream is no client of the multiplexer, and switching never moves it. The
 pane is drawn at its own size, so a reader scales its font or scrolls, until a
@@ -531,9 +537,10 @@ pane.
 | --- | --- | --- |
 | text `{"type":"size","cols":120,"rows":40}` | daemon | the pane's size from here on; the whole screen follows it |
 | binary | daemon | the pane's bytes as its program printed them. After a `size` they start with escape sequences that reset the terminal and draw the screen, scrollback, cursor and modes |
-| text `{"type":"end","reason":"..."}` | daemon | the stream ended; no reason when the pane closed. The socket closes after it |
+| text `{"type":"end","reason":"..."}` | daemon | the stream ended; no reason when the pane closed. The socket closes after it. A socket that closes without it says nothing of the pane, which a client may open again |
 | binary | client | keys, typed into the pane as its terminal's keyboard sends them |
 | text `{"type":"redraw"}` | client | asks for the size and screen again |
+| text `{"type":"alive"}` | linked daemon | sent every 15 seconds to the owner of a pane it streams for a browser (4.3). The owner ends a peer's stream after a minute without a message |
 | text `{"type":"fit","cols":98,"rows":37}` | client | sizes the pane while the client types, up to 500 by 200; `{"type":"fit"}` gives the size back |
 
 A reader that falls more than 1 MiB behind loses the output it had not read and
@@ -541,7 +548,9 @@ gets the screen drawn again; a screen itself is never dropped, however large. A 
 its terminal, as a terminal emulator does, must not send those answers: the
 pane's own terminal answers them. Opening and closing a terminal are in the
 audit log (`terminal.open`, `terminal.close`, with the pairing's label), and
-revoking a pairing closes its terminals.
+revoking a pairing closes its terminals. A linked host's pane is in both hosts'
+logs: the owner names the host that asked, which names the browser and logs the
+pane as `host/pane`.
 
 ## Events
 

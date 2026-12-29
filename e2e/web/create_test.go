@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -91,6 +92,52 @@ func TestBrowserCreatesOnlyOnTheSelectedHost(t *testing.T) {
 	if s.Command("tmux", "has-session", "-t", "=made-there").Run() == nil {
 		t.Fatal("remote create also created a local session")
 	}
+}
+
+// One pairing reaches a linked host's panes: the page streams them through the
+// daemon that serves it.
+func TestAnotherHostsPaneStreamsAndTakesKeysOnTheSamePage(t *testing.T) {
+	s := world(t, `hosts = { remote = "remote" }`)
+	peer := remote.Start(t, s, "remote")
+	peer.Run("tmux -L default new-session -d -s db")
+	page := browser.Open(t, s, browser.Phone, sessionRoute(t, s, "db"))
+	terminal := page.Role(playwright.AriaRoleRegion, "db's terminal")
+	page.Expect("Live · select Type to use the pane")
+	page.ExpectGone("Read-only.")
+	if err := terminal.Click(); err != nil {
+		t.Fatal(err)
+	}
+	page.Expect("Typing into the pane")
+	page.Type("echo typed-from-the-web")
+	page.Press("Enter")
+	page.ExpectIn(terminal, "typed-from-the-web", "db's terminal")
+	s.Eventually(10*time.Second, func() (bool, string) {
+		screen := peer.Run("tmux -L default capture-pane -p -t =db:")
+		return strings.Count(screen, "typed-from-the-web") >= 2, "db's screen on remote:\n" + screen
+	})
+	sized := func() string {
+		return peer.Run("tmux -L default show-options -w -v -t =db: window-size")
+	}
+	s.Eventually(5*time.Second, func() (bool, string) {
+		size := sized()
+		return size == "manual", "while typing, db's window-size is " + size
+	})
+	page.Click(playwright.AriaRoleButton, "Stop typing")
+	peer.Run("muxsy daemon stop")
+	page.Expect("Reconnecting")
+	page.Expect("Live · select Type to use the pane")
+	if err := terminal.Click(); err != nil {
+		t.Fatal(err)
+	}
+	page.Type("echo typed-after-a-restart")
+	page.Press("Enter")
+	page.ExpectIn(terminal, "typed-after-a-restart", "db's terminal after its daemon restarted")
+
+	page.Goto("#/sessions")
+	s.Eventually(5*time.Second, func() (bool, string) {
+		size := sized()
+		return size != "manual", "after leaving the page, db's window-size is " + size
+	})
 }
 
 // chooseApp picks the repo app once the host's repos have arrived.

@@ -31,12 +31,12 @@ func TestListenerAdmitsOnlyTheConfiguredNetworkRoles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, response, err := apiclient.DialTerminal(ctx, apiclient.Remote{Address: full.Listen}, peerTicket, "%0")
-	if err == nil {
-		_ = conn.CloseNow()
-	}
-	if err == nil || response != http.StatusUnauthorized {
-		t.Fatalf("peer terminal upgrade: %v (%v)", response, err)
+	// A peer streams this host's panes for its own browsers, not a third host's.
+	if conn, response, err := apiclient.DialTerminal(ctx, apiclient.Remote{Address: full.Listen}, peerTicket, "another", "%0"); err == nil || response != http.StatusForbidden {
+		if err == nil {
+			_ = conn.CloseNow()
+		}
+		t.Fatalf("peer terminal on a third host: %v (%v)", response, err)
 	}
 
 	for _, profile := range []struct {

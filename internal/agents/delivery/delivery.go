@@ -20,6 +20,7 @@ import (
 
 	"github.com/napisani/muxsy/internal/agents"
 	"github.com/napisani/muxsy/internal/mux"
+	"github.com/napisani/muxsy/internal/pace"
 )
 
 // State is where a send stands.
@@ -99,19 +100,24 @@ type Agents interface {
 	Get(id string) (agents.Agent, bool)
 }
 
+var (
+	confirmPoll = pace.Of(150 * time.Millisecond)
+	// recheck is how often held sends look at their agent again, since a
+	// draft cleared or a dialog closed raises no event.
+	recheck = pace.Of(time.Second)
+)
+
 const (
-	// pasteSettle keeps an Enter from reading as part of the paste; some
-	// agents take one within 50 ms of it as a line break.
-	pasteSettle = 100 * time.Millisecond
 	// confirmTimeout is how long a send may go without a sign it was
 	// submitted before it is indeterminate.
 	confirmTimeout = 10 * time.Second
-	confirmPoll    = 150 * time.Millisecond
+	// pasteSettle keeps an Enter from reading as part of the paste; some
+	// agents take one within 50 ms of it as a line break.
+	pasteSettle = 100 * time.Millisecond
+	// drawTimeout is how long an agent may take to draw what was pasted.
+	drawTimeout = 3 * time.Second
 	// writeTimeout bounds one write to a pane.
 	writeTimeout = 10 * time.Second
-	// recheck is how often held sends look at their agent again, since a
-	// draft cleared or a dialog closed raises no event.
-	recheck = time.Second
 	// slowStart is how long an agent may take to show its prompt before its
 	// sends stop calling it starting.
 	slowStart = 2 * time.Minute
@@ -140,8 +146,10 @@ type Deliverer struct {
 	// starting says what a launched agent still waits for; see Starting.
 	starting func(agents.Agent) string
 
-	mu         sync.Mutex
-	working    map[mux.PaneID]bool
+	mu      sync.Mutex
+	working map[mux.PaneID]bool
+	// again are the working panes something changed on since.
+	again      map[mux.PaneID]bool
 	restarting map[mux.PaneID]bool
 	closed     bool
 	// done closes with the deliverer, ending retries of a failed save.
@@ -152,7 +160,7 @@ type Deliverer struct {
 func New(book Book, backend mux.Backend, tracked Agents, programs agents.Programs, logger *slog.Logger) *Deliverer {
 	return &Deliverer{
 		book: book, backend: backend, agents: tracked, programs: programs, logger: logger, now: time.Now,
-		confirmTimeout: confirmTimeout, working: make(map[mux.PaneID]bool), restarting: make(map[mux.PaneID]bool), done: make(chan struct{}),
+		confirmTimeout: confirmTimeout, working: make(map[mux.PaneID]bool), again: make(map[mux.PaneID]bool), restarting: make(map[mux.PaneID]bool), done: make(chan struct{}),
 	}
 }
 
@@ -374,7 +382,9 @@ func (d *Deliverer) AutomationTurns() map[string]agents.Activity {
 		}
 		a, ok := d.agents.Get(send.Agent)
 		span := a.Activity
-		if !ok || a.Pane != send.Pane || a.Kind != send.Kind || a.Settles != send.Settles+1 ||
+		// Settles is no proof: the agent may come up ready, a rest that ends
+		// no turn, after the send took its counts.
+		if !ok || a.Pane != send.Pane || a.Kind != send.Kind ||
 			a.TurnsEnded != send.TurnsEnded+1 || span.LastStarts != send.Starts+1 ||
 			span.LastStarted.IsZero() || span.LastStarted.Before(send.Created) || span.LastEnded.Before(span.LastStarted) {
 			continue
@@ -396,8 +406,33 @@ func (d *Deliverer) Wake() {
 		}
 	}
 	for pane := range panes {
+		d.dropGone(pane)
 		d.wake(pane)
 	}
+}
+
+// dropGone drops the next sends of pane whose agent is gone before it
+// returns, so that a list read after Wake says they were never typed.
+func (d *Deliverer) dropGone(pane mux.PaneID) {
+	if !d.claim(pane) {
+		return
+	}
+	defer d.release(pane)
+	for {
+		send, ok := d.book.Ledger().next(pane)
+		if !ok {
+			return
+		}
+		if _, here := d.recipient(send); here || d.deliver(send) != nil {
+			return
+		}
+	}
+}
+
+// recipient is send's agent, and whether it is still there to take it.
+func (d *Deliverer) recipient(send Send) (agents.Agent, bool) {
+	agent, ok := d.agents.Get(send.Agent)
+	return agent, ok && agent.Pane == send.Pane && agent.State != agents.Exited
 }
 
 // Run looks at held sends again every second until ctx ends.
@@ -427,20 +462,42 @@ func (d *Deliverer) Close() {
 
 // wake starts pane's worker unless one runs: one writer per pane.
 func (d *Deliverer) wake(pane mux.PaneID) {
+	if !d.claim(pane) {
+		return
+	}
+	go func() {
+		d.work(pane)
+		d.release(pane)
+	}()
+}
+
+// claim makes the caller pane's one writer until it calls release. While
+// another is, the pane is looked at again once that one is done, as it may
+// have read the agent before what woke the caller.
+func (d *Deliverer) claim(pane mux.PaneID) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.working[pane] {
+		d.again[pane] = true
+	}
 	if d.closed || d.working[pane] || d.restarting[pane] {
-		return
+		return false
 	}
 	d.working[pane] = true
 	d.workers.Add(1)
-	go func() {
-		defer d.workers.Done()
-		d.work(pane)
-		d.mu.Lock()
-		delete(d.working, pane)
-		d.mu.Unlock()
-	}()
+	return true
+}
+
+func (d *Deliverer) release(pane mux.PaneID) {
+	defer d.workers.Done()
+	d.mu.Lock()
+	again := d.again[pane]
+	delete(d.working, pane)
+	delete(d.again, pane)
+	d.mu.Unlock()
+	if again {
+		d.wake(pane)
+	}
 }
 
 // work delivers pane's sends oldest first until none is left or the next
@@ -480,9 +537,17 @@ func compareIDs(a, b string) int {
 var errHeld = errors.New("held")
 
 func (d *Deliverer) deliver(send Send) error {
-	agent, ok := d.agents.Get(send.Agent)
-	if !ok || agent.Pane != send.Pane || agent.State == agents.Exited {
-		return d.move(send, Dropped, "the agent is gone", "dropped")
+	agent, here := d.recipient(send)
+	if !here {
+		err := d.move(send, Dropped, "the agent is gone", "dropped")
+		// A failed launch offers its unsent prompt again once this is known.
+		d.mu.Lock()
+		look := d.look
+		d.mu.Unlock()
+		if look != nil {
+			look()
+		}
+		return err
 	}
 	reason := d.priorUnclearReason(send)
 	if reason == "" {
@@ -655,20 +720,36 @@ func (d *Deliverer) typeIn(send Send, agent agents.Agent) error {
 
 func (d *Deliverer) submit(ctx context.Context, send Send, agent agents.Agent, scoped bool) (bool, error) {
 	if scoped {
-		view, err := d.backend.View(ctx, send.Pane)
-		if err != nil {
+		view, drawn, err := d.pasted(ctx, send, agent)
+		if err != nil || !drawn {
 			return false, err
-		}
-		composer := d.composer(agent.Kind, view)
-		if view.InputDisabled || !composer.Scoped || !composer.Found || !composer.Draft ||
-			composer.Dialog || composer.Busy || !composer.Targets(agent.Session) {
-			return false, nil
 		}
 		if guarded, err := mux.GuardedOf(d.backend); err == nil {
 			return guarded.WriteIfShown(ctx, send.Pane, view, []mux.Input{{Keys: []string{"Enter"}}})
 		}
 	}
 	return true, d.backend.Submit(ctx, send.Pane)
+}
+
+// pasted waits for the agent to draw the paste in its composer, still on the
+// conversation it was for, and returns the screen that shows it.
+func (d *Deliverer) pasted(ctx context.Context, send Send, agent agents.Agent) (mux.View, bool, error) {
+	for deadline := d.now().Add(drawTimeout); ; time.Sleep(confirmPoll) {
+		view, err := d.backend.View(ctx, send.Pane)
+		if err != nil {
+			return mux.View{}, false, err
+		}
+		composer := d.composer(agent.Kind, view)
+		if view.InputDisabled || composer.Dialog || composer.Busy || composer.Found && !composer.Targets(agent.Session) {
+			return mux.View{}, false, nil
+		}
+		if composer.Scoped && composer.Found && composer.Draft {
+			return view, true, nil
+		}
+		if d.now().After(deadline) {
+			return mux.View{}, false, nil
+		}
+	}
 }
 
 // paste pastes send's text, only onto the screen seen when the multiplexer
@@ -726,9 +807,10 @@ func (d *Deliverer) confirmed(send Send) bool {
 
 // lookEvery is how many confirmation polls pass between asks to read the
 // agents again: about a second.
-const lookEvery = int(time.Second / confirmPoll)
+var lookEvery = int(pace.Of(time.Second) / confirmPoll)
 
-// LookAgain sets look, which asks for the agents to be read again. A typed
+// LookAgain sets look, which asks for the agents to be read again, as when a
+// send is dropped, which a client shows with the agent that never ran. A typed
 // send not yet seen to start a turn calls it about once a second: an agent
 // followed from its screen alone is seen starting only when its screen is
 // read, which the daemon otherwise does once a poll.

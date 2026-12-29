@@ -12,10 +12,8 @@ export function ReadOnly({
   return (
     <p className={styles.readOnly} role="note">
       <span>
-        Read-only.{" "}
-        {host === LOCAL_HOST
-          ? "This host does not stream its terminals."
-          : `To type in this terminal, open muxsy on ${host}.`}
+        Read-only. {host === LOCAL_HOST ? "This host" : host} does not stream
+        its terminals.
       </span>
       {onMessage ? (
         <button type="button" onClick={onMessage}>

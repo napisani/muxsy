@@ -31,8 +31,7 @@ $(WEB_INSTALL_STAMP): web/bun.lock web/package.json web/bunfig.toml
 web: $(WEB_INSTALL_STAMP)
 	cd web && bun run build && bun run build:adapter
 
-test-web-plugins: $(WEB_INSTALL_STAMP)
-	cd web && bun run build --mode unbundled
+test-web-plugins: unbundled
 	cd e2e && tests=$$(awk '/^func Test/ {sub(/\(.*/, "", $$2); print $$2}' web/files_test.go web/changes_test.go web/annotations_test.go web/unbundled_test.go | paste -sd '|' -) && \
 		MUXSY_E2E_UNBUNDLED=1 GOFLAGS=-tags=muxsy_unbundled $(GATE) go test -count=1 -parallel 2 -run "^($$tests)$$" ./web
 
@@ -88,26 +87,44 @@ ANTISLOP_FLAGS := -noreflect.allow=github.com/napisani/muxsy/internal/hook,githu
 
 lint: web-lint
 	$(ANTISLOP) $(ANTISLOP_FLAGS) $(GO_PACKAGES)
-	cd e2e && $(ANTISLOP) ./...
+	cd e2e && go vet ./... && $(ANTISLOP) ./...
 
-# End-to-end tests: their own module, run against the real binary, which
-# embeds the web page its browser tests open. Two packages at a time: every
-# sandbox runs a tmux server and a daemon.
 # In the monorepo, the end-to-end suites wait for one of the machine's test slots.
 GATE ?= $(if $(wildcard $(CURDIR)/../../scripts/node_modules/effect),$(CURDIR)/../../scripts/gate.ts --)
 
-e2e: web test-web-plugins
-	cd e2e && go vet ./... && $(GATE) go test -count=1 -p 2 ./...
+# End-to-end tests: their own module, run against the real binary, which
+# embeds the web page its browser tests open. They start some fifty thousand
+# processes, so they run in a Linux container: a Mac, above all one with
+# endpoint security, starts too few a second for them. ARGS runs a part, as
+# `go test` takes it: make e2e ARGS='./picker -run TestQCloses -count=20'.
+E2E_RUN = docker run --rm --init --shm-size 2g -v "$(CURDIR)":/src -w /src \
+	-v muxsy-e2e-go:/home/muxsy/go -v muxsy-e2e-cache:/home/muxsy/.cache \
+	-v /var/run/docker.sock:/var/run/docker.sock \
+	--group-add $$(docker run --rm -v /var/run/docker.sock:/docker.sock muxsy-e2e stat -c %g /docker.sock) \
+	-e MUXSY_E2E_IN_CONTAINER=1 -e MUXSY_E2E_TRACE
+
+.PHONY: e2e-image e2e-native unbundled
+e2e-image:
+	docker build -q -t muxsy-e2e -f e2e/Dockerfile e2e >/dev/null
+	@docker run --rm -u 0 -v muxsy-e2e-go:/go -v muxsy-e2e-cache:/cache muxsy-e2e chown muxsy:muxsy /go /cache
+
+unbundled: $(WEB_INSTALL_STAMP)
+	cd web && bun run build --mode unbundled
+
+e2e: web unbundled e2e-image
+	@mkdir -p e2e/artifacts && chmod a+rwx e2e/artifacts
+	$(GATE) $(E2E_RUN) -e MUXSY_E2E_MULTIPLEXERS=tmux muxsy-e2e sh e2e/run.sh suite $(ARGS)
+
+# The same tests on this machine, which needs tmux and Node, and Docker for
+# other hosts. One test per core would starve them all.
+e2e-native: web test-web-plugins
+	cd e2e && $(GATE) go test -count=1 -p 2 -parallel 4 $(or $(ARGS),./...)
 
 # The multiplexer matrix: each backend's checks against its real multiplexer
-# and e2e/multiplexers once per multiplexer, in a container that has them
-# all, so none need be installed here. MULTIPLEXERS=zellij runs one.
+# and e2e/multiplexers once per multiplexer. MULTIPLEXERS=zellij runs one.
 MULTIPLEXERS ?= tmux,zellij,wezterm
-e2e-multiplexers:
-	docker build -q -t muxsy-multiplexers e2e/multiplexers
-	$(GATE) docker run --rm -v "$(CURDIR)":/src -w /src \
-		-v muxsy-multiplexers-go:/home/muxsy/go -v muxsy-multiplexers-cache:/home/muxsy/.cache \
-		-e MUXSY_E2E_MULTIPLEXERS=$(MULTIPLEXERS) muxsy-multiplexers sh e2e/multiplexers/run.sh
+e2e-multiplexers: e2e-image
+	$(GATE) $(E2E_RUN) -e MUXSY_E2E_MULTIPLEXERS=$(MULTIPLEXERS) muxsy-e2e sh e2e/run.sh multiplexers
 
 clean:
 	rm -f muxsy

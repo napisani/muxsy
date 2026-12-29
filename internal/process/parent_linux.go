@@ -7,6 +7,12 @@ import (
 	"strings"
 )
 
+// Name is the name of the program pid runs.
+func Name(pid int) (string, error) {
+	name, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/comm")
+	return strings.TrimSpace(string(name)), err
+}
+
 // Parent is pid's parent process.
 func Parent(pid int) (int, error) {
 	stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")

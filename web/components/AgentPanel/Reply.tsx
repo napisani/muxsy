@@ -46,8 +46,11 @@ function useAnswerBox(
     ready: !sending && hash && !review && text.trim(),
     reuse: () => answers.edit(key, question, text, true),
     submit: () => answers.submit(key, address, question, hash, waitingPane),
-    enterHash: answer?.enterHash,
-    enter: () => answers.enter(key, address, hash),
+    /** Set while the answer is in the question's own field and waits only for Enter. */
+    enter:
+      waiting && awaitsEnter(answer, hash)
+        ? () => answers.enter(key, address, hash)
+        : undefined,
     editMessage: (value: string) => {
       if (state === "done") {
         edit("");
@@ -56,6 +59,13 @@ function useAnswerBox(
       draft.editText(value);
     },
   };
+}
+
+function awaitsEnter(
+  answer: { enterHash?: string } | undefined,
+  hash?: string,
+) {
+  return Boolean(hash) && answer?.enterHash === hash;
 }
 
 function AnswerReview({
@@ -67,17 +77,7 @@ function AnswerReview({
   waiting: boolean;
   hash?: string;
 }) {
-  if (waiting && hash && box.enterHash === hash) {
-    return (
-      <div className={styles.review}>
-        <button type="button" onClick={box.enter}>
-          Press Enter
-        </button>
-      </div>
-    );
-  }
-
-  if (!box.review) {
+  if (box.enter || !box.review) {
     return null;
   }
 
@@ -106,6 +106,29 @@ function sendLabel(agent: Agent, waiting: boolean) {
   }
 
   return agent.state === AgentState.working ? "Queue" : "Send";
+}
+
+function SubmitButtons({
+  label,
+  ready,
+  enter,
+}: {
+  label: string;
+  ready: boolean;
+  enter?: () => void;
+}) {
+  return (
+    <div className={styles.submit}>
+      {enter ? (
+        <button type="button" className={styles.enter} onClick={enter}>
+          Press Enter
+        </button>
+      ) : null}
+      <button type="submit" className={styles.send} disabled={!ready}>
+        {label}
+      </button>
+    </div>
+  );
 }
 
 export function Reply(props: ReplyProps) {
@@ -178,9 +201,11 @@ export function Reply(props: ReplyProps) {
         >
           {status ? `${address}: ${status}` : null}
         </p>
-        <button type="submit" className={styles.send} disabled={!ready}>
-          {sendLabel(agent, waiting)}
-        </button>
+        <SubmitButtons
+          label={sendLabel(agent, waiting)}
+          ready={Boolean(ready)}
+          enter={box.enter}
+        />
       </div>
     </form>
   );

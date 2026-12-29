@@ -254,7 +254,7 @@ func New(deps Deps) *Server {
 	if deps.Backend != nil {
 		s.hello.Multiplexer = deps.Backend.Instance().Multiplexer()
 		_, err := mux.TerminalsOf(deps.Backend)
-		s.hello.Terminals = err == nil && (deps.Capabilities == nil || deps.Capabilities.Web)
+		s.hello.Terminals = err == nil && (deps.Capabilities == nil || deps.Capabilities.Web || deps.Capabilities.FederationAccept)
 	}
 	interval := deps.PollInterval
 	if interval == nil {
@@ -288,8 +288,9 @@ func (s *Server) refresh() {
 	read := time.Now()
 	list, err := s.ownSessions()
 	if err == nil && s.deps.Agents != nil && s.deps.Agents.Reconcile(s.agentChecks(list, read)) {
-		list, err = s.ownSessions()
+		// First, so that the list says which prompts a gone agent never got.
 		s.wakeDeliveries()
+		list, err = s.ownSessions()
 	}
 	if err != nil {
 		s.deps.Logger.Warn("daemon.refresh", "err", err.Error())

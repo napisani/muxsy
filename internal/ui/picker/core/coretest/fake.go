@@ -21,7 +21,9 @@ type Fake struct {
 
 	// Rows are the Sessions every Host reports: what a reload returns and
 	// what a Removal leaves behind.
-	Rows       []api.Session
+	Rows []api.Session
+	// Running are the agents a reload returns.
+	Running    []api.Agent
 	Categories []string
 	facets     []api.Facet
 	ReloadErr  error
@@ -162,7 +164,7 @@ func (f *Fake) List(context.Context) (api.SessionList, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.Reloads++
-	return api.SessionList{All: f.Rows, Categories: f.Categories, Facets: f.facets}, f.ReloadErr
+	return api.SessionList{All: f.Rows, Agents: f.Running, Categories: f.Categories, Facets: f.facets}, f.ReloadErr
 }
 
 func (f *Fake) SwitchTo(_ context.Context, session api.Session, window string) error {

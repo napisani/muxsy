@@ -31,6 +31,9 @@ func (Program) Resume(command []string, c agents.Conversation) ([]string, bool) 
 	return append(slices.Clone(command), "--session", c.ID), true
 }
 
+// ResumesByID says that OpenCode keeps sessions in its own database.
+func (Program) ResumesByID() {}
+
 func (Program) QuitKeys() []string { return []string{"C-d"} }
 
 func (Program) Features() agents.Features {
@@ -180,6 +183,7 @@ var (
 	_ agents.Hooks          = Program{}
 	_ agents.Launcher       = Program{}
 	_ agents.Resumer        = Program{}
+	_ agents.IDResumer      = Program{}
 	_ agents.Quitter        = Program{}
 	_ agents.DialogReporter = Program{}
 )

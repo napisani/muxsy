@@ -31,7 +31,9 @@ const decode = Schema.decodeUnknownSync(
 afterEach(() => vi.unstubAllEnvs());
 
 function stubMuxsy(directory: string, script: string) {
-  writeFileSync(join(directory, "muxsy"), `#!/bin/sh\n${script}\n`, { mode: 0o700 });
+  writeFileSync(join(directory, "muxsy"), `#!/bin/sh\n${script}\n`, {
+    mode: 0o700,
+  });
   vi.stubEnv("PATH", `${directory}${delimiter}${process.env.PATH ?? ""}`);
 }
 
@@ -81,15 +83,21 @@ it("reports turn events in Pi order and waits for the shutdown report", async ()
               server.close(() => resume(Effect.void));
             }),
         );
-        stubMuxsy(directory, `
+        stubMuxsy(
+          directory,
+          `
           [ "$*" = 'internal agent-context' ] || exit 2
           printf '%s\\n' "$TEST_AGENT_CONTEXT"
-        `);
-        vi.stubEnv("TEST_AGENT_CONTEXT", JSON.stringify({
-          pane: "opaque-pane",
-          socket: unix,
-          run: "test-launch",
-        }));
+        `,
+        );
+        vi.stubEnv(
+          "TEST_AGENT_CONTEXT",
+          JSON.stringify({
+            pane: "opaque-pane",
+            socket: unix,
+            run: "test-launch",
+          }),
+        );
         let effort = "high";
         const pi = fakePi(() => effort);
 

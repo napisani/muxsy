@@ -10,7 +10,7 @@ describe("TerminalStream", () => {
     const states: TerminalState[] = [];
 
     const stream = new TerminalStream(
-      "%1",
+      { host: "local", pane: "%1" },
       () =>
         Effect.gen(function* () {
           asked.push(yield* Clock.currentTimeMillis);

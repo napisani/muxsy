@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, type ComponentProps } from "react";
 import styles from "./Terminal.module.css";
 
 // xterm.js is large, so its chunk loads only when a terminal opens.
@@ -6,7 +6,7 @@ const Terminal = lazy(async () => ({
   default: (await import("./Terminal.tsx")).Terminal,
 }));
 
-export function LiveTerminal({ pane, label }: { pane: string; label: string }) {
+export function LiveTerminal(props: ComponentProps<typeof Terminal>) {
   return (
     <Suspense
       fallback={
@@ -17,7 +17,7 @@ export function LiveTerminal({ pane, label }: { pane: string; label: string }) {
         </div>
       }
     >
-      <Terminal pane={pane} label={label} />
+      <Terminal {...props} />
     </Suspense>
   );
 }

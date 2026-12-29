@@ -11,11 +11,22 @@ import (
 
 // AutomationAddDescription is what an agent reads before writing an
 // automation, including every muxsy function a program can call.
-const AutomationAddDescription = "Add an automation on a host (this one by default) that runs on a schedule (exactly one of every \"30m\", daily \"09:00\" with weekdays [\"mon\"], at \"2026-12-01 15:00\", in the host's zone) or on an event of that host's agents (on agent.settled, agent.asked or agent.exited, narrowed by session, kind and outcome). It does one of two things. run is a Lua program, the body of function(occ, muxsy): muxsy.prompt(session, text), muxsy.spawn(recipe, name, text), muxsy.run_command(host, argv), muxsy.alert(session, text), muxsy.skip(reason), muxsy.sessions(), muxsy.agents() and muxsy.last_reply(agent) are all it can reach. Or prompt is sent to target.session's agent, started from target's dir and kind when the session is gone, or to a new session per run named by target.new. A run lasts timeout (60s), never waits on an agent, and is skipped while its previous prompt is still queued; prompts it sends never trigger it again. It pauses after cap runs in an hour (20) or 3 failures in a row. You are recorded as its creator."
+const AutomationAddDescription = "Add a requested runtime job on host (default: this host). Choose one trigger: schedule or event. " +
+	"Use schedule.at \"YYYY-MM-DD HH:MM\" once, schedule.daily \"09:00\" with optional weekdays [\"fri\"] to repeat, " +
+	"or schedule.every \"30m\" (minimum 1m). Times use the host's zone. missed is skip (default) or once. " +
+	"For local agent events, set event.on to agent.settled, agent.asked or agent.exited. " +
+	"Filter by session, kind or (for agent.settled only) outcome. " +
+	"Choose one action: prompt or run. For prompt, set either target.session (set target.dir to start a missing local agent; " +
+	"target.continue_conversation keeps one local conversation) or target.new (name a fresh session per run). " +
+	"run is the Lua body of function(occ, muxsy), limited to muxsy.prompt(session, text), muxsy.spawn(recipe, name, text), " +
+	"muxsy.run_command(host, argv), muxsy.alert(session, text), muxsy.skip(reason), muxsy.sessions(), muxsy.agents() and muxsy.last_reply(agent). " +
+	"Runs time out after 60s by default, never wait for replies and skip while the previous prompt is queued. " +
+	"Prompts cannot retrigger the job. It pauses after cap acting runs per hour (default 20) or 3 consecutive failures. You are recorded as creator."
 
 // addAutomationTools registers the automation tools.
 func addAutomationTools(defs *[]toolRegistration, t tools) {
-	addTool(defs, api.MethodAutomationList, &sdk.Tool{Name: "automation_list", Description: "List every host's automations: each one's address (host/name), trigger, what it does, who added it, its next run, its pause (user, cap, shadowed or failing) and its last run."}, t.automationList)
+	addTool(defs, api.MethodAutomationList, &sdk.Tool{Name: "automation_list", Description: "List automations across hosts with address (host/name), source, creator, trigger, action, pause reason, next and last run. " +
+		"Check warnings for unreachable hosts before assuming a job is missing."}, t.automationList)
 	addTool(defs, api.MethodAutomationAdd, &sdk.Tool{Name: "automation_add", Description: AutomationAddDescription}, t.automationAdd)
 	addTool(defs, api.MethodAutomationRemove, &sdk.Tool{Name: "automation_remove", Description: "Remove an automation added through the API, by host/name; init.lua's cannot be."}, t.automationRemove)
 	addTool(defs, api.MethodAutomationSet, &sdk.Tool{Name: "automation_pause", Description: "Pause an automation by host/name."}, t.automationPause)

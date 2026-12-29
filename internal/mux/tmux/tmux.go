@@ -165,22 +165,33 @@ var SnapshotFormat = strings.Join(snapshotFields, fieldSeparator) + recordSepara
 
 // Snapshot reads the sessions, windows and panes in one tmux call.
 func (b *Backend) Snapshot(ctx context.Context) (mux.Topology, error) {
-	output, err := b.run(ctx, "list-panes", "-a", "-F", SnapshotFormat)
-	if err != nil {
-		if noServer(err) {
-			return mux.Topology{Instance: b.Instance()}, nil
+	// tmux stops expanding a format that takes it over 100 ms, as on a busy
+	// machine, and prints the row cut short.
+	for attempt := 1; ; attempt++ {
+		output, err := b.run(ctx, "list-panes", "-a", "-F", SnapshotFormat)
+		if err != nil {
+			if noServer(err) {
+				return mux.Topology{Instance: b.Instance()}, nil
+			}
+			return mux.Topology{}, err
 		}
-		return mux.Topology{}, err
+		topology, err := b.parseTopology(ctx, string(output))
+		if err == nil || attempt == snapshotAttempts {
+			return topology, err
+		}
 	}
-	return b.parseTopology(ctx, string(output))
 }
+
+const snapshotAttempts = 4
 
 func noServer(err error) bool {
 	var exit *command.ExitError
 	if !errors.As(err, &exit) {
 		return false
 	}
-	return strings.Contains(exit.Stderr, "no server running") || strings.Contains(exit.Stderr, "error connecting to")
+	// A server whose last session has closed answers this until it exits.
+	return strings.Contains(exit.Stderr, "no server running") || strings.Contains(exit.Stderr, "error connecting to") ||
+		strings.Contains(exit.Stderr, "no current target") || strings.Contains(exit.Stderr, "server exited unexpectedly")
 }
 
 // parseTopology groups tmux's panes, one record each, into sessions and
