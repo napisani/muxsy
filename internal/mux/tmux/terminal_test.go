@@ -39,9 +39,9 @@ func TestAFitSizesTheWindowSoThePaneGetsTheSize(t *testing.T) {
 }
 
 func TestPaneStateIsReadOnlyForThePaneAsked(t *testing.T) {
-	reply := []string{"%3 80 24 4 2 1 0 1 0 0 23 1 0 0 1"}
+	reply := []string{"%3 80 24 4 2 1 0 1 0 0 23 1 0 0 1 $1"}
 	state, ok := paneStateOf(reply, "%3")
-	want := paneState{width: 80, height: 24, x: 4, y: 2, alternate: true, keypadCursor: true, scrollBottom: 23, mouse: [3]bool{true, false, false}, mouseSGR: true}
+	want := paneState{width: 80, height: 24, x: 4, y: 2, alternate: true, keypadCursor: true, scrollBottom: 23, mouse: [3]bool{true, false, false}, mouseSGR: true, session: "$1"}
 	if !ok || state != want {
 		t.Fatalf("state=%+v ok=%v", state, ok)
 	}
@@ -124,7 +124,7 @@ func TestATerminalStreamsAPaneWithoutBecomingOneOfItsClients(t *testing.T) {
 	var got received
 	streamCtx, stop := context.WithCancel(ctx)
 	defer stop()
-	stream, err := backend.OpenTerminal(streamCtx, pane, got.add)
+	stream, err := backend.OpenTerminal(streamCtx, session, pane, got.add)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,6 +191,51 @@ func TestATerminalStreamsAPaneWithoutBecomingOneOfItsClients(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the stream outlived its pane")
 	}
+}
+
+// The caller names the session it last saw the pane in. One that moved since
+// is still heard, not only drawn once.
+func TestATerminalFollowsAPaneThatMovedToAnotherSession(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux is not installed")
+	}
+	ctx := context.Background()
+	socket := fmt.Sprintf("muxsy-moved-%d", os.Getpid())
+	scratchServer(t, socket)
+	runner := socketRunner{socket: socket}
+	backend := New(runner)
+	before, _, err := backend.CreateSession(ctx, mux.SessionSpec{Name: "before", Command: []string{"cat"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read, err := backend.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pane := read.Sessions[0].Windows[0].Panes[0].ID
+	if _, err := runner.Run(ctx, "tmux", "split-window", "-d", "-t", string(pane), "sleep 600"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := backend.CreateSession(ctx, mux.SessionSpec{Name: "after", Command: []string{"sleep", "600"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runner.Run(ctx, "tmux", "break-pane", "-d", "-s", string(pane), "-t", "after:"); err != nil {
+		t.Fatal(err)
+	}
+	var got received
+	streamCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	stream, err := backend.OpenTerminal(streamCtx, before, pane, got.add)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := got.waitFor(t, 0, "first screen", func(output mux.TerminalOutput) bool { return output.Screen != nil })
+	if err := stream.Input(ctx, []byte("heard\r")); err != nil {
+		t.Fatal(err)
+	}
+	got.waitFor(t, next, "what it prints in its new session", func(output mux.TerminalOutput) bool {
+		return bytes.Contains(output.Data, []byte("heard"))
+	})
 }
 
 // windowSize is the window-size option pinned on session's window, empty
@@ -270,7 +315,7 @@ func TestAFitGivenBackAtOnceLeavesTheWindowAndOnlyTheLastHolderUnpinsIt(t *testi
 	open := func() mux.Terminal {
 		streamCtx, stop := context.WithCancel(ctx)
 		t.Cleanup(stop)
-		stream, err := backend.OpenTerminal(streamCtx, pane, func(mux.TerminalOutput) {})
+		stream, err := backend.OpenTerminal(streamCtx, session, pane, func(mux.TerminalOutput) {})
 		if err != nil {
 			t.Fatal(err)
 		}

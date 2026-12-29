@@ -245,13 +245,13 @@ func TestTabletSwitchingToTerminalAndBackKeepsScrollInTheOutput(t *testing.T) {
 		}
 		tap(t, page.Role(playwright.AriaRoleButton, "Terminal"))
 		page.Expect("Live · select Type to use the pane")
-		page.ExpectIn(live, "Long tablet reply.", "the tall terminal")
 		// The last round's typing fitted the pane to the page, and releasing that may come late.
 		s.Eventually(10*time.Second, func() (bool, string) {
 			s.Tmux("resize-window", "-x", "200", "-y", "120", "-t", "agent")
 			tall, err := live.Evaluate(`el => el.scrollHeight > el.clientHeight + 1`, nil)
 			return err == nil && tall == true, "the terminal is not taller than its frame"
 		})
+		page.ExpectIn(live, "Long tablet reply.", "the tall terminal")
 		expectLocalScroll(t, live)
 		tap(t, page.Role(playwright.AriaRoleButton, "Type"))
 		keys := page.Role(playwright.AriaRoleGroup, "Keys")

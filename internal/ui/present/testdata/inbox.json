@@ -8,12 +8,12 @@
     "id": "$web",
     "name": "web",
     "category": "retired",
-    "facets": {"category": ["retired"]},
+    "facets": {"category": ["retired"], "area": ["ui"], "repo": ["monorepo"]},
     "last_attached": "",
+    "labels": {"area": "ui"},
     "metadata": {
-     "pull_request": {
-      "found": false
-     }
+     "project": "monorepo",
+     "line": "feat/search"
     },
     "freshness": 0,
     "scanned_at": "0001-01-01T00:00:00Z",
@@ -40,9 +40,6 @@
     "facets": {"category": ["rEviews"]},
     "last_attached": "",
     "metadata": {
-     "pull_request": {
-      "found": false
-     }
     },
     "freshness": 0,
     "scanned_at": "0001-01-01T00:00:00Z",
@@ -131,6 +128,7 @@
     "source": "hook",
     "since": "2026-12-01T09:00:00Z",
     "attention": {
+     "pinned": true,
      "status": "unread",
      "returned_at": "2026-12-01T10:30:00Z",
      "reason": "finished"
@@ -164,19 +162,22 @@
  },
  "grouped": [
   { "address": "supermicro/a3", "category": "Reviews" },
+  { "address": "a5", "category": "No session" },
   { "address": "a1", "category": "Uncategorized" },
   { "address": "a2", "category": "No session" },
   { "address": "a7", "category": "No session" },
-  { "address": "a5", "category": "No session" },
   { "address": "a4", "category": "No session" },
   { "address": "a6", "category": "No session" }
  ],
  "cases": [
-  { "query": "", "want": ["supermicro/a3", "a2", "a1", "a7", "a5", "a4", "a6"] },
+  { "query": "", "want": ["a5", "supermicro/a3", "a2", "a1", "a7", "a4", "a6"] },
   { "query": " WB ", "want": ["a1"] },
   { "query": "SM/a3", "want": ["supermicro/a3"] },
   { "query": "A2", "want": ["a2"] },
-  { "query": "CAD", "want": ["supermicro/a3", "a2", "a1", "a7", "a5", "a4", "a6"] },
-  { "query": "bw", "want": [] }
+  { "query": "CAD", "want": ["a5", "supermicro/a3", "a2", "a1", "a7", "a4", "a6"] },
+  { "query": "bw", "want": [] },
+  { "query": "Search", "want": ["a1"] },
+  { "query": "area=ui", "want": ["a1"] },
+  { "query": "sch", "want": [] }
  ]
 }

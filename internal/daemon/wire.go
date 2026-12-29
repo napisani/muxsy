@@ -6,6 +6,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/napisani/muxsy/internal/enrich"
@@ -23,7 +24,7 @@ import (
 	"github.com/napisani/muxsy/internal/auth"
 	"github.com/napisani/muxsy/internal/automations"
 	"github.com/napisani/muxsy/internal/comparison"
-	"github.com/napisani/muxsy/internal/github"
+	"github.com/napisani/muxsy/internal/forge"
 	"github.com/napisani/muxsy/internal/host"
 	"github.com/napisani/muxsy/internal/lifecycle"
 	"github.com/napisani/muxsy/internal/metadata"
@@ -94,23 +95,44 @@ func (s *Server) wireFailures(sessions []api.Session) {
 }
 
 func wireMetadata(found metadata.Result) api.Metadata {
-	return api.Metadata{Project: found.Project, Branch: found.Branch, PullRequest: wirePullRequest(found.PullRequest)}
+	return api.Metadata{Project: found.Project, Line: found.Line, Review: wireLineReview(found.Review), Work: api.Work(found.Work)}
 }
 
 func metadataOf(found api.Metadata) metadata.Result {
-	pr := found.PullRequest
-	return metadata.Result{Project: found.Project, Branch: found.Branch, PullRequest: github.PullRequest{
-		Found: pr.Found, Number: pr.Number, Title: pr.Title, URL: pr.URL, State: pr.State, Draft: pr.Draft,
-		Checks: github.CheckStatus(pr.Checks), Review: github.ReviewStatus(pr.Review),
-		StackPosition: pr.StackPosition, StackTotal: pr.StackTotal, StackRoot: pr.StackRoot,
-	}}
+	return metadata.Result{Project: found.Project, Line: found.Line, Review: reviewOf(found.Review), Work: vcs.Standing(found.Work)}
 }
 
-func wirePullRequest(pr github.PullRequest) api.PullRequest {
-	return api.PullRequest{
-		Found: pr.Found, Number: pr.Number, Title: pr.Title, URL: pr.URL, State: pr.State, Draft: pr.Draft,
-		Checks: api.CheckStatus(pr.Checks), Review: api.ReviewStatus(pr.Review),
-		StackPosition: pr.StackPosition, StackTotal: pr.StackTotal, StackRoot: pr.StackRoot,
+func wireLineReview(found forge.Review) api.LineReview {
+	return api.LineReview{
+		ID: found.ID, Label: found.Label, Noun: found.Noun, Title: found.Title, URL: found.URL,
+		State: api.ReviewState(found.State), Base: found.Base, Verdict: api.Verdict(found.Verdict),
+		Checks: api.Checks(found.Checks), Failing: found.Failing, Comments: found.Comments, Stack: wireStack(found.Stack),
+	}
+}
+
+func reviewOf(found api.LineReview) forge.Review {
+	return forge.Review{
+		ID: found.ID, Label: found.Label, Noun: found.Noun, Title: found.Title, URL: found.URL,
+		State: forge.State(found.State), Base: found.Base, Verdict: forge.Verdict(found.Verdict),
+		Checks: forge.Checks(found.Checks), Failing: found.Failing, Comments: found.Comments, Stack: stackOf(found.Stack),
+	}
+}
+
+func wireStack(found *forge.Stack) *api.ReviewStack {
+	if found == nil {
+		return nil
+	}
+	return &api.ReviewStack{
+		Position: found.Position, Total: found.Total, Root: found.Root, Below: api.ReviewLink(found.Below), Above: api.ReviewLink(found.Above),
+	}
+}
+
+func stackOf(found *api.ReviewStack) *forge.Stack {
+	if found == nil {
+		return nil
+	}
+	return &forge.Stack{
+		Position: found.Position, Total: found.Total, Root: found.Root, Below: forge.Link(found.Below), Above: forge.Link(found.Above),
 	}
 }
 
@@ -230,12 +252,18 @@ func filterOf(filter api.AuditFilter) audit.Filter {
 	return audit.Filter{Agent: filter.Agent, Action: filter.Action, Since: filter.Since, Limit: filter.Limit}
 }
 
-func wireGitFacts(facts vcs.State) api.GitFacts {
-	return api.GitFacts{RemoteURL: facts.RemoteURL, Branch: facts.Line, UpstreamRemote: facts.UpstreamRemote, UpstreamRef: facts.UpstreamRef, DefaultBranch: facts.DefaultLine}
+func wireCheckout(state vcs.State) api.Checkout {
+	return api.Checkout{
+		RemoteURL: state.RemoteURL, Line: state.Line, UpstreamRemote: state.UpstreamRemote,
+		UpstreamLine: state.UpstreamLine, UpstreamRef: state.UpstreamRef, DefaultLine: state.DefaultLine,
+	}
 }
 
-func gitFactsOf(facts api.GitFacts) vcs.State {
-	return vcs.State{RemoteURL: facts.RemoteURL, Line: facts.Branch, UpstreamRemote: facts.UpstreamRemote, UpstreamRef: facts.UpstreamRef, DefaultLine: facts.DefaultBranch}
+func checkoutOf(state api.Checkout) vcs.State {
+	return vcs.State{
+		RemoteURL: state.RemoteURL, Line: state.Line, UpstreamRemote: state.UpstreamRemote,
+		UpstreamLine: state.UpstreamLine, UpstreamRef: state.UpstreamRef, DefaultLine: state.DefaultLine,
+	}
 }
 
 func wireReview(review comparison.Review, host, selection, handle string) api.Review {
@@ -244,11 +272,9 @@ func wireReview(review comparison.Review, host, selection, handle string) api.Re
 		Handle: handle, Key: review.Key(host, selection), Comparison: selection,
 		Before: versions.Base.Version, After: versions.After, Live: versions.Live,
 	}
-	if pr := review.PullRequest(); pr.Number > 0 {
-		result.Pull = &api.ReviewPull{
-			Number: pr.Number, Repository: pr.Repository, HeadRepository: pr.HeadRepository,
-			BaseLine: pr.BaseLine, HeadLine: pr.HeadLine, Base: pr.Base, Head: pr.Head,
-		}
+	if published := review.Published(); published.ID != "" {
+		wired := api.Published(published)
+		result.Published = &wired
 	}
 	return result
 }
@@ -313,7 +339,7 @@ func wireWorktreeError(err error) *api.Error {
 func wireRepo(repo worktrees.Repo, previous string) api.Repo {
 	wired := api.Repo{
 		Name: repo.Name, Root: repo.Root, VCS: string(repo.VCS),
-		RemoteURL: repo.Identity.RemoteURL, DefaultLine: repo.Identity.DefaultLine,
+		RemoteURL: repo.Identity.RemoteURL, DefaultLine: repo.Identity.DefaultLine, ReviewNoun: repo.ReviewNoun,
 		Config: api.RepoConfig{
 			State: string(repo.Config.Kind), Path: repo.Config.Path, Hash: repo.Config.Hash,
 			Problem: repo.Config.Problem, Content: repo.Config.Content, Previous: previous,
@@ -380,9 +406,9 @@ func mergeRequestOf(params api.WorktreeMergeParams) worktrees.MergeRequest {
 }
 
 // startOf is the one Start a wire Start sets.
-func startOf(start api.Start) (vcs.Start, int, error) {
+func startOf(start api.Start) (vcs.Start, string, error) {
 	var starts []vcs.Start
-	number := 0
+	review := ""
 	if start.New != nil {
 		starts = append(starts, vcs.Start{Kind: vcs.StartNew, Line: start.New.Line, From: start.New.From})
 	}
@@ -395,24 +421,23 @@ func startOf(start api.Start) (vcs.Start, int, error) {
 	if start.Remote != nil {
 		starts = append(starts, vcs.Start{Kind: vcs.StartRemote, Line: start.Remote.Line, Remote: start.Remote.Remote})
 	}
-	if start.PullRequest != nil {
-		if start.PullRequest.Number < 1 {
-			return vcs.Start{}, 0, errors.New("start.pull_request needs a number")
+	if start.Review != nil {
+		if review = strings.TrimSpace(start.Review.Review); review == "" {
+			return vcs.Start{}, "", errors.New("start.review names no review")
 		}
-		number = start.PullRequest.Number
-		starts = append(starts, vcs.Start{Kind: vcs.StartPullRequest, Line: start.PullRequest.Line})
+		starts = append(starts, vcs.Start{Kind: vcs.StartHead, Line: start.Review.Line})
 	}
 	if len(starts) != 1 {
-		return vcs.Start{}, 0, errors.New("a worktree's start sets exactly one of new, derive, existing, remote and pull_request")
+		return vcs.Start{}, "", errors.New("a worktree's start sets exactly one of new, derive, existing, remote and review")
 	}
-	if starts[0].Kind != vcs.StartPullRequest && starts[0].Line == "" {
-		return vcs.Start{}, 0, errors.New("a worktree's start needs a line")
+	if starts[0].Kind != vcs.StartHead && starts[0].Line == "" {
+		return vcs.Start{}, "", errors.New("a worktree's start needs a line")
 	}
-	return starts[0], number, nil
+	return starts[0], review, nil
 }
 
 func createRequestOf(dir string, create api.CreateWorktree) (worktrees.CreateRequest, error) {
-	start, number, err := startOf(create.Start)
+	start, review, err := startOf(create.Start)
 	if err != nil {
 		return worktrees.CreateRequest{}, err
 	}
@@ -424,7 +449,7 @@ func createRequestOf(dir string, create api.CreateWorktree) (worktrees.CreateReq
 		derive = &create.Start.Derive.Source
 	}
 	return worktrees.CreateRequest{
-		Dir: dir, Name: create.Name, Start: start, Derive: derive, PullRequest: number, Profile: create.Profile,
+		Dir: dir, Name: create.Name, Start: start, Derive: derive, Review: review, Profile: create.Profile,
 		OpenIfExists: create.OpenIfExists, SkipFiles: create.NoFiles, SkipSetup: create.NoSetup,
 	}, nil
 }

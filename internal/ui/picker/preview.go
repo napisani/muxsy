@@ -68,12 +68,18 @@ func (m Model) previewWidth() int {
 }
 
 func (m Model) previewFacts(entry core.Entry, width, height int) []string {
-	agent, err := m.core.ReplyTarget(entry)
-	if err != nil || height < 5 {
+	if height < 5 {
 		return nil
 	}
-	now := m.now()
 	var facts []string
+	for _, fact := range present.WorkFacts(entry.Session.Metadata) {
+		facts = append(facts, fitCell(fact, width))
+	}
+	agent, err := m.core.ReplyTarget(entry)
+	if err != nil {
+		return facts[:min(len(facts), height-4)]
+	}
+	now := m.now()
 	if activity := present.Activity(agent, now); activity != "" {
 		facts = append(facts, fitCell(activity, width))
 	}

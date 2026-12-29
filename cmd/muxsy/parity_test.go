@@ -71,7 +71,7 @@ var parity = []struct {
 	{api.MethodPairCreate, on("host pair", "web"), omit("pairing a host or a browser is a person's decision")},
 	{api.MethodPairList, on("host pairings"), on("host_pairings")},
 	{api.MethodPairRevoke, on("host revoke"), omit("pairing a host is a person's decision")},
-	{api.MethodSessionGit, omit("serves other hosts' daemons"), omit("serves other hosts' daemons")},
+	{api.MethodSessionCheckout, omit("serves other hosts' daemons"), omit("serves other hosts' daemons")},
 	{api.MethodSessionCache, omit("serves other hosts' daemons"), omit("serves other hosts' daemons")},
 	{api.MethodClientRegister, omit("muxsy internal attach-client calls it for a host window"), omit("host windows only")},
 	{api.MethodClientSwitch, omit("one daemon asks another"), omit("one daemon asks another")},

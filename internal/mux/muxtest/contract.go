@@ -163,7 +163,7 @@ func Contract(t *testing.T, open func(t *testing.T) mux.Backend) {
 		}
 		pane := find(t, backend, id).Windows[0].Panes[0].ID
 		var got outputs
-		stream, err := terminals.OpenTerminal(ctx, pane, got.add)
+		stream, err := terminals.OpenTerminal(ctx, id, pane, got.add)
 		if err != nil {
 			t.Fatal(err)
 		}

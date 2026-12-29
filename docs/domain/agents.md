@@ -166,8 +166,8 @@ agent's record and the time, and stores none of it
   last changed state, and is its `returned_at`. *Seen* is the latest time a
   person saw it: unread means it came to rest after that. A *snooze* records
   when it was set and when it ends. A *settle* hides the agent until `Since`
-  moves past it. A *pin* is a flag that orders an item first. Marking changes no
-  state.
+  moves past it. A *pin* is a flag that keeps an item in the inbox's first section,
+  whatever its state. Marking changes no state.
 - **Bulk marks cover the results shown.** A bulk seen marks through each
   row's `returned_at`. A settle with `through` refuses a different
   `returned_at` under the tracker's lock, so it cannot hide a newer turn.

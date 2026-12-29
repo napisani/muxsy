@@ -483,7 +483,7 @@ describe("DaemonStore", () => {
   it("uses valid Lua preferences instead of remembered values and fetches them again on reconnect", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     uiConfig = {
-      sort: "pr-number",
+      sort: "review",
       inbox_view: "terminal",
       view: false,
       custom_field: 10,
@@ -492,7 +492,7 @@ describe("DaemonStore", () => {
     store.start();
     await live(store);
     expect(store.snapshot().settings).toEqual({
-      sort: "pr-number",
+      sort: "review",
       inbox_view: "terminal",
     });
     uiConfig = { inbox_view: "text" };

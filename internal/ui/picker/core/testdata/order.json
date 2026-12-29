@@ -6,12 +6,12 @@
    "short_id": "s-a",
    "id": "$a",
    "name": "a",
+   "labels": {
+    "area": "web"
+   },
    "last_attached": "300",
    "metadata": {
-    "pull_request": {
-     "found": false
-    },
-    "branch": "zeta"
+    "line": "zeta"
    },
    "freshness": 0,
    "scanned_at": "0001-01-01T00:00:00Z",
@@ -36,9 +36,11 @@
    "name": "b",
    "last_attached": "100",
    "metadata": {
-    "pull_request": {
-     "found": true,
-     "number": 12
+    "project": "monorepo",
+    "review": {
+     "id": "12",
+     "label": "#12",
+     "title": "Draw lamps"
     }
    },
    "freshness": 0,
@@ -64,11 +66,11 @@
    "name": "c",
    "last_attached": "200",
    "metadata": {
-    "pull_request": {
-     "found": true,
-     "number": 7
-    },
-    "branch": "alpha"
+    "line": "alpha",
+    "review": {
+     "id": "7",
+     "label": "#7"
+    }
    },
    "freshness": 0,
    "scanned_at": "0001-01-01T00:00:00Z",
@@ -92,11 +94,7 @@
    "id": "$d",
    "name": "d",
    "last_attached": "",
-   "metadata": {
-    "pull_request": {
-     "found": false
-    }
-   },
+   "metadata": {},
    "freshness": 0,
    "scanned_at": "0001-01-01T00:00:00Z",
    "windows": [
@@ -120,9 +118,9 @@
    "name": "db",
    "last_attached": "250",
    "metadata": {
-    "pull_request": {
-     "found": true,
-     "number": 4127
+    "review": {
+     "id": "4127",
+     "label": "#4127"
     }
    },
    "freshness": 0,
@@ -166,7 +164,7 @@
    ]
   },
   {
-   "order": "pr-number",
+   "order": "review",
    "query": "",
    "want": [
     "c",
@@ -195,7 +193,43 @@
    "query": "d",
    "want": [
     "db",
-    "d"
+    "d",
+    "b"
+   ]
+  },
+  {
+   "order": "recency",
+   "query": "ZETA",
+   "want": [
+    "a"
+   ]
+  },
+  {
+   "order": "recency",
+   "query": "area=web",
+   "want": [
+    "a"
+   ]
+  },
+  {
+   "order": "recency",
+   "query": "monorepo",
+   "want": [
+    "b"
+   ]
+  },
+  {
+   "order": "recency",
+   "query": "draw l",
+   "want": [
+    "b"
+   ]
+  },
+  {
+   "order": "recency",
+   "query": "#412",
+   "want": [
+    "db"
    ]
   },
   {

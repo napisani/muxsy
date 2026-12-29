@@ -26,7 +26,7 @@ func ids(rows []InboxRow) []string {
 	return listed
 }
 
-func TestTheInboxReadsNeedsYouFirstThenPinnedThenNewest(t *testing.T) {
+func TestTheInboxReadsPinnedFirstThenNeedsYouThenNewest(t *testing.T) {
 	list := api.SessionList{Agents: []api.Agent{
 		agent("settled", api.AttentionSettled, 9, false),
 		agent("idle", api.AttentionIdle, 9, false),
@@ -37,13 +37,34 @@ func TestTheInboxReadsNeedsYouFirstThenPinnedThenNewest(t *testing.T) {
 		agent("busy", api.AttentionWorking, 3, false),
 		agent("later", api.AttentionSnoozed, 4, false),
 	}}
-	want := []string{"asks", "pinned-old", "new", "old", "busy", "idle", "later", "settled"}
+	want := []string{"pinned-old", "asks", "new", "old", "busy", "idle", "later", "settled"}
 	if got := ids(Inbox(facetstest.List(list))); !slices.Equal(got, want) {
 		t.Fatalf("order %v, want %v", got, want)
 	}
 	rows := Inbox(facetstest.List(list))
-	if rows[0].Section != api.AttentionNeedsYou || rows[len(rows)-1].Section != api.AttentionSettled {
+	if rows[0].SectionTitle != "Pinned" || rows[1].SectionTitle != "Needs you" || rows[len(rows)-1].SectionTitle != "Settled" {
 		t.Fatalf("sections: %+v", rows)
+	}
+}
+
+// A pinned agent keeps its place as it works, asks and is settled, so a person
+// always finds it there.
+func TestAPinnedAgentStaysPutWhateverItDoes(t *testing.T) {
+	place := func(status api.AttentionStatus, returned int) []string {
+		list := api.SessionList{Agents: []api.Agent{
+			agent("a1", api.AttentionIdle, 5, true), agent("a2", status, returned, true), agent("a3", api.AttentionNeedsYou, 9, false),
+		}}
+		for _, row := range Inbox(facetstest.List(list)) {
+			if row.Agent.ID == "a2" && row.Folded() {
+				t.Errorf("%s: folded away", status)
+			}
+		}
+		return ids(Inbox(facetstest.List(list)))
+	}
+	for _, status := range []api.AttentionStatus{api.AttentionNeedsYou, api.AttentionUnread, api.AttentionWorking, api.AttentionIdle, api.AttentionSnoozed, api.AttentionSettled} {
+		if got := place(status, 9); !slices.Equal(got, []string{"a1", "a2", "a3"}) {
+			t.Errorf("%s: %v", status, got)
+		}
 	}
 }
 
@@ -90,7 +111,7 @@ func TestAnAgentFromAnOlderPeerIsPlacedByItsState(t *testing.T) {
 	rows := Inbox(facetstest.List(list))
 	got := map[string]api.AttentionStatus{}
 	for _, row := range rows {
-		got[row.Agent.ID] = row.Section
+		got[row.Agent.ID] = api.AttentionStatus(row.Section)
 	}
 	want := map[string]api.AttentionStatus{"idle": api.AttentionIdle, "busy": api.AttentionWorking, "asks": api.AttentionNeedsYou, "stuck": api.AttentionNeedsYou}
 	for id, section := range want {

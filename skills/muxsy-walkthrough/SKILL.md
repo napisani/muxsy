@@ -15,8 +15,8 @@ Pick the comparison, then read every changed file in it, not just the stat.
 | `comparison` | Covers |
 |---|---|
 | `worktree` | uncommitted work, including untracked files, against HEAD |
-| `pr-local` | this branch's open pull request plus local commits and edits |
-| `published` | this branch's open pull request as pushed |
+| `published` | this branch's open review, such as its pull request, as pushed |
+| `everything` | that, plus local commits and edits |
 
 If the user names what to cover, pick the comparison that holds it and walk
 through only that. Say what you left out in the summary. With nothing named,

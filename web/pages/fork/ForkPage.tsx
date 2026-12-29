@@ -68,7 +68,7 @@ export function ForkPage({ address }: { address?: string }) {
     .flatMap((window) => window.panes)
     .find((pane) => pane.id === agent.pane)?.dir;
 
-  const branch = session?.metadata.branch;
+  const branch = session?.metadata.line;
 
   function submit(event: FormEvent) {
     event.preventDefault();

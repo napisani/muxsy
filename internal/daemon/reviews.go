@@ -58,8 +58,8 @@ func (s *Server) openComparison(ctx context.Context, dir, selection string) (com
 	switch selection {
 	case "", api.CompareWorktree:
 		return comparison.OpenWorktree(ctx, s.deps.Reviews, dir)
-	case api.ComparePublished, api.CompareLocal:
-		return comparison.OpenPullRequest(ctx, s.deps.Reviews, s.deps.ReviewForge, dir, selection == api.CompareLocal)
+	case api.ComparePublished, api.CompareEverything:
+		return comparison.OpenPublished(ctx, s.deps.Reviews, s.deps.Publisher, dir, selection == api.CompareEverything)
 	default:
 		return comparison.Review{}, invalidParams(errors.New("unsupported comparison"))
 	}

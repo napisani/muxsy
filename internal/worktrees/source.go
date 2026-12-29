@@ -5,92 +5,61 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"strconv"
 	"strings"
 
 	"github.com/napisani/muxsy/api"
-	"github.com/napisani/muxsy/internal/gitidentity"
+	"github.com/napisani/muxsy/internal/forge"
 	"github.com/napisani/muxsy/internal/repoconfig"
 	"github.com/napisani/muxsy/internal/store"
 	"github.com/napisani/muxsy/internal/vcs"
 )
 
-// ErrBadSource means the branch or pull request cannot name this repo's source.
+// ErrBadSource means the line or review cannot name this repo's source.
 var ErrBadSource = errors.New("invalid checkout source")
 
+// sourceTip is a source pinned to a commit, with the review it came from.
 type sourceTip struct {
 	vcs.SourceTip
-	pr vcs.PullRequest
+	review forge.Head
 }
 
-func (source sourceTip) forkPR() int {
-	if source.pr.Fork {
-		return source.pr.Number
+func (source sourceTip) ofReview() bool { return source.review.Name != "" }
+
+// fork names the review whose fork the code comes from, or is empty.
+func (source sourceTip) fork() string {
+	if source.review.Fork {
+		return source.review.Name
 	}
-	return 0
+	return ""
 }
 
 func (m *Manager) source(ctx context.Context, repo Repo, input api.CheckoutSource) (sourceTip, error) {
-	branch, pull := strings.TrimSpace(input.Branch), strings.TrimSpace(input.PullRequest)
-	if (branch == "") == (pull == "") {
-		return sourceTip{}, fmt.Errorf("give one branch or pull request: %w", ErrBadSource)
+	line, review := strings.TrimSpace(input.Line), strings.TrimSpace(input.Review)
+	if (line == "") == (review == "") {
+		return sourceTip{}, fmt.Errorf("give one branch or review: %w", ErrBadSource)
 	}
-	if branch != "" {
-		tip, err := m.deps.VCS.SourceTip(ctx, repo.Root, vcs.Source{Branch: branch})
+	if line != "" {
+		tip, err := m.deps.VCS.SourceTip(ctx, repo.Root, vcs.Source{Line: line})
 		return sourceTip{SourceTip: tip}, err
 	}
-	number, err := prNumber(pull, repo.Identity.RemoteURL)
+	head, err := m.deps.Forges.Head(ctx, repo.Identity.RemoteURL, review)
 	if err != nil {
-		return sourceTip{}, err
+		return sourceTip{}, fmt.Errorf("%w: %w", err, ErrBadSource)
 	}
-	repository := gitidentity.RepositoryPath(repo.Identity.RemoteURL)
-	if repository == "" {
-		return sourceTip{}, fmt.Errorf("the repo needs an origin to resolve pull request %d: %w", number, ErrBadSource)
-	}
-	pr, err := m.deps.Forge.PullRequestCheckout(repo.Identity.RemoteURL, repository, number)
+	tip, err := m.deps.VCS.SourceTip(ctx, repo.Root, vcs.Source{Ref: head.Ref})
 	if err != nil {
-		return sourceTip{}, fmt.Errorf("pull request %d: %w", number, err)
+		err = fmt.Errorf("%s: %w", head.Name, err)
 	}
-	tip, err := m.deps.VCS.SourceTip(ctx, repo.Root, vcs.Source{PullRequest: number})
-	return sourceTip{SourceTip: tip, pr: pr}, err
-}
-
-func prNumber(text, origin string) (int, error) {
-	if number, err := strconv.Atoi(strings.TrimPrefix(text, "#")); err == nil && number > 0 {
-		return number, nil
-	}
-	link, err := url.Parse(text)
-	if err != nil || link.Scheme != "https" || !strings.EqualFold(link.Host, "github.com") || link.User != nil {
-		return 0, fmt.Errorf("give a pull request number or GitHub PR URL: %w", ErrBadSource)
-	}
-	parts := strings.Split(strings.Trim(link.Path, "/"), "/")
-	if len(parts) < 4 || parts[2] != "pull" {
-		return 0, fmt.Errorf("give a GitHub pull request URL: %w", ErrBadSource)
-	}
-	if !githubOrigin(origin) || !strings.EqualFold(gitidentity.RepositoryPath(origin), parts[0]+"/"+parts[1]) {
-		return 0, fmt.Errorf("the pull request URL does not belong to the selected repo: %w", ErrBadSource)
-	}
-	if number, err := strconv.Atoi(parts[3]); err == nil && number > 0 {
-		return number, nil
-	}
-	return 0, fmt.Errorf("the pull request URL has no valid number: %w", ErrBadSource)
-}
-
-func githubOrigin(origin string) bool {
-	if strings.HasPrefix(origin, "git@github.com:") {
-		return true
-	}
-	remote, err := url.Parse(origin)
-	return err == nil && strings.EqualFold(remote.Hostname(), "github.com")
+	return sourceTip{SourceTip: tip, review: head}, err
 }
 
 func (source sourceTip) derive(line string) vcs.Start {
-	base := cmp.Or(source.pr.BaseLine, source.LocalLine, source.RemoteRef)
+	base := cmp.Or(source.review.Base, source.LocalLine, source.RemoteRef)
 	return vcs.Start{Kind: vcs.StartNew, Line: line, From: source.Commit, Base: base, NewOnly: true}
 }
 
-// OpenRequest asks for a new session on a branch or pull request.
+// OpenRequest asks for a new session on a line or review.
 type OpenRequest struct {
 	Dir, Name string
 	Source    api.CheckoutSource
@@ -125,7 +94,7 @@ func (m *Manager) OpenSource(ctx context.Context, request OpenRequest, open func
 	if err != nil {
 		return Created{}, err
 	}
-	create := CreateRequest{SessionName: request.Name, Agent: request.Agent, forkPR: source.forkPR()}
+	create := CreateRequest{SessionName: request.Name, Agent: request.Agent, fork: source.fork()}
 	var match *vcs.OnDisk
 	for _, checkout := range checkouts {
 		if !source.candidate(checkout.Line) || !m.matches(ctx, repo, source, checkout) {
@@ -153,11 +122,10 @@ func (m *Manager) OpenSource(ctx context.Context, request OpenRequest, open func
 }
 
 func (source sourceTip) newLine() string {
-	if source.pr.Number > 0 {
-		return fmt.Sprintf("muxsy/pr-%d", source.pr.Number)
+	if source.ofReview() {
+		return "muxsy/" + source.review.Slug
 	}
-	_, branch, _ := strings.Cut(strings.TrimPrefix(source.RemoteRef, "refs/remotes/"), "/")
-	return branch
+	return source.RemoteLine
 }
 
 func (source sourceTip) candidate(line string) bool {
@@ -167,13 +135,7 @@ func (source sourceTip) candidate(line string) bool {
 	if source.fallbackLine(line) {
 		return true
 	}
-	if source.pr.Number == 0 {
-		return false
-	}
-	if source.pr.Fork {
-		return line == source.pr.HeadOwner+"-"+source.pr.HeadLine
-	}
-	return line == source.pr.HeadLine
+	return source.ofReview() && line == source.review.LocalLine()
 }
 
 func (source sourceTip) fallbackLine(line string) bool {
@@ -198,20 +160,20 @@ func (m *Manager) matches(ctx context.Context, repo Repo, source sourceTip, chec
 	if line == source.LocalLine {
 		return true
 	}
-	if source.pr.Number > 0 {
+	if source.ofReview() {
 		state, found, err := m.deps.VCS.State(ctx, checkout.Path)
 		if err != nil || !found {
 			return false
 		}
 		if state.UpstreamRef != "" {
-			if state.UpstreamRemote != source.pr.HeadRemoteURL || state.UpstreamRef != "refs/heads/"+source.pr.HeadLine {
+			if state.UpstreamRemote != source.review.RemoteURL || state.UpstreamLine != source.review.Line {
 				return false
 			}
-		} else if source.pr.Fork && !source.fallbackLine(line) {
+		} else if source.review.Fork && !source.fallbackLine(line) {
 			return false
 		}
 	}
-	tip, err := m.deps.VCS.SourceTip(ctx, repo.Root, vcs.Source{Branch: "refs/heads/" + line})
+	tip, err := m.deps.VCS.SourceTip(ctx, repo.Root, vcs.Source{Line: line, Local: true})
 	return err == nil && tip.Commit == source.Commit
 }
 

@@ -68,7 +68,7 @@ describe("inbox", () => {
     ).toEqual(fixture.grouped);
   });
 
-  it("groups agents in reading order, pinned first, then the latest to return", () => {
+  it("puts pinned agents above the rest, which read in order, the latest to return first", () => {
     const rows = inbox(
       list({
         agents: [
@@ -82,7 +82,7 @@ describe("inbox", () => {
             attention: attention("needs_you", "2026-12-01T10:00:00Z"),
           }),
           agent("pin", {
-            attention: attention("needs_you", "2026-12-01T08:00:00Z", {
+            attention: attention("settled", "2026-12-01T08:00:00Z", {
               pinned: true,
             }),
           }),
@@ -120,6 +120,24 @@ describe("inbox", () => {
     expect(rows[0]?.session).toBe(there);
     expect(rows[0]?.address).toBe("supermicro/web");
   });
+
+  it("marks work only once no agent in the session is working", () => {
+    const shared = session("web", { metadata: { work: { ahead: 1 } } });
+
+    const marked = (state: string) =>
+      inbox(
+        list({
+          all: [shared],
+          agents: [
+            agent("idle", { state: "settled", pane: "%web" }),
+            agent("other", { state, pane: "%web" }),
+          ],
+        }),
+      ).map((row) => row.onlyHere.length);
+
+    expect(marked("working")).toEqual([0, 0]);
+    expect(marked("settled")).toEqual([1, 1]);
+  });
 });
 
 describe("what", () => {
@@ -129,6 +147,7 @@ describe("what", () => {
       agent: agent("a", more),
       section: "",
       address: "a",
+      onlyHere: [],
     });
 
     expect(

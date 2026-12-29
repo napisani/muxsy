@@ -33,6 +33,7 @@ export const Method = {
   remove: "session.remove",
   set: "session.set",
   refreshMetadata: "session.refresh_metadata",
+  enrichSession: "session.enrich",
   restore: "restore.run",
   repos: "repo.list",
   kinds: "agent.kinds",

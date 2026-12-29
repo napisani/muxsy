@@ -243,20 +243,6 @@ func TestATerminalOnAnotherHostIsRefusedWithoutOpeningAnything(t *testing.T) {
 	}
 }
 
-// An older daemon refuses a peer's ticket for a terminal, so its panes are
-// not offered as live.
-func TestAPeerTooOldToStreamToItsPeersIsNotOffered(t *testing.T) {
-	alpha := startNode(t, "alpha", streaming("web", "$ alpha"))
-	beta := startNode(t, "beta", streaming("db", "$ beta"))
-	transports["beta"] = direct{paths: beta.paths, proto: "4.2"}
-	alpha.link(t, beta)
-	alpha.waitFor(t, "an older beta was offered as streaming", streamsTerminals("beta", false))
-	remote, token := alpha.pair(t, "phone", api.PairBrowser)
-	if _, status, err := openPane(t, remote, token, "beta", "%$1"); err == nil || status != http.StatusNotImplemented {
-		t.Fatalf("status=%d err=%v", status, err)
-	}
-}
-
 // stallingTunnel forwards to a daemon until stalled, then takes connections
 // and answers none, as a tunnel does whose far end has gone.
 type stallingTunnel struct {
@@ -353,13 +339,13 @@ func TestEachBrowserHasItsOwnLimitOfTerminalsOnAPeer(t *testing.T) {
 	alpha.waitFor(t, "beta never said it streams terminals", streamsTerminals("beta", true))
 	remote, phone := alpha.pair(t, "phone", api.PairBrowser)
 	_, laptop := alpha.pair(t, "laptop", api.PairBrowser)
-	for range 8 {
+	for range 16 {
 		if _, _, err := openPane(t, remote, phone, "beta", "%$1"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if _, status, err := openPane(t, remote, phone, "beta", "%$1"); err == nil || status != http.StatusTooManyRequests {
-		t.Fatalf("a ninth terminal: status=%d err=%v", status, err)
+		t.Fatalf("a seventeenth terminal: status=%d err=%v", status, err)
 	}
 	conn, _, err := openPane(t, remote, laptop, "beta", "%$1")
 	if err != nil {

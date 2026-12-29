@@ -1,5 +1,5 @@
 import { useEffect, useId, type ReactNode } from "react";
-import type { Agent } from "../../api/contracts.ts";
+import type { Agent, Session } from "../../api/contracts.ts";
 import { FeedbackButton } from "../../app/Feedback/Feedback.tsx";
 import { useRoute, type SourceTarget } from "../../app/route.ts";
 import { rememberLayout } from "../../hooks/useSessionLayout.ts";
@@ -11,6 +11,8 @@ import { SourceLinks } from "../SourceLinks.tsx";
 import { LIST_ID } from "../Split/Split.tsx";
 import { useListPane } from "../Split/useListPane.ts";
 import { AgentStatus } from "../AgentDetails/AgentDetails.tsx";
+import { sessionKey } from "../../model/present.ts";
+import { WorkChip } from "../WorkChip/WorkChip.tsx";
 import styles from "./SessionHeader.module.css";
 import { useAlongside } from "./useAlongside.ts";
 
@@ -22,6 +24,8 @@ type Props = {
   name: string;
   /** Its status and facts, on one line. */
   children: ReactNode;
+  /** Its review and work are a chip that the other facts never crowd out. */
+  session?: Session;
   notices?: ReactNode;
   agent?: Agent;
   address?: string;
@@ -69,6 +73,7 @@ export function SessionHeader({
   icons,
   name,
   children,
+  session,
   notices,
   agent,
   address,
@@ -114,13 +119,15 @@ export function SessionHeader({
           </a>
         ) : null}
         {icons}
-        <div className={styles.title}>
-          <h2 title={name}>{name}</h2>
-          <div className={styles.facts}>
-            {agent && <AgentStatus key={address} agent={agent} />}
-            {children}
-          </div>
-        </div>
+        <Title
+          name={name}
+          agent={agent}
+          address={address}
+          session={session}
+          source={source}
+        >
+          {children}
+        </Title>
       </div>
       <nav className={styles.tabs} aria-label="Session views">
         {agent ? (
@@ -160,6 +167,38 @@ export function SessionHeader({
       </div>
       {notices}
     </header>
+  );
+}
+
+/** Its name, then facts that give way before the name and the chip do. */
+function Title({
+  name,
+  children,
+  session,
+  agent,
+  address,
+  source,
+}: Pick<
+  Props,
+  "name" | "children" | "session" | "agent" | "address" | "source"
+>) {
+  return (
+    <div className={styles.title}>
+      <h2 title={name}>{name}</h2>
+      <div className={styles.facts}>
+        {agent && <AgentStatus key={address} agent={agent} />}
+        {children}
+      </div>
+      {session ? (
+        <WorkChip
+          key={sessionKey(session)}
+          session={session}
+          agent={agent}
+          address={address}
+          source={source}
+        />
+      ) : null}
+    </div>
   );
 }
 

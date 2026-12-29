@@ -186,8 +186,8 @@ selected item the full screen.
 - Browse sessions and use a live terminal for a pane on any linked host.
 - Browse and search the live worktree in **Files**. Include lines from
   unchanged files in the same agent draft as diff and reply annotations.
-- Review and annotate worktree changes, a published GitHub PR, or the PR
-  with local work. Inspect, pause, or run automations.
+- Review and annotate uncommitted changes, what a pull request has, or that with
+  local work. Inspect, pause, or run automations.
 
 Enable the bundled UI in `init.lua`, then restart the daemon:
 
@@ -228,14 +228,14 @@ muxsy tui              # session picker
 muxsy tui inbox        # or: automations, create
 ```
 
-- Filter by session name, host, quick-jump tag, or PR number. Preview a
-  pane before pressing Enter to switch.
+- Filter by session name, host, quick-jump tag, project, branch, label or PR.
+  Preview a pane before pressing Enter to switch.
 - Press Esc for command mode, then `I` for the inbox or `a` for automations.
 - Press `c` in command mode to create a session in a directory or worktree,
   with an optional agent and first prompt.
 - Press `C` in command mode or the inbox to review a local pane. A
   [comparison-aware viewer](docs/configuration.md#configure-clients-with-ui_config)
-  can open Worktree, Published PR or PR + local.
+  can open Uncommitted, Published or Everything.
 - In the inbox, press `E` to mark matching unread and failed results seen
   or `D` to settle them along with matching idle agents.
 - If a managed tmux agent exits with an error, its pane stays open. In

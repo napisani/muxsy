@@ -8,7 +8,7 @@ func TestParseDefaultsUnknownValuesToRecency(t *testing.T) {
 		"unknown":   Recency,
 		" RECENCY ": Recency,
 		"BRANCH":    Branch,
-		"pr-number": PRNumber,
+		"review":    ByReview,
 	} {
 		if got := Parse(input); got != want {
 			t.Errorf("Parse(%q)=%q want=%q", input, got, want)
@@ -18,7 +18,7 @@ func TestParseDefaultsUnknownValuesToRecency(t *testing.T) {
 
 func TestNextCyclesAllOrders(t *testing.T) {
 	order := Recency
-	for _, want := range []Order{Branch, PRNumber, Recency} {
+	for _, want := range []Order{Branch, ByReview, Recency} {
 		order = order.Next()
 		if order != want {
 			t.Fatalf("Next()=%q want=%q", order, want)

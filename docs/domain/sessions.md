@@ -47,7 +47,7 @@ that no longer matches, ignoring case, appears in Uncategorized. The view
 has no persisted membership and is not a destination. Reinstating the name
 resolves the reference again, including after layout restore.
 
-Project, branch and pull request are looked up (enrichment) and cached with
+Project, branch and review are looked up (enrichment) and cached with
 the session's settings.
 
 ## Being listed

@@ -206,5 +206,7 @@ func (s *Server) restoreDiscard(ctx context.Context, _ api.RestoreDiscardParams)
 	if s.deps.Layouts == nil {
 		return s.noRestoreSnapshots()
 	}
+	// As before a restore: a layout pinned after this would come back.
+	s.keepLayout()
 	return s.deps.Layouts.Discard(ctx)
 }

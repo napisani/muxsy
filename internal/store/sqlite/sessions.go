@@ -21,7 +21,7 @@ func (db *DB) Sessions() *Sessions { return &Sessions{db} }
 
 var _ store.Sessions = (*Sessions)(nil)
 
-const sessionColumns = "no, instance, mux_id, created, category, alert, remove_blocked, project, pull_request, labels"
+const sessionColumns = "no, instance, mux_id, created, category, alert, remove_blocked, project, review, work, labels"
 
 func scanSession(row scanner) (store.Session, error) {
 	var (
@@ -30,7 +30,7 @@ func scanSession(row scanner) (store.Session, error) {
 		inst    string
 		muxID   string
 	)
-	err := row.Scan(&no, &inst, &muxID, &session.Created, &session.Category, &session.Alert, &session.RemoveBlocked, &session.Project, &session.PullRequest, &session.Labels)
+	err := row.Scan(&no, &inst, &muxID, &session.Created, &session.Category, &session.Alert, &session.RemoveBlocked, &session.Project, &session.Review, &session.Work, &session.Labels)
 	session.ShortID, session.Instance, session.MuxID = shortID(no), mux.InstanceID(inst), mux.SessionID(muxID)
 	return session, err
 }
@@ -167,7 +167,7 @@ func (r *Sessions) Get(ctx context.Context, short string) (store.Session, bool, 
 // sessionColumn is the column that holds each setting.
 var sessionColumn = map[store.SessionField]string{
 	store.SessionCategory: "category", store.SessionAlert: "alert", store.SessionRemoveBlocked: "remove_blocked",
-	store.SessionProject: "project", store.SessionPullRequest: "pull_request",
+	store.SessionProject: "project", store.SessionReview: "review", store.SessionWork: "work",
 	store.SessionLabels: "labels",
 }
 

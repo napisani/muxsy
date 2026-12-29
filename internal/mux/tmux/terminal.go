@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -22,7 +21,7 @@ var _ mux.Terminals = (*Backend)(nil)
 // display-message reads another pane.
 const paneFacts = "#{pane_id} #{pane_width} #{pane_height} #{cursor_x} #{cursor_y} #{alternate_on} #{cursor_flag} " +
 	"#{keypad_cursor_flag} #{keypad_flag} #{scroll_region_upper} #{scroll_region_lower} " +
-	"#{mouse_standard_flag} #{mouse_button_flag} #{mouse_any_flag} #{mouse_sgr_flag}"
+	"#{mouse_standard_flag} #{mouse_button_flag} #{mouse_any_flag} #{mouse_sgr_flag} #{session_id}"
 
 // scrollback is how many lines above the screen a stream starts with.
 const scrollback = 1000
@@ -32,21 +31,14 @@ const maxKeys = 256
 
 // OpenTerminal attaches a control-mode client to the pane's session, which
 // streams every pane of it as tmux reads their output. The client ignores
-// its size, so it resizes nothing, and Clients leaves it out.
-func (b *Backend) OpenTerminal(ctx context.Context, pane mux.PaneID, out func(mux.TerminalOutput)) (mux.Terminal, error) {
-	output, err := b.run(ctx, "display-message", "-p", "-t", string(pane), "#{pane_id} #{session_id}")
-	if err != nil {
-		return nil, err
-	}
-	id, session, _ := strings.Cut(strings.TrimSpace(string(output)), " ")
-	if id != string(pane) || session == "" {
-		return nil, fmt.Errorf("pane %s: %w", pane, errPaneGone)
-	}
+// its size, so it resizes nothing, and Clients leaves it out. It asks tmux
+// nothing first: starting a process can take a busy machine a second.
+func (b *Backend) OpenTerminal(ctx context.Context, session mux.SessionID, pane mux.PaneID, out func(mux.TerminalOutput)) (mux.Terminal, error) {
 	ctx, cancel := context.WithCancel(ctx)
-	stream := &terminal{backend: b, pane: pane, out: out, cancel: cancel, done: make(chan struct{})}
+	stream := &terminal{backend: b, session: session, pane: pane, out: out, cancel: cancel, done: make(chan struct{})}
 	// A session named by id: naming the pane would select its window, which
 	// every client of the session would then show.
-	stdin, exited, err := command.Converse(ctx, b.runner, stream.line, "tmux", utf8Flag, "-C", "attach-session", "-t", session, "-f", "ignore-size")
+	stdin, exited, err := command.Converse(ctx, b.runner, stream.line, "tmux", utf8Flag, "-C", "attach-session", "-t", string(session), "-f", "ignore-size")
 	if err != nil {
 		cancel()
 		return nil, err
@@ -62,8 +54,6 @@ func (b *Backend) OpenTerminal(ctx context.Context, pane mux.PaneID, out func(mu
 	}
 	return stream, nil
 }
-
-var errPaneGone = errors.New("no such pane")
 
 // terminal is one pane streamed through a control-mode client. line runs on
 // the client's reader alone, which owns the parse state and calls out.
@@ -99,6 +89,8 @@ type terminal struct {
 	captured []string
 	size     mux.Size
 	attached bool
+	// session is the one the client is attached to, whose output it hears.
+	session mux.SessionID
 }
 
 func (t *terminal) Done() <-chan struct{} { return t.done }
@@ -274,6 +266,14 @@ func (t *terminal) drawScreen(reply []string, failed bool) {
 		t.close()
 		return
 	}
+	if state.session != t.session {
+		// The pane moved, and this client would never hear what it prints.
+		t.session, t.captured = state.session, nil
+		if t.send("switch-client -t '"+string(state.session)+"'", ignore) != nil || t.Redraw(context.Background()) != nil {
+			t.close()
+		}
+		return
+	}
 	size := mux.Size{Width: state.width, Height: state.height}
 	t.size = size
 	t.out(mux.TerminalOutput{Size: &size, Screen: screenOf(t.captured, state)})
@@ -386,6 +386,7 @@ type paneState struct {
 	scrollTop, scrollBottom int
 	mouse                   [3]bool
 	mouseSGR                bool
+	session                 mux.SessionID
 }
 
 // paneStateOf parses the reply to paneFacts, which is for another pane, or
@@ -395,11 +396,11 @@ func paneStateOf(reply []string, pane mux.PaneID) (paneState, bool) {
 		return paneState{}, false
 	}
 	fields := strings.Fields(reply[0])
-	if len(fields) != 15 || fields[0] != string(pane) {
+	if len(fields) != 16 || fields[0] != string(pane) {
 		return paneState{}, false
 	}
 	numbers := make([]int, 0, 14)
-	for _, field := range fields[1:] {
+	for _, field := range fields[1:15] {
 		number, err := strconv.Atoi(field)
 		if err != nil {
 			return paneState{}, false
@@ -411,7 +412,7 @@ func paneStateOf(reply []string, pane mux.PaneID) (paneState, bool) {
 		width: numbers[0], height: numbers[1], x: numbers[2], y: numbers[3],
 		alternate: on(4), cursorShown: on(5), keypadCursor: on(6), keypad: on(7),
 		scrollTop: numbers[8], scrollBottom: numbers[9],
-		mouse: [3]bool{on(10), on(11), on(12)}, mouseSGR: on(13),
+		mouse: [3]bool{on(10), on(11), on(12)}, mouseSGR: on(13), session: mux.SessionID(fields[15]),
 	}, true
 }
 

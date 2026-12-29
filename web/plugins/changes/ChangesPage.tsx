@@ -950,7 +950,7 @@ function Review({
         range: {
           before: base.review.before,
           after: base.review.after,
-          pull: base.review.pull,
+          published: base.review.published,
         },
       },
     };
@@ -1296,9 +1296,9 @@ function ReviewToolbar({
 }
 
 function ReviewDetails({ review }: { review: SessionChanges["review"] }) {
-  const { pull, before, after } = review;
+  const { published, before, after } = review;
 
-  if (!pull) {
+  if (!published) {
     return (
       <p>
         Live files against HEAD at open ({before.slice(0, 8)}). Refresh to use
@@ -1310,8 +1310,9 @@ function ReviewDetails({ review }: { review: SessionChanges["review"] }) {
   return (
     <>
       <p>
-        {pull.repository}#{pull.number} · {pull.head_repository}:
-        {pull.head_line} → {pull.base_line}
+        {published.repository}
+        {published.label} · {published.head_repository}:{published.head_line} →{" "}
+        {published.base_line}
       </p>
       <p>
         Merge base {before.slice(0, 8)} →{" "}
@@ -1320,8 +1321,8 @@ function ReviewDetails({ review }: { review: SessionChanges["review"] }) {
       <p>
         {after
           ? "Excludes local commits and edits."
-          : `Includes published head ${pull.head.slice(0, 8)}, local commits and edits.`}{" "}
-        Refresh to resolve the PR again.
+          : `Includes published head ${published.head.slice(0, 8)}, local commits and edits.`}{" "}
+        Refresh to look the {published.noun} up again.
       </p>
     </>
   );
@@ -1386,7 +1387,9 @@ function ChangesHeading({
   base: Load;
   filesHref?: string;
 }) {
-  const pull = base.kind === "ready" ? base.data.review.pull : undefined;
+  const published =
+    base.kind === "ready" ? base.data.review.published : undefined;
+
   const name = displayName(session.name);
   // Beside the list, the session's own header has its name and its other views.
   const compact = !useMediaQuery(TABLET);
@@ -1426,13 +1429,15 @@ function ChangesHeading({
             }
           }}
         >
-          <option value="worktree">Worktree</option>
-          <option value="published">Published PR</option>
-          <option value="pr-local">PR + local</option>
+          <option value="worktree">Uncommitted</option>
+          <option value="published">Published</option>
+          <option value="everything">Everything</option>
         </select>
         <span title={name}>
           {[
-            pull ? `#${pull.number} → ${pull.base_line}` : undefined,
+            published
+              ? `${published.label} → ${published.base_line}`
+              : undefined,
             compact ? name : undefined,
           ]
             .filter(Boolean)

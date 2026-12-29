@@ -4,6 +4,7 @@ package snapshot
 
 import (
 	"log/slog"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/napisani/muxsy/internal/category"
+	"github.com/napisani/muxsy/internal/forge"
 	"github.com/napisani/muxsy/internal/hook"
 	"github.com/napisani/muxsy/internal/host"
 	"github.com/napisani/muxsy/internal/metadata"
@@ -108,9 +110,9 @@ type Settings struct {
 	ShortID  string
 	Category string
 	Alert    string
-	// Project and PullRequest are the cached lookups, as stored.
-	Project, PullRequest string
-	Labels               map[string]string
+	// Project, Review and Work are the cached lookups, as stored.
+	Project, Review, Work string
+	Labels                map[string]string
 }
 
 // Reading is a Host's multiplexer as it stands, with the settings kept for
@@ -246,12 +248,28 @@ func sessions(reading Reading) []Session {
 	return result
 }
 
+// PrintableReview is found with its text as Printable leaves it.
+func PrintableReview(found forge.Review) forge.Review {
+	found.Label, found.Noun = Printable(found.Label), Printable(found.Noun)
+	found.Title, found.Base = Printable(found.Title), Printable(found.Base)
+	found.Failing = slices.Clone(found.Failing)
+	for index, name := range found.Failing {
+		found.Failing[index] = Printable(name)
+	}
+	if found.Stack != nil {
+		stack := *found.Stack
+		stack.Below.Label, stack.Above.Label = Printable(stack.Below.Label), Printable(stack.Above.Label)
+		found.Stack = &stack
+	}
+	return found
+}
+
 func newSession(instance mux.InstanceID, found mux.Session, settings Settings) Session {
 	// Another host's daemon may have cached the lookups, so their text is
 	// cleaned before it reaches a terminal.
-	cached := metadata.Hydrate(settings.Project, settings.PullRequest)
-	cached.Project, cached.Branch = Printable(cached.Project), Printable(cached.Branch)
-	cached.PullRequest.Title = Printable(cached.PullRequest.Title)
+	cached := metadata.Hydrate(settings.Project, settings.Review, settings.Work)
+	cached.Project, cached.Line = Printable(cached.Project), Printable(cached.Line)
+	cached.Review, cached.Work.Base = PrintableReview(cached.Review), Printable(cached.Work.Base)
 	session := Session{
 		Host: host.Local, Instance: instance, ShortID: settings.ShortID, ID: string(found.ID), Name: found.Name,
 		Category: settings.Category, Alert: settings.Alert, Metadata: cached, Freshness: Live, Labels: settings.Labels,

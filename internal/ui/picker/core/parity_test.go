@@ -91,9 +91,9 @@ func TestTheSharedFixtureFiltersAndSortsAsTheWebPageDoes(t *testing.T) {
 	rows := slices.Clone(fixture.Sessions)
 	present.ByRecency(rows)
 	for _, c := range fixture.Cases {
-		filtered := FilterRows(rows, c.Query, func(api.SessionRef) string { return "" })
+		sorted := SortRows(rows, sortorder.Parse(c.Order))
 		got := []string{}
-		for _, row := range SortRows(filtered, sortorder.Parse(c.Order)) {
+		for _, row := range FilterRows(sorted, c.Query, func(api.SessionRef) string { return "" }) {
 			got = append(got, row.Name)
 		}
 		if !slices.Equal(got, c.Want) {

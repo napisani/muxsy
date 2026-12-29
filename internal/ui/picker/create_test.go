@@ -87,7 +87,7 @@ func press(t *testing.T, model Model, keys ...tea.KeyPressMsg) (Model, bool) {
 func withRepos() *fakeActions {
 	return &fakeActions{
 		HostRepos: map[string][]api.Repo{
-			api.LocalHost: {{Name: "monorepo", Root: "/code/monorepo"}},
+			api.LocalHost: {{Name: "monorepo", Root: "/code/monorepo", ReviewNoun: "pull request"}},
 			"supermicro":  {{Name: "monorepo", Root: "/srv/monorepo"}},
 		},
 		HostAgents: map[string]api.AgentKinds{

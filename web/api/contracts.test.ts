@@ -19,7 +19,7 @@ const validReview = {
 
 const comparisons = [
   { ...validReview, after: "tree" },
-  { ...validReview, comparison: "pr-local" },
+  { ...validReview, comparison: "everything" },
   { ...validReview, comparison: "published", live: false },
   { ...validReview, comparison: "not-a-comparison" },
 ];

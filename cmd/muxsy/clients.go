@@ -12,7 +12,6 @@ import (
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/api/apiclient"
 	"github.com/napisani/muxsy/internal/command"
-	"github.com/napisani/muxsy/internal/github/ghcli"
 	"github.com/napisani/muxsy/internal/ui/cli"
 	"github.com/napisani/muxsy/internal/ui/picker"
 )
@@ -62,7 +61,7 @@ func runTUI(env environment, args []string) int {
 		return 2
 	}
 	err := picker.Run(picker.Options{View: view,
-		Connect: connectDaemon, Hello: daemonHello, Caller: api.CallerFrom(os.Getenv), GitHub: ghcli.New(env.local),
+		Connect: connectDaemon, Hello: daemonHello, Caller: api.CallerFrom(os.Getenv), Browser: command.Browser{Runner: env.local},
 		Logger: env.logger, Program: env.runProgram, ExecDiff: execDiff,
 	})
 	if errors.Is(err, picker.ErrUnavailable) {

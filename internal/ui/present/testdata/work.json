@@ -1,0 +1,11 @@
+{
+ "comment": "Read by internal/ui/present's test and web/model/work.test.ts: both clients say the same of the work only a checkout has, and mark a row for it once no agent is at work there.",
+ "cases": [
+  { "work": {}, "agents": [], "facts": [], "marked": false },
+  { "work": { "base": "main", "behind": 14 }, "agents": [], "facts": [], "marked": false },
+  { "work": { "uncommitted": 1 }, "agents": [], "facts": ["1 file edited"], "marked": true },
+  { "work": { "uncommitted": 3, "ahead": 2 }, "agents": ["settled"], "facts": ["3 files edited", "2 commits not pushed"], "marked": true },
+  { "work": { "ahead": 1 }, "agents": ["awaiting_approval"], "facts": ["1 commit not pushed"], "marked": true },
+  { "work": { "uncommitted": 3 }, "agents": ["settled", "working"], "facts": ["3 files edited"], "marked": false }
+ ]
+}

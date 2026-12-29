@@ -86,9 +86,9 @@ const board = Effect.gen(function* () {
     },
     ({ rpc, hello }) =>
       Effect.gen(function* () {
-        if (hello.protocol.major !== 4) {
+        if (hello.protocol.major !== 5) {
           return yield* new ConnectionProblem({
-            message: "This page needs Muxsy protocol 4.x.",
+            message: "This page needs Muxsy protocol 5.x.",
           });
         }
 

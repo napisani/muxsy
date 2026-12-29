@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/napisani/muxsy/internal/command"
 	"github.com/napisani/muxsy/internal/repoconfig"
@@ -55,7 +54,7 @@ func (m *Manager) Merge(ctx context.Context, request MergeRequest) (Merged, erro
 	if entry.Line == "" {
 		return Merged{}, ErrNoLine
 	}
-	if strings.HasPrefix(entry.Base, "refs/remotes/") && (request.Into == "" || request.Into == "base") {
+	if m.deps.VCS.Remote(entry.Base) && (request.Into == "" || request.Into == "base") {
 		return Merged{}, fmt.Errorf("%s started from %s: %w", entry.Name, entry.Base, ErrMergeTargetNeeded)
 	}
 	// A worktree being set up has agents waiting for it, and one whose setup

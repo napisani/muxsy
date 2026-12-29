@@ -86,7 +86,7 @@ methods and fields; a client ignores fields it does not know. A daemon refuses
 a client of another major version with `426 Upgrade Required`, naming its
 host in `Muxsy-Host` and saying which side to upgrade. `apiclient.Connect`
 also refuses a daemon older than itself, which may lack what it needs. The
-current protocol is `4.3`. Upgrade participating daemons together, reload
+current protocol is `5.0`. Upgrade participating daemons together, reload
 open browser tabs and rebuild custom clients with the matching browser
 module. Stored typed pairings still work. Stop older clients before
 upgrading: their requests may disclose a token even if the daemon refuses it.
@@ -199,7 +199,7 @@ MCP read-only allows inspection and validation; reload requires control.
 | `session.file` | `SessionFileParams` (3.32): as above with `checkout`, `path` | `SessionFile`: UTF-8 text and content fingerprint for one exact eligible path, up to 1 MiB. A changed checkout requires reopening Files. |
 | `session.search` | `SessionSearchParams` (3.32): as above with `checkout`, `query`, optional `regex`, `case_sensitive`, `include`, `exclude` | `SessionSearch`: one result per matching line (path, 1-based line and preview). Case-insensitive literal by default, optional Go regex and comma-separated path globs. Reports skipped files and truncation at 500 hits or the scan budget. Supply a unique optional `search_id` (3.33) to allow cancellation. As with file pages, `kinds` (3.34) selects from `Implementation`, `Tests`, `Docs`, `Config` before limits; omitted means all and `[]` matches none. |
 | `session.cancel_search` | `SessionCancelSearchParams` (3.33): `search_id`, optional `host` | Stops the corresponding active scan on the owning daemon. Returns `{}` even if it already finished. |
-| `session.diff_context` | `SessionDiffParams` (3.25): `session`, `pane`, optional `agent` run ID, optional `comparison` (3.29) | `SessionDiffContext`: checkout root for a live pane, optionally its live agent kind and conversation ID. Explicit worktree, published and pr-local selections return the same resolved `comparison`, `before` and either `after` or `live: true` as session.changes, without a handle. Older viewers omit the selection. The explicit run, when given, must match that pane; it never substitutes another agent. Only a person on the owning daemon's local socket may call it. It does not launch a process or return a transcript. |
+| `session.diff_context` | `SessionDiffParams` (3.25): `session`, `pane`, optional `agent` run ID, optional `comparison` (3.29) | `SessionDiffContext`: checkout root for a live pane, optionally its live agent kind and conversation ID. Explicit worktree, published and everything selections return the same resolved `comparison`, `before` and either `after` or `live: true` as session.changes, without a handle. Older viewers omit the selection. The explicit run, when given, must match that pane; it never substitutes another agent. Only a person on the owning daemon's local socket may call it. It does not launch a process or return a transcript. |
 
 A session's `windows` carry, from 3.10, each window's `size` and `layout` (a
 tree of pane ids: a leaf has `pane`, a split has `first` and `second`, with
@@ -225,18 +225,18 @@ A relay refuses to forward a selection or handle to an older peer. Clients
 must check the returned review: older daemons can ignore unknown fields.
 Omitting both fields retains the single-request worktree operation.
 
-#### Pull request comparisons (3.28)
+#### Comparisons with what is published (3.28)
 
-Use `comparison: "published"` or `"pr-local"` with the same session and
+Use `comparison: "published"` or `"everything"` with the same session and
 pane. No repository, number, path to a checkout, or ref is accepted as a
-selector. The session host resolves the branch's tracked PR or unique open
-PR. Both results add `review.pull` with `repository`, `number`, `base_line`,
+selector. The session host resolves the review the line tracks, or the one open from
+it. Both results add `review.published` with `id`, `label`, `noun`, `repository`, `base_line`,
 `base`, `head_repository`, `head_line` and `head` from the forge.
 
 - `published`: `before` is the unique merge base of the two published
   versions, `after` is the published head, and `live` is false. No local
   edits or untracked files enter the diff or search.
-- `pr-local`: `before` is the merge base of the published base and local
+- `everything`: `before` is the merge base of the published base and local
   revision at open. The local revision must contain the published head.
   `live` is true, with no `after` version. A branch, upstream or local
   revision change requires a refresh. The key includes the verified local
@@ -398,9 +398,9 @@ noticed by the daemon's next poll. A client shows what an agent said with
 | `repo.list` | `RepoListParams` | `Repos`: the repos `init.lua`'s `repos` names, by name: its `dirs`, and the main checkouts holding a `.muxsy.lua` one or two levels under its `roots` |
 | `repo.status` | `RepoParams` | `Repo`, with its file's content and the content last trusted |
 | `repo.trust` | `RepoTrustParams` | `Repo`; trusts the file only while it still hashes to `hash`, what the user was shown |
-| `repo.open` | `RepoOpenParams` (3.17): `dir`, `name`, `source` (`branch` (bare names prefer local branches; `origin/name` fetches the current remote tip) or `pull_request`, a number or a GitHub PR URL in the selected repo), optional `host`, `agent`, `prompt`, `model` and `effort` | `RepoOpened`: the session, `path`, `line` and `reused`; makes an isolated worktree when there is no matching checkout; a reused PR checkout must be at the fetched PR head |
+| `repo.open` | `RepoOpenParams` (3.17): `dir`, `name`, `source` (`line` (bare names prefer local ones; `origin/name` fetches the current remote tip) or `review`, a label or address the repo's review host reads, such as a pull request's number), optional `host`, `agent`, `prompt`, `model` and `effort` | `RepoOpened`: the session, `path`, `line` and `reused`; makes an isolated worktree when there is no matching checkout; a reused PR checkout must be at the fetched PR head |
 | `worktree.list` | `WorktreeListParams` | `Worktrees` |
-| `worktree.create` | `WorktreeCreateParams` | `WorktreeCreated`: the worktree and its session; `start` sets one of `new`, `existing`, `remote`, `pull_request` and `derive`. `derive` (3.17) takes `line` and `source` (as in `repo.open`), refuses existing branches and starts without upstream tracking; `agent`'s `model` and `effort` as `agent.spawn`'s (3.7). `open_if_exists` reopens a worktree of the same name only on the line asked for; on another it is refused with 1013 |
+| `worktree.create` | `WorktreeCreateParams` | `WorktreeCreated`: the worktree and its session; `start` sets one of `new`, `existing`, `remote`, `review` (`review`, as in `repo.open`, and an optional `line`) and `derive`. `derive` (3.17) takes `line` and `source` (as in `repo.open`), refuses existing branches and starts without upstream tracking; `agent`'s `model` and `effort` as `agent.spawn`'s (3.7). `open_if_exists` reopens a worktree of the same name only on the line asked for; on another it is refused with 1013 |
 | `worktree.remove` | `WorktreeRemoveParams` | `WorktreeRemoved`; a refused removal is code `1014` |
 | `worktree.merge` | `WorktreeMergeParams` | `WorktreeMerged`; a squash needs `message`; a worktree from a remote branch source needs an explicit local `into` target |
 | `worktree.adopt` | `WorktreeAdoptParams` | `Worktrees`, the ones adopted |
@@ -447,13 +447,34 @@ Protocol 4.1 adds optional `dismissible` to a `Send`, and lets
 `agent.unsend` dismiss an `indeterminate` one. An older owning host refuses
 that call and reports no Send as dismissible.
 
+### Session metadata
+
+`Session.metadata` is what the lookups found, each field left out when it is not
+known:
+
+- `project` and `line`, the branch checked out.
+- `review`: where others read the line's work. `id` is its host's own; show
+  `label` (`#42`) and `noun` (**pull request**). `state` is `draft`, `open`,
+  `merged` or `closed`; `base` the line it joins; `verdict` `needed`, `approved`
+  or `changes-requested`; `checks` `pending`, `passing` or `failing`, with the
+  names of the `failing` ones; and `comments` how many are open. `stack` has its
+  `position`, `total`, the `root` review's ID, and a `label` and `url` for the
+  ones `below` and `above`. A host that lacks a fact leaves it out.
+- `work`: what the checkout holds that others may not have. `uncommitted` counts
+  edited and new files, `ahead` the commits no remote has, and `behind` those of
+  `base` that the line lacks. A count of none is left out, as is one that is not
+  known, so its absence does not say that everything is published.
+
+`session.enrich` answers with the metadata known by then. The daemon reads `work`
+after it, and sends it in the next list.
+
 ### Facets (4.2)
 
 A facet is a key with values that a list is filtered and grouped by. Each
 `Session` and `Agent` carries `facets`, a map from key to values, and a
 `Session` its `labels`. `SessionList.facets` defines the built-in ones,
-`category`, `host`, `repo`, `state` and `kind`, in the order to offer them; any
-other key is a label.
+`category`, `host`, `repo`, `state`, `kind` and `only-here` (work only the
+session's checkout has), in the order to offer them; any other key is a label.
 
 A client gives a session row its agents' values beside its own, and an agent
 row its session's. It reads a row's values through the definition: an empty
@@ -504,8 +525,8 @@ A daemon calls these on another host's daemon; a client has no use for them.
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `session.git` | `SessionGitParams` | `SessionGitResult`: the Git state of a session's first pane, and the answers kept for it |
-| `session.cache` | `SessionCacheParams` | `{}`; keeps a looked-up `project` or `pr` for a session |
+| `session.checkout` | `SessionCheckoutParams` | `SessionCheckoutResult`: the source-control state of a session's first pane, and the answers kept for it |
+| `session.cache` | `SessionCacheParams` | `{}`; keeps a looked-up `project` or `review` for a session |
 | `client.register` | `ClientRegisterParams` | `ClientRegisterResult`: the session a new host window's client attaches to |
 | `client.switch` | `ClientSwitchParams` | `{}`; shows a session in a host window, at `window` when given (3.4) |
 

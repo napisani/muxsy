@@ -265,7 +265,7 @@ state from `ui.get` and `ui.set`.
 ```lua
 ui_config = {
   web = { sort = "branch", inbox_view = "text" },
-  picker = { sort = "pr-number", preview = true, preview_text = "agent", theme = "kanagawa-dragon" },
+  picker = { sort = "review", preview = true, preview_text = "agent", theme = "kanagawa-dragon" },
   ["my-tui"] = {
     theme = "catppuccin-mocha",
     keymaps = { quit = "q" },
@@ -281,8 +281,8 @@ in the UI still works during the current connection. In the web UI, `view` and
 
 | Client | Supported Lua fields |
 |---|---|
-| `web` | `sort`: `recency`, `branch`, or `pr-number`; `category`: tab name; `view` and `inbox_view`: `text` or `terminal`. |
-| `picker` | `sort`: `recency`, `branch`, or `pr-number`; `category`: tab name; `preview`: boolean; `preview_text`: `agent` or `terminal`; `theme`: `kanagawa-dragon` (default) or `catppuccin-mocha`; `diff_command`: an array with the executable and its arguments; `diff_comparisons`: true for viewers that honor both supplied endpoints. |
+| `web` | `sort`: `recency`, `branch`, or `review`; `category`: tab name; `view` and `inbox_view`: `text` or `terminal`. |
+| `picker` | `sort`: `recency`, `branch`, or `review`; `category`: tab name; `preview`: boolean; `preview_text`: `agent` or `terminal`; `theme`: `kanagawa-dragon` (default) or `catppuccin-mocha`; `diff_command`: an array with the executable and its arguments; `diff_comparisons`: true for viewers that honor both supplied endpoints. |
 
 Custom clients request their block with `ui.config`, passing
 `{"ui":"my-tui"}`. Go clients can call `client.UIConfig(ctx, "my-tui")`.
@@ -309,7 +309,7 @@ values are empty. This setting is not a daemon, browser, or MCP launcher.
 Set `ui_config.picker.diff_comparisons = true` only if the command accepts
 the comparison contract. Capital `C` then opens a menu. Protocol 3.29
 resolves the selected range on the local daemon. `MUXSY_DIFF_COMPARISON`
-is `worktree`, `published`, or `pr-local`. `MUXSY_DIFF_BASE` is the resolved
+is `worktree`, `published`, or `everything`. `MUXSY_DIFF_BASE` is the resolved
 base object, not a branch name. For `published`, use that object and
 `MUXSY_DIFF_AFTER` as the two fixed endpoints, excluding all checkout-only
 files. For the other two modes, `MUXSY_DIFF_AFTER` is empty: compare the

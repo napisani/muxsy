@@ -6,6 +6,7 @@ import (
 
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/ui/picker/sortorder"
+	"github.com/napisani/muxsy/internal/ui/present"
 )
 
 // SortRows orders rows by the Sort Order without mutating its input; recency
@@ -22,27 +23,23 @@ func SortRows(rows []api.Session, order sortorder.Order) []api.Session {
 			}
 			return leftKey < rightKey
 		})
-	case sortorder.PRNumber:
+	case sortorder.ByReview:
 		sort.SliceStable(result, func(left, right int) bool {
-			leftNumber := result[left].Metadata.PullRequest.Number
-			rightNumber := result[right].Metadata.PullRequest.Number
-			if leftNumber == 0 || rightNumber == 0 {
-				if leftNumber == rightNumber {
-					return branchSortKey(result[left]) < branchSortKey(result[right])
-				}
-				return rightNumber == 0
-			}
-			if leftNumber == rightNumber {
+			a, b := result[left].Metadata.Review.ID, result[right].Metadata.Review.ID
+			switch {
+			case a == b:
 				return branchSortKey(result[left]) < branchSortKey(result[right])
+			case a == "" || b == "":
+				return b == ""
 			}
-			return leftNumber < rightNumber
+			return present.CompareReviews(a, b) < 0
 		})
 	}
 	return result
 }
 
 func branchSortKey(session api.Session) string {
-	branch := session.Metadata.Branch
+	branch := session.Metadata.Line
 	if branch == "" {
 		branch = session.Name
 	}

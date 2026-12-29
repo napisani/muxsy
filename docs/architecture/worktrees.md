@@ -15,7 +15,7 @@ invariants.
 | `internal/repoconfig` | reading a repo's `.muxsy.lua`, only once trusted, into `repoconfig.Config` (worktree dir and base, files, setup, teardown, merge, profiles) and its `prepare_layout` callback |
 | `internal/layout` | the layout a session is built from, as `prepare_layout` answers it, and its checks |
 | `internal/vcs`, `internal/vcs/git` | source control in Repo, Worktree and Line terms; Git is the only implementation and the only code that runs `git` |
-| `internal/github/ghcli` | pull-request lookups for `--pr` and enrichment, through `gh` |
+| `internal/forge`, `internal/forge/github` | review lookups for `--review` and enrichment; GitHub is the only implementation and the only code that runs `gh` |
 | `internal/spawn` | starting an agent in a worktree's agent pane |
 | `internal/lifecycle` | releasing worktrees a removed session leaves unused |
 
@@ -38,7 +38,7 @@ user was shown. The file runs in its own `luavm` state, with no `on`, no
 ```mermaid
 flowchart TB
   req["worktree.create / agent.spawn with a worktree"] --> lock["lock the repo"]
-  lock --> name0["work out the line, base and path (a pull request is looked up here)"]
+  lock --> name0["work out the line, base and path (a review is looked up here)"]
   name0 --> exists{"a worktree already at the path?"}
   exists -->|"muxsy's, or one to adopt"| reopen["open its session (open_if_exists)"]
   exists -->|no| hook{"worktree.creating hooks"}

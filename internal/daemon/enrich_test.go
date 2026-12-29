@@ -39,7 +39,7 @@ func TestALookupIsKeptWithTheSessionAndShownWithItsRow(t *testing.T) {
 	}
 	web := list.All[0]
 	result, err := client.EnrichSession(ctx, api.SessionEnrichParams{Host: api.LocalHost, ShortID: web.ShortID, Name: "web"})
-	if err != nil || !result.Lookups[0].Applied || result.Metadata.Project != "muxsy" || result.Metadata.Branch != "s13" {
+	if err != nil || !result.Lookups[0].Applied || result.Metadata.Project != "muxsy" || result.Metadata.Line != "s13" {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
 	list, err = client.ListSessions(ctx)
@@ -121,13 +121,13 @@ func TestCachedLookupsAreShownWithoutControlCharacters(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Another host's daemon keeps the answers it looked up here.
-	params := api.SessionCacheParams{Session: list.All[0].ShortID, Name: "web", Key: api.CachePullRequest, Value: `{"schema":8,"repository":"o/r","branch":"b","found":true,"number":7,"title":"fix\u001b]52;c;x\u0007"}`}
+	params := api.SessionCacheParams{Session: list.All[0].ShortID, Name: "web", Key: api.CacheReview, Value: `{"schema":10,"review":{"id":"7","title":"fix\u001b]52;c;x\u0007"}}`}
 	if err := client.CacheSession(ctx, params); err != nil {
 		t.Fatal(err)
 	}
 	list, err = client.ListSessions(ctx)
-	if err != nil || list.All[0].Metadata.PullRequest.Title != "fix]52;c;x" {
-		t.Fatalf("title=%q err=%v", list.All[0].Metadata.PullRequest.Title, err)
+	if err != nil || list.All[0].Metadata.Review.Title != "fix]52;c;x" {
+		t.Fatalf("title=%q err=%v", list.All[0].Metadata.Review.Title, err)
 	}
 }
 

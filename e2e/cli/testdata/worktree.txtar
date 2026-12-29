@@ -4,7 +4,7 @@ stderr '^usage: muxsy COMMAND'
 ! exec muxsy worktree create
 stderr 'name the worktree''s line'
 ! exec muxsy worktree create x --base main --existing
-stderr 'give one of --base, --existing, --remote and --pr'
+stderr 'give one of --base, --existing, --remote and --review'
 ! exec muxsy worktree merge x --squash
 stderr '--squash needs --message'
 ! exec muxsy worktree prune

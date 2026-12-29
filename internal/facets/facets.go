@@ -12,6 +12,9 @@ var states = []api.AttentionStatus{
 	api.AttentionNeedsYou, api.AttentionUnread, api.AttentionWorking, api.AttentionIdle, api.AttentionSnoozed, api.AttentionSettled,
 }
 
+// onlyHere is the one value of api.FacetOnlyHere.
+const onlyHere = "yes"
+
 // Definitions are the built-in facets on a host whose init.lua configures
 // categories.
 func Definitions(categories []string) []api.Facet {
@@ -40,13 +43,17 @@ func Definitions(categories []string) []api.Facet {
 			},
 		},
 		{Key: api.FacetKind, Title: "Agent", None: "No agent"},
+		{
+			Key: api.FacetOnlyHere, Title: "Work", Values: []string{onlyHere}, None: "Nothing only here",
+			Names: map[string]string{onlyHere: "Only on this machine"},
+		},
 	}
 }
 
 // Reserved reports whether key names a built-in facet.
 func Reserved(key string) bool {
 	switch key {
-	case api.FacetHost, api.FacetRepo, api.FacetCategory, api.FacetState, api.FacetKind:
+	case api.FacetHost, api.FacetRepo, api.FacetCategory, api.FacetState, api.FacetKind, api.FacetOnlyHere:
 		return true
 	}
 	return false
@@ -57,6 +64,9 @@ func Session(session api.Session) map[string][]string {
 	values := labelled(session.Labels)
 	set(values, api.FacetHost, session.Host)
 	set(values, api.FacetRepo, session.Metadata.Project)
+	if session.Metadata.Work.OnlyHere() {
+		set(values, api.FacetOnlyHere, onlyHere)
+	}
 	// Empty is the default category, unlike an agent with no session.
 	values[api.FacetCategory] = []string{session.Category}
 	return values

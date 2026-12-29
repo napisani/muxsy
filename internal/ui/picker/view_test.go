@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -57,10 +58,10 @@ func TestViewPlacesFilterAboveExplicitColumns(t *testing.T) {
 }
 
 func TestTheFilterLineShowsTheCountAndSort(t *testing.T) {
-	model := newModelWithSort([]Row{{Host: api.LocalHost, ID: "$1", Name: "alpha"}}, []string{"Active", "PR", "Parked"}, sortorder.PRNumber, &fakeActions{})
+	model := newModelWithSort([]Row{{Host: api.LocalHost, ID: "$1", Name: "alpha"}}, []string{"Active", "PR", "Parked"}, sortorder.ByReview, &fakeActions{})
 	model.width, model.height = 50, 12
 	filter := strings.Split(plain(model.View().Content), "\n")[1]
-	if !strings.HasSuffix(filter, "1 of 1 · sort: PR number") || lipgloss.Width(filter) > model.width {
+	if !strings.HasSuffix(filter, "1 of 1 · sort: review") || lipgloss.Width(filter) > model.width {
 		t.Fatalf("filter=%q width=%d", filter, lipgloss.Width(filter))
 	}
 }
@@ -105,7 +106,7 @@ func TestStateIsTheLeftmostDataColumn(t *testing.T) {
 }
 
 func TestMetadataColumnsNeverExceedLongestSessionName(t *testing.T) {
-	sessionWidth, projectWidth, prWidth, _ := tableWidths([]string{"short"}, []Row{{Name: "short", Metadata: api.Metadata{Project: "project-name-far-too-long", PullRequest: api.PullRequest{Number: 123456}}}}, 80, 5, 6, 0)
+	sessionWidth, projectWidth, prWidth, _ := tableWidths([]string{"short"}, []Row{{Name: "short", Metadata: api.Metadata{Project: "project-name-far-too-long", Review: api.LineReview{ID: "123456", Label: "#123456"}}}}, []string{""}, 80, 5, 6, 0)
 	if projectWidth > sessionWidth || prWidth > sessionWidth {
 		t.Fatalf("widths session=%d project=%d pr=%d", sessionWidth, projectWidth, prWidth)
 	}
@@ -146,32 +147,32 @@ func TestStateColumnUsesMinimumVisibleWidth(t *testing.T) {
 func TestPullRequestDisplayUsesNerdFontStatusIcons(t *testing.T) {
 	for _, test := range []struct {
 		name string
-		pr   api.PullRequest
+		pr   api.LineReview
 		want string
 	}{
 		{
 			name: "open",
-			pr:   api.PullRequest{Number: 7, State: "OPEN"},
+			pr:   api.LineReview{ID: "7", Label: "#7", State: api.ReviewOpen},
 			want: " #7",
 		},
 		{
 			name: "draft",
-			pr:   api.PullRequest{Number: 7, State: "OPEN", Draft: true},
+			pr:   api.LineReview{ID: "7", Label: "#7", State: api.ReviewDraft},
 			want: " #7",
 		},
 		{
 			name: "merged",
-			pr:   api.PullRequest{Number: 7, State: "MERGED"},
+			pr:   api.LineReview{ID: "7", Label: "#7", State: api.ReviewMerged},
 			want: " #7",
 		},
 		{
 			name: "closed",
-			pr:   api.PullRequest{Number: 7, State: "CLOSED"},
+			pr:   api.LineReview{ID: "7", Label: "#7", State: api.ReviewClosed},
 			want: " #7",
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if got := pullRequestDisplay(test.pr, ""); got != test.want {
+			if got := reviewDisplay(test.pr, "", ""); got != test.want {
 				t.Fatalf("display=%q want=%q", got, test.want)
 			}
 		})
@@ -181,32 +182,32 @@ func TestPullRequestDisplayUsesNerdFontStatusIcons(t *testing.T) {
 func TestPullRequestDisplayIncludesCheckAndReviewStatus(t *testing.T) {
 	for _, test := range []struct {
 		name   string
-		checks api.CheckStatus
-		review api.ReviewStatus
+		checks api.Checks
+		review api.Verdict
 		want   string
 	}{
 		{
 			name:   "passing and approved",
 			checks: api.ChecksPassing,
-			review: api.ReviewApproved,
+			review: api.VerdictApproved,
 			want:   " #7 C✓ R✓",
 		},
 		{
 			name:   "failing and changes requested",
 			checks: api.ChecksFailing,
-			review: api.ReviewChangesRequested,
+			review: api.VerdictChangesRequested,
 			want:   " #7 C✗ R!",
 		},
 		{
 			name:   "pending and review required",
 			checks: api.ChecksPending,
-			review: api.ReviewRequired,
+			review: api.VerdictNeeded,
 			want:   " #7 C… R?",
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			pr := api.PullRequest{Number: 7, State: "OPEN", Checks: test.checks, Review: test.review}
-			if got := pullRequestDisplay(pr, ""); got != test.want {
+			pr := api.LineReview{ID: "7", Label: "#7", State: api.ReviewOpen, Checks: test.checks, Verdict: test.review}
+			if got := reviewDisplay(pr, "", ""); got != test.want {
 				t.Fatalf("display=%q want=%q", got, test.want)
 			}
 		})
@@ -214,11 +215,11 @@ func TestPullRequestDisplayIncludesCheckAndReviewStatus(t *testing.T) {
 }
 
 func TestPullRequestDisplayIncludesStackPosition(t *testing.T) {
-	pr := api.PullRequest{Number: 7, State: "OPEN", StackPosition: 2, StackTotal: 4}
-	if got, want := pullRequestDisplay(pr, ""), " #7  2/4"; got != want {
+	pr := api.LineReview{ID: "7", Label: "#7", State: api.ReviewOpen, Stack: &api.ReviewStack{Position: 2, Total: 4, Root: ""}}
+	if got, want := reviewDisplay(pr, "", ""), " #7  2/4"; got != want {
 		t.Fatalf("display=%q want=%q", got, want)
 	}
-	if got := stackIndicator(api.PullRequest{Number: 7, StackPosition: 1, StackTotal: 1}, ""); got != "" {
+	if got := stackIndicator(api.LineReview{ID: "7", Label: "#7", Stack: &api.ReviewStack{Position: 1, Total: 1, Root: ""}}, ""); got != "" {
 		t.Fatalf("single pull request stack indicator=%q", got)
 	}
 }
@@ -226,48 +227,44 @@ func TestPullRequestDisplayIncludesStackPosition(t *testing.T) {
 func TestTheStatusLineShowsTheSelectedPullRequestsStatus(t *testing.T) {
 	model := newModel([]Row{{
 		ID: "$1", Name: "alpha",
-		Metadata: api.Metadata{PullRequest: api.PullRequest{
-			Found: true, Number: 7, Title: "Fix cache",
-			Checks: api.ChecksPassing, Review: api.ReviewApproved,
-			StackPosition: 2, StackTotal: 4,
-		}},
+		Metadata: api.Metadata{Review: api.LineReview{ID: "7", Label: "#7", Title: "Fix cache", Checks: api.ChecksPassing, Verdict: api.VerdictApproved, Stack: &api.ReviewStack{Position: 2, Total: 4, Root: ""}}},
 	}}, &fakeActions{})
 	model.width, model.height = 100, 12
 	content := plain(model.View().Content)
 	if !strings.Contains(content, "#7 "+icons.Stack+" 2/4 C✓ R✓ Fix cache") {
-		t.Fatalf("the status line does not show the pull request's status:\n%s", content)
+		t.Fatalf("the status line does not show the review's status:\n%s", content)
 	}
 }
 
 func TestPullRequestStatusColors(t *testing.T) {
 	for _, test := range []struct {
 		name  string
-		pr    api.PullRequest
+		pr    api.LineReview
 		style lipgloss.Style
 	}{
 		{
 			name:  "open",
-			pr:    api.PullRequest{State: "OPEN"},
-			style: testStyles.PullRequest.Open,
+			pr:    api.LineReview{State: api.ReviewOpen},
+			style: testStyles.Review.Open,
 		},
 		{
 			name:  "draft",
-			pr:    api.PullRequest{State: "OPEN", Draft: true},
-			style: testStyles.PullRequest.Draft,
+			pr:    api.LineReview{State: api.ReviewDraft},
+			style: testStyles.Review.Draft,
 		},
 		{
 			name:  "merged",
-			pr:    api.PullRequest{State: "MERGED"},
-			style: testStyles.PullRequest.Merged,
+			pr:    api.LineReview{State: api.ReviewMerged},
+			style: testStyles.Review.Merged,
 		},
 		{
 			name:  "closed",
-			pr:    api.PullRequest{State: "CLOSED"},
-			style: testStyles.PullRequest.Closed,
+			pr:    api.LineReview{State: api.ReviewClosed},
+			style: testStyles.Review.Closed,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if got := pullRequestStyle(test.pr, testStyles).GetForeground(); !reflect.DeepEqual(got, test.style.GetForeground()) {
+			if got := reviewStyle(test.pr, testStyles).GetForeground(); !reflect.DeepEqual(got, test.style.GetForeground()) {
 				t.Fatalf("color=%v want=%v", got, test.style.GetForeground())
 			}
 		})
@@ -315,11 +312,11 @@ func TestCheckAndReviewIndicatorColors(t *testing.T) {
 			var text string
 			var style lipgloss.Style
 			if strings.HasPrefix(test.text, "C") {
-				status := map[string]api.CheckStatus{"C✓": api.ChecksPassing, "C…": api.ChecksPending, "C✗": api.ChecksFailing}[test.text]
+				status := map[string]api.Checks{"C✓": api.ChecksPassing, "C…": api.ChecksPending, "C✗": api.ChecksFailing}[test.text]
 				text, style = checkIndicator(status, testStyles)
 			} else {
-				status := map[string]api.ReviewStatus{"R✓": api.ReviewApproved, "R?": api.ReviewRequired, "R!": api.ReviewChangesRequested}[test.text]
-				text, style = reviewIndicator(status, testStyles)
+				status := map[string]api.Verdict{"R✓": api.VerdictApproved, "R?": api.VerdictNeeded, "R!": api.VerdictChangesRequested}[test.text]
+				text, style = verdictIndicator(status, testStyles)
 			}
 			if text != test.text || !reflect.DeepEqual(style.GetForeground(), test.style.GetForeground()) {
 				t.Fatalf("indicator=%q color=%v", text, style.GetForeground())
@@ -357,9 +354,9 @@ func TestProjectAndPRColumnsAlignAcrossDifferentSessionLengths(t *testing.T) {
 		prWidth      = 7
 		totalWidth   = 60
 	)
-	widths := columnWidths{state: stateWidth, jump: jumpWidth, session: sessionWidth, project: projectWidth, pr: prWidth, total: totalWidth}
-	long := renderColumnsWithPR("", "", "ff", "", "a-very-long-session-name", "project-a", "#123", widths)
-	short := renderColumnsWithPR("", "", "fj", "", "short", "project-b", "#9", widths)
+	widths := columnWidths{state: stateWidth, jump: jumpWidth, session: sessionWidth, project: projectWidth, review: prWidth, total: totalWidth}
+	long := renderColumnsWithReview("", "", "ff", "", "a-very-long-session-name", "project-a", "#123", widths)
+	short := renderColumnsWithReview("", "", "fj", "", "short", "project-b", "#9", widths)
 	for _, column := range []struct{ longValue, shortValue string }{{"project-a", "project-b"}, {"#123", "#9"}} {
 		if strings.Index(long, column.longValue) != strings.Index(short, column.shortValue) {
 			t.Fatalf("column shifted across rows:\nlong:  %q\nshort: %q", long, short)
@@ -430,9 +427,7 @@ func TestViewportFollowsSelectionAndResize(t *testing.T) {
 }
 
 func stackRow(id, project string, number, position, total, root int) Row {
-	return Row{ID: id, Name: "session-" + id + "-name", Metadata: api.Metadata{Project: project, PullRequest: api.PullRequest{
-		Found: true, Number: number, State: "OPEN", StackPosition: position, StackTotal: total, StackRoot: root,
-	}}}
+	return Row{ID: id, Name: "session-" + id + "-name", Metadata: api.Metadata{Project: project, Review: api.LineReview{ID: strconv.Itoa(number), Label: "#" + strconv.Itoa(number), State: api.ReviewOpen, Stack: &api.ReviewStack{Position: position, Total: total, Root: strconv.Itoa(root)}}}}
 }
 
 func stylesWithStackRamp(length int) theme.Styles {
@@ -452,7 +447,7 @@ func TestStackMarksAreShapeAndColorModuloBeforeTheFirstCycleEnds(t *testing.T) {
 	}
 	marks := stackMarkAssignments(rows, styles)
 	for index, row := range rows {
-		mark := marks[core.StackKeyOf(row.Metadata.Project, row.Metadata.PullRequest)]
+		mark := marks[core.StackKeyOf(row.Metadata.Project, row.Metadata.Review)]
 		if want := icons.StackShapes()[index%len(icons.StackShapes())]; mark.shape != want {
 			t.Fatalf("stack %d shape=%q want=%q", index, mark.shape, want)
 		}
@@ -478,8 +473,8 @@ func TestViewShowsStackShapeBesideFraction(t *testing.T) {
 	model.width, model.height = 120, 14
 	content := model.View().Content
 	marks := stackMarkAssignments(model.core.Rows(), testStyles)
-	first := marks[core.StackKey{Project: "repo", Root: 10}].shape
-	second := marks[core.StackKey{Project: "repo", Root: 20}].shape
+	first := marks[core.StackKey{Project: "repo", Root: "10"}].shape
+	second := marks[core.StackKey{Project: "repo", Root: "20"}].shape
 	if first == second {
 		t.Fatalf("families share shape %q", first)
 	}
@@ -512,8 +507,8 @@ func uniquePalette() (theme.Palette, map[string]string) {
 		Header: color("header"), Filter: color("filter"), Heading: color("heading"),
 		Selected: color("selected"), Footer: color("footer"), Error: color("error"),
 		Success: color("success"), Warning: color("warning"), Stale: color("stale"),
-		PullRequestOpen: color("pr open"), PullRequestDraft: color("pr draft"),
-		PullRequestMerged: color("pr merged"), PullRequestClosed: color("pr closed"),
+		ReviewOpen: color("pr open"), ReviewDraft: color("pr draft"),
+		ReviewMerged: color("pr merged"), ReviewClosed: color("pr closed"),
 		Projects: ramp("project"), Hosts: ramp("host"), Stacks: ramp("stack"),
 	}, roles
 }
@@ -531,16 +526,14 @@ func TestInjectedStylesReachEveryRenderedRole(t *testing.T) {
 	palette, roles := uniquePalette()
 	custom := theme.Theme{Name: "unique", Palette: palette}.Styles()
 
-	pr := func(id, state string, draft bool, checks api.CheckStatus, review api.ReviewStatus, root int) Row {
-		return Row{Host: api.LocalHost, ID: id, Name: "session-name-long-" + id, Metadata: api.Metadata{Project: "project" + id, PullRequest: api.PullRequest{
-			Found: true, Number: root, State: state, Draft: draft, Checks: checks, Review: review, StackTotal: 2, StackPosition: 1, StackRoot: root,
-		}}}
+	pr := func(id string, state api.ReviewState, checks api.Checks, review api.Verdict, root int) Row {
+		return Row{Host: api.LocalHost, ID: id, Name: "session-name-long-" + id, Metadata: api.Metadata{Project: "project" + id, Review: api.LineReview{ID: strconv.Itoa(root), Label: "#" + strconv.Itoa(root), State: state, Checks: checks, Verdict: review, Stack: &api.ReviewStack{Position: 1, Total: 2, Root: strconv.Itoa(root)}}}}
 	}
 	rows := []Row{
-		pr("$1", "OPEN", false, api.ChecksPassing, api.ReviewApproved, 1),
-		pr("$2", "MERGED", false, api.ChecksFailing, api.ReviewChangesRequested, 2),
-		pr("$3", "CLOSED", false, api.ChecksPending, api.ReviewRequired, 3),
-		pr("$4", "OPEN", true, api.ChecksNone, api.ReviewNone, 4),
+		pr("$1", api.ReviewOpen, api.ChecksPassing, api.VerdictApproved, 1),
+		pr("$2", api.ReviewMerged, api.ChecksFailing, api.VerdictChangesRequested, 2),
+		pr("$3", api.ReviewClosed, api.ChecksPending, api.VerdictNeeded, 3),
+		pr("$4", api.ReviewDraft, api.ChecksNone, api.VerdictNone, 4),
 		{Host: "box", ID: "$5", Name: "stale", Freshness: api.Stale},
 		{Host: "box", ID: "$6", Name: "remote"},
 		{Host: "box2", ID: "$7", Name: "remote-two"},

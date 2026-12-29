@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import type { PullRequest } from "../../api/contracts.ts";
-import { PrMarks } from "../PrMarks/PrMarks.tsx";
+import type { LineReview } from "../../api/contracts.ts";
+import { ReviewMarks } from "../ReviewMarks/ReviewMarks.tsx";
+import { Icon } from "../Icon/Icon.tsx";
 import styles from "./ListRow.module.css";
 
 type Props = {
@@ -14,7 +15,9 @@ type Props = {
   name: string;
   /** Marks after the name, such as a pin. */
   after?: ReactNode;
-  pr?: PullRequest;
+  review?: LineReview;
+  /** Work only its checkout has, as phrases. */
+  onlyHere?: readonly string[];
   age?: string;
   detail?: string;
   /** Shows or hides the rows under this one. */
@@ -32,7 +35,8 @@ export function ListRow({
   glyphs,
   name,
   after,
-  pr,
+  review,
+  onlyHere = [],
   age,
   detail,
   fold,
@@ -55,7 +59,16 @@ export function ListRow({
             {after}
           </span>
           <span className={styles.trailing}>
-            {pr?.found && pr.number ? <PrMarks pr={pr} /> : null}
+            {review ? <ReviewMarks review={review} /> : null}
+            {onlyHere.length > 0 ? (
+              <span title={onlyHere.join(", ")}>
+                <Icon
+                  name="onlyHere"
+                  size="sm"
+                  label={`only there: ${onlyHere.join(", ")}`}
+                />
+              </span>
+            ) : null}
             {age}
           </span>
           {detail ? (

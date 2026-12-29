@@ -111,20 +111,17 @@ fixed when it starts. Each label key is a Facet.
 _Avoid_: tag
 
 **Session Metadata**:
-The project identity, pull-request association, stack position and family (the
-stack's bottom PR), and aggregate
-CI/review status discovered for a Session. It is best-effort, may be temporarily stale when its
+The project identity, Line, Review and Work discovered for a Session. It is best-effort, may be temporarily stale when its
 external sources are unavailable, and never gates core picker behavior. The
-Enrichers produce it.
-_Avoid_: PR data, project cache
+Enrichers produce it, apart from Work.
+_Avoid_: project cache
 
 **Enricher**:
 Something that adds data to a Session that the raw tmux row lacks, looked up
 lazily and named for what it adds. The built-ins are `project` (project name
 and branch, from the checkout's Git state, read on the Session's Host) and
-`pullrequest` (the pull request, its checks, review and stack position, asked
-of GitHub by the daemon the Client called, so a Host without `gh` still shows
-pull requests). Each has, per Session, a state (unknown, absent, present, stale or
+`review` (the Review, asked of its Forge by the daemon the Client called, so a
+Host that cannot reach the Forge still shows Reviews). Each has, per Session, a state (unknown, absent, present, stale or
 failed). Its answer writes only the data it owns, so Enrichers merge
 independently and one failing leaves another's data alone. Enrichers of one
 lookup share a `Once`, so the Git state is read once. The daemon runs them and
@@ -134,7 +131,7 @@ _Avoid_: provider, plugin, hydrator
 
 **Sort Order**:
 The picker's ordering within each Category after filtering by Category, kept
-in its UI Settings. It is one of recency, branch, or PR number; recency puts
+in its UI Settings. It is one of recency, branch, or Review; recency puts
 the most recently attached Session first.
 _Avoid_: ranking, priority
 
@@ -181,8 +178,30 @@ in its saved directory unless its program is in `restore.programs`, which
 starts again (an Agent resumes on its conversation) or has its command typed.
 _Avoid_: recover, resurrect
 
+**Forge**:
+Where a repository's Reviews live, such as GitHub. It says which remotes it
+hosts and what it calls things. Only its own package knows which one it is.
+_Avoid_: provider, GitHub (outside `internal/forge/github`)
+
+**Review**:
+Where others read a Line's work: a pull request, a merge request, or what its
+Forge calls one. It has an ID, a label (`#42`), a noun, a state, a base, a
+verdict and checks, each left out when the Forge does not have it.
+_Avoid_: PR, pull request (except as an example, or as a Forge's noun)
+
+**Work**:
+What a Session's checkout holds that others may not have: edited files, commits
+no remote has, and how far the Line is behind its Base. The Session's own daemon
+reads it when an Agent's turn ends there or a person opens the Session. The first
+two are the work **only on this machine**.
+_Avoid_: dirty, git status
+
+**Base**:
+The Line that a Session's Line will join: its Review's, else the default one.
+_Avoid_: target, trunk
+
 **Stack**:
-The pull requests of one project that share a root, drawn with one shape and
+The Reviews of one project that share a root, drawn with one shape and
 color. The core assigns each Stack a slot; the View maps slots to shapes and the
 Theme's colors.
 
@@ -295,8 +314,8 @@ until when, and whether it is pinned. It goes with the Agent's record, and only
 a person sets one, never an Agent or a command muxsy runs.
 
 **Inbox**:
-The Agents of the list grouped by their Attention and ordered pinned first,
-then by when they last returned (`present.Inbox`). A view, not a stored record:
+The Agents of the list: the pinned ones, then the rest grouped by their
+Attention and ordered by when they last returned (`present.Inbox`). A view, not a stored record:
 an Agent is in it while it runs.
 
 **Program**:
@@ -372,8 +391,8 @@ the checked-out version fixed and compares it to the live files. A pinned
 comparison holds both versions fixed. The comparison key identifies those
 sides across opens. A handle lets a client read one open comparison on
 the owning Host until it expires. A diff shows what changed between the sides.
-**Published PR** holds the fork point and pushed head fixed. **PR + local**
-uses the local revision's fork point with the published base and a live
+**Uncommitted** is the worktree comparison. **Published** holds the fork point
+and the Review's pushed head fixed. **Everything** uses the local revision's fork point with the published base and a live
 checkout that contains the pushed head.
 
 **Native web plugin**:

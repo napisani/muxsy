@@ -163,6 +163,13 @@ export function Reply(props: ReplyProps) {
       onSubmit={(event) => {
         event.preventDefault();
 
+        // With nothing typed, Enter is the one the question still waits for.
+        if (waiting && box.enter && !text.trim()) {
+          box.enter();
+
+          return;
+        }
+
         if (ready) {
           event.currentTarget
             .querySelector("textarea")

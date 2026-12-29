@@ -2,6 +2,7 @@
 // sends, and only what a test names besides.
 import type { Agent, Facet, Session, SessionList } from "../api/contracts.ts";
 import { asking } from "./present.ts";
+import { onlyHere } from "./work.ts";
 
 function definitions(categories: readonly string[]): Facet[] {
   return [
@@ -30,6 +31,13 @@ function definitions(categories: readonly string[]): Facet[] {
       none: "No agent",
     },
     { key: "kind", title: "Agent", none: "No agent" },
+    {
+      key: "only-here",
+      title: "Work",
+      values: ["yes"],
+      names: { yes: "Only on this machine" },
+      none: "Nothing only here",
+    },
   ];
 }
 
@@ -42,7 +50,7 @@ export function session(name: string, more: Partial<Session> = {}): Session {
     id: `$${name}`,
     name,
     last_attached: "",
-    metadata: { pull_request: { found: false } },
+    metadata: {},
     freshness: 0,
     scanned_at: "0001-01-01T00:00:00Z",
     windows: [
@@ -58,6 +66,7 @@ export function session(name: string, more: Partial<Session> = {}): Session {
       host: [more.host ?? "local"],
       category: [more.category ?? ""],
       repo: project ? [project] : [],
+      "only-here": onlyHere(more.metadata?.work).length > 0 ? ["yes"] : [],
     },
     ...more,
   };

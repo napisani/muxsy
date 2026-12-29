@@ -221,10 +221,6 @@ type Connection struct {
 	token  string
 }
 
-// peerTerminals is the first protocol whose daemon streams its panes to a
-// peer.
-var peerTerminals = api.Protocol{Major: 4, Minor: 3}
-
 // OpenTerminal streams one of the peer's panes over a connection of its own,
 // which the caller closes. A refusal comes with the peer's HTTP status.
 func (c Connection) OpenTerminal(ctx context.Context, pane string) (*apiclient.TerminalConn, int, error) {
@@ -406,7 +402,7 @@ func (l *link) connect(ctx context.Context, route host.Config, failures []string
 	l.synchronized(Connection{
 		Client: client, Protocol: theirs, Caps: reach.Caps, Multiplexer: multiplexer, Capabilities: reach.Capabilities,
 		Destination: route.Target, RouteFailures: failures,
-		Terminals: hello.Terminals && !theirs.Before(peerTerminals), remote: remote, token: token,
+		Terminals: hello.Terminals, remote: remote, token: token,
 	}, result)
 	for {
 		events := make(chan api.Event, 1)
@@ -575,6 +571,21 @@ func (l *link) relabel(list api.SessionList) api.SessionList {
 	return list
 }
 
+func printableReview(review api.LineReview) api.LineReview {
+	review.Label, review.Noun = snapshot.Printable(review.Label), snapshot.Printable(review.Noun)
+	review.Title, review.Base = snapshot.Printable(review.Title), snapshot.Printable(review.Base)
+	review.Failing = slices.Clone(review.Failing)
+	for index, name := range review.Failing {
+		review.Failing[index] = snapshot.Printable(name)
+	}
+	if review.Stack != nil {
+		stack := *review.Stack
+		stack.Below.Label, stack.Above.Label = snapshot.Printable(stack.Below.Label), snapshot.Printable(stack.Above.Label)
+		review.Stack = &stack
+	}
+	return review
+}
+
 // local is one of the peer's rows as shown here: under its name, and without
 // control characters, which would reach this host's terminal.
 func (l *link) local(session api.Session) api.Session {
@@ -583,8 +594,9 @@ func (l *link) local(session api.Session) api.Session {
 	session.Alert = snapshot.Printable(session.Alert)
 	session.Category = snapshot.Printable(session.Category)
 	session.Metadata.Project = snapshot.Printable(session.Metadata.Project)
-	session.Metadata.Branch = snapshot.Printable(session.Metadata.Branch)
-	session.Metadata.PullRequest.Title = snapshot.Printable(session.Metadata.PullRequest.Title)
+	session.Metadata.Line = snapshot.Printable(session.Metadata.Line)
+	session.Metadata.Review = printableReview(session.Metadata.Review)
+	session.Metadata.Work.Base = snapshot.Printable(session.Metadata.Work.Base)
 	session.Windows = slices.Clone(session.Windows)
 	for index := range session.Windows {
 		window := &session.Windows[index]

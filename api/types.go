@@ -115,45 +115,121 @@ type Layout struct {
 
 // Metadata is what the lookups found for a Session's checkout.
 type Metadata struct {
-	Project     string      `json:"project,omitempty"`
-	Branch      string      `json:"branch,omitempty"`
-	PullRequest PullRequest `json:"pull_request"`
+	Project string `json:"project,omitempty"`
+	// Line is the line of work the Session's checkout is on: a Git branch.
+	Line   string     `json:"line,omitempty"`
+	Review LineReview `json:"review,omitzero"`
+	Work   Work       `json:"work,omitzero"`
 }
 
-// CheckStatus is a pull request's combined CI checks.
-type CheckStatus string
+// Equal reports whether m and other say the same.
+func (m Metadata) Equal(other Metadata) bool {
+	return m.Project == other.Project && m.Line == other.Line && m.Work == other.Work && m.Review.equal(other.Review)
+}
+
+// Work is what a Session's checkout holds that others may not have. A count is
+// left out when there is none and when it is not known, so none is a claim
+// that everything is published.
+type Work struct {
+	// Base is the line the work will join.
+	Base string `json:"base,omitempty"`
+	// Uncommitted counts edited and new files, Ahead the commits no remote
+	// has, and Behind the base's commits the line lacks.
+	Uncommitted int `json:"uncommitted,omitempty"`
+	Ahead       int `json:"ahead,omitempty"`
+	Behind      int `json:"behind,omitempty"`
+}
+
+// OnlyHere reports whether losing the checkout would lose work.
+func (w Work) OnlyHere() bool { return w.Uncommitted > 0 || w.Ahead > 0 }
+
+// Checks is how the checks a review's host runs on it stand, all together.
+type Checks string
 
 const (
-	ChecksNone    CheckStatus = ""
-	ChecksPending CheckStatus = "pending"
-	ChecksPassing CheckStatus = "passing"
-	ChecksFailing CheckStatus = "failing"
+	ChecksNone    Checks = ""
+	ChecksPending Checks = "pending"
+	ChecksPassing Checks = "passing"
+	ChecksFailing Checks = "failing"
 )
 
-// ReviewStatus is a pull request's review decision.
-type ReviewStatus string
+// Verdict is what a review's reviewers say, all together.
+type Verdict string
 
 const (
-	ReviewNone             ReviewStatus = ""
-	ReviewRequired         ReviewStatus = "required"
-	ReviewApproved         ReviewStatus = "approved"
-	ReviewChangesRequested ReviewStatus = "changes-requested"
+	VerdictNone             Verdict = ""
+	VerdictNeeded           Verdict = "needed"
+	VerdictApproved         Verdict = "approved"
+	VerdictChangesRequested Verdict = "changes-requested"
 )
 
-// PullRequest is the GitHub pull request associated with a Session's branch.
-type PullRequest struct {
-	Found         bool         `json:"found"`
-	Number        int          `json:"number,omitempty"`
-	Title         string       `json:"title,omitempty"`
-	URL           string       `json:"url,omitempty"`
-	State         string       `json:"state,omitempty"`
-	Draft         bool         `json:"draft,omitempty"`
-	Checks        CheckStatus  `json:"checks,omitempty"`
-	Review        ReviewStatus `json:"review,omitempty"`
-	StackPosition int          `json:"stack_position,omitempty"`
-	StackTotal    int          `json:"stack_total,omitempty"`
-	// StackRoot is the number of the stack's bottom pull request, shared by every member.
-	StackRoot int `json:"stack_root,omitempty"`
+// ReviewState is where a review stands.
+type ReviewState string
+
+const (
+	ReviewDraft  ReviewState = "draft"
+	ReviewOpen   ReviewState = "open"
+	ReviewMerged ReviewState = "merged"
+	ReviewClosed ReviewState = "closed"
+)
+
+// LineReview is where others read a Session's line, in words any host of
+// reviews has; the zero LineReview is none.
+type LineReview struct {
+	// ID is the host's own, which only it reads. Label is how it writes it,
+	// such as #42, and Noun what it calls one, such as pull request.
+	ID    string      `json:"id,omitempty"`
+	Label string      `json:"label,omitempty"`
+	Noun  string      `json:"noun,omitempty"`
+	Title string      `json:"title,omitempty"`
+	URL   string      `json:"url,omitempty"`
+	State ReviewState `json:"state,omitempty"`
+	// Base is the line it joins.
+	Base    string  `json:"base,omitempty"`
+	Verdict Verdict `json:"verdict,omitempty"`
+	Checks  Checks  `json:"checks,omitempty"`
+	// Failing names the checks that failed, and Comments counts the
+	// reviewers' comments still open.
+	Failing  []string     `json:"failing,omitempty"`
+	Comments int          `json:"comments,omitempty"`
+	Stack    *ReviewStack `json:"stack,omitempty"`
+}
+
+func (r LineReview) equal(other LineReview) bool {
+	if (r.Stack == nil) != (other.Stack == nil) || r.Stack != nil && *r.Stack != *other.Stack {
+		return false
+	}
+	return r.ID == other.ID && r.Label == other.Label && r.Noun == other.Noun && r.Title == other.Title && r.URL == other.URL &&
+		r.State == other.State && r.Base == other.Base && r.Verdict == other.Verdict && r.Checks == other.Checks &&
+		r.Comments == other.Comments && slices.Equal(r.Failing, other.Failing)
+}
+
+// ReviewStack is a review's place in a chain of reviews, each joining the one
+// below. Root is the bottom one's ID, which every member shares.
+type ReviewStack struct {
+	Position int    `json:"position"`
+	Total    int    `json:"total"`
+	Root     string `json:"root"`
+	// Below and Above are its neighbors.
+	Below ReviewLink `json:"below,omitzero"`
+	Above ReviewLink `json:"above,omitzero"`
+}
+
+// ReviewLink is another review: its label, and its address when known.
+type ReviewLink struct {
+	Label string `json:"label"`
+	URL   string `json:"url,omitempty"`
+}
+
+// Found reports whether there is a review.
+func (r LineReview) Found() bool { return r.ID != "" }
+
+// Called is what the review's host calls one, or "review" when it is unknown.
+func (r LineReview) Called() string {
+	if r.Noun == "" {
+		return "review"
+	}
+	return r.Noun
 }
 
 // HostState is the state of the link to a remote Host.
@@ -463,18 +539,19 @@ type AuditFilter struct {
 	Limit int `json:"limit,omitempty"`
 }
 
-// GitFacts are the Git state of a Session's first pane.
-type GitFacts struct {
+// Checkout is the source-control state of a Session's first pane.
+type Checkout struct {
 	RemoteURL string `json:"remote_url"`
-	Branch    string `json:"branch"`
+	Line      string `json:"line"`
 	// UpstreamRemote is the upstream remote's URL, or its name when the name
 	// is itself a URL; it is empty for an upstream in the same repository.
 	UpstreamRemote string `json:"upstream_remote,omitempty"`
-	// UpstreamRef is the branch's merge ref, such as refs/pull/12/head, or
-	// empty when the branch tracks nothing.
-	UpstreamRef string `json:"upstream_ref,omitempty"`
-	// DefaultBranch is the repository's default branch, when known (3.45).
-	DefaultBranch string `json:"default_branch,omitempty"`
+	// UpstreamLine is the line tracked there, and UpstreamRef what is tracked
+	// in the source control's own words, which a review's host may read.
+	UpstreamLine string `json:"upstream_line,omitempty"`
+	UpstreamRef  string `json:"upstream_ref,omitempty"`
+	// DefaultLine is the repository's default line, when known.
+	DefaultLine string `json:"default_line,omitempty"`
 }
 
 // Pairing is a host allowed to use this daemon over the network, without

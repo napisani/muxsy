@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
@@ -151,7 +153,8 @@ type Session struct {
 	// Cols and Rows are the terminal's size.
 	Cols, Rows int
 
-	mu sync.Mutex
+	drawing sync.Mutex
+	mu      sync.Mutex
 	// Draft is what is typed in the composer.
 	Draft   []rune
 	Log     []Line
@@ -196,10 +199,7 @@ func Run(program Program) error {
 		}
 	}
 	session.Dir, _ = os.Getwd()
-	session.Cols, session.Rows, _ = term.GetSize(int(os.Stdout.Fd()))
-	if session.Cols == 0 {
-		session.Cols, session.Rows = 120, 40
-	}
+	session.measure()
 	saved, err := term.MakeRaw(int(os.Stdin.Fd()))
 	if err != nil {
 		return err
@@ -215,8 +215,13 @@ func Run(program Program) error {
 	}
 	keys := make(chan key)
 	go readKeys(os.Stdin, keys)
+	resized := make(chan os.Signal, 1)
+	signal.Notify(resized, syscall.SIGWINCH)
 	for {
 		select {
+		case <-resized:
+			session.measure()
+			session.draw()
 		case <-session.exited:
 			fmt.Fprint(session.out, "\x1b[?2004l\x1b[2J\x1b[H")
 			return nil
@@ -227,6 +232,17 @@ func Run(program Program) error {
 			session.press(k)
 		}
 	}
+}
+
+// measure reads the terminal's size.
+func (s *Session) measure() {
+	cols, rows, _ := term.GetSize(int(os.Stdout.Fd()))
+	if cols == 0 {
+		cols, rows = 120, 40
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Cols, s.Rows = cols, rows
 }
 
 // NewID is a session or turn id.
@@ -594,6 +610,9 @@ func (s *Session) Append(lines ...Line) {
 
 // draw redraws the whole screen from the program's rows.
 func (s *Session) draw() {
+	// One frame at a time, or one read before the last change is drawn last.
+	s.drawing.Lock()
+	defer s.drawing.Unlock()
 	rows, x, y := s.program.Draw(s)
 	text, x, y := fit(rows, x, y, s.Cols, s.Rows)
 	var frame bytes.Buffer

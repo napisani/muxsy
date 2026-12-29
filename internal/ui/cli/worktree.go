@@ -226,7 +226,7 @@ func bindRepoTrust(set *flag.FlagSet) handler {
 type startFlags struct {
 	base, remote, profile *string
 	existing, open        *bool
-	pr                    *int
+	review                *string
 	noFiles, noSetup      *bool
 }
 
@@ -235,7 +235,7 @@ func addStartFlags(set *flag.FlagSet) startFlags {
 		base:     set.String("base", "", "start a new line from this revision; the repo's base by default"),
 		existing: set.Bool("existing", false, "check out the existing line NAME"),
 		remote:   set.String("remote", "", "fetch NAME from this remote and track it"),
-		pr:       set.Int("pr", 0, "check out this pull request"),
+		review:   set.String("review", "", "check out this review, such as a pull request, by its number or address"),
 		profile:  set.String("profile", "", "the repo's profile to use, such as review"),
 		open:     set.Bool("open-if-exists", false, "open the worktree if it exists"),
 		noFiles:  set.Bool("no-files", false, "copy no files into it"),
@@ -246,18 +246,18 @@ func addStartFlags(set *flag.FlagSet) startFlags {
 // create is the worktree the flags and line ask for.
 func (f startFlags) create(line string) (api.CreateWorktree, error) {
 	chosen := 0
-	for _, set := range []bool{*f.base != "", *f.existing, *f.remote != "", *f.pr > 0} {
+	for _, set := range []bool{*f.base != "", *f.existing, *f.remote != "", *f.review != ""} {
 		if set {
 			chosen++
 		}
 	}
 	if chosen > 1 {
-		return api.CreateWorktree{}, errors.New("give one of --base, --existing, --remote and --pr")
+		return api.CreateWorktree{}, errors.New("give one of --base, --existing, --remote and --review")
 	}
 	create := api.CreateWorktree{Profile: *f.profile, OpenIfExists: *f.open, NoFiles: *f.noFiles, NoSetup: *f.noSetup}
 	switch {
-	case *f.pr > 0:
-		create.Start.PullRequest = &api.StartPullRequest{Number: *f.pr, Line: line}
+	case *f.review != "":
+		create.Start.Review = &api.StartReview{Review: *f.review, Line: line}
 	case line == "":
 		return api.CreateWorktree{}, errors.New("name the worktree's line")
 	case *f.existing:
@@ -270,7 +270,7 @@ func (f startFlags) create(line string) (api.CreateWorktree, error) {
 	return create, nil
 }
 
-const createUsage = "usage: muxsy worktree create [NAME] [--host HOST] [--dir DIR] [--base REV | --existing | --remote REMOTE | --pr N] [--profile P] [--open-if-exists] [--no-files] [--no-setup] [--agent KIND [--prompt TEXT|-] [--model MODEL] [--effort LEVEL]] [--json]"
+const createUsage = "usage: muxsy worktree create [NAME] [--host HOST] [--dir DIR] [--base REV | --existing | --remote REMOTE | --review ID] [--profile P] [--open-if-exists] [--no-files] [--no-setup] [--agent KIND [--prompt TEXT|-] [--model MODEL] [--effort LEVEL]] [--json]"
 
 func bindWorktreeCreate(set *flag.FlagSet) handler {
 	on := hostFlag(set)

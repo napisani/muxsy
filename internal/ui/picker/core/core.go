@@ -57,7 +57,7 @@ type Daemon interface {
 	Skills(ctx context.Context, params api.AgentSkillsParams) (api.AgentSkills, error)
 	// Remove removes a Session; a failure is the Removed's Failure.
 	Remove(ctx context.Context, session api.Session) api.Removed
-	// Enrich looks a Session's project and pull request up.
+	// Enrich looks a Session's project and review up.
 	Enrich(ctx context.Context, session api.Session, force bool) (api.SessionEnrichResult, error)
 	RefreshMetadata(ctx context.Context) (api.MetadataRefresh, error)
 	// Restore rebuilds a Host's Sessions from the layout pinned when its
@@ -80,17 +80,17 @@ type Daemon interface {
 	AutomationRuns(ctx context.Context, address string) ([]api.AutomationRun, error)
 }
 
-// PullRequestOpener opens a pull request in the browser.
-type PullRequestOpener interface {
-	OpenPullRequest(url string) error
+// Opener shows a web page in the person's browser.
+type Opener interface {
+	Open(url string) error
 }
 
 // Deps is everything a Core needs from outside.
 type Deps struct {
-	Self   string
-	Daemon Daemon
-	GitHub PullRequestOpener
-	Logger *slog.Logger
+	Self    string
+	Daemon  Daemon
+	Browser Opener
+	Logger  *slog.Logger
 }
 
 // The settings the picker remembers between launches.

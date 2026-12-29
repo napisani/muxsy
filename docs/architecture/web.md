@@ -154,8 +154,10 @@ agent runs, are the pane live
 [ADR 0048](../adr/0048-a-daemon-passes-on-its-peers-terminals.md)): an
 xterm.js terminal (`components/Terminal/`) in a chunk of its own that loads
 when one opens. `api/terminal.ts` owns a separate socket and ticket sequence
-for that mounted view. It reopens the socket when it drops, gives up after
-six failed opens, and interrupts pending work when the view closes. The
+for one pane. It reopens the socket when it drops and gives up after
+six failed opens. A `PaneTerminal` holds the stream and its xterm grid, and
+outlives the view: `recentTerminals.ts` keeps the last four hidden ones for two
+minutes, still fed, so showing one again opens nothing. The
 request names the pane's host, and the serving daemon
 [passes a linked host's stream on](hosts.md#terminals-on-another-host). The
 panes of a host that cannot stream stay polled.
@@ -210,7 +212,10 @@ Guide, Annotated diff and what plugins add share **More**, so the row does not
 grow with them. **Session actions** holds the agent's fork, the session's category
 and its removal. Settle, snooze for an hour and pin each undo themselves; they
 are under **Agent** in Inbox, whose list they sort, and in Session actions
-elsewhere. The header fits its pane, not the window: one row from 72rem, else
+elsewhere. `WorkChip` holds the review and the work only the checkout has, and
+has room of its own, since other facts are cut short on a narrow pane. It opens
+a popover, a sheet on a phone. Opening a session calls `session.enrich`, whose
+answers come back in the list. The header fits its pane, not the window: one row from 72rem, else
 the tabs take a second. **Stopped here** opens a bounded list of previous runs
 without displacing the active pane.
 
@@ -264,14 +269,17 @@ Sessions is a tree: a disclosure leads a session's row and folds its windows,
 each of which opens on its own agent or screen; the category tabs, filter and
 sort stick to the top while the rows scroll. Inbox and Sessions both use
 `ListFilter` and the same fuzzy matcher (`model/search.ts`, mirroring
-`present.SearchMatches`); filters do not change either list's ordering. Inbox category grouping
+`present/search.go`): names match loosely, and facts such as the branch or a label only
+when they contain the query. In Sessions, rows found by name come before
+rows found only by a fact, so Enter in the picker opens what was named; otherwise filters keep
+each list's order. Inbox category grouping
 subdivides the attention sections without changing their priority and is
 remembered in the browser client's settings. Sessions and Inbox group
 unknown category references under Uncategorized after declared categories.
 Session actions show the original value but offer only configured destinations.
 Names are drawn without the
 private-use characters only a Nerd Font has (`displayName`). Inbox and Sessions share labelled program glyphs,
-project and branch text, and pull request, check and review marks. Only rows
+project and branch text, and review, check and verdict marks. Only rows
 with extra information need a second line. Inbox links and actions use the
 same visible Session as the row, even when a hidden Session shares its pane.
 A session whose host is
@@ -444,8 +452,8 @@ revision and shared by both views.
 
 An agent or pane's **Changes** link opens a web-only review at
 `#/changes/<session>/<pane>`. The owning daemon resolves the pane directory
-and opens one comparison. The header selector defaults to Worktree;
-PR routes append `/<agent-or-empty>/published` or `/<agent-or-empty>/pr-local`
+and opens one comparison. The header selector defaults to Uncommitted;
+The other comparisons append `/<agent-or-empty>/published` or `/<agent-or-empty>/everything`
 to the pane route. Routes carry the choice, never a read handle or raw
 revision. Reopening resolves fresh versions. A response must identify
 the requested mode or echo the requested handle.

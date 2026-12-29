@@ -7,7 +7,6 @@ import (
 	"github.com/napisani/muxsy/internal/command"
 	"github.com/napisani/muxsy/internal/mux"
 	"github.com/napisani/muxsy/internal/vcs"
-	"github.com/napisani/muxsy/internal/vcs/git"
 )
 
 // ErrSessionGone reports that a Session no longer exists on its Host.
@@ -17,16 +16,17 @@ var ErrSessionGone = mux.ErrSessionGone
 type Backend func(command.Runner) mux.Backend
 
 // CommandHost carries out this host's jobs through one Runner: the
-// multiplexer through a mux.Backend over it, source control through vcs/git,
+// multiplexer through a mux.Backend over it, source control through a vcs.VCS,
 // and hooks directly.
 type CommandHost struct {
 	name    Name
 	runner  command.Runner
 	backend mux.Backend
+	source  vcs.VCS
 }
 
-func NewCommandHost(name Name, runner command.Runner, backend Backend) *CommandHost {
-	return &CommandHost{name: name, runner: runner, backend: backend(runner)}
+func NewCommandHost(name Name, runner command.Runner, backend Backend, source vcs.VCS) *CommandHost {
+	return &CommandHost{name: name, runner: runner, backend: backend(runner), source: source}
 }
 
 func (h *CommandHost) Name() Name { return h.name }
@@ -58,7 +58,23 @@ func (h *CommandHost) CheckoutState(id string) (vcs.State, bool, error) {
 	if err != nil || len(panes) == 0 {
 		return vcs.State{}, false, unreachableOnly(err)
 	}
-	return git.New(h.runner).State(context.Background(), panes[0])
+	return h.source.State(context.Background(), panes[0])
+}
+
+// Standing compares the work in a Session's first pane with what others
+// have. It is zero for a pane in no checkout.
+func (h *CommandHost) Standing(ctx context.Context, id, base, published string) (vcs.Standing, error) {
+	panes, err := h.PanePaths(id)
+	if err != nil || len(panes) == 0 {
+		return vcs.Standing{}, err
+	}
+	if _, err := h.source.Find(ctx, panes[0]); err != nil {
+		if errors.Is(err, vcs.ErrNotARepo) {
+			err = nil
+		}
+		return vcs.Standing{}, err
+	}
+	return h.source.Standing(ctx, panes[0], base, published)
 }
 
 func unreachableOnly(err error) error {

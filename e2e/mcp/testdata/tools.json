@@ -897,7 +897,7 @@
     }
   },
   {
-    "description": "Start an agent in a new session or add a window to an existing session (in). Choose kind from agent_kinds. dir defaults to this server's directory locally or the linked host's home remotely. For a peer, set host and use its paths (~ is its home). To work in a checkout, set worktree.existing (repo/name, name or path) or worktree.create. For worktree.create.start, choose exactly one: new (line, optional from), existing (line), remote (remote, line), pull_request (number), or derive (line for a new branch, source with branch or pull_request as a string). Check repo_status first; on 1012 ask the user to run muxsy repo trust. If you supply prompt, it waits for setup and agent readiness. Pass its send to agent_wait.",
+    "description": "Start an agent in a new session or add a window to an existing session (in). Choose kind from agent_kinds. dir defaults to this server's directory locally or the linked host's home remotely. For a peer, set host and use its paths (~ is its home). To work in a checkout, set worktree.existing (repo/name, name or path) or worktree.create. For worktree.create.start, choose exactly one: new (line, optional from), existing (line), remote (remote, line), review (review: a pull request's number or address, or what its host calls one), or derive (line for a new line, source with line or review). Check repo_status first; on 1012 ask the user to run muxsy repo trust. If you supply prompt, it waits for setup and agent readiness. Pass its send to agent_wait.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -972,10 +972,10 @@
                         "source": {
                           "additionalProperties": false,
                           "properties": {
-                            "branch": {
+                            "line": {
                               "type": "string"
                             },
-                            "pull_request": {
+                            "review": {
                               "type": "string"
                             }
                           },
@@ -1024,24 +1024,6 @@
                         "object"
                       ]
                     },
-                    "pull_request": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "line": {
-                          "type": "string"
-                        },
-                        "number": {
-                          "type": "integer"
-                        }
-                      },
-                      "required": [
-                        "number"
-                      ],
-                      "type": [
-                        "null",
-                        "object"
-                      ]
-                    },
                     "remote": {
                       "additionalProperties": false,
                       "properties": {
@@ -1055,6 +1037,24 @@
                       "required": [
                         "remote",
                         "line"
+                      ],
+                      "type": [
+                        "null",
+                        "object"
+                      ]
+                    },
+                    "review": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "line": {
+                          "type": "string"
+                        },
+                        "review": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "review"
                       ],
                       "type": [
                         "null",
@@ -3675,6 +3675,9 @@
               "remote_url": {
                 "type": "string"
               },
+              "review_noun": {
+                "type": "string"
+              },
               "root": {
                 "type": "string"
               },
@@ -3809,6 +3812,9 @@
           "type": "string"
         },
         "remote_url": {
+          "type": "string"
+        },
+        "review_noun": {
           "type": "string"
         },
         "root": {
@@ -4266,7 +4272,7 @@
     }
   },
   {
-    "description": "Create a worktree and session for the repo in dir. Check repo_status first; never grant trust. For start, choose exactly one: new (line, optional from), existing (line), remote (remote, line), pull_request (number), or derive (line for a new branch, source with branch or pull_request as a string). To launch an agent too, set agent to a kind from agent_kinds and optionally supply prompt.",
+    "description": "Create a worktree and session for the repo in dir. Check repo_status first; never grant trust. For start, choose exactly one: new (line, optional from), existing (line), remote (remote, line), review (review: a pull request's number or address, or what its host calls one), or derive (line for a new line, source with line or review). To launch an agent too, set agent to a kind from agent_kinds and optionally supply prompt.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -4315,10 +4321,10 @@
                 "source": {
                   "additionalProperties": false,
                   "properties": {
-                    "branch": {
+                    "line": {
                       "type": "string"
                     },
-                    "pull_request": {
+                    "review": {
                       "type": "string"
                     }
                   },
@@ -4367,24 +4373,6 @@
                 "object"
               ]
             },
-            "pull_request": {
-              "additionalProperties": false,
-              "properties": {
-                "line": {
-                  "type": "string"
-                },
-                "number": {
-                  "type": "integer"
-                }
-              },
-              "required": [
-                "number"
-              ],
-              "type": [
-                "null",
-                "object"
-              ]
-            },
             "remote": {
               "additionalProperties": false,
               "properties": {
@@ -4398,6 +4386,24 @@
               "required": [
                 "remote",
                 "line"
+              ],
+              "type": [
+                "null",
+                "object"
+              ]
+            },
+            "review": {
+              "additionalProperties": false,
+              "properties": {
+                "line": {
+                  "type": "string"
+                },
+                "review": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "review"
               ],
               "type": [
                 "null",

@@ -7,6 +7,7 @@ import {
   fieldsOf,
   nameDefault,
   requestOf,
+  reviewLabel,
   type CreateCall,
   type HostChoices,
 } from "./createForm.ts";
@@ -21,8 +22,8 @@ const choices: HostChoices = {
 };
 
 const sourceSchema = Schema.Struct({
-  branch: Schema.optional(Schema.String),
-  pull_request: Schema.optional(Schema.String),
+  line: Schema.optional(Schema.String),
+  review: Schema.optional(Schema.String),
 });
 
 // madeSchema reads what a call makes, in the fixture's terms.
@@ -70,10 +71,13 @@ describe("the create form", () => {
     };
 
     const root = fixture.repos[0]?.root ?? "";
+    expect(reviewLabel({ ...emptyAnswers("local"), repo: root }, shared)).toBe(
+      "Merge request",
+    );
 
     for (const sample of fixture.cases) {
       const startFrom = Schema.decodeUnknownSync(
-        Schema.Literals(["default", "branch", "pull_request"]),
+        Schema.Literals(["default", "line", "review"]),
       )(sample.answers.startFrom ?? "default");
 
       const answers = {

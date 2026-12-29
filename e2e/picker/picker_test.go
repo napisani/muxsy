@@ -169,8 +169,8 @@ func TestASessionMovesToAnotherCategoryAndItsTab(t *testing.T) {
 	term.Type("m")
 	term.Type("l")
 	term.Press("Enter")
-	term.Expect("Moved to PR")
-	if got := session(t, s, "beta").Category; got != "PR" {
+	term.Expect("Moved to Review")
+	if got := session(t, s, "beta").Category; got != "Review" {
 		t.Fatalf("beta's category is %q", got)
 	}
 	term.Type("/")
@@ -184,7 +184,7 @@ func TestASessionMovesToAnotherCategoryAndItsTab(t *testing.T) {
 func TestRemovedCategoryKeepsItsSessions(t *testing.T) {
 	t.Parallel()
 	s, term := world(t)
-	if result := s.Muxsy("session", "set", "beta", "category", "PR"); result.Code != 0 {
+	if result := s.Muxsy("session", "set", "beta", "category", "Review"); result.Code != 0 {
 		t.Fatal(result.Stderr)
 	}
 	pick(term)
@@ -192,12 +192,12 @@ func TestRemovedCategoryKeepsItsSessions(t *testing.T) {
 	term.Expect("Uncategorized")
 	term.ExpectGone("beta")
 	term.Press("Ctrl+n")
-	term.Expect("beta [PR]")
-	s.WriteConfig(`categories = {"Active", "PR"}`)
+	term.Expect("beta [Review]")
+	s.WriteConfig(`categories = {"Active", "Review"}`)
 	term.ExpectGone("Uncategorized")
 	term.Press("Ctrl+n")
 	term.Expect("beta")
-	if got := session(t, s, "beta").Category; got != "PR" {
+	if got := session(t, s, "beta").Category; got != "Review" {
 		t.Fatalf("stored category %q", got)
 	}
 }
@@ -217,7 +217,7 @@ func TestTheSortOrderAndTabAreRememberedForTheNextLaunch(t *testing.T) {
 	pick(term)
 	term.Expect("sort: branch")
 	settings, err := s.Client().UIGet(context.Background(), "picker")
-	if err != nil || settings["sort"] != "branch" || settings["category"] != "PR" {
+	if err != nil || settings["sort"] != "branch" || settings["category"] != "Review" {
 		t.Fatalf("picker settings=%v err=%v", settings, err)
 	}
 }
@@ -461,7 +461,7 @@ func TestNewFromBranchSwitchesToASessionInTheExistingCheckout(t *testing.T) {
 func TestPickerShowsForkReviewInstructionsBeforeSwitching(t *testing.T) {
 	t.Parallel()
 	s, term, root := repoWorld(t)
-	s.ForkPullRequest(root)
+	s.ForkReview(root)
 	current := shown(s)
 	pick(term)
 	openForm(term)
@@ -618,7 +618,7 @@ func TestAWindowRowSwitchesToThatWindow(t *testing.T) {
 	}
 }
 
-func TestRefreshingAndOpeningTheSelectedPullRequest(t *testing.T) {
+func TestRefreshingAndOpeningTheSelectedReview(t *testing.T) {
 	t.Parallel()
 	s, term, root := repoWorld(t)
 	s.ReviewSession(root)
@@ -628,7 +628,7 @@ func TestRefreshingAndOpeningTheSelectedPullRequest(t *testing.T) {
 	term.Press("Escape")
 	term.Expect("NORMAL")
 	term.Type("M")
-	term.Expect("Project and PR refreshed")
+	term.Expect("Project and review refreshed")
 	gh := filepath.Join(s.Bin, "gh")
 	script, err := os.ReadFile(gh)
 	if err != nil {
@@ -642,7 +642,10 @@ func TestRefreshingAndOpeningTheSelectedPullRequest(t *testing.T) {
 	}
 	term.Expect("#17 Updated elsewhere")
 	term.Type("o")
-	term.Expect("Opened the pull request")
+	term.Expect("Opened the review")
+	if opened := s.OpenedPage(); opened != "https://github.com/example/app/pull/17" {
+		t.Fatalf("the browser was given %q", opened)
+	}
 }
 
 // The preview shows the selected session's terminal, and Ctrl-T its agent's
@@ -1038,16 +1041,16 @@ func TestTheInboxRemembersCategoryGrouping(t *testing.T) {
 
 	spawnWaiting(t, s, "needs-review", "pick a file [question]", api.AgentAwaitingInput)
 	if err := s.Client().SetSession(t.Context(), api.SessionSetParams{
-		Session: "needs-review", Setting: api.SettingCategory, Value: "PR",
+		Session: "needs-review", Setting: api.SettingCategory, Value: "Review",
 	}); err != nil {
 		t.Fatal(err)
 	}
 	pick(term)
 	term.Expect("NEEDS YOU (1)")
-	term.Expect("   PR")
+	term.Expect("   Review")
 	term.Expect("needs-review")
 	term.Type("b")
-	term.ExpectGone("   PR")
+	term.ExpectGone("   Review")
 }
 
 // Capital I shows the inbox: the agent that asks first, then the one that
@@ -1119,7 +1122,7 @@ func TestTheInboxListsWhatNeedsYouAndOpensIt(t *testing.T) {
 	term.Expect("IDLE (1)")
 	term.Type("p")
 	term.Expect("Pinned")
-	term.Expect("📌")
+	term.Expect("PINNED (1)")
 	term.Type("p")
 	term.Expect("Unpinned")
 	term.ExpectGone("📌")

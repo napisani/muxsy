@@ -100,7 +100,7 @@ func (r storedSource) Read() (snapshot.Reading, error) {
 		kept := stored[short]
 		settings[session.ID] = snapshot.Settings{
 			ShortID: short, Category: kept.Category, Alert: kept.Alert,
-			Project: kept.Project, PullRequest: kept.PullRequest, Labels: labelsFrom(kept.Labels),
+			Project: kept.Project, Review: kept.Review, Work: kept.Work, Labels: labelsFrom(kept.Labels),
 		}
 	}
 	return snapshot.Reading{Topology: topology, Settings: settings, Categories: r.sessions.categories()}, nil
@@ -220,10 +220,13 @@ func noSession(short string, err error) error {
 // the store does not know has none.
 func (s *Sessions) Cached(ctx context.Context, short string, key metadata.Key) (string, error) {
 	session, _, err := s.store.Get(ctx, short)
-	if key == metadata.ProjectKey {
+	switch key {
+	case metadata.ProjectKey:
 		return session.Project, err
+	case metadata.WorkKey:
+		return session.Work, err
 	}
-	return session.PullRequest, err
+	return session.Review, err
 }
 
 // Cache keeps a lookup's answer for the session with short id.
@@ -232,8 +235,10 @@ func (s *Sessions) Cache(ctx context.Context, short string, key metadata.Key, va
 	switch key {
 	case metadata.ProjectKey:
 		field = store.SessionProject
-	case metadata.PRKey:
-		field = store.SessionPullRequest
+	case metadata.ReviewKey:
+		field = store.SessionReview
+	case metadata.WorkKey:
+		field = store.SessionWork
 	default:
 		return fmt.Errorf("cannot cache %q", key)
 	}

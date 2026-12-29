@@ -46,7 +46,7 @@ var (
 	ErrWorktreeNameNeeded = errors.New("type a worktree name")
 	ErrNoAgent            = errors.New("the host has no agent to start")
 	ErrBranchNeeded       = errors.New("type a branch name")
-	ErrPRNeeded           = errors.New("type a PR number or URL")
+	ErrReviewNeeded       = errors.New("type the review's number or address")
 )
 
 // HostChoices are what one host offers the form: its repos and agents, or
@@ -274,7 +274,11 @@ func (f CreateForm) Choices(field Field) ([]string, int) {
 		}
 		return names, f.repo + 1
 	case FieldStart:
-		return []string{"Default", "Branch", "Pull request"}, f.start
+		starts := []string{"Default", "Branch"}
+		if noun := f.reviewNoun(); noun != "" {
+			starts = append(starts, strings.ToUpper(noun[:1])+noun[1:])
+		}
+		return starts, f.start
 	case FieldWorktree:
 		if f.worktree {
 			return []string{"new session", "new worktree"}, 1
@@ -290,12 +294,21 @@ func (f CreateForm) Choices(field Field) ([]string, int) {
 	return nil, -1
 }
 
+// reviewNoun is what the chosen repo's review host calls a review.
+func (f CreateForm) reviewNoun() string {
+	repos := f.chosen().Repos
+	if f.repo < 0 || f.repo >= len(repos) {
+		return ""
+	}
+	return repos[f.repo].ReviewNoun
+}
+
 // SourceHint describes the source text the chosen start needs.
 func (f CreateForm) SourceHint() string {
 	if f.start == startBranch {
 		return "branch name, e.g. release/2.x or origin/release"
 	}
-	return "PR number or GitHub URL"
+	return "its number or address"
 }
 
 // agentKind is the agent the form starts: the chosen one, else the host's
@@ -535,14 +548,14 @@ func (f CreateForm) Request() (CreateRequest, error) {
 			if f.start == startBranch {
 				return request, ErrBranchNeeded
 			}
-			return request, ErrPRNeeded
+			return request, ErrReviewNeeded
 		}
 		request.Source = &api.CheckoutSource{}
 		switch f.start {
 		case startBranch:
-			request.Source.Branch = source
+			request.Source.Line = source
 		case startPR:
-			request.Source.PullRequest = source
+			request.Source.Review = source
 		}
 	}
 	switch {

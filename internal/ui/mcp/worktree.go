@@ -10,7 +10,7 @@ import (
 )
 
 const worktreeStartChoices = "choose exactly one: new (line, optional from), existing (line), remote (remote, line), " +
-	"pull_request (number), or derive (line for a new branch, source with branch or pull_request as a string)."
+	"review (review: a pull request's number or address, or what its host calls one), or derive (line for a new line, source with line or review)."
 
 // addWorktreeTools registers the worktree tools, as muxsy worktree's
 // commands.

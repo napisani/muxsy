@@ -386,10 +386,10 @@ func (c *Client) PreviewSession(ctx context.Context, params api.SessionPreviewPa
 	return result, err
 }
 
-// SessionGit is session.git.
-func (c *Client) SessionGit(ctx context.Context, params api.SessionGitParams) (api.SessionGitResult, error) {
-	var result api.SessionGitResult
-	err := c.Call(ctx, api.MethodSessionGit, params, &result)
+// SessionCheckout is session.checkout.
+func (c *Client) SessionCheckout(ctx context.Context, params api.SessionCheckoutParams) (api.SessionCheckoutResult, error) {
+	var result api.SessionCheckoutResult
+	err := c.Call(ctx, api.MethodSessionCheckout, params, &result)
 	return result, err
 }
 

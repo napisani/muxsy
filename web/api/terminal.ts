@@ -70,7 +70,12 @@ export class TerminalStream {
     this.#send(data);
   }
 
+  /** Sizes the pane to size, or gives its size back. */
   fit(size?: Grid): void {
+    if (!size && !this.#fitted) {
+      return;
+    }
+
     this.#fitted = size;
     this.#send(command({ type: "fit", ...size }));
   }

@@ -54,3 +54,27 @@ func TestAPeersLayoutLosesItsControlCharactersAndItsExcessDepth(t *testing.T) {
 		t.Fatal("the top of a deep layout was dropped with its bottom")
 	}
 }
+
+func TestAPeersReviewAndWorkLoseTheirControlCharacters(t *testing.T) {
+	const bad = "x\x1b[2J"
+	l := &link{config: host.Config{Name: "beta"}}
+	found := api.Metadata{
+		Review: api.LineReview{
+			ID: "7", Label: bad, Noun: bad, Title: bad, Base: bad, Failing: []string{bad},
+			Stack: &api.ReviewStack{Below: api.ReviewLink{Label: bad}, Above: api.ReviewLink{Label: bad}},
+		},
+		Work: api.Work{Base: bad},
+	}
+	got := l.local(api.Session{Name: "web", Metadata: found}).Metadata
+	for _, text := range []string{
+		got.Review.Label, got.Review.Noun, got.Review.Title, got.Review.Base, got.Review.Failing[0],
+		got.Review.Stack.Below.Label, got.Review.Stack.Above.Label, got.Work.Base,
+	} {
+		if text != "x[2J" {
+			t.Errorf("reached this host's terminal: %q", text)
+		}
+	}
+	if found.Review.Failing[0] != bad || found.Review.Stack.Below.Label != bad {
+		t.Error("changed the peer's own row")
+	}
+}

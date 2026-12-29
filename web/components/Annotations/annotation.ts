@@ -13,7 +13,7 @@ export type DiffSide = "before" | "after";
 
 export type DiffRange = Pick<
   SessionChanges["review"],
-  "before" | "after" | "pull"
+  "before" | "after" | "published"
 >;
 
 export type DiffAnchor = Reference & {
@@ -47,7 +47,7 @@ export function sideName(range: DiffRange | undefined, side: DiffSide): string {
   }
 
   if (side === "before") {
-    return range.pull ? "merge base" : "HEAD";
+    return range.published ? "merge base" : "HEAD";
   }
 
   return range.after ? "published head" : "worktree";
@@ -69,10 +69,10 @@ function codeLocation(anchor: DiffAnchor | FileAnchor): string {
     return `${lines} · live worktree`;
   }
 
-  const pr = anchor.range.pull;
+  const { published } = anchor.range;
 
-  const scope = pr
-    ? ` · PR #${pr.number}${anchor.range.after ? "" : " + local"}`
+  const scope = published
+    ? ` · ${published.noun} ${published.label}${anchor.range.after ? "" : " + local"}`
     : "";
 
   return `${lines} · ${sideName(anchor.range, anchor.side)}${scope}`;
@@ -98,13 +98,13 @@ function messageLabel(anchor: Anchor): string {
     return `${path}:${codeLocation(anchor)}`;
   }
 
-  const { before, after, pull } = anchor.range;
+  const { before, after, published } = anchor.range;
 
-  const published = pull
-    ? ` · ${pull.repository}#${pull.number} · base ${pull.base} · head ${pull.head_repository}@${pull.head}`
+  const scope = published
+    ? ` · ${published.repository}${published.label} · base ${published.base} · head ${published.head_repository}@${published.head}`
     : "";
 
-  return `${path}:${codeLocation(anchor)}\nComparison: ${before} → ${after ?? "live worktree"}${published}`;
+  return `${path}:${codeLocation(anchor)}\nComparison: ${before} → ${after ?? "live worktree"}${scope}`;
 }
 
 function quote(text: string): string {

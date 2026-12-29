@@ -78,7 +78,7 @@ func applyPreferences(settings map[string]string, configured map[string]json.Raw
 		if sortorder.Parse(*sort) == sortorder.Order(*sort) {
 			settings[core.SettingSort] = *sort
 		} else {
-			logger.Warn("picker.config", "key", core.SettingSort, "err", "want recency, branch or pr-number")
+			logger.Warn("picker.config", "key", core.SettingSort, "err", "want recency, branch or review")
 		}
 	}
 	if category := configuredPreference[string](configured, core.SettingCategory, logger); category != nil {

@@ -1,9 +1,9 @@
 package api
 
 const (
-	CompareWorktree  = "worktree"
-	ComparePublished = "published"
-	CompareLocal     = "pr-local"
+	CompareWorktree   = "worktree"
+	ComparePublished  = "published"
+	CompareEverything = "everything"
 )
 
 // SessionChangesParams names a pane in a session and optionally filters changed
@@ -35,18 +35,21 @@ func (p SessionChangesParams) RequiredProtocol() Protocol {
 // Review identifies an open comparison. Handle is temporary and scoped to
 // the original session, pane and checkout. Key is stable across opens.
 type Review struct {
-	Handle     string      `json:"handle"`
-	Key        string      `json:"key"`
-	Comparison string      `json:"comparison"`
-	Before     string      `json:"before"`
-	After      string      `json:"after,omitempty"`
-	Live       bool        `json:"live"`
-	Pull       *ReviewPull `json:"pull,omitempty"`
+	Handle     string     `json:"handle"`
+	Key        string     `json:"key"`
+	Comparison string     `json:"comparison"`
+	Before     string     `json:"before"`
+	After      string     `json:"after,omitempty"`
+	Live       bool       `json:"live"`
+	Published  *Published `json:"published,omitempty"`
 }
 
-// ReviewPull describes the published revisions, not the computed fork point.
-type ReviewPull struct {
-	Number         int    `json:"number"`
+// Published describes the versions a line's review has published, not the
+// computed point where they parted.
+type Published struct {
+	ID             string `json:"id"`
+	Label          string `json:"label"`
+	Noun           string `json:"noun"`
 	Repository     string `json:"repository"`
 	HeadRepository string `json:"head_repository"`
 	BaseLine       string `json:"base_line"`

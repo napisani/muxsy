@@ -17,8 +17,10 @@ describe("annotatedMessage", () => {
       range: {
         before: "fork",
         after: "tip",
-        pull: {
-          number: 9,
+        published: {
+          id: "9",
+          label: "!9",
+          noun: "merge request",
           repository: "org/app",
           head_repository: "fork/app",
           base_line: "parent",
@@ -30,8 +32,8 @@ describe("annotatedMessage", () => {
     };
 
     const message = annotatedMessage("", [{ id: 1, anchor, body: "Why?" }]);
-    expect(message).toContain('"old":2 · merge base · PR #9');
-    expect(message).toContain("Comparison: fork → tip · org/app#9");
+    expect(message).toContain('"old":2 · merge base · merge request !9');
+    expect(message).toContain("Comparison: fork → tip · org/app!9");
   });
 
   it("keeps the diff path on one line and quotes every line of the excerpt", () => {

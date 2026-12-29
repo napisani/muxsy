@@ -97,10 +97,10 @@ type planned struct {
 
 // open lays out a new session for the worktree at path.
 func (m *Manager) open(ctx context.Context, path string, worktree store.Worktree, cfg *repoconfig.Config, profile repoconfig.Profile, request CreateRequest, reason string) (Created, error) {
-	if request.forkPR > 0 && request.forkPR != worktree.ForkPR {
-		worktree.ForkPR, worktree.ForkReviewed = request.forkPR, false
+	if request.fork != "" && request.fork != worktree.Fork {
+		worktree.Fork, worktree.ForkReviewed = request.fork, false
 		if err := m.update(ctx, path, func(record *store.Worktree) {
-			record.ForkPR, record.ForkReviewed = worktree.ForkPR, false
+			record.Fork, record.ForkReviewed = worktree.Fork, false
 		}); err != nil {
 			return Created{}, err
 		}
@@ -113,10 +113,10 @@ func (m *Manager) open(ctx context.Context, path string, worktree store.Worktree
 		input.Requested = request.Agent.Kind
 		input.Prompt = request.Agent.Prompt != ""
 	}
-	reviewPending := worktree.ForkPR > 0 && !worktree.ForkReviewed
+	reviewPending := worktree.Fork != "" && !worktree.ForkReviewed
 	if reviewPending {
 		chosen = layout.Layout{Panes: []layout.Pane{{Agent: layout.Agent{Wanted: request.Agent != nil}}}}
-		warnings = append(warnings, fmt.Sprintf("pull request %d comes from a fork; automatic layout, setup and copied files wait. Review it, then run `muxsy worktree setup --files %s`", worktree.ForkPR, worktree.Name))
+		warnings = append(warnings, fmt.Sprintf("%s comes from a fork; automatic layout, setup and copied files wait. Review it, then run `muxsy worktree setup --files %s`", worktree.Fork, worktree.Name))
 	} else {
 		chosen, warnings = m.layout(m.layoutEvent(path, worktree, input), cfg)
 	}
@@ -356,7 +356,7 @@ func (m *Manager) plan(path string, worktree store.Worktree, profile repoconfig.
 }
 
 func (m *Manager) retryPaneEnv(entry Entry, cfg *repoconfig.Config, input agents.LaunchLayout, kind agents.Kind, dir string) (map[string]string, error) {
-	if entry.ForkPR > 0 && !entry.ForkReviewed {
+	if entry.Fork != "" && !entry.ForkReviewed {
 		return nil, errors.New("review the fork before running its layout")
 	}
 	chosen, warnings := m.layout(m.layoutEvent(entry.Path, entry.Worktree, input), cfg)

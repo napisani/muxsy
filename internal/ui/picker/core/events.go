@@ -102,8 +102,8 @@ type ReplySent struct {
 	recipient string
 }
 
-// PROpened reports pr.open.
-type PROpened struct{ Err error }
+// ReviewOpened reports review.open.
+type ReviewOpened struct{ Err error }
 
 // SnapshotChanged reports that the Sessions changed outside the picker, as
 // the daemon saw them. Problem, when set, is why changes may stop arriving.
@@ -124,7 +124,7 @@ func (CategoryMoved) event()       {}
 func (ActiveCategorySaved) event() {}
 func (SortSaved) event()           {}
 func (TagsSaved) event()           {}
-func (PROpened) event()            {}
+func (ReviewOpened) event()        {}
 func (PreviewLoaded) event()       {}
 func (PreviewSaved) event()        {}
 func (ReplySent) event()           {}

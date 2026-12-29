@@ -17,7 +17,7 @@ import (
 )
 
 // statusLine is the line above the keys: an open reply or removal; else the
-// latest message; else the selected row's alert and pull request.
+// latest message; else the selected row's alert and review.
 func (m Model) statusLine(width int) string {
 	styles := m.activeStyles()
 	mode := m.core.Mode()
@@ -62,7 +62,7 @@ func toneMark(tone footerTone, m Model) (string, lipgloss.Style) {
 }
 
 // rowDetail is what the selected row carries beyond its columns: its alert
-// and its pull request's title.
+// and its review's title.
 func (m Model) rowDetail() string {
 	row, ok := m.selectedRow()
 	if !ok {
@@ -84,8 +84,8 @@ func (m Model) rowDetail() string {
 	if row.Alert != "" {
 		details = append(details, icons.Alert+" "+row.Alert)
 	}
-	if pr := row.Metadata.PullRequest; pr.Found {
-		details = append(details, strings.Join(slices.DeleteFunc([]string{fmt.Sprintf("#%d", pr.Number), pullRequestIndicators(pr, ""), pr.Title}, func(part string) bool { return part == "" }), " "))
+	if review := row.Metadata.Review; review.Found() {
+		details = append(details, strings.Join(slices.DeleteFunc([]string{review.Label, reviewIndicators(review, ""), review.Title}, func(part string) bool { return part == "" }), " "))
 	}
 	return strings.Join(details, " · ")
 }
@@ -205,8 +205,8 @@ func (m Model) applies(mode core.Mode, action core.Action) bool {
 		return ok
 	case core.SessionRemove:
 		return ok && entry.Window == nil
-	case core.PROpen:
-		return ok && entry.Session.Metadata.PullRequest.Found
+	case core.ReviewOpen:
+		return ok && entry.Session.Metadata.Review.Found()
 	case core.PreviewText, core.PreviewScrollUp, core.PreviewScrollDown:
 		return m.core.PreviewShown()
 	}

@@ -1,0 +1,148 @@
+.chip {
+  /* Over the reach of the status button beside it. */
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  align-self: center;
+  gap: 8px;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-well);
+  box-shadow: inset 0 0 0 1px var(--color-rule-strong);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.chip:is(:hover, :has(+ :popover-open)) {
+  background: var(--color-raised);
+  color: var(--color-text-strong);
+}
+
+.panel {
+  width: min(24rem, 100% - 16px);
+  padding: 12px;
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-raised);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+}
+
+.panel h3 {
+  margin: 0 0 8px;
+  color: var(--color-text-strong);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.panel dl {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.panel dl > div {
+  display: grid;
+  grid-template-columns: 9rem 1fr;
+}
+
+.panel dt { color: var(--color-text-muted); overflow-wrap: anywhere; }
+.panel dd { grid-column: 2; margin: 0; }
+
+.panel dl + section {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-rule);
+}
+
+.review { margin: 0 0 6px; overflow-wrap: anywhere; }
+.review strong { color: var(--color-text-strong); }
+
+.state {
+  float: inline-end;
+  margin-inline-start: 8px;
+  color: var(--color-text-muted);
+}
+
+.fact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  min-height: 28px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.stack { display: flex; gap: 12px; }
+
+.said {
+  flex-basis: 100%;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  text-align: end;
+}
+
+.said:empty { display: none; }
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.links a,
+.fact button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-height);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-well);
+  box-shadow: inset 0 0 0 1px var(--color-rule-strong);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  text-decoration: none;
+}
+
+:is(.links a, .fact button):hover:not(:disabled) { color: var(--color-text-strong); }
+
+/* The review and the commits come first where room is short. */
+@container (width < 40rem) {
+  .edits { display: none; }
+}
+
+@media (width < 48rem) {
+  .chip::before {
+    content: "";
+    position: absolute;
+    inset: calc((26px - var(--touch)) / 2) 0;
+  }
+
+  .panel[popover] {
+    position: fixed;
+    inset: auto 0 0;
+    position-area: none;
+    justify-self: stretch;
+    width: 100%;
+    max-width: none;
+    max-height: 80dvh;
+    margin: 0;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom));
+    border-inline: 0;
+    border-bottom: 0;
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
+  }
+
+  .links a,
+  .fact button { min-height: var(--touch); }
+}

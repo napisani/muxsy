@@ -119,7 +119,7 @@ func TestSwitchHoldsTheOperationUntilItsEventArrives(t *testing.T) {
 	fake := &coretest.Fake{}
 	c := open(fake, local("$1", "target"))
 	task := c.Switch(core.Entry{Session: local("$1", "target")})
-	if !c.Busy() || !c.Blocked(core.SessionSwitch) || !c.Blocked(core.PickerClose) || c.Blocked(core.PROpen) {
+	if !c.Busy() || !c.Blocked(core.SessionSwitch) || !c.Blocked(core.PickerClose) || c.Blocked(core.ReviewOpen) {
 		t.Fatalf("busy=%v", c.Busy())
 	}
 	event := task()
@@ -294,14 +294,14 @@ func TestCycleSortChangesTheOrderAtOnceAndPersistsAfter(t *testing.T) {
 	fake := &coretest.Fake{RememberErr: errors.New("daemon failed")}
 	c := open(fake, local("$1", "one"))
 	var saved []core.SortSaved
-	for _, want := range []sortorder.Order{sortorder.Branch, sortorder.PRNumber, sortorder.Recency} {
+	for _, want := range []sortorder.Order{sortorder.Branch, sortorder.ByReview, sortorder.Recency} {
 		task := c.CycleSort()
 		if c.SortOrder() != want {
 			t.Fatalf("sort=%q want %q", c.SortOrder(), want)
 		}
 		saved = append(saved, eventAs[core.SortSaved](t, task()))
 	}
-	if want, got := []string{string(sortorder.Branch), string(sortorder.PRNumber), string(sortorder.Recency)}, fake.Writes(core.SettingSort); !reflect.DeepEqual(got, want) {
+	if want, got := []string{string(sortorder.Branch), string(sortorder.ByReview), string(sortorder.Recency)}, fake.Writes(core.SettingSort); !reflect.DeepEqual(got, want) {
 		t.Fatalf("persisted=%v", got)
 	}
 	if saved[0].Err == nil || saved[0].Order != sortorder.Branch || c.SortOrder() != sortorder.Recency {
@@ -310,8 +310,8 @@ func TestCycleSortChangesTheOrderAtOnceAndPersistsAfter(t *testing.T) {
 }
 
 func TestEnrichEventsMarkTheSessionLookedUpAndMergeIntoItsRow(t *testing.T) {
-	row := api.Session{Host: api.LocalHost, ID: "$1", Name: "feature", Metadata: api.Metadata{Project: "kept", Branch: "main"}}
-	fake := &coretest.Fake{LookupResult: api.Metadata{PullRequest: api.PullRequest{Found: true, Number: 42}}}
+	row := api.Session{Host: api.LocalHost, ID: "$1", Name: "feature", Metadata: api.Metadata{Project: "kept", Line: "main"}}
+	fake := &coretest.Fake{LookupResult: api.Metadata{Review: api.LineReview{ID: "42", Label: "#42"}}}
 	c := open(fake, row)
 	if c.Enriched(row.Ref()) || c.LookupState(row.Ref(), coretest.LookupName) != api.LookupUnknown {
 		t.Fatal("looked up before any lookup")
@@ -320,7 +320,7 @@ func TestEnrichEventsMarkTheSessionLookedUpAndMergeIntoItsRow(t *testing.T) {
 		t.Fatal("enrich event ignored")
 	}
 	got := c.Rows()[0].Metadata
-	if !c.Enriched(row.Ref()) || c.LookupState(row.Ref(), coretest.LookupName) != api.LookupPresent || got.PullRequest.Number != 42 || got.Project != "kept" || got.Branch != "main" {
+	if !c.Enriched(row.Ref()) || c.LookupState(row.Ref(), coretest.LookupName) != api.LookupPresent || got.Review.ID != "42" || got.Project != "kept" || got.Line != "main" {
 		t.Fatalf("metadata=%#v state=%v", got, c.LookupState(row.Ref(), coretest.LookupName))
 	}
 	if !reflect.DeepEqual(fake.LookupForces, []bool{false}) {
@@ -336,8 +336,8 @@ func TestEnrichmentStateDistinguishesAbsentStaleAndFailed(t *testing.T) {
 		want api.LookupState
 	}{
 		{"no pull request", &coretest.Fake{LookupResult: api.Metadata{Project: "kept"}}, api.LookupAbsent},
-		{"found", &coretest.Fake{LookupResult: api.Metadata{PullRequest: api.PullRequest{Found: true, Number: 7}}}, api.LookupPresent},
-		{"stale answer", &coretest.Fake{LookupResult: api.Metadata{Project: "cached", PullRequest: api.PullRequest{Found: true, Number: 7}}, LookupErr: errors.New("offline")}, api.LookupStale},
+		{"found", &coretest.Fake{LookupResult: api.Metadata{Review: api.LineReview{ID: "7", Label: "#7"}}}, api.LookupPresent},
+		{"stale answer", &coretest.Fake{LookupResult: api.Metadata{Project: "cached", Review: api.LineReview{ID: "7", Label: "#7"}}, LookupErr: errors.New("offline")}, api.LookupStale},
 		{"nothing at all", &coretest.Fake{LookupErr: errors.New("offline")}, api.LookupFailed},
 	}
 	for _, c := range cases {
@@ -361,10 +361,10 @@ func TestMetadataFailureKeepsTheRowUnlessTheLookupReturnedStaleData(t *testing.T
 	if got := c.Rows()[0].Metadata; got.Project != "kept" || !c.Enriched(row.Ref()) {
 		t.Fatalf("metadata=%#v", got)
 	}
-	stale := api.Metadata{Project: "cached", PullRequest: api.PullRequest{Found: true, Number: 7}}
+	stale := api.Metadata{Project: "cached", Review: api.LineReview{ID: "7", Label: "#7"}}
 	c = open(&coretest.Fake{LookupResult: stale, LookupErr: errors.New("offline")}, row)
 	c.Apply(c.Enrich(row, false)())
-	if got := c.Rows()[0].Metadata; got.PullRequest.Number != 7 {
+	if got := c.Rows()[0].Metadata; got.Review.ID != "7" {
 		t.Fatalf("stale metadata discarded: %#v", got)
 	}
 }
@@ -375,7 +375,7 @@ func TestAReplacementSessionNeverInheritsTheOldRowsPR(t *testing.T) {
 		old.ShortID = "s1"
 		replacement := local("$1", "unrelated")
 		replacement.ShortID = "s2"
-		c := open(&coretest.Fake{LookupResult: api.Metadata{PullRequest: api.PullRequest{Found: true, Number: 7}}}, old)
+		c := open(&coretest.Fake{LookupResult: api.Metadata{Review: api.LineReview{ID: "7", Label: "#7"}}}, old)
 		answer := c.Enrich(old, false)()
 		if !delayed {
 			c.Apply(answer)
@@ -384,7 +384,7 @@ func TestAReplacementSessionNeverInheritsTheOldRowsPR(t *testing.T) {
 		if delayed {
 			c.Apply(answer)
 		}
-		if got := c.Rows()[0]; got.Metadata.PullRequest.Found || c.Enriched(got.Ref()) {
+		if got := c.Rows()[0]; got.Metadata.Review.Found() || c.Enriched(got.Ref()) {
 			t.Errorf("delayed=%t: replacement treated as looked up, metadata=%+v", delayed, got.Metadata)
 		}
 	}
@@ -392,12 +392,12 @@ func TestAReplacementSessionNeverInheritsTheOldRowsPR(t *testing.T) {
 
 func TestAFailedRefreshKeepsTheEarlierAnswerAsStale(t *testing.T) {
 	row := api.Session{Host: api.LocalHost, ID: "$1", Name: "feature"}
-	fake := &coretest.Fake{LookupResult: api.Metadata{Project: "monorepo", PullRequest: api.PullRequest{Found: true, Number: 9}}}
+	fake := &coretest.Fake{LookupResult: api.Metadata{Project: "monorepo", Review: api.LineReview{ID: "9", Label: "#9"}}}
 	c := open(fake, row)
 	c.Apply(c.Enrich(row, false)())
 	fake.LookupResult, fake.LookupErr = api.Metadata{}, errors.New("offline")
 	c.Apply(c.Enrich(row, true)())
-	if got := c.Rows()[0].Metadata; got.PullRequest.Number != 9 {
+	if got := c.Rows()[0].Metadata; got.Review.ID != "9" {
 		t.Fatalf("a failed refresh erased the earlier answer: %#v", got)
 	}
 	if state := c.LookupState(row.Ref(), coretest.LookupName); state != api.LookupStale {
@@ -405,7 +405,7 @@ func TestAFailedRefreshKeepsTheEarlierAnswerAsStale(t *testing.T) {
 	}
 	// The kept answer must also survive the next row replacement.
 	c.Apply(core.SnapshotChanged{Current: api.SessionList{All: []api.Session{{Host: api.LocalHost, ID: "$1", Name: "feature"}}, HostStates: []api.HostState{{Name: api.LocalHost}}}})
-	if got := c.Rows()[0].Metadata; got.PullRequest.Number != 9 {
+	if got := c.Rows()[0].Metadata; got.Review.ID != "9" {
 		t.Fatalf("row replacement dropped the stale answer: %#v", got)
 	}
 }
@@ -425,7 +425,7 @@ func (d *scripted) Enrich(context.Context, api.Session, bool) (api.SessionEnrich
 
 func TestLookupsAnswerAndFailIndependently(t *testing.T) {
 	row := api.Session{Host: api.LocalHost, ID: "$1", Name: "feature"}
-	found := api.Metadata{Project: "muxsy", PullRequest: api.PullRequest{Found: true, Number: 5}}
+	found := api.Metadata{Project: "muxsy", Review: api.LineReview{ID: "5", Label: "#5"}}
 	daemon := &scripted{Fake: &coretest.Fake{}, answers: []api.SessionEnrichResult{
 		{Lookups: []api.Lookup{{Name: "project", State: api.LookupPresent, Applied: true}, {Name: "pr", State: api.LookupPresent, Applied: true}}, Metadata: found},
 		{Lookups: []api.Lookup{{Name: "project", State: api.LookupPresent, Applied: true}, {Name: "pr", State: api.LookupFailed, Error: "offline"}}, Metadata: found},
@@ -434,7 +434,7 @@ func TestLookupsAnswerAndFailIndependently(t *testing.T) {
 	deps.Daemon = daemon
 	c := core.New(deps, api.SessionList{All: []api.Session{row}}, nil)
 	c.Apply(c.Enrich(row, false)())
-	if got := c.Rows()[0].Metadata; got != found {
+	if got := c.Rows()[0].Metadata; !got.Equal(found) {
 		t.Fatalf("metadata=%#v", got)
 	}
 	finished := eventAs[core.EnrichFinished](t, c.Enrich(row, true)())
@@ -448,7 +448,7 @@ func TestLookupsAnswerAndFailIndependently(t *testing.T) {
 	}
 	// The answers survive a row replacement.
 	c.Apply(core.SnapshotChanged{Current: api.SessionList{All: []api.Session{row}, HostStates: []api.HostState{{Name: api.LocalHost}}}})
-	if got := c.Rows()[0].Metadata; got != found {
+	if got := c.Rows()[0].Metadata; !got.Equal(found) {
 		t.Fatalf("row replacement lost data: %#v", got)
 	}
 }
@@ -456,7 +456,7 @@ func TestLookupsAnswerAndFailIndependently(t *testing.T) {
 func TestAFailedLookupThatClearedItsAnswerIsNotKeptAsStale(t *testing.T) {
 	row := api.Session{Host: api.LocalHost, ID: "$1", Name: "feature"}
 	daemon := &scripted{Fake: &coretest.Fake{}, answers: []api.SessionEnrichResult{
-		{Lookups: []api.Lookup{{Name: "pr", State: api.LookupPresent, Applied: true}}, Metadata: api.Metadata{PullRequest: api.PullRequest{Found: true, Number: 5}}},
+		{Lookups: []api.Lookup{{Name: "pr", State: api.LookupPresent, Applied: true}}, Metadata: api.Metadata{Review: api.LineReview{ID: "5", Label: "#5"}}},
 		{Lookups: []api.Lookup{{Name: "pr", State: api.LookupFailed, Error: "closed", Applied: true}}},
 	}}
 	deps := daemon.Deps()
@@ -464,7 +464,7 @@ func TestAFailedLookupThatClearedItsAnswerIsNotKeptAsStale(t *testing.T) {
 	c := core.New(deps, api.SessionList{All: []api.Session{row}}, nil)
 	c.Apply(c.Enrich(row, false)())
 	c.Apply(c.Enrich(row, true)())
-	if got := c.Rows()[0].Metadata.PullRequest; got.Found {
+	if got := c.Rows()[0].Metadata.Review; got.Found() {
 		t.Fatalf("the core restored the answer the lookup cleared: %#v", got)
 	}
 	if state := c.LookupState(row.Ref(), "pr"); state != api.LookupFailed {
@@ -475,29 +475,29 @@ func TestAFailedLookupThatClearedItsAnswerIsNotKeptAsStale(t *testing.T) {
 func TestAnotherClientsRefreshSupersedesThePickerLookup(t *testing.T) {
 	row := remote("supermicro", "$3", "homelab")
 	row.Metadata.Project = "original"
-	fake := &coretest.Fake{LookupResult: api.Metadata{Project: "local", PullRequest: api.PullRequest{Found: true, Number: 17}}}
+	fake := &coretest.Fake{LookupResult: api.Metadata{Project: "local", Review: api.LineReview{ID: "17", Label: "#17"}}}
 	c := open(fake, row)
 	c.Apply(c.Enrich(row, false)())
-	update := func(want int) {
+	update := func(want string) {
 		t.Helper()
 		c.Apply(core.SnapshotChanged{Current: api.SessionList{All: []api.Session{row}}})
-		if got := c.Rows()[0].Metadata.PullRequest.Number; got != want {
-			t.Fatalf("got PR %d, want %d", got, want)
+		if got := c.Rows()[0].Metadata.Review.ID; got != want {
+			t.Fatalf("got review %s, want %s", got, want)
 		}
 	}
-	update(17)
+	update("17")
 	row.Metadata = fake.LookupResult
-	update(17)
-	row.Metadata.PullRequest.Number = 21
-	update(21)
-	row.Metadata.PullRequest = api.PullRequest{}
-	update(0)
+	update("17")
+	row.Metadata.Review.ID = "21"
+	update("21")
+	row.Metadata.Review = api.LineReview{}
+	update("")
 }
 
 func TestUpdatesReplaceRowsAndKeepResolvedMetadata(t *testing.T) {
 	stored := remote("supermicro", "$3", "homelab")
 	stored.Freshness = api.Stored
-	fake := &coretest.Fake{Rows: []api.Session{stored}, LookupResult: api.Metadata{Project: "monorepo", PullRequest: api.PullRequest{Found: true, Number: 407}}}
+	fake := &coretest.Fake{Rows: []api.Session{stored}, LookupResult: api.Metadata{Project: "monorepo", Review: api.LineReview{ID: "407", Label: "#407"}}}
 	c := open(fake, stored)
 	c.Apply(c.Enrich(stored, false)())
 
@@ -505,7 +505,7 @@ func TestUpdatesReplaceRowsAndKeepResolvedMetadata(t *testing.T) {
 	if !c.Apply(core.SnapshotChanged{Current: fresh}) {
 		t.Fatal("update ignored")
 	}
-	if row := c.Rows()[0]; row.Metadata.PullRequest.Number != 407 || row.Freshness != api.Live || len(c.HostStates()) != 1 {
+	if row := c.Rows()[0]; row.Metadata.Review.ID != "407" || row.Freshness != api.Live || len(c.HostStates()) != 1 {
 		t.Fatalf("row=%#v states=%v", row, c.HostStates())
 	}
 }

@@ -2,6 +2,7 @@ package web_test
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
@@ -81,10 +82,13 @@ func TestRestoreIsReachableWithoutASessionRow(t *testing.T) {
 	page.Expect("no saved layout is pinned")
 }
 
-func TestRefreshingAndOpeningTheSelectedPullRequest(t *testing.T) {
+func TestRefreshingAndOpeningTheSelectedReview(t *testing.T) {
 	t.Parallel()
 	s, root := repoWorld(t, "poll_interval = 1")
 	s.ReviewSession(root)
+	if output, err := s.Command("git", "-C", root, "branch", "-m", "a-branch-with-a-name-long-enough-to-fill-a-phone").CombinedOutput(); err != nil {
+		t.Fatalf("rename the branch: %v %s", err, output)
+	}
 	page := browser.Open(t, s, browser.Phone, "#/sessions")
 	page.Click(playwright.AriaRoleButton, "Session view options")
 	page.Click(playwright.AriaRoleButton, "Refresh all session metadata")
@@ -94,11 +98,72 @@ func TestRefreshingAndOpeningTheSelectedPullRequest(t *testing.T) {
 	page.Click(playwright.AriaRoleButton, "Refresh all session metadata")
 	page.Expect("Refreshed metadata for all sessions.")
 	page.Goto(sessionRoute(t, s, "review"))
-	link := page.Link("Open the pull request")
-	page.ExpectVisible(link, "the refreshed PR")
+	chip := workChip(page)
+	page.ExpectIn(chip, "#17", "the refreshed review")
+	if err := playwright.NewPlaywrightAssertions(5000).Locator(chip).ToBeInViewport(playwright.LocatorAssertionsToBeInViewportOptions{Ratio: playwright.Float(1)}); err != nil {
+		t.Fatalf("a phone cuts the chip off: %v", err)
+	}
+	if err := chip.Click(); err != nil {
+		t.Fatal(err)
+	}
+	link := page.Role(playwright.AriaRoleLink, "Open pull request")
 	if href, err := link.GetAttribute("href"); err != nil || href != "https://github.com/example/app/pull/17" {
 		t.Fatalf("pull request href=%q err=%v", href, err)
 	}
+	if err := playwright.NewPlaywrightAssertions(5000).Locator(link).ToBeInViewport(playwright.LocatorAssertionsToBeInViewportOptions{Ratio: playwright.Float(1)}); err != nil {
+		t.Fatalf("a phone cuts the panel off: %v", err)
+	}
+	page.Press("Escape")
+	desktop := browser.Open(t, s, browser.Desktop, sessionRoute(t, s, "review"))
+	heading := desktop.Role(playwright.AriaRoleHeading, "review")
+	desktop.ExpectVisible(heading, "the session's name")
+	if whole, err := heading.Evaluate(`name => name.scrollWidth <= name.clientWidth`, nil); err != nil || whole != true {
+		t.Fatalf("the name is cut before the facts beside it: %v %v", whole, err)
+	}
+	page.Goto("#/sessions")
+	page.Fill("Filter sessions", "#17")
+	page.ExpectVisible(page.Link("review"), "the session of pull request 17")
+	page.ExpectGone("gamma")
+}
+
+// Going back to a terminal shown a moment ago shows it at once, up to date:
+// its stream stayed open. The page keeps the last four.
+func TestReturningToATerminalNeedsNoOpening(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	for _, name := range []string{"one", "two", "three"} {
+		s.NewSession(name)
+	}
+	page := browser.Open(t, s, browser.Desktop, "#/sessions")
+	open := func(name string) {
+		t.Helper()
+		page.Goto(sessionRoute(t, s, name))
+		page.ExpectVisible(page.Role(playwright.AriaRoleRegion, name+"'s terminal"), name+"'s terminal")
+		page.Expect("Live · select Type to use the pane")
+	}
+	opened := func(name string) int {
+		pane := s.Tmux("display-message", "-p", "-t", "="+name+":", "#{pane_id}")
+		return strings.Count(s.DaemonLog(), "msg=terminal.open pane="+pane+" ")
+	}
+	open("alpha")
+	open("beta")
+	s.Tmux("send-keys", "-t", "=alpha:", "echo printed-$((40+2))-while-away", "Enter")
+	s.Eventually(5*time.Second, func() (bool, string) {
+		screen := s.Tmux("capture-pane", "-p", "-t", "=alpha:")
+		return strings.Contains(screen, "printed-42-while-away"), screen
+	})
+	open("alpha")
+	page.ExpectIn(page.Role(playwright.AriaRoleRegion, "alpha's terminal"), "printed-42-while-away", "what alpha printed meanwhile")
+	if n := opened("alpha"); n != 1 {
+		t.Fatalf("alpha's terminal was opened %d times", n)
+	}
+	for _, name := range []string{"beta", "gamma", "one", "two", "three"} {
+		open(name)
+	}
+	open("alpha")
+	s.Eventually(5*time.Second, func() (bool, string) {
+		return opened("alpha") == 2, fmt.Sprintf("alpha's terminal was opened %d times, though five were shown since", opened("alpha"))
+	})
 }
 
 func TestOpeningASessionInTextIsReadyToType(t *testing.T) {
@@ -142,16 +207,16 @@ func TestASessionMovesToAnotherCategoryAndItsTab(t *testing.T) {
 	s := world(t, "")
 	page := browser.Open(t, s, browser.Desktop, sessionRoute(t, s, "beta"))
 	page.Click(playwright.AriaRoleButton, "Session actions")
-	page.Choose("Category", "PR")
-	page.Expect("Moved beta to PR")
+	page.Choose("Category", "Review")
+	page.Expect("Moved beta to Review")
 	s.Eventually(5*time.Second, func() (bool, string) {
 		got := session(t, s, "beta").Category
-		return got == "PR", "beta's category is " + got
+		return got == "Review", "beta's category is " + got
 	})
 	page.Goto("#/sessions")
 	page.Expect("gamma")
 	page.ExpectGone("beta")
-	if err := categoryTab(page, "PR").Click(); err != nil {
+	if err := categoryTab(page, "Review").Click(); err != nil {
 		t.Fatal(err)
 	}
 	page.Expect("beta")
@@ -161,7 +226,7 @@ func TestASessionMovesToAnotherCategoryAndItsTab(t *testing.T) {
 func TestRemovedCategoryKeepsItsSessions(t *testing.T) {
 	t.Parallel()
 	s := world(t, "")
-	if result := s.Muxsy("session", "set", "beta", "category", "PR"); result.Code != 0 {
+	if result := s.Muxsy("session", "set", "beta", "category", "Review"); result.Code != 0 {
 		t.Fatal(result.Stderr)
 	}
 	page := browser.Open(t, s, browser.Desktop, "#/sessions")
@@ -172,14 +237,14 @@ func TestRemovedCategoryKeepsItsSessions(t *testing.T) {
 	if err := categoryTab(page, "Uncategorized").Click(); err != nil {
 		t.Fatal(err)
 	}
-	page.Expect("beta [PR]")
-	s.WriteConfig(browser.Listen + `categories = {"Active", "PR"}`)
+	page.Expect("beta [Review]")
+	s.WriteConfig(browser.Listen + `categories = {"Active", "Review"}`)
 	page.ExpectGone("Uncategorized")
-	if err := categoryTab(page, "PR").Click(); err != nil {
+	if err := categoryTab(page, "Review").Click(); err != nil {
 		t.Fatal(err)
 	}
 	page.Expect("beta")
-	if got := session(t, s, "beta").Category; got != "PR" {
+	if got := session(t, s, "beta").Category; got != "Review" {
 		t.Fatalf("stored category %q", got)
 	}
 }
@@ -191,20 +256,20 @@ func TestTheSortOrderAndTabAreRememberedForTheNextLaunch(t *testing.T) {
 	page.Click(playwright.AriaRoleButton, "Session view options")
 	page.Choose("Sort by", "Branch")
 	page.Press("Escape")
-	if err := categoryTab(page, "PR").Click(); err != nil {
+	if err := categoryTab(page, "Review").Click(); err != nil {
 		t.Fatal(err)
 	}
 	s.Eventually(5*time.Second, func() (bool, string) {
 		settings, err := s.Client().UIGet(context.Background(), "web")
-		return err == nil && settings["sort"] == "branch" && settings["category"] == "PR", "web settings: " + strings.Join([]string{settings["sort"], settings["category"]}, ", ")
+		return err == nil && settings["sort"] == "branch" && settings["category"] == "Review", "web settings: " + strings.Join([]string{settings["sort"], settings["category"]}, ", ")
 	})
 	page.Reload()
 	page.Click(playwright.AriaRoleButton, "Session view options")
 	if err := playwright.NewPlaywrightAssertions(5000).Locator(page.Role(playwright.AriaRoleCombobox, "Sort by")).ToHaveValue("branch"); err != nil {
 		t.Fatalf("the branch sort after a reload: %v", err)
 	}
-	if pressed, err := categoryTab(page, "PR").GetAttribute("aria-pressed"); err != nil || pressed != "true" {
-		t.Fatalf("the PR tab is not the one shown after a reload: %q %v", pressed, err)
+	if pressed, err := categoryTab(page, "Review").GetAttribute("aria-pressed"); err != nil || pressed != "true" {
+		t.Fatalf("the Review tab is not the one shown after a reload: %q %v", pressed, err)
 	}
 }
 

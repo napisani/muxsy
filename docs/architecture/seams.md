@@ -26,8 +26,8 @@ worth an ADR; a new port needs only a comment saying what it decouples.
 | [Store](#store) | the repositories of `internal/store` | `store/sqlite` | `internal/store/boundary_test.go`: nothing else imports `database/sql` or the driver |
 | [Layout snapshots](#layout-snapshots) | `restore.Snapshots` | `store/sqlite` (`Layouts`) | `restore` holds no multiplexer id; the daemon depends on the interface only |
 | [Clients](#clients) | the API: `api`, `api/apiclient` | picker, CLI, MCP | `internal/ui/boundary_test.go`; `api/doc_test.go` |
-| [Enrichers](#enrichers) | `enrich.Enricher` | `enrich/project`, `enrich/pullrequest` | `enrich` imports only `snapshot` and `metadata` (import cycles forbid the rest) |
-| [Forge](#forge) | `github.PullRequestFinder`, `worktrees.Forge` | `github/ghcli` | |
+| [Enrichers](#enrichers) | `enrich.Enricher` | `enrich/project`, `enrich/review` | `enrich` imports only `snapshot` and `metadata` (import cycles forbid the rest) |
+| [Forge](#forge) | `forge.Forge` | `forge/github` | `forgetest.Contract` |
 | [Reaching other hosts](#reaching-other-hosts) | `command.Runner`, `host.Connector`, `relay.Transport` | `command.Local`, `command.SSH`, `host.CommandHost`; `SSHConnector`, `MoshConnector`; `relay.SSH` | only `internal/command` imports `os/exec` |
 | [Config points](#config-points) | `hook.Event`, `hook.Setting`, `hook.Callback`; `hook.Runner`, `Settings`, `Caller` | declared by their owners; run by `config.Engine`, `config.Live` | the engine names no point; `cmd/muxsy/testdata/muxsy-types.lua` golden |
 | [Automation functions](#automation-functions) | the `allowed` list, `program.Functions`, `program.Config` | `daemon.programFunctions`; `config.Engine` | `cmd/muxsy/automations_test.go` |
@@ -259,17 +259,32 @@ tmux snapshot.
 
 ### Forge
 
-`github.PullRequestFinder` finds a branch's or number's pull request, with its
-checks, review and stack position, for enrichment. `worktrees.Forge` looks up
-what checking out a pull request needs. `comparison.Forge` resolves fresh
-repository, branch and version identities, independently of enrichment.
-`github/ghcli` implements these capabilities through `gh`. Review uses
-the selected pane's `vcs.State`, interpreted by `gitidentity.FromState`.
-A tracked PR ref names one number. Otherwise the base repository and
-owner-qualified head branch must yield one open PR with a matching head
-repository. The same answer supplies both pushed revisions.
+`internal/forge` holds a `Review` and the `Forge` that has it, in words any
+review host has ([ADR 0049](../adr/0049-a-forge-is-an-implementation-detail.md)).
+`Forge` is `Owns` (whether it hosts a remote) and `OfLine` (the review of a
+`vcs.State`'s line). The rest are optional groups:
 
-`comparison.OpenPullRequest` requires optional `comparison.Ancestry`.
+| Group | Does | What needs it |
+| --- | --- | --- |
+| `Parser` | reads a review a person names, by label or address | `--review`, **Start from** |
+| `Heads` | says what to fetch to work on a review, and what it calls one | the same; a client offers a review only for a forge with `Parser` and `Heads` |
+| `Comparer` | says which published versions a review compares | the Published and Everything comparisons |
+
+`forge.Set` is the forges `cmd/muxsy` lists. The first that owns the remote
+answers; without one there is no review, and a request for one gets
+`ErrNone` or `ErrUnsupported`. `forge/github` runs `gh`. It owns `github.com`,
+an ssh alias such as `github.com-work`, and `$GH_HOST`. A branch that tracks a
+pull request's ref is that pull request's. Otherwise one open pull request must come from that
+branch of the repository, or of the fork the branch tracks. A fork's branch that
+this one does not track is no match, whatever its name. Every request names the
+server the checkout came from, and a line that tracks another server has no
+review.
+
+`forgetest.Contract` holds every forge to the same rules, and
+`internal/forge/boundary_test.go` fails when code elsewhere names GitHub. The
+end-to-end suite's muxsy also has a forge that is not GitHub (`SetReview`).
+
+`comparison.OpenPublished` requires optional `comparison.Ancestry`.
 It asks for a unique common ancestor against the published or local tip.
 For a local target it first verifies that the published head is an ancestor
 and rechecks the local branch, upstream and tip on reads. Git uses local
@@ -330,11 +345,11 @@ them in production, and test fakes implement them in that module's tests.
 | `spawn.Worktrees` | spawn | creating and finding worktrees | `worktrees.Manager` |
 | `worktrees.Launcher`, `worktrees.Sessions` | worktrees | starting agents in panes it lays out; removing and filing sessions | `spawn.Spawner`; `daemon.WorktreeSessions` |
 | `snapshot.TopologySource`, `snapshot.Source` | snapshot | one host's multiplexer; it with the settings kept for its sessions | `host.CommandHost`; `daemon.Sessions.Source` over it |
-| `metadata.ValueStore`, `SessionHost`, `gitidentity.Facts` | metadata, gitidentity | a session's cached settings and checkout state | the daemon's host adapters |
+| `metadata.ValueStore`, `SessionHost` | metadata | a session's cached settings and checkout state | the daemon's host adapters |
 | `daemon.waitSends`, `daemon.waitAgents` | the daemon's waiter | what a wait reads of sends and agents, so its lifecycle tests without a Server | `delivery.Deliverer`, `agents.Tracker` |
 | `daemon.Snapshots`, `daemon.Lifecycle`, `daemon.peers` | daemon | the snapshot, session operations, the relay | `snapshot.Loader`, `lifecycle.Manager`, `relay.Relay` |
 | `relay.Tokens`, `relay.Caller` | relay | peer tokens; one call to a peer | `cmd/muxsy.storeTokens`; `apiclient.Client` |
-| `core.Daemon`, `core.PullRequestOpener` | picker core | everything the picker asks the daemon; opening a PR | `picker.daemonAPI` over `apiclient`; `ghcli`. `coretest` fakes the daemon. |
+| `core.Daemon`, `core.Opener` | picker core | everything the picker asks the daemon; opening a review | `picker.daemonAPI` over `apiclient`; `command.Browser`. `coretest` fakes the daemon. |
 
 A port gains a second production implementation only by becoming an
 extension seam, with the contract and enforcement above.

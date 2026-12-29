@@ -41,7 +41,7 @@ export function ACallMatchesVisibleFieldsAndNeverFallsBackToAnotherAgent(): bool
     repo: repo ? "/code/fixture" : "",
     name: "demo",
     worktree,
-    startFrom: branch ? "branch" : "default",
+    startFrom: branch ? "line" : "default",
     source: "topic",
     prompt: prompt ? "Review" : " ",
     agent: unavailable ? "missing" : "",

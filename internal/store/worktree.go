@@ -18,8 +18,9 @@ type Worktree struct {
 	// CreatedLine reports that muxsy created Line, so a rolled-back
 	// creation deletes it.
 	CreatedLine bool
+	// Fork names the review a fork's code came from, empty for the repo's own.
 	// ForkReviewed allows automatic layout commands after a person opts into setup.
-	ForkPR       int
+	Fork         string
 	ForkReviewed bool
 	Profile      string
 	State        WorktreeState

@@ -33,7 +33,7 @@ const (
 
 	SortCycle       Action = "sort.cycle"
 	MetadataRefresh Action = "metadata.refresh"
-	PROpen          Action = "pr.open"
+	ReviewOpen      Action = "review.open"
 	PickerClose     Action = "picker.close"
 	FilterBackspace Action = "filter.backspace"
 	// FilterFocus types into the filter (insert mode); FilterLeave takes
@@ -145,7 +145,7 @@ var registry = map[Action]actionSpec{
 	CategoryPrev:            {summary: "Show the previous Category.", busy: true},
 	SortCycle:               {summary: "Cycle the Sort Order and remember it.", busy: true},
 	MetadataRefresh:         {summary: "Refresh metadata for all sessions.", busy: true},
-	PROpen:                  {summary: "Open the selected Session's pull request."},
+	ReviewOpen:              {summary: "Open the selected Session's review."},
 	PickerClose:             {summary: "Close the picker.", busy: true, removing: true},
 	FilterBackspace:         {summary: "Delete the last character of the filter."},
 	FilterFocus:             {summary: "Type into the filter."},

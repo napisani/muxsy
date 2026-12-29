@@ -13,7 +13,6 @@ import (
 
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/agents"
-	"github.com/napisani/muxsy/internal/gitidentity"
 	"github.com/napisani/muxsy/internal/hook"
 	"github.com/napisani/muxsy/internal/mux"
 	"github.com/napisani/muxsy/internal/repoconfig"
@@ -36,10 +35,11 @@ type CreateRequest struct {
 	Derive *api.CheckoutSource
 	// SessionName lets a source checkout and its new session have different names.
 	SessionName string
-	forkPR      int
-	// PullRequest, when set, checks out that pull request; Start.Line may
-	// name its local line.
-	PullRequest  int
+	// fork names the review whose fork the code comes from.
+	fork string
+	// Review, when set, is one of the repo's to check out, by its label or
+	// address; Start.Line may name its local line.
+	Review       string
 	Profile      string
 	OpenIfExists bool
 	// Agent, when set, starts in the layout's agent pane.
@@ -115,27 +115,24 @@ func (m *Manager) create(ctx context.Context, repo Repo, cfg *repoconfig.Config,
 			return Created{}, err
 		}
 		start = from.derive(start.Line)
-		request.forkPR = from.forkPR()
+		request.fork = from.fork()
 	}
-	if request.PullRequest > 0 {
-		pr, err := m.deps.Forge.PullRequestCheckout(repo.Identity.RemoteURL, gitidentity.RepositoryPath(repo.Identity.RemoteURL), request.PullRequest)
+	if request.Review != "" {
+		head, err := m.deps.Forges.Head(ctx, repo.Identity.RemoteURL, request.Review)
 		if err != nil {
-			return Created{}, fmt.Errorf("pull request %d: %w", request.PullRequest, err)
+			return Created{}, err
 		}
-		start = vcs.Start{Kind: vcs.StartPullRequest, Line: start.Line, PullRequest: &pr}
-		if pr.Fork {
-			request.forkPR = pr.Number
+		start = vcs.Start{Kind: vcs.StartHead, Line: start.Line, Head: &head.Head}
+		if head.Fork {
+			request.fork = head.Name
 		}
 	}
 	line := start.Line
 	if start.NewOnly && m.deps.VCS.HasLine(ctx, repo.Root, line) {
 		return Created{}, fmt.Errorf("%s: %w", line, vcs.ErrLineExists)
 	}
-	if start.Kind == vcs.StartPullRequest && line == "" {
-		line = start.PullRequest.HeadLine
-		if start.PullRequest.Fork {
-			line = start.PullRequest.HeadOwner + "-" + line
-		}
+	if start.Head != nil && line == "" {
+		line = start.Head.LocalLine()
 	}
 	name := request.Name
 	if name == "" {
@@ -151,7 +148,7 @@ func (m *Manager) create(ctx context.Context, repo Repo, cfg *repoconfig.Config,
 	}
 	path := worktreePath(cfg.Worktree.Dir, repo.Root, name)
 	worktree := store.Worktree{
-		Repo: repo.Name, RepoRoot: repo.Root, Name: name, Line: line, Profile: request.Profile, ForkPR: request.forkPR,
+		Repo: repo.Name, RepoRoot: repo.Root, Name: name, Line: line, Profile: request.Profile, Fork: request.fork,
 		Origin: store.Made, State: store.Creating, Instance: m.deps.Backend.Instance(),
 	}
 
@@ -211,7 +208,7 @@ func (m *Manager) create(ctx context.Context, repo Repo, cfg *repoconfig.Config,
 	}
 	// A fork's code is not the trusted repo's: its setup scripts, and the
 	// files copied in for them, wait until the user has read it.
-	if worktree.ForkPR > 0 {
+	if worktree.Fork != "" {
 		request.SkipSetup, request.SkipFiles = true, true
 	}
 	if answer.Supplied != "" {

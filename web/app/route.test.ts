@@ -97,7 +97,7 @@ describe("route", () => {
             session: "s1",
             pane: "%2",
             fromAgent: "a1",
-            comparison: "pr-local",
+            comparison: "everything",
           },
           "src/a.ts",
           7,
@@ -108,7 +108,7 @@ describe("route", () => {
       selected: "s1",
       pane: "%2",
       fromAgent: "a1",
-      comparison: "pr-local",
+      comparison: "everything",
       path: "src/a.ts",
       line: 7,
     });

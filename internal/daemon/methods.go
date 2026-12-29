@@ -95,7 +95,7 @@ var routes = routeTable(
 		},
 	}.route(),
 	Method[api.SessionEnrichParams, api.SessionEnrichResult]{
-		// A lookup may ask GitHub several times.
+		// A lookup may ask the forge several times.
 		Name: api.MethodSessionEnrich, Timeout: time.Minute,
 		Local: (*Server).enrichSession,
 	}.route(),
@@ -239,9 +239,9 @@ var routes = routeTable(
 		Name: api.MethodPairList, Optional: true,
 		Local: (*Server).listPairings,
 	}.route(),
-	Method[api.SessionGitParams, api.SessionGitResult]{
-		Name:  api.MethodSessionGit,
-		Local: (*Server).sessionGit,
+	Method[api.SessionCheckoutParams, api.SessionCheckoutResult]{
+		Name:  api.MethodSessionCheckout,
+		Local: (*Server).sessionCheckout,
 	}.route(),
 	Method[api.SessionCacheParams, struct{}]{
 		Name: api.MethodSessionCache, Changes: true, Audited: true,

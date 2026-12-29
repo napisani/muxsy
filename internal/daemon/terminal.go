@@ -19,8 +19,9 @@ import (
 
 const (
 	// maxTerminals bounds the streams one browser holds open at once, on this
-	// host and its peers together.
-	maxTerminals = 8
+	// host and its peers together: a page keeps the last few it showed, and a
+	// person has a few pages.
+	maxTerminals = 16
 	// maxPeerTerminals bounds a peer's, which carry all of its browsers'.
 	maxPeerTerminals = 64
 	// terminalBacklog bounds the output queued for a slow reader, past which
@@ -100,7 +101,8 @@ func (s *Server) serveTerminal(ctx context.Context, conn messageConn, pane mux.P
 		sendStatus(ctx, conn, http.StatusNotImplemented)
 		return
 	}
-	if !s.ownsPane(pane) {
+	session, ok := s.sessionOf(pane)
+	if !ok {
 		sendStatus(ctx, conn, http.StatusNotFound)
 		return
 	}
@@ -111,7 +113,7 @@ func (s *Server) serveTerminal(ctx context.Context, conn messageConn, pane mux.P
 	queue := newTerminalQueue()
 	// The backend keeps ctx for the stream's lifetime, so only arm the timeout during attachment.
 	startup := time.AfterFunc(terminalAttachTimeout, cancel)
-	stream, err := terminals.OpenTerminal(ctx, pane, queue.add)
+	stream, err := terminals.OpenTerminal(ctx, session, pane, queue.add)
 	if !startup.Stop() {
 		return
 	}
@@ -138,11 +140,16 @@ func (s *Server) serveTerminal(ctx context.Context, conn messageConn, pane mux.P
 	_ = conn.Close(websocket.StatusNormalClosure, "")
 }
 
-// ownsPane reports whether pane is one of this host's own.
-func (s *Server) ownsPane(pane mux.PaneID) bool {
+// sessionOf is this host's session holding pane. The published list answers
+// for all but a pane made since: reading the host again takes its turn behind
+// every other read, while a person waits for their terminal.
+func (s *Server) sessionOf(pane mux.PaneID) (mux.SessionID, bool) {
+	if session, _, ok := s.hub.holding(string(pane)); ok {
+		return mux.SessionID(session.ID), true
+	}
 	current, err := s.deps.Snapshots.Load()
 	if err != nil || pane == "" {
-		return false
+		return "", false
 	}
 	for _, session := range current.All {
 		if session.Host != host.Local {
@@ -151,12 +158,12 @@ func (s *Server) ownsPane(pane mux.PaneID) bool {
 		for _, window := range session.Windows {
 			for _, candidate := range window.Panes {
 				if candidate.ID == string(pane) {
-					return true
+					return mux.SessionID(session.ID), true
 				}
 			}
 		}
 	}
-	return false
+	return "", false
 }
 
 // fitSize is the size a fit asks for, within bounds; none gives it back.

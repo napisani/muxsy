@@ -31,10 +31,10 @@ type Palette struct {
 	AgentTime   string
 	InputTokens string
 
-	PullRequestOpen   string
-	PullRequestDraft  string
-	PullRequestMerged string
-	PullRequestClosed string
+	ReviewOpen   string
+	ReviewDraft  string
+	ReviewMerged string
+	ReviewClosed string
 
 	// The ramps color successive projects, hosts and stacks, wrapping when
 	// there are more items than colors.
@@ -73,7 +73,7 @@ func (ramp Ramp) Style(index int) lipgloss.Style {
 	return ramp.styles[index]
 }
 
-type PullRequestStyles struct {
+type ReviewStyles struct {
 	Open   lipgloss.Style
 	Draft  lipgloss.Style
 	Merged lipgloss.Style
@@ -98,7 +98,7 @@ type Styles struct {
 	Project     Ramp
 	Host        Ramp
 	Stack       Ramp
-	PullRequest PullRequestStyles
+	Review      ReviewStyles
 	Markdown    ansi.StyleConfig
 }
 
@@ -128,11 +128,11 @@ func (t Theme) Styles() Styles {
 		Host:     newRamp(palette.Hosts),
 		Stack:    newRamp(palette.Stacks),
 		Markdown: t.markdownStyle(),
-		PullRequest: PullRequestStyles{
-			Open:   foreground(palette.PullRequestOpen),
-			Draft:  foreground(palette.PullRequestDraft),
-			Merged: foreground(palette.PullRequestMerged),
-			Closed: foreground(palette.PullRequestClosed),
+		Review: ReviewStyles{
+			Open:   foreground(palette.ReviewOpen),
+			Draft:  foreground(palette.ReviewDraft),
+			Merged: foreground(palette.ReviewMerged),
+			Closed: foreground(palette.ReviewClosed),
 		},
 	}
 }
@@ -160,8 +160,8 @@ func (t Theme) Validate() error {
 		{"Selected", p.Selected}, {"Footer", p.Footer}, {"Text", p.Text}, {"Key", p.Key}, {"Error", p.Error},
 		{"Success", p.Success}, {"Warning", p.Warning}, {"Stale", p.Stale},
 		{"AgentTime", p.AgentTime}, {"InputTokens", p.InputTokens},
-		{"PullRequestOpen", p.PullRequestOpen}, {"PullRequestDraft", p.PullRequestDraft},
-		{"PullRequestMerged", p.PullRequestMerged}, {"PullRequestClosed", p.PullRequestClosed},
+		{"ReviewOpen", p.ReviewOpen}, {"ReviewDraft", p.ReviewDraft},
+		{"ReviewMerged", p.ReviewMerged}, {"ReviewClosed", p.ReviewClosed},
 	} {
 		check(role.name, role.value)
 	}
@@ -200,10 +200,10 @@ func CatppuccinMocha() Theme {
 		AgentTime:   "#94e2d5",
 		InputTokens: "#89b4fa",
 
-		PullRequestOpen:   "#a6e3a1",
-		PullRequestDraft:  "#9399b2",
-		PullRequestMerged: "#cba6f7",
-		PullRequestClosed: "#f38ba8",
+		ReviewOpen:   "#a6e3a1",
+		ReviewDraft:  "#9399b2",
+		ReviewMerged: "#cba6f7",
+		ReviewClosed: "#f38ba8",
 
 		// Ordered to maximize perceptual contrast between adjacent colors.
 		Projects: []string{

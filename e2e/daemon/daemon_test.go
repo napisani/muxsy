@@ -108,7 +108,7 @@ func TestSessionSettingsAndIDsOutliveTheDaemon(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for setting, value := range map[string]string{api.SettingCategory: "PR", api.SettingAlert: "tests failed"} {
+	for setting, value := range map[string]string{api.SettingCategory: "Review", api.SettingAlert: "tests failed"} {
 		if err := client.SetSession(ctx, api.SessionSetParams{Session: "alpha", Setting: setting, Value: value}); err != nil {
 			t.Fatal(err)
 		}
@@ -122,7 +122,7 @@ func TestSessionSettingsAndIDsOutliveTheDaemon(t *testing.T) {
 		t.Fatal(err)
 	}
 	alpha := named(after, "alpha")
-	if alpha.ShortID != named(before, "alpha").ShortID || alpha.Category != "PR" || alpha.Alert != "tests failed" {
+	if alpha.ShortID != named(before, "alpha").ShortID || alpha.Category != "Review" || alpha.Alert != "tests failed" {
 		t.Fatalf("after a restart alpha=%+v", alpha)
 	}
 }

@@ -106,7 +106,7 @@ loads, and a bad one stops the load.
 
 | Setting | Shape | Meaning |
 |---|---|---|
-| `categories` | `{ "Active", "PR", "Parked" }` | the picker's tabs, in order; the first is the default for a session with none |
+| `categories` | `{ "Active", "Review", "Parked" }` | the picker's tabs, in order; the first is the default for a session with none |
 | `poll_interval` | seconds, 1 to 3600 | how often the daemon looks for what tmux's hooks miss, such as a pane's directory; 5 |
 | `hosts` | name → `"user@host"`, or `{ ssh = "user@host", muxsy = "/path/to/muxsy", attach = "ssh" or "mosh" }` | the other machines; each daemon links to every other one and skips its own entry |
 | `listen` | `"IP:port"` | the daemon's network address for other hosts; `127.0.0.1:0` (loopback, any free port) by default; other hosts reach it through an ssh tunnel. Read only when the daemon starts, so a change needs a daemon restart |

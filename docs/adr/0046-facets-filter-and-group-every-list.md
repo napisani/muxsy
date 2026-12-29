@@ -17,7 +17,7 @@ Clients filter, count and group. A session row has its agents' values beside its
 own, and an agent has its session's. Values of one facet are alternatives and
 different facets must all match. A row with two values of the grouping facet is
 listed under both. The category tabs stay, as a quick filter on one facet, and the
-inbox's attention sections are its rows grouped by state: both read the facet's
+inbox's attention sections, below the agents a person pinned, are its rows grouped by state: both read the facet's
 definition for their names and order. The
 rules are written twice, in `internal/ui/present` and `web/model`, and one
 fixture holds them together.

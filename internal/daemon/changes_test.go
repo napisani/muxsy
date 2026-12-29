@@ -170,7 +170,7 @@ func TestReviewEvictionKeepsActiveHandles(t *testing.T) {
 
 func TestWorktreeOnlyPeerRejectsPullRequestSelections(t *testing.T) {
 	here, _, _, sent := linked(api.Protocol{Major: 3, Minor: 27})
-	for _, mode := range []string{api.ComparePublished, api.CompareLocal} {
+	for _, mode := range []string{api.ComparePublished, api.CompareEverything} {
 		p := api.SessionChangesParams{Host: "supermicro", Comparison: mode}
 		var rpcErr *api.Error
 		if _, err := call(here, api.MethodSessionChanges, p); !errors.As(err, &rpcErr) || rpcErr.Code != api.CodeUnsupported || len(*sent) != 0 {

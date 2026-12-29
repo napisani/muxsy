@@ -13,6 +13,7 @@ import (
 	"github.com/napisani/muxsy/internal/ui/picker/core"
 	"github.com/napisani/muxsy/internal/ui/picker/icons"
 	"github.com/napisani/muxsy/internal/ui/picker/theme"
+	"github.com/napisani/muxsy/internal/ui/present"
 )
 
 // defaultStyles is built once because View runs every frame.
@@ -87,9 +88,9 @@ func (m Model) View() tea.View {
 	if len(hostStyles) > 0 {
 		hostWidth = hostColumnWidth(visible, now)
 	}
-	sessionWidth, projectWidth, prWidth, hostWidth := tableWidths(m.sessionCells(entries), visible, listWidth, stateWidth, jumpWidth, hostWidth)
-	widths := columnWidths{state: stateWidth, jump: jumpWidth, host: hostWidth, session: sessionWidth, project: projectWidth, pr: prWidth, total: listWidth}
-	lines = append(lines, styles.Heading.Render(renderColumnsWithPR("", "STATE", "JUMP", "HOST", "SESSION", "PROJECT", "PR", widths)))
+	sessionWidth, projectWidth, reviewWidth, hostWidth := tableWidths(m.sessionCells(entries), visible, m.workMarks(visible), listWidth, stateWidth, jumpWidth, hostWidth)
+	widths := columnWidths{state: stateWidth, jump: jumpWidth, host: hostWidth, session: sessionWidth, project: projectWidth, review: reviewWidth, total: listWidth}
+	lines = append(lines, styles.Heading.Render(renderColumnsWithReview("", "STATE", "JUMP", "HOST", "SESSION", "PROJECT", "REVIEW", widths)))
 
 	if len(entries) == 0 {
 		lines = append(lines, fitCell("  No matching sessions", listWidth))
@@ -104,7 +105,7 @@ func (m Model) View() tea.View {
 		selected := entry.Key() == m.selected && entry.Group == m.selectedGroup
 		marker := ""
 		if entry.Window != nil {
-			line := renderColumnsWithPR(marker, m.windowStatus(entry), "", "", m.sessionCell(entry), "", "", widths)
+			line := renderColumnsWithReview(marker, m.windowStatus(entry), "", "", m.sessionCell(entry), "", "", widths)
 			if selected {
 				line = selectedLine(line, styles)
 			}
@@ -113,11 +114,11 @@ func (m Model) View() tea.View {
 		}
 		row := entry.Session
 		status := m.displayStatus(row)
-		pr := row.Metadata.PullRequest
-		mark, marked := stackMarks[core.StackKeyOf(row.Metadata.Project, pr)]
-		prNumber := pullRequestDisplay(pr, mark.shape)
+		review := row.Metadata.Review
+		mark, marked := stackMarks[core.StackKeyOf(row.Metadata.Project, review)]
+		label := reviewDisplay(review, mark.shape, m.workMark(row))
 		hostText := hostCell(row, now)
-		line := renderColumnsWithPR(marker, status, m.core.Tag(row.Ref()), hostText, m.sessionCell(entry), row.Metadata.Project, prNumber, widths)
+		line := renderColumnsWithReview(marker, status, m.core.Tag(row.Ref()), hostText, m.sessionCell(entry), row.Metadata.Project, label, widths)
 		if row.Freshness == api.Stale {
 			if selected {
 				line = selectedLine(" "+styles.Stale.Render(line[1:]), styles)
@@ -133,14 +134,17 @@ func (m Model) View() tea.View {
 		if style, ok := projectStyles[row.Metadata.Project]; ok {
 			line = colorCell(line, row.Metadata.Project, projectWidth, style)
 		}
-		line = colorCell(line, prNumber, prWidth, pullRequestStyle(pr, styles))
+		line = colorCell(line, label, reviewWidth, reviewStyle(review, styles))
 		if marked {
-			line = colorStackMark(line, mark, core.StackFraction(pr), pullRequestStyle(pr, styles))
+			line = colorStackMark(line, mark, core.StackFraction(review), reviewStyle(review, styles))
 		}
-		if indicator, style := checkIndicator(row.Metadata.PullRequest.Checks, styles); indicator != "" {
+		if work := m.workMark(row); work != "" {
+			line = colorCell(line, work, lipgloss.Width(work), styles.Warning)
+		}
+		if indicator, style := checkIndicator(row.Metadata.Review.Checks, styles); indicator != "" {
 			line = colorCell(line, indicator, lipgloss.Width(indicator), style)
 		}
-		if indicator, style := reviewIndicator(row.Metadata.PullRequest.Review, styles); indicator != "" {
+		if indicator, style := verdictIndicator(row.Metadata.Review.Verdict, styles); indicator != "" {
 			line = colorCell(line, indicator, lipgloss.Width(indicator), style)
 		}
 		if selected {
@@ -322,28 +326,28 @@ func (m Model) categoryChooser(width int) string {
 	return strings.Join(parts, "")
 }
 
-func tableWidths(cells []string, rows []api.Session, terminalWidth, stateWidth, jumpWidth, hostWidth int) (sessionWidth, projectWidth, prWidth, host int) {
-	sessionWidth, projectWidth, prWidth = lipgloss.Width("SESSION"), lipgloss.Width("PROJECT"), lipgloss.Width("PR")
+func tableWidths(cells []string, rows []api.Session, marks []string, terminalWidth, stateWidth, jumpWidth, hostWidth int) (sessionWidth, projectWidth, reviewWidth, host int) {
+	sessionWidth, projectWidth, reviewWidth = lipgloss.Width("SESSION"), lipgloss.Width("PROJECT"), lipgloss.Width("REVIEW")
 	for _, cell := range cells {
 		sessionWidth = max(sessionWidth, lipgloss.Width(cell))
 	}
-	for _, row := range rows {
+	for index, row := range rows {
 		if width := lipgloss.Width(row.Metadata.Project); width > projectWidth {
 			projectWidth = width
 		}
 		// Every stack shape is one cell wide, like the generic icon.
-		if width := lipgloss.Width(pullRequestDisplay(row.Metadata.PullRequest, "")); width > prWidth {
-			prWidth = width
+		if width := lipgloss.Width(reviewDisplay(row.Metadata.Review, "", marks[index])); width > reviewWidth {
+			reviewWidth = width
 		}
 	}
 	// Metadata never gets a wider column than the longest Session name.
 	if projectWidth > sessionWidth {
 		projectWidth = sessionWidth
 	}
-	if prWidth > sessionWidth {
-		prWidth = sessionWidth
+	if reviewWidth > sessionWidth {
+		reviewWidth = sessionWidth
 	}
-	available := terminalWidth - stateWidth - jumpWidth - prWidth - 6
+	available := terminalWidth - stateWidth - jumpWidth - reviewWidth - 6
 	if hostWidth > 0 {
 		available--
 	}
@@ -383,69 +387,71 @@ func (m Model) displayStatus(row api.Session) string {
 	return icons.Alert + " " + status
 }
 
-// pullRequestDisplay shows the stack family's shape beside the position, or the
-// generic stack icon when shape is empty.
-func pullRequestDisplay(pr api.PullRequest, shape string) string {
-	if pr.Number <= 0 {
-		return ""
+// reviewDisplay shows the stack family's shape beside the position, or the
+// generic stack icon when shape is empty, and work after it.
+func reviewDisplay(review api.LineReview, shape, work string) string {
+	if !review.Found() {
+		return work
 	}
-	parts := []string{fmt.Sprintf("%s #%d", pullRequestIcon(pr), pr.Number)}
-	if indicators := pullRequestIndicators(pr, shape); indicators != "" {
+	parts := []string{reviewIcon(review) + " " + review.Label}
+	if indicators := reviewIndicators(review, shape); indicators != "" {
 		parts = append(parts, indicators)
+	}
+	if work != "" {
+		parts = append(parts, work)
 	}
 	return strings.Join(parts, " ")
 }
 
-func pullRequestIndicators(pr api.PullRequest, shape string) string {
+// workMark marks work only row's checkout has, as the commits not pushed and
+// the files edited.
+func (m Model) workMark(row api.Session) string {
+	if len(present.MarkedWork(row.Metadata.Work, m.core.SessionAgents(row))) == 0 {
+		return ""
+	}
+	var parts []string
+	if ahead := row.Metadata.Work.Ahead; ahead > 0 {
+		parts = append(parts, fmt.Sprintf("↑%d", ahead))
+	}
+	if edits := row.Metadata.Work.Uncommitted; edits > 0 {
+		parts = append(parts, fmt.Sprintf("±%d", edits))
+	}
+	return strings.Join(parts, " ")
+}
+
+func (m Model) workMarks(rows []api.Session) []string {
+	marks := make([]string, len(rows))
+	for index, row := range rows {
+		marks[index] = m.workMark(row)
+	}
+	return marks
+}
+
+func reviewIndicators(review api.LineReview, shape string) string {
 	indicators := make([]string, 0, 3)
-	if indicator := stackIndicator(pr, shape); indicator != "" {
+	if indicator := stackIndicator(review, shape); indicator != "" {
 		indicators = append(indicators, indicator)
 	}
 	// Only the indicator text is used, so no styles are passed.
-	if indicator, _ := checkIndicator(pr.Checks, theme.Styles{}); indicator != "" {
+	if indicator, _ := checkIndicator(review.Checks, theme.Styles{}); indicator != "" {
 		indicators = append(indicators, indicator)
 	}
-	if indicator, _ := reviewIndicator(pr.Review, theme.Styles{}); indicator != "" {
+	if indicator, _ := verdictIndicator(review.Verdict, theme.Styles{}); indicator != "" {
 		indicators = append(indicators, indicator)
 	}
 	return strings.Join(indicators, " ")
 }
 
-type pullRequestState uint8
-
-const (
-	pullRequestOpen pullRequestState = iota
-	pullRequestDraft
-	pullRequestMerged
-	pullRequestClosed
-)
-
-// classifyPullRequest decides the state that picks both icon and color, so
-// the two cannot disagree. Draft wins over the GitHub state.
-func classifyPullRequest(pr api.PullRequest) pullRequestState {
-	if pr.Draft {
-		return pullRequestDraft
-	}
-	switch strings.ToUpper(pr.State) {
-	case "MERGED":
-		return pullRequestMerged
-	case "CLOSED":
-		return pullRequestClosed
+func reviewStyle(review api.LineReview, styles theme.Styles) lipgloss.Style {
+	switch review.State {
+	case api.ReviewDraft:
+		return styles.Review.Draft
+	case api.ReviewMerged:
+		return styles.Review.Merged
+	case api.ReviewClosed:
+		return styles.Review.Closed
 	default:
-		return pullRequestOpen
-	}
-}
-
-func pullRequestStyle(pr api.PullRequest, styles theme.Styles) lipgloss.Style {
-	switch classifyPullRequest(pr) {
-	case pullRequestDraft:
-		return styles.PullRequest.Draft
-	case pullRequestMerged:
-		return styles.PullRequest.Merged
-	case pullRequestClosed:
-		return styles.PullRequest.Closed
-	default:
-		return styles.PullRequest.Open
+		return styles.Review.Open
 	}
 }
 
@@ -461,8 +467,8 @@ func colorCell(line, value string, width int, style lipgloss.Style) string {
 	return line[:index] + style.Render(visible) + line[index+len(visible):]
 }
 
-func stackIndicator(pr api.PullRequest, shape string) string {
-	fraction := core.StackFraction(pr)
+func stackIndicator(review api.LineReview, shape string) string {
+	fraction := core.StackFraction(review)
 	if fraction == "" {
 		return ""
 	}
@@ -489,7 +495,7 @@ func stackMarkAssignments(rows []api.Session, styles theme.Styles) map[core.Stac
 	return marks
 }
 
-// colorStackMark colors the shape alone; the fraction keeps the pull request color.
+// colorStackMark colors the shape alone; the fraction keeps the review's color.
 func colorStackMark(line string, mark stackMark, fraction string, prStyle lipgloss.Style) string {
 	segment := mark.shape + " " + fraction
 	index := strings.LastIndex(line, segment)
@@ -499,7 +505,7 @@ func colorStackMark(line string, mark stackMark, fraction string, prStyle lipglo
 	return line[:index] + mark.style.Render(mark.shape) + prStyle.Render(" "+fraction) + line[index+len(segment):]
 }
 
-func checkIndicator(status api.CheckStatus, styles theme.Styles) (string, lipgloss.Style) {
+func checkIndicator(status api.Checks, styles theme.Styles) (string, lipgloss.Style) {
 	switch status {
 	case api.ChecksPassing:
 		return icons.ChecksPassing, styles.Success
@@ -512,13 +518,13 @@ func checkIndicator(status api.CheckStatus, styles theme.Styles) (string, lipglo
 	}
 }
 
-func reviewIndicator(status api.ReviewStatus, styles theme.Styles) (string, lipgloss.Style) {
+func verdictIndicator(status api.Verdict, styles theme.Styles) (string, lipgloss.Style) {
 	switch status {
-	case api.ReviewApproved:
+	case api.VerdictApproved:
 		return icons.ReviewApproved, styles.Success
-	case api.ReviewChangesRequested:
+	case api.VerdictChangesRequested:
 		return icons.ReviewChangesRequested, styles.Error
-	case api.ReviewRequired:
+	case api.VerdictNeeded:
 		return icons.ReviewRequired, styles.Warning
 	default:
 		return "", lipgloss.NewStyle()
@@ -549,30 +555,30 @@ func projectStyleAssignments(rows []api.Session, styles theme.Styles) map[string
 	return assignments
 }
 
-func pullRequestIcon(pr api.PullRequest) string {
-	switch classifyPullRequest(pr) {
-	case pullRequestDraft:
-		return icons.PullRequestDraft
-	case pullRequestMerged:
-		return icons.PullRequestMerged
-	case pullRequestClosed:
-		return icons.PullRequestClosed
+func reviewIcon(review api.LineReview) string {
+	switch review.State {
+	case api.ReviewDraft:
+		return icons.ReviewDraft
+	case api.ReviewMerged:
+		return icons.ReviewMerged
+	case api.ReviewClosed:
+		return icons.ReviewClosed
 	default:
-		return icons.PullRequestOpen
+		return icons.ReviewOpen
 	}
 }
 
 type columnWidths struct {
-	state, jump, host, session, project, pr, total int
+	state, jump, host, session, project, review, total int
 }
 
-// renderColumnsWithPR omits the HOST column when its width is zero.
-func renderColumnsWithPR(marker, state, tag, hostText, name, project, pr string, widths columnWidths) string {
+// renderColumnsWithReview omits the HOST column when its width is zero.
+func renderColumnsWithReview(marker, state, tag, hostText, name, project, review string, widths columnWidths) string {
 	line := padCell(marker, 1) + " " + padCell(state, widths.state) + " " + padCell(tag, widths.jump) + " "
 	if widths.host > 0 {
 		line += padCell(hostText, widths.host) + " "
 	}
-	line += padCell(name, widths.session) + " " + padCell(project, widths.project) + " " + padCell(pr, widths.pr)
+	line += padCell(name, widths.session) + " " + padCell(project, widths.project) + " " + padCell(review, widths.review)
 	return fitCell(line, widths.total)
 }
 

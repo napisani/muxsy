@@ -45,10 +45,10 @@ const (
 	MethodPairCreate          = "pair.create"
 	MethodPairList            = "pair.list"
 	MethodPairRevoke          = "pair.revoke"
-	// MethodSessionGit and MethodSessionCache serve another host's daemon,
+	// MethodSessionCheckout and MethodSessionCache serve another host's daemon,
 	// which looks up this host's Sessions and keeps the answers here.
-	MethodSessionGit   = "session.git"
-	MethodSessionCache = "session.cache"
+	MethodSessionCheckout = "session.checkout"
+	MethodSessionCache    = "session.cache"
 	// MethodClientRegister is called by attach-client, on its own host, just
 	// before it becomes a tmux client; MethodClientSwitch by the daemon of
 	// the host whose window shows that client.
@@ -96,7 +96,7 @@ var Methods = []string{
 	MethodUIConfig, MethodUIGet, MethodUISet, MethodUIFeedback,
 	MethodWebPlugins, MethodWidgetOpen, MethodWidgetUse, MethodWidgetList, MethodWidgetState, MethodWidgetSave, MethodWidgetRemove, MethodWidgetLibraryRemove, MethodWidgetTemplates, MethodWidgetRead, MethodWidgetReport,
 	MethodPairCreate, MethodPairList, MethodPairRevoke,
-	MethodSessionGit, MethodSessionCache, MethodClientRegister, MethodClientSwitch,
+	MethodSessionCheckout, MethodSessionCache, MethodClientRegister, MethodClientSwitch,
 	MethodSend, MethodSendStatus, MethodQueue, MethodUnsend, MethodWait, MethodRead, MethodInput, MethodMark, MethodSpawn, MethodFork, MethodRestart, MethodStopped, MethodResume, MethodAgentKinds, MethodAgentModels, MethodAgentSkills, MethodAuditQuery, MethodFeedbackSubmit, MethodFeedbackIntent,
 	MethodRepoList, MethodRepoStatus, MethodRepoTrust, MethodRepoOpen,
 	MethodWorktreeList, MethodWorktreeCreate, MethodWorktreeRemove, MethodWorktreeMerge,
@@ -230,7 +230,7 @@ type SessionSetParams struct {
 	Value   string `json:"value"`
 }
 
-// SessionEnrichParams looks up a Session's project and pull request, on this
+// SessionEnrichParams looks up a Session's project and review, on this
 // host or another; Name is what the caller shows it as.
 type SessionEnrichParams struct {
 	Host    string `json:"host"`
@@ -294,31 +294,31 @@ type UISetParams struct {
 	Value string `json:"value"`
 }
 
-// SessionGitParams names one of the daemon's own Sessions by short id, with
+// SessionCheckoutParams names one of the daemon's own Sessions by short id, with
 // the name the caller shows it as.
-type SessionGitParams struct {
+type SessionCheckoutParams struct {
 	Session string `json:"session"`
 	Name    string `json:"name"`
 }
 
-// SessionGitResult is the Git state of a Session's first pane and the
+// SessionCheckoutResult is the checkout of a Session's first pane and the
 // answers cached for it.
-type SessionGitResult struct {
-	Facts GitFacts `json:"facts"`
+type SessionCheckoutResult struct {
+	Checkout Checkout `json:"checkout"`
 	// Found is false when the pane is not in a checkout with an origin.
-	Found       bool   `json:"found"`
-	Project     string `json:"project,omitempty"`
-	PullRequest string `json:"pull_request,omitempty"`
+	Found   bool   `json:"found"`
+	Project string `json:"project,omitempty"`
+	Review  string `json:"review,omitempty"`
 }
 
 // The answers session.cache keeps.
 const (
-	CacheProject     = "project"
-	CachePullRequest = "pr"
+	CacheProject = "project"
+	CacheReview  = "review"
 )
 
 // SessionCacheParams keeps a looked-up answer for one of the daemon's own
-// Sessions; Key is CacheProject or CachePullRequest.
+// Sessions; Key is CacheProject or CacheReview.
 type SessionCacheParams struct {
 	Session string `json:"session"`
 	Name    string `json:"name"`

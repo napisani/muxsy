@@ -27,8 +27,9 @@ import (
 	"github.com/napisani/muxsy/internal/daemon"
 	"github.com/napisani/muxsy/internal/enrich"
 	"github.com/napisani/muxsy/internal/enrich/project"
-	"github.com/napisani/muxsy/internal/enrich/pullrequest"
-	"github.com/napisani/muxsy/internal/github/ghcli"
+	"github.com/napisani/muxsy/internal/enrich/review"
+	"github.com/napisani/muxsy/internal/forge"
+	"github.com/napisani/muxsy/internal/forge/github"
 	"github.com/napisani/muxsy/internal/hook"
 	"github.com/napisani/muxsy/internal/host"
 	"github.com/napisani/muxsy/internal/lifecycle"
@@ -165,7 +166,7 @@ func newServer(ctx context.Context, runner command.Runner, configPath string, db
 		return nil, nil, err
 	}
 	backend := newBackend(runner)
-	local = host.NewCommandHost(host.Local, runner, newBackend)
+	local = host.NewCommandHost(host.Local, runner, newBackend, git.New(runner))
 	logger.Info("daemon.multiplexer", "instance", string(backend.Instance()))
 	var layouts restore.Snapshots
 	unrestorable := mux.Restorable(backend)
@@ -192,7 +193,7 @@ func newServer(ctx context.Context, runner command.Runner, configPath string, db
 	loader := snapshot.NewLocalLoader(sessions.Source(local), logger)
 	loader.SetHooks(live)
 	viewers := daemon.NewViewers(backend, db.Viewers(), logger)
-	pullRequests := ghcli.New(runner)
+	forges := append(forge.Set{github.New(runner)}, testForges()...)
 	spawner := &spawn.Spawner{
 		Backend: backend, Hooks: live, Settings: live, Programs: programs, Agents: tracked,
 		LaunchDisabled: !capabilities.AgentLaunch, Find: command.Find,
@@ -208,7 +209,7 @@ func newServer(ctx context.Context, runner command.Runner, configPath string, db
 	names := lifecycle.NewNames(backend)
 	spawner.Names = names
 	trees := worktrees.New(worktrees.Deps{
-		VCS: git.New(runner), Worktrees: db.Worktrees(), RepoTrust: db.RepoTrust(), Backend: backend, Hooks: live, Settings: live, Layouts: live, Forge: pullRequests,
+		VCS: git.New(runner), Worktrees: db.Worktrees(), RepoTrust: db.RepoTrust(), Backend: backend, Hooks: live, Settings: live, Layouts: live, Forges: forges,
 		Agents: spawner, Names: names, Runner: runner, Self: selfCommand(), Host: string(self), Logger: logger,
 		MutationsDisabled: !capabilities.Worktrees, AgentLaunchDisabled: !capabilities.AgentLaunch,
 	})
@@ -224,7 +225,7 @@ func newServer(ctx context.Context, runner command.Runner, configPath string, db
 	})
 	enrichers := []enrich.Enricher{project.New()}
 	if capabilities.ReviewMetadata {
-		enrichers = append(enrichers, pullrequest.New(pullRequests))
+		enrichers = append(enrichers, review.New(forges))
 	}
 	// The relay publishes into the server it is part of, made just below.
 	var server *daemon.Server
@@ -298,9 +299,10 @@ func newServer(ctx context.Context, runner command.Runner, configPath string, db
 		Viewers:         viewers,
 		Windows:         daemon.NewWindows(backend, self, windowCommand(configuredHosts, logger)),
 		CheckoutState:   local.CheckoutState,
+		Standing:        local.Standing,
 		Reviews:         git.LocalReviews{},
 		Files:           git.LocalReviews{},
-		ReviewForge:     pullRequests,
+		Publisher:       forges,
 		Enrichers:       enrichers,
 		Deliverer:       deliverer,
 		Audit:           db.AuditLog(),

@@ -131,14 +131,14 @@ func TestTheFeedSaysWhenItLosesTheDaemonAndResumesWithANewOne(t *testing.T) {
 	if !ok || !strings.Contains(paused.Problem, "live updates paused") || len(paused.Current.Visible()) != 1 {
 		t.Fatalf("paused=%+v", paused)
 	}
-	defer serveSessions("pr-number", "kanagawa-dragon", muxtest.Session("$1", "alpha"), muxtest.Session("$2", "beta"))()
+	defer serveSessions("review", "kanagawa-dragon", muxtest.Session("$1", "alpha"), muxtest.Session("$2", "beta"))()
 	resumed, ok := feed.next().(core.SnapshotChanged)
 	if !ok || resumed.Problem != "" || len(resumed.Current.Visible()) != 2 || resumed.Preferences[themePreference] != "kanagawa-dragon" {
 		t.Fatalf("resumed=%+v", resumed)
 	}
 	c := core.New(core.Deps{}, paused.Current, settings)
 	c.Apply(resumed)
-	if got := c.SortOrder(); got != "pr-number" {
+	if got := c.SortOrder(); got != "review" {
 		t.Fatalf("the picker kept its old sort after reconnecting: %s", got)
 	}
 	// Notices sent while it was away are lost, so the automations are listed again.

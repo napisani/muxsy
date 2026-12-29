@@ -309,6 +309,7 @@ func TestReadShowsTheScreenOrTheLastReply(t *testing.T) {
 }
 
 func TestAWaitOutlivesARestartAndKeepsItsDeadline(t *testing.T) {
+	t.Parallel()
 	backend := agentBackend()
 	stored := sqlitetest.Open(t)
 	paths := daemontest.ShortPaths(t)

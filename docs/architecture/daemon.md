@@ -126,9 +126,11 @@ flowchart LR
   events its own snapshots raise. A Zellij or WezTerm host has no notice, and
   its list follows on the poll alone.
 - **A refresh** reads the session list, has the agent tracker check panes,
-  processes and screens, publishes the list and its diff, queues agent
-  moments for hooks and automations ([agents.md](agents.md)), and reconciles
-  other hosts' viewers and this host's windows ([hosts.md](hosts.md)).
+  processes and screens, publishes the list and its diff, and queues agent
+  moments for hooks and automations ([agents.md](agents.md)). Then it saves the
+  layout ([restore.md](restore.md)) and reconciles other hosts' viewers and
+  this host's windows ([hosts.md](hosts.md)). A starting daemon answers clients
+  once its first list is published, and does the rest after.
 
 A Sessions snapshot includes recovery choices only for dead panes with an
 exited managed launch. The owning daemon handles `session.recover` for people,
@@ -188,10 +190,17 @@ not change the tool outcome. No feedback method forwards to a peer.
 - **Client UI settings** (`ui.go`): `ui.get` and `ui.set` keep each client's
   own settings under its name; the daemon never reads them.
 - **Enrichment** (`enrich.go`): `session.enrich` runs the Enrichers: project
-  and branch from Git, read on the session's own host, and its pull request,
-  asked of GitHub by the daemon the client called, so a host without `gh`
-  still shows pull requests. Answers are cached in the session's settings.
-  `session.refresh_metadata` takes one snapshot of visible sessions across
+  and branch from Git, read on the session's own host, and its review,
+  asked of its forge by the daemon the client called, so a host without `gh`
+  still shows reviews. Answers are cached in the session's settings.
+- **Work** (`work.go`): the session's own daemon reads what only its checkout
+  has (`vcs.Standing`) after an agent's turn ends there, and after
+  `session.enrich`, `session.checkout` or a newly cached review. One session is
+  read at a time, since reading a large repository's edits takes about a second,
+  and not again within ten seconds unless a turn ended. A reading that fails
+  leaves the last one. The end of a turn also looks the review up again, on its
+  own queue, so a slow forge holds back no session's work.
+- **Refreshing metadata:** `session.refresh_metadata` takes one snapshot of visible sessions across
   hosts and forces the same lookup serially, pausing 250 ms between sessions.
   The connected daemon admits one pass at a time across all clients. Failures
   count per session and do not stop the remaining lookups.

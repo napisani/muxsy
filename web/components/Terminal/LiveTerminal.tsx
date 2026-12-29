@@ -17,7 +17,7 @@ export function LiveTerminal(props: ComponentProps<typeof Terminal>) {
         </div>
       }
     >
-      <Terminal {...props} />
+      <Terminal key={`${props.host}/${props.pane}`} {...props} />
     </Suspense>
   );
 }

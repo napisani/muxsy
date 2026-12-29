@@ -23,16 +23,16 @@ const (
 	ReviewRequired         = "R?"
 )
 
-// Pull request glyphs are Nerd Font octicons.
+// The glyphs of a review's state are Nerd Font octicons.
 const (
-	// PullRequestOpen is nf-oct-git_pull_request.
-	PullRequestOpen = "\uf407"
-	// PullRequestDraft is nf-oct-git_pull_request_draft.
-	PullRequestDraft = "\uf4dd"
-	// PullRequestMerged is nf-oct-git_merge.
-	PullRequestMerged = "\uf419"
-	// PullRequestClosed is nf-oct-git_pull_request_closed.
-	PullRequestClosed = "\uf4dc"
+	// ReviewOpen is nf-oct-git_pull_request.
+	ReviewOpen = "\uf407"
+	// ReviewDraft is nf-oct-git_pull_request_draft.
+	ReviewDraft = "\uf4dd"
+	// ReviewMerged is nf-oct-git_merge.
+	ReviewMerged = "\uf419"
+	// ReviewClosed is nf-oct-git_pull_request_closed.
+	ReviewClosed = "\uf4dc"
 	// Stack is nf-oct-stack, shown when a stack has no shape of its own.
 	Stack = "\uf51e"
 )
@@ -41,5 +41,5 @@ var stackShapes = [...]string{"●", "■", "▲", "◆", "⬢"}
 
 // StackShapes marks stack families and returns a copy, so callers cannot
 // change the set. Each shape must be one cell wide, like Stack, because the
-// pull request column is sized on that assumption.
+// review column is sized on that assumption.
 func StackShapes() [len(stackShapes)]string { return stackShapes }

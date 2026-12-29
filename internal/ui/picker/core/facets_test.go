@@ -20,7 +20,7 @@ func TestAFactLearnedAheadOfTheListMovesItsFacet(t *testing.T) {
 	}
 	c.Apply(task())
 	c.ToggleFacet(core.ScreenInbox, api.FacetState, string(api.AttentionIdle))
-	if rows := c.Inbox(); len(rows) != 1 || rows[0].Agent.ID != row.Agent.ID || rows[0].Section != api.AttentionIdle {
+	if rows := c.Inbox(); len(rows) != 1 || rows[0].Agent.ID != row.Agent.ID || rows[0].Section != string(api.AttentionIdle) {
 		t.Fatalf("the marked agent under state=idle: %+v", rows)
 	}
 

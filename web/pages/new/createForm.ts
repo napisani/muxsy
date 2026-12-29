@@ -20,7 +20,7 @@ export type HostChoices = {
 
 // CreateAnswers are the form's answers. repo is a repo's root, empty for the
 // host's home directory; agent, model and effort are empty for the defaults.
-export type StartFrom = "default" | "branch" | "pull_request";
+export type StartFrom = "default" | "line" | "review";
 
 export type CreateAnswers = {
   host: string;
@@ -207,7 +207,7 @@ function sessionCall(
       };
 }
 
-type CheckoutSource = { branch: string } | { pull_request: string };
+type CheckoutSource = { line: string } | { review: string };
 
 function worktreeCall(
   start: Start,
@@ -331,15 +331,15 @@ function sourceRequest(
   if (!text) {
     return {
       problem:
-        answers.startFrom === "branch"
+        answers.startFrom === "line"
           ? "Type a branch name."
-          : "Type a PR number or URL.",
+          : "Type the review's number or address.",
       need: "source",
     };
   }
 
   const source =
-    answers.startFrom === "branch" ? { branch: text } : { pull_request: text };
+    answers.startFrom === "line" ? { line: text } : { review: text };
 
   if (answers.worktree) {
     return name
@@ -361,4 +361,16 @@ function sourceRequest(
       timeoutMs: WORKTREE_TIMEOUT_MS,
     },
   };
+}
+
+/** What the chosen repo's review host calls a review, as a label. */
+export function reviewLabel(
+  answers: CreateAnswers,
+  choices: HostChoices,
+): string | undefined {
+  const noun = choices.repos?.find(
+    ({ root }) => root === answers.repo,
+  )?.review_noun;
+
+  return noun ? noun.charAt(0).toUpperCase() + noun.slice(1) : undefined;
 }

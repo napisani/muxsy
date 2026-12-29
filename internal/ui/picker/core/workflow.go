@@ -238,9 +238,9 @@ func (c *Core) remember(key, value string) error {
 	return c.deps.Daemon.Remember(ctx, key, value)
 }
 
-// OpenPR starts pr.open.
-func (c *Core) OpenPR(url string) Task {
-	return func() Event { return PROpened{Err: c.deps.GitHub.OpenPullRequest(url)} }
+// OpenReview starts review.open.
+func (c *Core) OpenReview(url string) Task {
+	return func() Event { return ReviewOpened{Err: c.deps.Browser.Open(url)} }
 }
 
 func errorText(err error) string {

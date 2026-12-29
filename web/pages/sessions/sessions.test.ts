@@ -4,9 +4,9 @@ import fixture from "../../../internal/ui/picker/core/testdata/order.json";
 import { sessionSchema } from "../../api/contracts.ts";
 import { facets } from "../../model/facet.ts";
 import { list, session } from "../../model/fixtures.ts";
-import { matches, parseSort, sortRows, visibleRows } from "./sessions.ts";
+import { filterRows, parseSort, sortRows, visibleRows } from "./sessions.ts";
 
-const pr = (number: number) => ({ pull_request: { found: true, number } });
+const review = (id: string) => ({ review: { id, label: `#${id}` } });
 
 describe("sessions", () => {
   it("filters and sorts the fixture the picker's Go test does", () => {
@@ -15,33 +15,26 @@ describe("sessions", () => {
     );
 
     for (const c of fixture.cases) {
-      const got = sortRows(
-        sessions.filter((row) => matches(row, c.query)),
-        parseSort(c.order),
+      const got = filterRows(
+        sortRows(sessions, parseSort(c.order)),
+        c.query,
       ).map((row) => row.name);
 
       expect(got, `${c.order} ${c.query}`).toEqual(c.want);
     }
   });
 
-  it("filters by name, a remote host's name or a PR number, ignoring case", () => {
-    expect(matches(session("Web-App"), "web")).toBe(true);
-    expect(matches(session("db", { host: "supermicro" }), "super")).toBe(true);
-    expect(matches(session("db"), "local")).toBe(false);
-    expect(matches(session("api", { metadata: pr(4127) }), "412")).toBe(true);
-  });
-
-  it("sorts by recency, branch, or PR number with PR-less sessions last", () => {
+  it("sorts by recency, branch, or review with those without one last", () => {
     const a = session("a", {
       last_attached: "300",
-      metadata: { branch: "zeta", ...pr(0) },
+      metadata: { line: "zeta" },
     });
 
-    const b = session("b", { last_attached: "100", metadata: pr(12) });
+    const b = session("b", { last_attached: "100", metadata: review("12") });
 
     const c = session("c", {
       last_attached: "200",
-      metadata: { branch: "alpha", ...pr(7) },
+      metadata: { line: "alpha", ...review("7") },
     });
 
     const d = session("d");
@@ -57,7 +50,7 @@ describe("sessions", () => {
       "d",
       "a",
     ]);
-    expect(sortRows([a, b, c, d], "pr-number").map((row) => row.name)).toEqual([
+    expect(sortRows([a, b, c, d], "review").map((row) => row.name)).toEqual([
       "c",
       "b",
       "d",
@@ -66,7 +59,7 @@ describe("sessions", () => {
   });
 
   it("cycles the sort and reads an unknown one as recency", () => {
-    expect(parseSort("PR-Number")).toBe("pr-number");
+    expect(parseSort("Review")).toBe("review");
     expect(parseSort("bogus")).toBe("recency");
   });
 

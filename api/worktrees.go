@@ -28,9 +28,12 @@ type Repo struct {
 	Root string `json:"root"`
 	VCS  string `json:"vcs"`
 	// RemoteURL is origin's; DefaultLine origin's HEAD, else main or master.
-	RemoteURL   string     `json:"remote_url,omitempty"`
-	DefaultLine string     `json:"default_line,omitempty"`
-	Config      RepoConfig `json:"config"`
+	RemoteURL   string `json:"remote_url,omitempty"`
+	DefaultLine string `json:"default_line,omitempty"`
+	// ReviewNoun is what the repository's review host calls a review, such as
+	// pull request; without one a review cannot be checked out.
+	ReviewNoun string     `json:"review_noun,omitempty"`
+	Config     RepoConfig `json:"config"`
 }
 
 // RepoConfig is where a repo's .muxsy.lua stands: absent, invalid,
@@ -109,11 +112,11 @@ type WorktreeListParams struct {
 	Repo string `json:"repo,omitempty"`
 }
 
-// CheckoutSource identifies a branch or pull request of the selected repo.
-// Set exactly one field; PullRequest accepts a number or the repo's PR URL.
+// CheckoutSource identifies a line or review of the selected repo. Set exactly
+// one field; Review accepts its label or its address.
 type CheckoutSource struct {
-	Branch      string `json:"branch,omitempty"`
-	PullRequest string `json:"pull_request,omitempty"`
+	Line   string `json:"line,omitempty"`
+	Review string `json:"review,omitempty"`
 }
 
 // RepoOpenParams opens a new session in a checkout of Source, making an
@@ -142,11 +145,11 @@ type RepoOpened struct {
 
 // Start is what a new worktree checks out: exactly one field is set.
 type Start struct {
-	New         *StartNew         `json:"new,omitempty"`
-	Derive      *StartDerive      `json:"derive,omitempty"`
-	Existing    *StartExisting    `json:"existing,omitempty"`
-	Remote      *StartRemote      `json:"remote,omitempty"`
-	PullRequest *StartPullRequest `json:"pull_request,omitempty"`
+	New      *StartNew      `json:"new,omitempty"`
+	Derive   *StartDerive   `json:"derive,omitempty"`
+	Existing *StartExisting `json:"existing,omitempty"`
+	Remote   *StartRemote   `json:"remote,omitempty"`
+	Review   *StartReview   `json:"review,omitempty"`
 }
 
 // StartNew makes Line from From, the repo's base when empty, or checks out
@@ -173,9 +176,10 @@ type StartRemote struct {
 	Line   string `json:"line"`
 }
 
-// StartPullRequest checks out a pull request; Line names its local line.
-type StartPullRequest struct {
-	Number int    `json:"number"`
+// StartReview checks out a review, named by its label or address; Line names
+// its local line.
+type StartReview struct {
+	Review string `json:"review"`
 	Line   string `json:"line,omitempty"`
 }
 

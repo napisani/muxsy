@@ -1,13 +1,14 @@
 package daemon
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/agents"
 	"github.com/napisani/muxsy/internal/agents/delivery"
-	"github.com/napisani/muxsy/internal/github"
+	"github.com/napisani/muxsy/internal/forge"
 	"github.com/napisani/muxsy/internal/host"
 	"github.com/napisani/muxsy/internal/metadata"
 	"github.com/napisani/muxsy/internal/snapshot"
@@ -21,10 +22,12 @@ func TestTheAPIsValuesAreTheDaemons(t *testing.T) {
 		string(agents.AwaitingInput): string(api.AgentAwaitingInput), string(agents.Settled): string(api.AgentSettled),
 		string(agents.Unknown): string(api.AgentUnknown), string(agents.Exited): string(api.AgentExited),
 		string(agents.OK): string(api.OutcomeOK), string(agents.Aborted): string(api.OutcomeAborted), string(agents.Errored): string(api.OutcomeErrored),
-		string(github.ChecksPending): string(api.ChecksPending), string(github.ChecksPassing): string(api.ChecksPassing),
-		string(github.ChecksFailing): string(api.ChecksFailing), string(github.ReviewRequired): string(api.ReviewRequired),
-		string(github.ReviewApproved): string(api.ReviewApproved), string(github.ReviewChangesRequested): string(api.ReviewChangesRequested),
-		string(host.Local): api.LocalHost, string(metadata.ProjectKey): api.CacheProject, string(metadata.PRKey): api.CachePullRequest,
+		string(forge.ChecksPending): string(api.ChecksPending), string(forge.ChecksPassing): string(api.ChecksPassing),
+		string(forge.ChecksFailing): string(api.ChecksFailing), string(forge.ReviewNeeded): string(api.VerdictNeeded),
+		string(forge.Approved): string(api.VerdictApproved), string(forge.ChangesRequested): string(api.VerdictChangesRequested),
+		string(forge.Draft): string(api.ReviewDraft), string(forge.Open): string(api.ReviewOpen),
+		string(forge.Merged): string(api.ReviewMerged), string(forge.Closed): string(api.ReviewClosed),
+		string(host.Local): api.LocalHost, string(metadata.ProjectKey): api.CacheProject, string(metadata.ReviewKey): api.CacheReview,
 		string(delivery.Queued): api.SendQueued, string(delivery.Held): api.SendHeld, string(delivery.Submitting): api.SendSubmitting,
 		string(delivery.Submitted): api.SendSubmitted, string(delivery.Indeterminate): api.SendIndeterminate, string(delivery.Dropped): api.SendDropped,
 	} {
@@ -45,14 +48,12 @@ func TestTheAPIsValuesAreTheDaemons(t *testing.T) {
 }
 
 func TestMetadataCrossesTheAPIBothWays(t *testing.T) {
-	found := metadataOf(api.Metadata{Project: "muxsy", Branch: "main", PullRequest: api.PullRequest{
-		Found: true, Number: 7, Title: "fix", URL: "u", State: "OPEN", Draft: true, Checks: api.ChecksFailing,
-		Review: api.ReviewApproved, StackPosition: 1, StackTotal: 2, StackRoot: 6,
-	}})
-	if back := wireMetadata(found); back != (api.Metadata{Project: "muxsy", Branch: "main", PullRequest: api.PullRequest{
-		Found: true, Number: 7, Title: "fix", URL: "u", State: "OPEN", Draft: true, Checks: api.ChecksFailing,
-		Review: api.ReviewApproved, StackPosition: 1, StackTotal: 2, StackRoot: 6,
-	}}) {
+	want := api.Metadata{Project: "muxsy", Line: "fix", Review: api.LineReview{
+		ID: "7", Label: "!7", Noun: "merge request", State: api.ReviewDraft, Title: "fix", URL: "u", Base: "main",
+		Checks: api.ChecksFailing, Verdict: api.VerdictApproved, Failing: []string{"unit"}, Comments: 3,
+		Stack: &api.ReviewStack{Position: 1, Total: 2, Root: "6", Below: api.ReviewLink{Label: "!6", URL: "v"}, Above: api.ReviewLink{Label: "!8"}},
+	}, Work: api.Work{Base: "main", Uncommitted: 1, Ahead: 2, Behind: 3}}
+	if back := wireMetadata(metadataOf(want)); !reflect.DeepEqual(back, want) {
 		t.Fatalf("round trip=%+v", back)
 	}
 }

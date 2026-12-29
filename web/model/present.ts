@@ -133,7 +133,7 @@ export function asking(agent: Agent): boolean {
 }
 
 export function projectBranch(session: Session): string {
-  return [session.metadata.project, session.metadata.branch]
+  return [session.metadata.project, session.metadata.line]
     .filter(Boolean)
     .join(" · ");
 }
@@ -233,7 +233,9 @@ export function stateWord(agent: Agent): string {
   return agent.restored ? "unconfirmed" : stateText(agent);
 }
 
-export { compareText } from "./compare-text.ts";
+import { compareText } from "./compare-text.ts";
+
+export { compareText };
 
 // byRecency orders sessions most recently attached first, never-attached last.
 export function byRecency(sessions: readonly Session[]): Session[] {
@@ -330,4 +332,11 @@ export function ago(since: string, now: number): string {
   const hours = Math.floor(minutes / 60);
 
   return hours < 48 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
+}
+
+/** Orders two reviews' IDs: by number when their host numbers them, else as text. */
+export function compareReviews(a: string, b: string): number {
+  const difference = Number(a) - Number(b);
+
+  return Number.isNaN(difference) ? compareText(a, b) : difference;
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/napisani/muxsy/internal/hook"
 	"github.com/napisani/muxsy/internal/mux"
 	"github.com/napisani/muxsy/internal/mux/muxtest"
+	"github.com/napisani/muxsy/internal/vcs/git"
 )
 
 func TestPeersDropsSelfAndRejectsInvalidEntries(t *testing.T) {
@@ -46,7 +47,7 @@ func TestRefNamesItsHost(t *testing.T) {
 // newHost is a Host whose multiplexer is backend and whose other commands
 // go to runner.
 func newHost(name Name, runner command.Runner, backend *muxtest.Backend) *CommandHost {
-	return NewCommandHost(name, runner, func(command.Runner) mux.Backend { return backend })
+	return NewCommandHost(name, runner, func(command.Runner) mux.Backend { return backend }, git.New(runner))
 }
 
 // noCommands fails every command, so a test notices one it did not expect.
@@ -99,13 +100,13 @@ func TestCheckoutStateReadsOrdinaryGitTracking(t *testing.T) {
 			name:   "tracked",
 			remote: "fork",
 			ref:    "refs/heads/reused",
-			want:   vcs.State{RemoteURL: "https://github.com/owner/project.git", Line: "local-name", UpstreamRemote: "git@github.com:contributor/project.git", UpstreamRef: "refs/heads/reused"},
+			want:   vcs.State{RemoteURL: "https://github.com/owner/project.git", Line: "local-name", UpstreamRemote: "git@github.com:contributor/project.git", UpstreamRef: "refs/heads/reused", UpstreamLine: "reused"},
 		},
 		{
 			name:   "same repository",
 			remote: ".",
 			ref:    "refs/heads/main",
-			want:   vcs.State{RemoteURL: "https://github.com/owner/project.git", Line: "local-name", UpstreamRef: "refs/heads/main"},
+			want:   vcs.State{RemoteURL: "https://github.com/owner/project.git", Line: "local-name", UpstreamRef: "refs/heads/main", UpstreamLine: "main"},
 		},
 		{
 			name:   "pull ref",

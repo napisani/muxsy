@@ -19,7 +19,7 @@ func TestNewWorktreeBranchesOffWithoutTrackingOrMovingItsSource(t *testing.T) {
 	tip := git(t, s, root, "rev-parse", "HEAD")
 	write(t, filepath.Join(root, "changes"), "unsaved source edits\n")
 	params := api.WorktreeCreateParams{Dir: root, CreateWorktree: api.CreateWorktree{
-		Start: api.Start{Derive: &api.StartDerive{Line: "fix/version", Source: api.CheckoutSource{Branch: "release/2.x"}}},
+		Start: api.Start{Derive: &api.StartDerive{Line: "fix/version", Source: api.CheckoutSource{Line: "release/2.x"}}},
 	}}
 	created, err := s.Client().WorktreeCreate(t.Context(), params)
 	if err != nil {
@@ -51,12 +51,12 @@ func TestOpenFromBranchReusesMatchingCheckoutOrMakesAnIsolatedOne(t *testing.T) 
 	tip := git(t, s, root, "rev-parse", "HEAD")
 	git(t, s, root, "branch", "patch")
 	write(t, filepath.Join(root, "versions"), "unsaved\n")
-	params := api.RepoOpenParams{Dir: root, Name: "inspect-release", Source: api.CheckoutSource{Branch: "release"}}
+	params := api.RepoOpenParams{Dir: root, Name: "inspect-release", Source: api.CheckoutSource{Line: "release"}}
 	opened, err := s.Client().RepoOpen(t.Context(), params)
 	if err != nil || !opened.Reused || opened.Path != root || opened.Line != "release" || opened.SessionName != params.Name {
 		t.Fatalf("opening the checked-out branch: %+v, %v", opened, err)
 	}
-	params.Name, params.Source.Branch = "inspect-patch", "patch"
+	params.Name, params.Source.Line = "inspect-patch", "patch"
 	isolated, err := s.Client().RepoOpen(t.Context(), params)
 	if err != nil || isolated.Reused || isolated.Path == root || isolated.Line != "patch" || isolated.SessionName != params.Name {
 		t.Fatalf("opening the unchecked branch: %+v, %v", isolated, err)
@@ -88,7 +88,7 @@ func TestOriginSourcesUseTheCurrentTipAndRequireAnExplicitMergeTarget(t *testing
 	git(t, s, root, "branch", "-D", "release")
 
 	opened, err := s.Client().RepoOpen(t.Context(), api.RepoOpenParams{
-		Dir: root, Name: "inspect-release", Source: api.CheckoutSource{Branch: "release"},
+		Dir: root, Name: "inspect-release", Source: api.CheckoutSource{Line: "release"},
 	})
 	if err != nil || opened.Reused || opened.Path == root || opened.Line != "release" {
 		t.Fatalf("opening the origin branch: %+v, %v", opened, err)
@@ -106,7 +106,7 @@ func TestOriginSourcesUseTheCurrentTipAndRequireAnExplicitMergeTarget(t *testing
 	git(t, s, root, "push", "-q", origin, "HEAD:refs/heads/release")
 	git(t, s, root, "switch", "-q", "main")
 	derived, err := s.Client().WorktreeCreate(t.Context(), api.WorktreeCreateParams{Dir: root, CreateWorktree: api.CreateWorktree{
-		Start: api.Start{Derive: &api.StartDerive{Line: "fix", Source: api.CheckoutSource{Branch: "origin/release"}}},
+		Start: api.Start{Derive: &api.StartDerive{Line: "fix", Source: api.CheckoutSource{Line: "origin/release"}}},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -125,7 +125,7 @@ func TestOriginSourcesUseTheCurrentTipAndRequireAnExplicitMergeTarget(t *testing
 		t.Fatalf("explicit target: %+v", merged)
 	}
 	git(t, s, origin, "update-ref", "-d", "refs/heads/release")
-	if _, err := s.Client().RepoOpen(t.Context(), api.RepoOpenParams{Dir: root, Name: "deleted", Source: api.CheckoutSource{Branch: "origin/release"}}); err == nil {
+	if _, err := s.Client().RepoOpen(t.Context(), api.RepoOpenParams{Dir: root, Name: "deleted", Source: api.CheckoutSource{Line: "origin/release"}}); err == nil {
 		t.Fatal("a deleted source silently reused a cached or local ref")
 	}
 }
@@ -133,9 +133,7 @@ func TestOriginSourcesUseTheCurrentTipAndRequireAnExplicitMergeTarget(t *testing
 func TestOpeningAPullRequestDoesNotReuseAStaleTrackingCheckout(t *testing.T) {
 	s := sandbox.New(t)
 	root := newRepo(t, s, `return {}`)
-	origin := filepath.Join(s.Root, "origin.git")
-	git(t, s, root, "clone", "-q", "--bare", root, origin)
-	git(t, s, root, "remote", "add", "origin", origin)
+	s.GitHub(root, "o/app")
 	git(t, s, root, "switch", "-q", "-c", "feature")
 	old := git(t, s, root, "rev-parse", "HEAD")
 	commit(t, s, root, "latest", "current PR head\n")
@@ -149,7 +147,7 @@ func TestOpeningAPullRequestDoesNotReuseAStaleTrackingCheckout(t *testing.T) {
 	fakeGH(t, s, `{"number":7,"headRefName":"feature","baseRefName":"main","isCrossRepository":false,"headRepositoryOwner":{"login":"o"},"headRepository":{"name":"app"}}`)
 
 	opened, err := s.Client().RepoOpen(t.Context(), api.RepoOpenParams{
-		Dir: root, Name: "inspect-current", Source: api.CheckoutSource{PullRequest: "7"},
+		Dir: root, Name: "inspect-current", Source: api.CheckoutSource{Review: "7"},
 	})
 	if err != nil || opened.Reused || opened.Path == stale {
 		t.Fatalf("opening current PR: %+v, %v", opened, err)
@@ -168,9 +166,7 @@ func TestBranchingOffAForkPullRequestWaitsForReviewBeforeRunningItsLayout(t *tes
   files = { copy = { ".env" } }, setup = { commands = { "touch ran" } },
   prepare_layout = { panes = { { command = "touch ran-layout" }, { agent = "pi", split = "horizontal" } } },
 }`)
-	origin := filepath.Join(s.Root, "origin.git")
-	git(t, s, root, "clone", "-q", "--bare", root, origin)
-	git(t, s, root, "remote", "add", "origin", origin)
+	s.GitHub(root, "o/app")
 	git(t, s, root, "switch", "-q", "-c", "patch")
 	commit(t, s, root, "patch", "from fork\n")
 	tip := git(t, s, root, "rev-parse", "HEAD")
@@ -179,7 +175,7 @@ func TestBranchingOffAForkPullRequestWaitsForReviewBeforeRunningItsLayout(t *tes
 	fakeGH(t, s, `{"number":9,"headRefName":"patch","baseRefName":"main","isCrossRepository":true,"headRepositoryOwner":{"login":"friend"},"headRepository":{"name":"app"}}`)
 
 	params := api.WorktreeCreateParams{Dir: root, CreateWorktree: api.CreateWorktree{
-		Start: api.Start{Derive: &api.StartDerive{Line: "follow-up", Source: api.CheckoutSource{PullRequest: "9"}}},
+		Start: api.Start{Derive: &api.StartDerive{Line: "follow-up", Source: api.CheckoutSource{Review: "9"}}},
 	}}
 	created, err := s.Client().WorktreeCreate(t.Context(), params)
 	if err != nil {
@@ -200,7 +196,7 @@ func TestBranchingOffAForkPullRequestWaitsForReviewBeforeRunningItsLayout(t *tes
 	}
 
 	git(t, s, root, "branch", "muxsy/pr-9")
-	open := api.RepoOpenParams{Dir: root, Name: "inspect-pr", Source: api.CheckoutSource{PullRequest: "9"}}
+	open := api.RepoOpenParams{Dir: root, Name: "inspect-pr", Source: api.CheckoutSource{Review: "9"}}
 	isolated, err := s.Client().RepoOpen(t.Context(), open)
 	if err != nil || isolated.Reused || isolated.Path == root || isolated.Path == path || isolated.Line != "muxsy/pr-9-2" || len(isolated.Warnings) == 0 {
 		t.Fatalf("opening the fork PR: %+v, %v", isolated, err)

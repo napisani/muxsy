@@ -145,8 +145,8 @@ export function NotedLines({
   const touch = useMediaQuery("(pointer: coarse), (width < 50rem)");
   const { markup } = useCodeMarkup(file.path, sections, false);
   const words = useMemo(() => editedWords(sections), [sections]);
-  const { key, before, after, pull } = base.review;
-  const range = { before, after, pull };
+  const { key, before, after, published } = base.review;
+  const range = { before, after, published };
 
   const checkout = {
     root: base.root,

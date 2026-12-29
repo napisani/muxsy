@@ -33,7 +33,7 @@ web: $(WEB_INSTALL_STAMP)
 
 test-web-plugins: unbundled
 	cd e2e && tests=$$(awk '/^func Test/ {sub(/\(.*/, "", $$2); print $$2}' web/files_test.go web/changes_test.go web/annotations_test.go web/unbundled_test.go | paste -sd '|' -) && \
-		MUXSY_E2E_UNBUNDLED=1 GOFLAGS=-tags=muxsy_unbundled $(GATE) go test -count=1 -parallel 2 -run "^($$tests)$$" ./web
+		MUXSY_E2E_UNBUNDLED=1 $(GATE) go test -count=1 -parallel 2 -run "^($$tests)$$" ./web
 
 web-example: $(WEB_INSTALL_STAMP)
 	cd web && $(WEB_BUILD_BOARD) "$(abspath $(WEB_EXAMPLE_OUT))"

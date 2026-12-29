@@ -17,7 +17,7 @@ func (db *DB) Worktrees() *Worktrees { return &Worktrees{db} }
 
 var _ store.Worktrees = (*Worktrees)(nil)
 
-const worktreeColumns = "path, repo, repo_root, name, line, base, origin, created_line, profile, state, reason, instance, fork_pr, fork_reviewed"
+const worktreeColumns = "path, repo, repo_root, name, line, base, origin, created_line, profile, state, reason, instance, fork, fork_reviewed"
 
 func scanWorktree(row scanner) (string, store.Worktree, error) {
 	var (
@@ -25,7 +25,7 @@ func scanWorktree(row scanner) (string, store.Worktree, error) {
 		worktree                      store.Worktree
 		createdLine                   int
 	)
-	err := row.Scan(&path, &worktree.Repo, &worktree.RepoRoot, &worktree.Name, &worktree.Line, &worktree.Base, &origin, &createdLine, &worktree.Profile, &state, &worktree.Reason, &instance, &worktree.ForkPR, &worktree.ForkReviewed)
+	err := row.Scan(&path, &worktree.Repo, &worktree.RepoRoot, &worktree.Name, &worktree.Line, &worktree.Base, &origin, &createdLine, &worktree.Profile, &state, &worktree.Reason, &instance, &worktree.Fork, &worktree.ForkReviewed)
 	worktree.Origin, worktree.State = store.WorktreeOrigin(origin), store.WorktreeState(state)
 	worktree.CreatedLine, worktree.Instance = createdLine != 0, mux.InstanceID(instance)
 	return path, worktree, err
@@ -109,9 +109,9 @@ func putWorktree(ctx context.Context, tx *sql.Tx, path string, worktree store.Wo
 		ON CONFLICT (path) DO UPDATE SET repo = excluded.repo, repo_root = excluded.repo_root, name = excluded.name, line = excluded.line,
 		base = excluded.base, origin = excluded.origin, created_line = excluded.created_line, profile = excluded.profile,
 		state = excluded.state, reason = excluded.reason, instance = excluded.instance,
-		fork_pr = excluded.fork_pr, fork_reviewed = excluded.fork_reviewed`,
+		fork = excluded.fork, fork_reviewed = excluded.fork_reviewed`,
 		path, worktree.Repo, worktree.RepoRoot, worktree.Name, worktree.Line, worktree.Base, string(worktree.Origin), created,
-		worktree.Profile, string(worktree.State), worktree.Reason, string(worktree.Instance), worktree.ForkPR, worktree.ForkReviewed)
+		worktree.Profile, string(worktree.State), worktree.Reason, string(worktree.Instance), worktree.Fork, worktree.ForkReviewed)
 	if err != nil {
 		return err
 	}

@@ -61,6 +61,7 @@ func eventually(t *testing.T, db *sqlite.DB, found func(savedState) bool) savedS
 }
 
 func TestAScheduledShorthandAutomationPromptsTheSessionsAgent(t *testing.T) {
+	t.Parallel()
 	backend := agentBackend()
 	db := sqlitetest.Open(t)
 	deps := daemontest.DepsFrom(backend, nil, db)
@@ -159,6 +160,7 @@ func TestAShorthandAutomationStartsItsSessionFromTheRecipe(t *testing.T) {
 }
 
 func TestAProgramReadsTheHostAndActsOnWhatItFinds(t *testing.T) {
+	t.Parallel()
 	backend := agentBackend()
 	db := sqlitetest.Open(t)
 	deps := daemontest.DepsFrom(backend, nil, db)
@@ -197,6 +199,7 @@ func TestAProgramReadsTheHostAndActsOnWhatItFinds(t *testing.T) {
 }
 
 func TestTheAutomationAPI(t *testing.T) {
+	t.Parallel()
 	backend := agentBackend()
 	db := sqlitetest.Open(t)
 	deps := daemontest.DepsFrom(backend, nil, db)
@@ -340,6 +343,7 @@ func TestAHeldPromptHoldsBackTheNextRun(t *testing.T) {
 }
 
 func TestAProgramPassesOneAgentsReplyToAnother(t *testing.T) {
+	t.Parallel()
 	backend := agentBackend()
 	db := sqlitetest.Open(t)
 	deps := daemontest.DepsFrom(backend, nil, db)
@@ -365,6 +369,7 @@ func TestAProgramPassesOneAgentsReplyToAnother(t *testing.T) {
 }
 
 func TestAnAgentsAutomationPromptsOthersInItsEnvelope(t *testing.T) {
+	t.Parallel()
 	backend := agentBackend()
 	db := sqlitetest.Open(t)
 	deps := daemontest.DepsFrom(backend, nil, db)

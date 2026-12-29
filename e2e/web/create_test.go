@@ -198,10 +198,10 @@ func TestAWorktreeNameWithASlashNamesItsBranchAndSession(t *testing.T) {
 	}
 }
 
-func TestBrowserShowsHowToSetUpAForkPullRequest(t *testing.T) {
+func TestBrowserShowsHowToSetUpAForkReview(t *testing.T) {
 	t.Parallel()
 	s, root := repoWorld(t, "")
-	s.ForkPullRequest(root)
+	s.ForkReview(root)
 	page := openForm(t, s)
 	chooseApp(t, page)
 	page.Choose("Start from", "Pull request")

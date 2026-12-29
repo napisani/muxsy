@@ -85,17 +85,17 @@ read -r done
 	term.ExpectGone("beta")
 	term.Press("Escape")
 	term.Type("C")
-	term.Expect("Published PR")
-	term.Expect("PR + local")
+	term.Expect("Published")
+	term.Expect("Everything")
 	term.Press("Escape")
-	term.ExpectGone("Published PR")
+	term.ExpectGone("Published")
 	for _, test := range []struct{ keys, mode, before, after string }{
 		{"", "worktree", tip, ""},
 		{"j", "published", parent, head},
-		{"jj", "pr-local", parent, ""},
+		{"jj", "everything", parent, ""},
 	} {
 		term.Type("C")
-		term.Expect("Published PR")
+		term.Expect("Published")
 		if test.keys != "" {
 			term.Type(test.keys)
 		}
@@ -110,7 +110,7 @@ read -r done
 	term.Type("I")
 	term.Expect("muxsy · Inbox")
 	term.Type("C")
-	term.Expect("Published PR")
+	term.Expect("Published")
 	term.Press("Down")
 	term.Press("Enter")
 	term.Expect("AFTER: " + head + ".")

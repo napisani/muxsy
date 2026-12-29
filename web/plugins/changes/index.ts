@@ -6,7 +6,7 @@ export default {
   sdk: 1,
   view: {
     title: "Changes",
-    help: "Compare changes in a worktree or pull request. Ctrl/⌘+P finds a changed file.",
+    help: "Compare changes that are uncommitted or published. Ctrl/⌘+P finds a changed file.",
     render: lazy(() =>
       import("./ChangesPage.tsx").then(({ Changes }) => ({ default: Changes })),
     ),

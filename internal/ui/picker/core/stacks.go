@@ -6,30 +6,32 @@ import (
 	"fmt"
 
 	"github.com/napisani/muxsy/api"
+	"github.com/napisani/muxsy/internal/ui/present"
 )
 
-// StackKey names a Stack: the pull requests of one project that share a root.
-// The zero value means the pull request belongs to no Stack.
+// StackKey names a Stack: the reviews of one project that share a root.
+// The zero value means the review belongs to no Stack.
 type StackKey struct {
 	Project string
-	Root    int
+	Root    string
 }
 
-// StackKeyOf is the Stack a pull request belongs to.
-func StackKeyOf(project string, pr api.PullRequest) StackKey {
-	if StackFraction(pr) == "" || pr.StackRoot < 1 {
+// StackKeyOf is the Stack a review belongs to.
+func StackKeyOf(project string, review api.LineReview) StackKey {
+	if StackFraction(review) == "" || review.Stack.Root == "" {
 		return StackKey{}
 	}
-	return StackKey{Project: project, Root: pr.StackRoot}
+	return StackKey{Project: project, Root: review.Stack.Root}
 }
 
-// StackFraction is "position/total", or empty when the pull request is not a
+// StackFraction is "position/total", or empty when the review is not a
 // member of a Stack of two or more.
-func StackFraction(pr api.PullRequest) string {
-	if pr.StackTotal < 2 || pr.StackPosition < 1 || pr.StackPosition > pr.StackTotal {
+func StackFraction(review api.LineReview) string {
+	stack := review.Stack
+	if stack == nil || stack.Total < 2 || stack.Position < 1 || stack.Position > stack.Total {
 		return ""
 	}
-	return fmt.Sprintf("%d/%d", pr.StackPosition, pr.StackTotal)
+	return fmt.Sprintf("%d/%d", stack.Position, stack.Total)
 }
 
 // StackSlot is a Stack's place in the view's shape and color cycles.
@@ -44,7 +46,7 @@ type StackSlot struct{ Shape, Color int }
 func AssignStacks(rows []api.Session, shapes, colors int) map[StackKey]StackSlot {
 	families := make(map[StackKey]struct{})
 	for _, row := range rows {
-		if key := StackKeyOf(row.Metadata.Project, row.Metadata.PullRequest); key.Root > 0 {
+		if key := StackKeyOf(row.Metadata.Project, row.Metadata.Review); key.Root != "" {
 			families[key] = struct{}{}
 		}
 	}
@@ -56,7 +58,7 @@ func AssignStacks(rows []api.Session, shapes, colors int) map[StackKey]StackSlot
 		if keys[i].Project != keys[j].Project {
 			return keys[i].Project < keys[j].Project
 		}
-		return keys[i].Root < keys[j].Root
+		return present.CompareReviews(keys[i].Root, keys[j].Root) < 0
 	})
 	slots := make(map[StackKey]StackSlot, len(keys))
 	// Pairs repeat every lcm(shapes, colors) stacks; shifting the color once

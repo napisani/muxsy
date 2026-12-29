@@ -1,16 +1,25 @@
 // The sessions list's rules, as the picker's core keeps them: the category
 // tabs, the filter, and the three sort orders.
-import { LOCAL_HOST, type Session } from "../../api/contracts.ts";
+import type { Session } from "../../api/contracts.ts";
 import type { Facets } from "../../model/facet.ts";
-import { byRecency, compareText as compare } from "../../model/present.ts";
+import {
+  byRecency,
+  compareReviews,
+  compareText as compare,
+} from "../../model/present.ts";
 
 import { SortOrder } from "../../model/preferences.ts";
-import { searchMatches } from "../../model/search.ts";
+import {
+  factsMatch,
+  searchFacts,
+  searchMatches,
+  searchNames,
+} from "../../model/search.ts";
 
 const cycle: SortOrder[] = [
   SortOrder.recency,
   SortOrder.branch,
-  SortOrder.prNumber,
+  SortOrder.review,
 ];
 
 export function parseSort(value: string | undefined): SortOrder {
@@ -22,7 +31,7 @@ export function parseSort(value: string | undefined): SortOrder {
 export const sortLabel = {
   [SortOrder.recency]: "Recent",
   [SortOrder.branch]: "Branch",
-  [SortOrder.prNumber]: "PR number",
+  [SortOrder.review]: "Review",
 } satisfies Record<SortOrder, string>;
 
 /** The tab a session is under: its value of the category facet. */
@@ -30,19 +39,21 @@ export function categoryOf(rules: Facets, session: Session): string {
   return rules.of(session.facets ?? {}, "category")[0] ?? "";
 }
 
-export function matches(session: Session, query: string): boolean {
-  const number = session.metadata.pull_request.number ?? 0;
+/** Rows the query finds by name, then those it finds only by what is known about them. */
+export function filterRows(rows: readonly Session[], query: string): Session[] {
+  const { name = [], fact = [] } = Object.groupBy(rows, (session) => {
+    if (searchMatches(query, ...searchNames(session))) {
+      return "name";
+    }
 
-  return searchMatches(
-    query,
-    session.name,
-    session.host !== LOCAL_HOST ? session.host : "",
-    number > 0 ? String(number) : "",
-  );
+    return factsMatch(query, searchFacts(session)) ? "fact" : "none";
+  });
+
+  return [...name, ...fact];
 }
 
 function branchKey(session: Session): string {
-  return (session.metadata.branch || session.name).toLowerCase();
+  return (session.metadata.line || session.name).toLowerCase();
 }
 
 export function sortRows(
@@ -58,23 +69,27 @@ export function sortRows(
           compare(branchKey(a), branchKey(b)) ||
           compare(a.name.toLowerCase(), b.name.toLowerCase()),
       );
-    case SortOrder.prNumber:
+    case SortOrder.review:
       return recent.toSorted((a, b) => {
-        const left = a.metadata.pull_request.number ?? 0;
-        const right = b.metadata.pull_request.number ?? 0;
+        const left = a.metadata.review?.id;
+        const right = b.metadata.review?.id;
 
-        if (left === right || (left !== 0 && right !== 0)) {
-          return left - right || compare(branchKey(a), branchKey(b));
+        if (left === right) {
+          return compare(branchKey(a), branchKey(b));
         }
 
-        return left === 0 ? 1 : -1;
+        if (!left || !right) {
+          return left ? -1 : 1;
+        }
+
+        return compareReviews(left, right);
       });
   }
 
   return recent;
 }
 
-// visibleRows is one tab's sessions, filtered and in the sort order.
+// visibleRows is one tab's sessions, in the sort order and filtered.
 export function visibleRows(
   all: readonly Session[],
   rules: Facets,
@@ -83,11 +98,8 @@ export function visibleRows(
   order: SortOrder,
 ): Session[] {
   const rows = all.filter(
-    (session) =>
-      !session.hidden &&
-      categoryOf(rules, session) === tab &&
-      matches(session, query),
+    (session) => !session.hidden && categoryOf(rules, session) === tab,
   );
 
-  return sortRows(rows, order);
+  return filterRows(sortRows(rows, order), query);
 }

@@ -47,7 +47,7 @@ func DepsFrom(backend *muxtest.Backend, hooks hook.Runner, db *sqlite.DB) daemon
 	}
 	tracked := agents.NewTracker(programs, saved.Agents, saved.Next, time.Now)
 	sessions := daemon.NewSessions(db.Sessions(), backend.Instance(), func() []string { return nil })
-	local := host.NewCommandHost(host.Local, noCommands{}, func(command.Runner) mux.Backend { return backend })
+	local := host.NewCommandHost(host.Local, noCommands{}, func(command.Runner) mux.Backend { return backend }, git.New(noCommands{}))
 	loader := snapshot.NewLocalLoader(sessions.Source(local), logger)
 	viewers := daemon.NewViewers(backend, db.Viewers(), logger)
 	spawner := &spawn.Spawner{Backend: backend, Programs: programs, Agents: tracked, Find: command.Find}
@@ -80,7 +80,7 @@ func DepsFrom(backend *muxtest.Backend, hooks hook.Runner, db *sqlite.DB) daemon
 		Pairings: auth.New(db.Pairings(), time.Now), Agents: tracked,
 		AgentStore: db.Agents(), AgentEntries: db.AgentEntries(), AgentPrograms: programs,
 		AutomationStore: db.Automations(), UIStore: db.UISettings(), WaitStore: db.Waits(), Audit: db.AuditLog(),
-		Viewers: viewers, Windows: daemon.NewWindows(backend, "testhost", Attach), CheckoutState: local.CheckoutState,
+		Viewers: viewers, Windows: daemon.NewWindows(backend, "testhost", Attach), CheckoutState: local.CheckoutState, Standing: local.Standing,
 	}
 }
 

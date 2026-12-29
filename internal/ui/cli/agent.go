@@ -585,14 +585,14 @@ func bindSpawn(set *flag.FlagSet) handler {
 	start := addStartFlags(set)
 	labels := addLabelFlag(set, "give the agent this `KEY=VALUE` label, which it keeps across runs; repeat for several. An agent that spawns another passes its own labels on")
 	asJSON := set.Bool("json", false, "print what started as JSON")
-	const spawnUsage = "usage: muxsy agent spawn [--host HOST] [--name NAME | --in SESSION] [--dir DIR] [--model MODEL] [--effort LEVEL] [--label KEY=VALUE]... [--worktree NAME [--base REV | --existing | --remote REMOTE | --pr N] [--profile P] [--open-if-exists] [--no-files] [--no-setup]] [--json] KIND [PROMPT|-]"
+	const spawnUsage = "usage: muxsy agent spawn [--host HOST] [--name NAME | --in SESSION] [--dir DIR] [--model MODEL] [--effort LEVEL] [--label KEY=VALUE]... [--worktree NAME [--base REV | --existing | --remote REMOTE | --review ID] [--profile P] [--open-if-exists] [--no-files] [--no-setup]] [--json] KIND [PROMPT|-]"
 	return func(env Env, args []string) int {
 		if set.Parse(args) != nil || set.NArg() < 1 || (*name != "" && *in != "") {
 			_, _ = fmt.Fprintln(env.Stderr, spawnUsage)
 			return 2
 		}
 		params := api.SpawnParams{Host: *on, Kind: set.Arg(0), AgentTuning: api.AgentTuning{Model: *model, Effort: *effort}, Name: *name, In: *in, Labels: labels}
-		if *worktree != "" || *start.pr > 0 {
+		if *worktree != "" || *start.review != "" {
 			create, err := start.create(*worktree)
 			if err != nil {
 				_, _ = fmt.Fprintln(env.Stderr, err)

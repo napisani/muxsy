@@ -1,11 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type {
-  Agent,
-  Pane,
-  PullRequest,
-  Session,
-  Window,
-} from "../../../api/contracts.ts";
+import type { Agent, Pane, Session, Window } from "../../../api/contracts.ts";
 import { href } from "../../../app/route.ts";
 import type { SourceTarget } from "../../../app/route.ts";
 import {
@@ -77,50 +71,15 @@ function choicesOf(session: Session, agents: readonly Agent[]): Choice[] {
   });
 }
 
-// facts are what the picker shows of a session after its project and pull request, spelled out.
-function facts(session: Session): string[] {
-  const pr: PullRequest = session.metadata.pull_request;
-  const found: string[] = [];
-
-  if (pr.found && pr.number) {
-    if (pr.checks) {
-      found.push(`checks ${pr.checks}`);
-    }
-
-    if (pr.review === "changes-requested") {
-      found.push("changes requested");
-    } else if (pr.review === "required") {
-      found.push("review required");
-    } else if (pr.review === "approved") {
-      found.push("approved");
-    }
-  }
-
-  if (session.windows.length > 1) {
-    found.push(`${session.windows.length} windows`);
-  }
-
-  return found;
-}
-
-/** A session's project, pull request and windows, after whatever the header says first. */
+/** A session's project and windows, after whatever the header says first. */
 export function SessionFacts({ session }: { session: Session }) {
-  const pr = session.metadata.pull_request;
-  const { project, branch } = session.metadata;
-
-  const link =
-    pr.found && pr.number && pr.url ? (
-      <a href={pr.url} target="_blank" rel="noreferrer">
-        #{pr.number} {pr.draft ? "draft" : (pr.state ?? "open").toLowerCase()}
-        <span className="visually-hidden"> Open the pull request</span>
-      </a>
-    ) : null;
+  const { project, line } = session.metadata;
+  const windows = session.windows.length;
 
   return (
     <>
-      {project ? ` · ${branch ? `${project} · ${branch}` : project}` : null}
-      {link ? <> · {link}</> : null}
-      {facts(session).map((fact) => ` · ${fact}`)}
+      {project ? ` · ${line ? `${project} · ${line}` : project}` : null}
+      {windows > 1 ? ` · ${windows} windows` : null}
     </>
   );
 }
@@ -414,6 +373,7 @@ function PanelHeader({
           ) : null}
         </SessionActions>
       }
+      session={session}
     >
       {!agent && "No agent"}
       <SessionFacts session={session} />

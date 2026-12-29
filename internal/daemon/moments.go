@@ -15,17 +15,19 @@ import (
 // are dropped and logged, so a stuck blocking hook cannot grow the daemon.
 const momentsQueued = 256
 
+type paneSession struct{ short, name string }
+
 // moments hands agents' moments, in the order they happened, to the one
 // goroutine that runs their hooks.
 type moments struct {
 	queue chan agents.Moment
-	// sessions names the session each pane was in at the last refresh, so a
+	// sessions is the session each pane was in at the last refresh, so a
 	// moment for a pane gone since still names it.
-	sessions map[mux.PaneID]string
+	sessions map[mux.PaneID]paneSession
 }
 
 func newMoments() moments {
-	return moments{queue: make(chan agents.Moment, momentsQueued), sessions: make(map[mux.PaneID]string)}
+	return moments{queue: make(chan agents.Moment, momentsQueued), sessions: make(map[mux.PaneID]paneSession)}
 }
 
 // noteMoments queues what agents did since the last refresh. Only refresh
@@ -35,11 +37,11 @@ func (s *Server) noteMoments(list api.SessionList) {
 		return
 	}
 	previous := s.moments.sessions
-	s.moments.sessions = make(map[mux.PaneID]string, len(previous))
+	s.moments.sessions = make(map[mux.PaneID]paneSession, len(previous))
 	for _, session := range list.All {
 		for _, window := range session.Windows {
 			for _, pane := range window.Panes {
-				s.moments.sessions[mux.PaneID(pane.ID)] = session.Name
+				s.moments.sessions[mux.PaneID(pane.ID)] = paneSession{session.ShortID, session.Name}
 			}
 		}
 	}
@@ -54,7 +56,10 @@ func (s *Server) noteMoments(list api.SessionList) {
 		if !ok {
 			session = previous[change.Agent.Pane]
 		}
-		moment := agents.Moment{Change: change, Host: s.deps.Self, Session: session, Cause: s.causeOf(change), At: at}
+		moment := agents.Moment{Change: change, Host: s.deps.Self, Session: session.name, Cause: s.causeOf(change), At: at}
+		if change.Kind == agents.SettledChange && session.short != "" {
+			s.turnEnded(session.short)
+		}
 		select {
 		case s.moments.queue <- moment:
 		default:

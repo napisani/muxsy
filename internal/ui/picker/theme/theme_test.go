@@ -101,22 +101,22 @@ func TestCatppuccinMochaRoleStyles(t *testing.T) {
 		},
 		{
 			name:  "pull request open",
-			style: styles.PullRequest.Open,
+			style: styles.Review.Open,
 			color: "#a6e3a1",
 		},
 		{
 			name:  "pull request draft",
-			style: styles.PullRequest.Draft,
+			style: styles.Review.Draft,
 			color: "#9399b2",
 		},
 		{
 			name:  "pull request merged",
-			style: styles.PullRequest.Merged,
+			style: styles.Review.Merged,
 			color: "#cba6f7",
 		},
 		{
 			name:  "pull request closed",
-			style: styles.PullRequest.Closed,
+			style: styles.Review.Closed,
 			color: "#f38ba8",
 		},
 	} {
@@ -185,7 +185,7 @@ func TestStylesAreDerivedFromThePalette(t *testing.T) {
 	palette := CatppuccinMocha().Palette
 	palette.Header = "#010203"
 	palette.Selected = "#040506"
-	palette.PullRequestMerged = "#070809"
+	palette.ReviewMerged = "#070809"
 	palette.Stacks = []string{"#111111", "#222222"}
 	styles := Theme{Name: "custom", Palette: palette}.Styles()
 	if got, want := styles.Header.GetForeground(), any(lipgloss.Color("#010203")); !reflect.DeepEqual(got, want) {
@@ -194,7 +194,7 @@ func TestStylesAreDerivedFromThePalette(t *testing.T) {
 	if got, want := styles.Selected.GetBackground(), any(lipgloss.Color("#040506")); !reflect.DeepEqual(got, want) {
 		t.Fatalf("selected=%v want=%v", got, want)
 	}
-	if got, want := styles.PullRequest.Merged.GetForeground(), any(lipgloss.Color("#070809")); !reflect.DeepEqual(got, want) {
+	if got, want := styles.Review.Merged.GetForeground(), any(lipgloss.Color("#070809")); !reflect.DeepEqual(got, want) {
 		t.Fatalf("merged=%v want=%v", got, want)
 	}
 	if styles.Stack.Len() != 2 {

@@ -151,7 +151,7 @@ func (f *Fake) LastSwitch() api.SessionRef {
 
 // Deps wires the fake into a core.
 func (f *Fake) Deps() core.Deps {
-	return core.Deps{Daemon: f, GitHub: fakeOpener{}, Logger: slog.New(slog.DiscardHandler)}
+	return core.Deps{Daemon: f, Browser: fakeOpener{}, Logger: slog.New(slog.DiscardHandler)}
 }
 
 // NewCore opens a core on initial and the fake's Remembered settings.
@@ -377,7 +377,7 @@ func (f *Fake) RefreshMetadata(ctx context.Context) (api.MetadataRefresh, error)
 }
 
 // Enrich answers with LookupResult and LookupErr, the way one lookup of
-// project, branch and pull request would; what it does not find keeps the
+// project, line and review would; what it does not find keeps the
 // row's.
 func (f *Fake) Enrich(_ context.Context, session api.Session, force bool) (api.SessionEnrichResult, error) {
 	f.mu.Lock()
@@ -385,13 +385,13 @@ func (f *Fake) Enrich(_ context.Context, session api.Session, force bool) (api.S
 	found, err := f.LookupResult, f.LookupErr
 	f.mu.Unlock()
 	lookup := api.Lookup{Name: LookupName, Applied: true}
-	hasData := found.Project != "" || found.PullRequest.Found
+	hasData := found.Project != "" || found.Review.Found()
 	switch {
 	case err != nil && !hasData:
 		return api.SessionEnrichResult{Lookups: []api.Lookup{{Name: LookupName, State: api.LookupFailed, Error: err.Error()}}, Metadata: session.Metadata}, nil
 	case err != nil:
 		lookup.State, lookup.Error = api.LookupStale, err.Error()
-	case found.PullRequest.Found:
+	case found.Review.Found():
 		lookup.State = api.LookupPresent
 	default:
 		lookup.State = api.LookupAbsent
@@ -399,15 +399,15 @@ func (f *Fake) Enrich(_ context.Context, session api.Session, force bool) (api.S
 	if found.Project == "" {
 		found.Project = session.Metadata.Project
 	}
-	if found.Branch == "" {
-		found.Branch = session.Metadata.Branch
+	if found.Line == "" {
+		found.Line = session.Metadata.Line
 	}
 	return api.SessionEnrichResult{Lookups: []api.Lookup{lookup}, Metadata: found}, nil
 }
 
 type fakeOpener struct{}
 
-func (fakeOpener) OpenPullRequest(string) error { return nil }
+func (fakeOpener) Open(string) error { return nil }
 
 // Restore records the host and answers with RestoreReport and RestoreErr.
 func (f *Fake) Restore(_ context.Context, host string) (api.RestoreReport, error) {

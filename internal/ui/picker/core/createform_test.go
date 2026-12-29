@@ -104,7 +104,7 @@ func TestTheCreateFormMatchesTheSharedFixture(t *testing.T) {
 	if err := json.Unmarshal(data, &fixture); err != nil {
 		t.Fatal(err)
 	}
-	needs := map[error]string{core.ErrNameNeeded: "name", core.ErrWorktreeNameNeeded: "name", core.ErrNoAgent: "agent", core.ErrBranchNeeded: "source", core.ErrPRNeeded: "source"}
+	needs := map[error]string{core.ErrNameNeeded: "name", core.ErrWorktreeNameNeeded: "name", core.ErrNoAgent: "agent", core.ErrBranchNeeded: "source", core.ErrReviewNeeded: "source"}
 	for _, sample := range fixture.Cases {
 		t.Run(sample.Name, func(t *testing.T) {
 			form := core.NewCreateForm([]string{api.LocalHost}, api.LocalHost, "").WithChoices(core.HostChoices{
@@ -115,10 +115,10 @@ func TestTheCreateFormMatchesTheSharedFixture(t *testing.T) {
 				form = focused(t, form, core.FieldRepo).Choose(1)
 			}
 			switch answers.StartFrom {
-			case "branch":
+			case "line":
 				form = focused(t, form, core.FieldStart).Type("b")
-			case "pull_request":
-				form = focused(t, form, core.FieldStart).Type("p")
+			case "review":
+				form = focused(t, form, core.FieldStart).Type("m")
 			}
 			if answers.Source != "" {
 				form = typed(focused(t, form, core.FieldSource), answers.Source)

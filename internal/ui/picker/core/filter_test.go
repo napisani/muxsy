@@ -9,7 +9,7 @@ import (
 
 func TestFilterRowsMatchesNameTagOrPRNumberCaseInsensitively(t *testing.T) {
 	rows := []api.Session{
-		{Host: api.LocalHost, ID: "$1", Name: "New-Picker", Metadata: api.Metadata{PullRequest: api.PullRequest{Found: true, Number: 123}}},
+		{Host: api.LocalHost, ID: "$1", Name: "New-Picker", Metadata: api.Metadata{Review: api.LineReview{ID: "123", Label: "#123"}}},
 		{Host: api.LocalHost, ID: "$2", Name: "home"},
 	}
 	tags := map[api.SessionRef]string{rows[0].Ref(): "ff", rows[1].Ref(): "fj"}

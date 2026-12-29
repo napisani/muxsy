@@ -109,7 +109,7 @@ func TestWideSessionKeepsTheAgentHeaderCompact(t *testing.T) {
 	page.Click(playwright.AriaRoleButton, "Text")
 	page.ExpectIn(page.Role(playwright.AriaRoleRegion, "Last reply"), "ok: review the header", "agent output")
 	header := page.Playwright().Locator("header").Filter(playwright.LocatorFilterOptions{Has: page.Role(playwright.AriaRoleHeading, name)})
-	page.ExpectIn(header, "Open the pull request", "session metadata")
+	page.ExpectIn(header, "#17", "session metadata")
 	box, err := header.BoundingBox()
 	if err != nil || box == nil || box.Height > 36 {
 		t.Fatalf("wide agent header crowds out the reply: %+v (%v)", box, err)
@@ -248,7 +248,8 @@ func TestTextAnswerStopsAtTheNextQuestion(t *testing.T) {
 	if boxes[0].Y != boxes[1].Y || boxes[1].X < boxes[0].X+boxes[0].Width || boxes[1].X > boxes[0].X+boxes[0].Width+12 {
 		t.Fatalf("Press Enter is not beside Answer: %+v", boxes)
 	}
-	tap(t, enter)
+	// The empty box offers nothing to answer with, so its Enter is that one.
+	page.Press("Enter")
 	lastReply(t, s, "asker", "ok: choose twice (chose other.txt)")
 	page.Expect(agent.Agent + ": Answer input confirmed.")
 }
@@ -287,18 +288,12 @@ func TestTextViewKeepsTheFullPaneForLongQuestions(t *testing.T) {
 	// Replay the dialog without replacing the agent or letting tmux scroll it out.
 	s.Tmux("resize-window", "-t", "=asker:", "-x", "100", "-y", "40")
 	tty := s.Tmux("display-message", "-p", "-t", "=asker:", "#{pane_tty}")
-	file, err := os.OpenFile(tty, os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, writeErr := file.WriteString("\x1b[2J\x1b[H" + strings.Join(frame, "\r\n"))
-	if err := file.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if writeErr != nil {
-		t.Fatal(writeErr)
-	}
 	s.Eventually(5*time.Second, func() (bool, string) {
+		// The agent draws its own screen again once it hears of the resize.
+		if err := os.WriteFile(tty, []byte("\x1b[2J\x1b[H"+strings.Join(frame, "\r\n")), 0); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(200 * time.Millisecond)
 		screen, err := s.Client().Read(t.Context(), api.ReadParams{Agent: spawned.Agent, Colors: true})
 		wholePane := strings.Contains(screen.Screen, "Old terminal output") && strings.Contains(screen.Screen, "Terminal footer")
 		return err == nil && wholePane, "waiting for the complete pane snapshot"
@@ -455,7 +450,7 @@ func TestTheInboxRemembersCategoryGrouping(t *testing.T) {
 	})
 	spawnWaiting(t, s, "needs-review", "write the file [ask]", api.AgentAwaitingApproval)
 	if err := s.Client().SetSession(t.Context(), api.SessionSetParams{
-		Session: "needs-review", Setting: api.SettingCategory, Value: "PR",
+		Session: "needs-review", Setting: api.SettingCategory, Value: "Review",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -463,7 +458,7 @@ func TestTheInboxRemembersCategoryGrouping(t *testing.T) {
 	page.Reload()
 	waiting := page.Locator("section[aria-labelledby='section-needs_you']")
 	page.ExpectIn(waiting, "needs-review", "the needs-you section")
-	category := page.Role(playwright.AriaRoleHeading, "PR")
+	category := page.Role(playwright.AriaRoleHeading, "Review")
 	page.ExpectVisible(category, "the remembered category heading")
 	page.Click(playwright.AriaRoleButton, "Filter and group")
 	page.Choose("Group by", "Nothing")
@@ -499,8 +494,19 @@ func TestAnAgentIsPinnedSnoozedAndSettledFromThePage(t *testing.T) {
 	mark("Pin")
 	s.Eventually(10*time.Second, func() (bool, string) { return attention().Pinned, "done is not pinned" })
 	page.ExpectVisible(page.Role(playwright.AriaRoleImg, "pinned"), "the pin on its row")
+	pinned := page.Role(playwright.AriaRoleRegion, "Pinned 1")
+	page.ExpectIn(pinned, "done", "the pinned section")
+	mark("Settle")
+	s.Eventually(10*time.Second, func() (bool, string) {
+		return status(t, s, "done") == api.AttentionSettled, "done is " + string(status(t, s, "done"))
+	})
+	page.ExpectIn(pinned, "settled", "a pinned agent, settled, still in its place")
+	mark("Unsettle")
 	mark("Unpin")
 	s.Eventually(10*time.Second, func() (bool, string) { return !attention().Pinned, "done is still pinned" })
+	if err := playwright.NewPlaywrightAssertions(5000).Locator(pinned).ToHaveCount(0); err != nil {
+		t.Fatalf("the pinned section outlived its last agent: %v", err)
+	}
 
 	mark("Snooze 1h")
 	s.Eventually(10*time.Second, func() (bool, string) {

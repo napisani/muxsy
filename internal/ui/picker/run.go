@@ -34,9 +34,9 @@ type Options struct {
 	Connect func(context.Context) (*apiclient.Client, error)
 	Hello   func(context.Context) (api.Hello, error)
 	// Caller is the terminal the picker was opened over.
-	Caller api.Caller
-	GitHub core.PullRequestOpener
-	Logger *slog.Logger
+	Caller  api.Caller
+	Browser core.Opener
+	Logger  *slog.Logger
 	// Program runs the view until it closes.
 	Program func(tea.Model) error
 	// ExecDiff lends the picker terminal to the locally configured viewer.
@@ -58,7 +58,7 @@ func Run(options Options) error {
 		return fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	list := feed.mirror.List()
-	deps := core.Deps{Daemon: &daemonAPI{client: client, caller: options.Caller}, GitHub: options.GitHub, Logger: options.Logger}
+	deps := core.Deps{Daemon: &daemonAPI{client: client, caller: options.Caller}, Browser: options.Browser, Logger: options.Logger}
 	if options.Hello != nil {
 		hello, err := options.Hello(ctx)
 		if err != nil {

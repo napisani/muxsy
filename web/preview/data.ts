@@ -79,16 +79,44 @@ export function previewList(now: number): SessionList {
           scanned_at: scanned,
           metadata: {
             project: host ? "field-notes" : "storefront",
-            branch,
-            pull_request:
+            line: branch,
+            review:
               index < 3
                 ? {
-                    found: true,
-                    number: 142 - index,
+                    id: String(142 - index),
+                    label: `#${142 - index}`,
+                    noun: "pull request",
                     state: "open",
-                    checks: index === 0 ? "pending" : "passing",
+                    title: "Retry a failed payment",
+                    url: `https://forge.example/storefront/${142 - index}`,
+                    checks: index === 0 ? "failing" : "passing",
+                    failing: index === 0 ? ["unit", "e2e / checkout"] : [],
+                    verdict: index === 0 ? "changes-requested" : "needed",
+                    comments: index === 0 ? 2 : 0,
+                    stack:
+                      index === 0
+                        ? {
+                            position: 2,
+                            total: 3,
+                            root: "141",
+                            below: {
+                              label: "#141",
+                              url: "https://forge.example/storefront/141",
+                            },
+                            above: {
+                              label: "#143",
+                              url: "https://forge.example/storefront/143",
+                            },
+                          }
+                        : undefined,
                   }
-                : { found: false },
+                : undefined,
+            work: {
+              base: "main",
+              uncommitted: index % 2 ? 0 : 3,
+              ahead: index === 1 ? 0 : 2,
+              behind: 14,
+            },
           },
         }),
       ),

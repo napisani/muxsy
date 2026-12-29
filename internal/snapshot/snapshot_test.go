@@ -20,7 +20,7 @@ func session(id mux.SessionID, name string, attached int64) mux.Session {
 }
 
 func reading(sessions ...mux.Session) Reading {
-	return Reading{Topology: mux.Topology{Instance: "muxtest/default", Sessions: sessions}, Categories: []string{"Active", "PR", "Parked"}}
+	return Reading{Topology: mux.Topology{Instance: "muxtest/default", Sessions: sessions}, Categories: []string{"Active", "Review", "Parked"}}
 }
 
 func TestBuildInterpretsOneReadingForAllCallers(t *testing.T) {
@@ -32,20 +32,20 @@ func TestBuildInterpretsOneReadingForAllCallers(t *testing.T) {
 	read := reading(session("$2", "older", 10), session("$1", "newer", 20), session("$3", "_popup_hidden", 30))
 	read.Settings = map[mux.SessionID]Settings{"$1": {
 		ShortID: "s1", Category: "PR", Project: "loancrate",
-		PullRequest: `{"schema":1,"repository":"loancrate/loancrate","branch":"feature","found":true,"number":42,"title":"Fix cache","url":"https://example.test/42","state":"OPEN"}`,
+		Review: `{"schema":10,"checkout":{"RemoteURL":"https://forge.example/loancrate/loancrate.git","Line":"feature"},"review":{"id":"42","title":"Fix cache"}}`,
 	}}
 	current, err := loader.Build(read)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(current.Categories, []string{"Active", "PR", "Parked"}) {
+	if !reflect.DeepEqual(current.Categories, []string{"Active", "Review", "Parked"}) {
 		t.Fatalf("categories = %#v", current.Categories)
 	}
 	if len(current.Visible) != 2 || len(current.All) != 3 {
 		t.Fatalf("visible=%#v all=%#v", current.Visible, current.All)
 	}
 	first := current.Visible[0]
-	if first.ID != "$1" || first.ShortID != "s1" || first.Category != "PR" || first.Instance != "muxtest/default" || first.LastAttached != "20" || first.Metadata.Project != "loancrate" || first.Metadata.PullRequest.Number != 42 {
+	if first.ID != "$1" || first.ShortID != "s1" || first.Category != "PR" || first.Instance != "muxtest/default" || first.LastAttached != "20" || first.Metadata.Project != "loancrate" || first.Metadata.Review.ID != "42" {
 		t.Fatalf("visible rows = %#v", current.Visible)
 	}
 }

@@ -14,7 +14,7 @@ import { CreatePage } from "../pages/new/CreatePage.tsx";
 import { MockDaemon } from "./MockDaemon.ts";
 import { previewList } from "./data.ts";
 
-it("shows the agent, project, pull request and checks in the Inbox row", () => {
+it("shows the agent, project, review and checks in the Inbox row", () => {
   render(
     <DaemonContext value={new MockDaemon(0)}>
       <AnnotationDrafts>
@@ -29,7 +29,7 @@ it("shows the agent, project, pull request and checks in the Inbox row", () => {
 
   expect(row.getByRole("img", { name: "claude" })).toBeTruthy();
   expect(row.getByText("#142")).toBeTruthy();
-  expect(row.getByRole("img", { name: "checks pending" })).toBeTruthy();
+  expect(row.getByRole("img", { name: "checks failing" })).toBeTruthy();
   expect(row.getByText(/storefront · checkout-a11y/)).toBeTruthy();
 });
 

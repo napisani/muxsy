@@ -7,7 +7,10 @@ import {
 } from "../../components/StateIcon/StateIcon.tsx";
 import { Attention, lampOf } from "../../model/lamp.ts";
 import { hostOf, projectBranch } from "../../model/present.ts";
-import { inboxRowName, what, type InboxRow as Row } from "./inbox.ts";
+import { inboxRowName, PINNED, what, type InboxRow as Row } from "./inbox.ts";
+
+// The other sections' names say what their agents are doing.
+const spoken = new Set<string>([PINNED, Attention.needsYou, Attention.snoozed]);
 
 export function InboxRow({
   row,
@@ -26,9 +29,7 @@ export function InboxRow({
   const said = what(row, now);
 
   const detail = [
-    row.section === Attention.needsYou || row.section === Attention.snoozed
-      ? said.text
-      : undefined,
+    spoken.has(row.section) ? said.text : undefined,
     host !== LOCAL_HOST ? host : undefined,
     row.session && projectBranch(row.session),
   ]
@@ -49,7 +50,8 @@ export function InboxRow({
           <Icon name="pin" label="pinned" size="sm" />
         ) : null
       }
-      pr={row.session?.metadata.pull_request}
+      review={row.session?.metadata.review}
+      onlyHere={row.onlyHere}
       age={said.age}
       detail={detail}
     />

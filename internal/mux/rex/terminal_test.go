@@ -102,7 +102,7 @@ func TestATerminalStreamsABlockOfAPrivateRexServer(t *testing.T) {
 	var got collected
 	streamCtx, stop := context.WithCancel(ctx)
 	defer stop()
-	stream, err := backend.OpenTerminal(streamCtx, pane, got.add)
+	stream, err := backend.OpenTerminal(streamCtx, read.Sessions[0].ID, pane, got.add)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -8,10 +8,10 @@ type Order string
 const (
 	Recency  Order = "recency"
 	Branch   Order = "branch"
-	PRNumber Order = "pr-number"
+	ByReview Order = "review"
 )
 
-var cycle = [...]Order{Recency, Branch, PRNumber}
+var cycle = [...]Order{Recency, Branch, ByReview}
 
 func Parse(value string) Order {
 	value = strings.ToLower(strings.TrimSpace(value))
@@ -36,8 +36,8 @@ func (order Order) Label() string {
 	switch order {
 	case Branch:
 		return "branch"
-	case PRNumber:
-		return "PR number"
+	case ByReview:
+		return "review"
 	default:
 		return "recency"
 	}

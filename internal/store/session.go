@@ -15,10 +15,11 @@ type Session struct {
 	Category      string
 	Alert         string
 	RemoveBlocked string
-	// Project and PullRequest are the latest lookups' answers, as
+	// Project, Review and Work are the latest lookups' answers, as
 	// metadata.Hydrate reads them.
-	Project     string
-	PullRequest string
+	Project string
+	Review  string
+	Work    string
 	// Labels is a JSON object of the person's labels, empty without any.
 	Labels string
 }
@@ -31,6 +32,7 @@ const (
 	SessionAlert         SessionField = "alert"
 	SessionRemoveBlocked SessionField = "remove_blocked"
 	SessionProject       SessionField = "project"
-	SessionPullRequest   SessionField = "pull_request"
+	SessionReview        SessionField = "review"
+	SessionWork          SessionField = "work"
 	SessionLabels        SessionField = "labels"
 )

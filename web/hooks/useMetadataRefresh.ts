@@ -9,7 +9,7 @@ const resultSchema = Schema.Struct({
   already_running: Schema.Boolean,
 });
 
-/** Looks up project and pull-request metadata again for every session, on every host. */
+/** Looks up project and review metadata again for every session, on every host. */
 export function useMetadataRefresh() {
   const store = useDaemonStore();
   const run = useRunEffect();

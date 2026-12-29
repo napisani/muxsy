@@ -44,7 +44,7 @@ func TestAnErrorStaysAboveTheKeysAndTheHelpKeepsIt(t *testing.T) {
 func TestADoneMessageClearsItself(t *testing.T) {
 	model := newModel([]Row{{Host: api.LocalHost, ID: "$1", Name: "web"}}, &fakeActions{})
 	model.width, model.height = 100, 20
-	updated, clear := model.Update(core.PROpened{})
+	updated, clear := model.Update(core.ReviewOpened{})
 	model = asModel(t, updated)
 	if model.footer == "" || clear == nil {
 		t.Fatalf("footer=%q clear=%v", model.footer, clear != nil)
@@ -118,7 +118,7 @@ func TestAConfirmationEndsWhenItsSessionGoes(t *testing.T) {
 }
 
 func TestTheKeyLineOffersOnlyWhatTheRowCanDo(t *testing.T) {
-	web, agent := withAgent(Row{Host: api.LocalHost, ID: "$1", Name: "web", Metadata: api.Metadata{PullRequest: api.PullRequest{Found: true, Number: 7}}}, "%1", api.AgentSettled, api.OutcomeOK)
+	web, agent := withAgent(Row{Host: api.LocalHost, ID: "$1", Name: "web", Metadata: api.Metadata{Review: api.LineReview{ID: "7", Label: "#7"}}}, "%1", api.AgentSettled, api.OutcomeOK)
 	web.Windows = append(web.Windows, api.Window{ID: "@2", Index: 1, Panes: []api.Pane{{ID: "%2"}}})
 	agent.Kind = "claude"
 	model := newModelFromSnapshot(api.SessionList{All: []Row{web, {Host: api.LocalHost, ID: "$2", Name: "solo"}}, Agents: []api.Agent{agent}}, &fakeActions{})
@@ -128,9 +128,9 @@ func TestTheKeyLineOffersOnlyWhatTheRowCanDo(t *testing.T) {
 		has  []string
 		lack []string
 	}{
-		{nil, []string{"r reply", "tab windows", "x remove", "o PR"}, []string{"t reply/terminal"}},
-		{[]tea.KeyPressMsg{special(tea.KeyTab), special(tea.KeyDown)}, []string{"r reply", "tab windows", "o PR"}, []string{"x remove"}},
-		{[]tea.KeyPressMsg{special(tea.KeyDown), special(tea.KeyDown)}, []string{"x remove"}, []string{"r reply", "tab", "o PR"}},
+		{nil, []string{"r reply", "tab windows", "x remove", "o review"}, []string{"t reply/terminal"}},
+		{[]tea.KeyPressMsg{special(tea.KeyTab), special(tea.KeyDown)}, []string{"r reply", "tab windows", "o review"}, []string{"x remove"}},
+		{[]tea.KeyPressMsg{special(tea.KeyDown), special(tea.KeyDown)}, []string{"x remove"}, []string{"r reply", "tab", "o review"}},
 	} {
 		model, _ = keys(t, model, test.keys...)
 		_, keyLine := lastLines(t, model)
@@ -284,7 +284,7 @@ func TestARepeatedMessageGetsItsOwnClear(t *testing.T) {
 	firstClear := first()
 	model, _ = keys(t, model, key("o"))
 	updated, _ := model.Update(firstClear)
-	if model = asModel(t, updated); model.footer != "The session has no pull request" {
+	if model = asModel(t, updated); model.footer != "The session has no review" {
 		t.Fatalf("the first message's clear cleared the second: %q", model.footer)
 	}
 }

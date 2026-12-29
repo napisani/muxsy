@@ -10,10 +10,10 @@ import (
 
 func TestSortRows(t *testing.T) {
 	rows := []api.Session{
-		{Host: api.LocalHost, ID: "$3", Name: "session-c", Metadata: api.Metadata{Branch: "charlie", PullRequest: api.PullRequest{Number: 30}}},
-		{Host: api.LocalHost, ID: "$1", Name: "session-a", Metadata: api.Metadata{Branch: "alpha", PullRequest: api.PullRequest{Number: 10}}},
-		{Host: api.LocalHost, ID: "$4", Name: "no-pr", Metadata: api.Metadata{Branch: "delta"}},
-		{Host: api.LocalHost, ID: "$2", Name: "session-b", Metadata: api.Metadata{Branch: "bravo", PullRequest: api.PullRequest{Number: 20}}},
+		{Host: api.LocalHost, ID: "$3", Name: "session-c", Metadata: api.Metadata{Line: "charlie", Review: api.LineReview{ID: "30", Label: "#30"}}},
+		{Host: api.LocalHost, ID: "$1", Name: "session-a", Metadata: api.Metadata{Line: "alpha", Review: api.LineReview{ID: "10", Label: "#10"}}},
+		{Host: api.LocalHost, ID: "$4", Name: "no-pr", Metadata: api.Metadata{Line: "delta"}},
+		{Host: api.LocalHost, ID: "$2", Name: "session-b", Metadata: api.Metadata{Line: "bravo", Review: api.LineReview{ID: "20", Label: "#20"}}},
 	}
 	for _, test := range []struct {
 		name  string
@@ -32,7 +32,7 @@ func TestSortRows(t *testing.T) {
 		},
 		{
 			name:  "PR number is ascending with missing PRs last",
-			order: sortorder.PRNumber,
+			order: sortorder.ByReview,
 			want:  []string{"$1", "$2", "$3", "$4"},
 		},
 	} {

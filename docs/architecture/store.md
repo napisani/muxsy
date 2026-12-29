@@ -70,7 +70,7 @@ starts empty.
 
 | Table | Holds | Written by |
 | --- | --- | --- |
-| `sessions` | each session's short id, its multiplexer identity (instance, id, creation time) and settings: category, alert, removal block, cached project and pull request | `daemon.Sessions`, enrichment |
+| `sessions` | each session's short id, its multiplexer identity (instance, id, creation time) and settings: category, alert, removal block, cached project, review and work | `daemon.Sessions`, enrichment |
 | `ui_settings` | each client's own settings, by client name | `ui.set`; the daemon never reads them |
 | `pairings` | hosts allowed to use this daemon over the network: label and token hash | `internal/auth` |
 | `peers` | this daemon's token for each other host, and the ssh target it paired through | the relay |

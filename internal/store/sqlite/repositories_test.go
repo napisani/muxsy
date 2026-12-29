@@ -73,14 +73,14 @@ func TestASessionsSettingsAreSetReadAndRefusedForAGoneSession(t *testing.T) {
 	ids, _ := sessions.Reconcile(ctx, "tmux/default", map[mux.SessionID]string{"$1": "1"})
 	short := ids["$1"]
 	for field, value := range map[store.SessionField]string{
-		store.SessionCategory: "PR", store.SessionAlert: "failed", store.SessionRemoveBlocked: "keep", store.SessionProject: "p", store.SessionPullRequest: `{"n":1}`,
+		store.SessionCategory: "PR", store.SessionAlert: "failed", store.SessionRemoveBlocked: "keep", store.SessionProject: "p", store.SessionReview: `{"n":1}`, store.SessionWork: `{"ahead":1}`,
 	} {
 		if err := sessions.Set(ctx, short, field, value); err != nil {
 			t.Fatalf("%s: %v", field, err)
 		}
 	}
 	got, ok, err := sessions.Get(ctx, short)
-	want := store.Session{ShortID: short, Instance: "tmux/default", MuxID: "$1", Created: "1", Category: "PR", Alert: "failed", RemoveBlocked: "keep", Project: "p", PullRequest: `{"n":1}`}
+	want := store.Session{ShortID: short, Instance: "tmux/default", MuxID: "$1", Created: "1", Category: "PR", Alert: "failed", RemoveBlocked: "keep", Project: "p", Review: `{"n":1}`, Work: `{"ahead":1}`}
 	if err != nil || !ok || got != want {
 		t.Fatalf("got=%+v ok=%v err=%v", got, ok, err)
 	}

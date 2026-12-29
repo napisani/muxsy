@@ -26,7 +26,7 @@ suite)
 	log=$(mktemp)
 	(
 		status=0
-		MUXSY_E2E_UNBUNDLED=1 GOFLAGS=-tags=muxsy_unbundled go test -count=1 -parallel 4 -run "^($tests)\$" ./web >"$log" 2>&1 || status=$?
+		MUXSY_E2E_UNBUNDLED=1 go test -count=1 -parallel 4 -run "^($tests)\$" ./web >"$log" 2>&1 || status=$?
 		echo "$status" >"$log.status"
 	) &
 	status=0

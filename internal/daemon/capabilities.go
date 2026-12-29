@@ -12,7 +12,7 @@ func permitsNetworkMethod(ctx context.Context, method string) bool {
 		return true
 	}
 	switch method {
-	case api.MethodClientRegister, api.MethodClientSwitch, api.MethodSessionGit, api.MethodSessionCache:
+	case api.MethodClientRegister, api.MethodClientSwitch, api.MethodSessionCheckout, api.MethodSessionCache:
 		return false
 	}
 	return true

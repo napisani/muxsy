@@ -740,10 +740,11 @@ func (d *Deliverer) pasted(ctx context.Context, send Send, agent agents.Agent) (
 			return mux.View{}, false, err
 		}
 		composer := d.composer(agent.Kind, view)
-		if view.InputDisabled || composer.Dialog || composer.Busy || composer.Found && !composer.Targets(agent.Session) {
+		if view.InputDisabled || composer.Dialog || composer.Found && !composer.Targets(agent.Session) {
 			return mux.View{}, false, nil
 		}
-		if composer.Scoped && composer.Found && composer.Draft {
+		// A turn's last frame can still show the agent busy.
+		if composer.Scoped && composer.Found && composer.Draft && !composer.Busy {
 			return view, true, nil
 		}
 		if d.now().After(deadline) {

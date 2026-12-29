@@ -70,7 +70,7 @@ func (m Model) inboxRows() []present.InboxRow {
 	}
 	rows := make([]present.InboxRow, 0, len(all))
 	for _, row := range all {
-		if row.Section != api.AttentionSnoozed && row.Section != api.AttentionSettled {
+		if !row.Folded() {
 			rows = append(rows, row)
 		}
 	}
@@ -152,7 +152,7 @@ func (m *Model) moveInbox(to int) {
 // of how many agents are folded.
 func (m Model) inboxLines(rows []present.InboxRow) []inboxLine {
 	var lines []inboxLine
-	counts := map[api.AttentionStatus]int{}
+	counts := map[string]int{}
 	for _, row := range oneEach(rows) {
 		counts[row.Section]++
 	}
@@ -163,7 +163,7 @@ func (m Model) inboxLines(rows []present.InboxRow) []inboxLine {
 		}
 		lines = append(lines, inboxLine{text: text, row: -1})
 	}
-	var section api.AttentionStatus
+	section := ""
 	for index, row := range rows {
 		first := index == 0 || row.Section != section
 		if first {
@@ -441,7 +441,9 @@ func (m Model) inboxSummary(width int, scrolled string) string {
 	styles := m.activeStyles()
 	counts := map[api.AttentionStatus]int{}
 	for _, row := range oneEach(m.core.Inbox()) {
-		counts[row.Section]++
+		if len(row.Agent.Facets[api.FacetState]) > 0 {
+			counts[api.AttentionStatus(row.Agent.Facets[api.FacetState][0])]++
+		}
 	}
 	var parts []string
 	if n := counts[api.AttentionNeedsYou]; n > 0 {

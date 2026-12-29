@@ -9,7 +9,7 @@ import (
 	"github.com/napisani/muxsy/internal/hook"
 )
 
-var Defaults = []string{"Active", "PR", "Parked"}
+var Defaults = []string{"Active", "Review", "Parked"}
 
 // CategorySet is the configured categories in order: the first is the default
 // for a session without one.

@@ -34,7 +34,7 @@ A terminal types anything into any of the host's panes, which loosens ADR
 is the person's own keyboard. It needs a pairing's ticket, as everything on the
 network listener does, so agents, which reach muxsy through the unix socket,
 cannot open one; opening and closing are audited with the pairing's label, a
-pairing holds at most eight, and revoking it closes them. The page types only
+pairing holds at most sixteen, since a page keeps the last few it showed, and revoking it closes them. The page types only
 once the person clicks or taps the terminal or presses Type, and does not answer the program's queries to
 its terminal, which the pane's own terminal answers.
 

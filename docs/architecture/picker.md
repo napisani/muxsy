@@ -71,7 +71,7 @@ The create form (`core/createform.go`) takes one Name. For a worktree it
 passes Name as the branch to `worktree.create` and leaves the worktree and
 session naming to the daemon. Otherwise Name is the session name. With a
 repo selected, **Start from** accepts a branch (local or on `origin`) or a
-pull request number or GitHub URL for that repo. **New session** calls
+review's number or address for that repo. **New session** calls
 `repo.open` to reuse a matching checkout or make a separate worktree without
 switching another checkout. **New worktree** branches off the source tip
 without tracking it; the named branch must not already exist. A source
@@ -179,7 +179,7 @@ action as a tracked operation.
   (`SwitchFinished.Warning`), the client having switched. Snoozed and settled
   agents are folded away until `H`. `c` opens the shared create form over
   the Inbox, even without a selected agent. The Inbox keeps its own query and uses
-  the Sessions filter line and `present.SearchMatches`; narrowing the list
+  the Sessions filter line and the same search (`present/search.go`); narrowing the list
   does not change its group order or unfold agents. Grouping by a facet
   (`b`) subdivides each attention section in the facet's order; by category,
   configured order, with agents of no visible session last. Empty assignments

@@ -394,6 +394,31 @@ func TestOpenCodeIsGivenTimeToDrawThePasteBeforeEnter(t *testing.T) {
 	}
 }
 
+func TestOpenCodeStillDrawnBusyAfterThePasteIsGivenTimeToRest(t *testing.T) {
+	f := newFixture(t)
+	f.agents.set(agents.Agent{ID: "a1", Kind: opencode.Kind, Pane: "%1", State: agents.Settled, Session: "ses_target"})
+	f.backend.SetScreen("%1", openCodeScreen("ses_target", ""), 5, 1)
+	d := f.deliverer()
+	defer d.Close()
+	d.step = func(stage string, send Send) error {
+		if stage == "pasted" {
+			f.backend.SetScreen(send.Pane, openCodeScreen("ses_target", "next")+"   ■■■ esc interrupt", 9, 1)
+			time.AfterFunc(400*time.Millisecond, func() {
+				f.backend.SetScreen(send.Pane, openCodeScreen("ses_target", "next"), 9, 1)
+			})
+		}
+		return nil
+	}
+	send, err := d.Enqueue(Send{Agent: "a1", Pane: "%1", Kind: opencode.Kind, Text: "next"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.settled(t, send.ID, Indeterminate)
+	if log := f.backend.Log(); !slices.Contains(log, "keys %1 Enter") {
+		t.Fatalf("Enter never pressed: %v", log)
+	}
+}
+
 func openCodeScreen(target, draft string) string {
 	return "  ┃\n  ┃  " + draft + "\n  ┃\n  ┃  Build · Test Model Test\n  ╹▀▀▀▀▀\n  muxsy:" + target + "  /tmp/example"
 }

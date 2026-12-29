@@ -49,7 +49,7 @@ const (
 // the block's terminal stream, and draws its screen once the stream gives
 // its size. Rex starts a stream with a snapshot in a binary format only its
 // own terminals read, so the screen comes from format instead.
-func (b *Backend) OpenTerminal(ctx context.Context, pane mux.PaneID, out func(mux.TerminalOutput)) (mux.Terminal, error) {
+func (b *Backend) OpenTerminal(ctx context.Context, _ mux.SessionID, pane mux.PaneID, out func(mux.TerminalOutput)) (mux.Terminal, error) {
 	socket, err := b.socket(ctx)
 	if err != nil {
 		return nil, err

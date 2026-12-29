@@ -381,7 +381,9 @@ socket (`caller.person`): not an agent's, not a hook's or automation's, and not
 over the network. The relay passes a peer's attention on,
 dropping one whose status it does not know. `present.Inbox`
 (`internal/ui/present/inbox.go`) is the one grouping and ordering every client
-shares.
+shares. Pinned agents have a section of their own at the top, ordered by
+session name rather than by when they returned, so a pinned one never moves or
+folds away as its state changes.
 
 ## Delivery
 

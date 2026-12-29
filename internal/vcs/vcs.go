@@ -46,8 +46,11 @@ type State struct {
 	// UpstreamRemote is the upstream remote's URL, or its name when the name
 	// is itself a URL; it is empty for an upstream in the same repository.
 	UpstreamRemote string
-	// UpstreamRef is the line's merge ref, such as refs/pull/12/head, or
-	// empty when the line tracks nothing.
+	// UpstreamLine is the line this one tracks there, empty when it tracks
+	// nothing or something that is no line.
+	UpstreamLine string
+	// UpstreamRef is what this line tracks in the source control's own words,
+	// which only it and a forge that publishes its reviews there can read.
 	UpstreamRef string
 	// DefaultLine is the repository's, as Identity gives it.
 	DefaultLine string
@@ -59,6 +62,20 @@ type Changes struct {
 	Untracked   bool
 	// Unpushed counts commits its upstream lacks; zero without an upstream.
 	Unpushed int
+}
+
+// Standing is a checkout's work against what others have. A count is zero
+// when there is none, and when the source control has no such thing or
+// nothing to compare with.
+type Standing struct {
+	// Base is the line it will join, which Behind counts from.
+	Base string `json:"base,omitempty"`
+	// Uncommitted counts changed and new files that are not recorded yet.
+	Uncommitted int `json:"uncommitted,omitempty"`
+	// Ahead counts recorded changes that no remote has.
+	Ahead int `json:"ahead,omitempty"`
+	// Behind counts the base's changes that this line lacks, as last fetched.
+	Behind int `json:"behind,omitempty"`
 }
 
 // Clean reports whether discarding the worktree loses nothing uncommitted.
@@ -112,8 +129,8 @@ const (
 	StartExisting StartKind = "existing"
 	// StartRemote fetches Remote's Line and makes a local Line tracking it.
 	StartRemote StartKind = "remote"
-	// StartPullRequest checks out a pull request's head.
-	StartPullRequest StartKind = "pull_request"
+	// StartHead checks out work published elsewhere, such as a review's.
+	StartHead StartKind = "head"
 )
 
 // Start is what a new Worktree checks out.
@@ -126,24 +143,33 @@ type Start struct {
 	NewOnly bool
 	// Base, when set, is kept instead of From for merges and diffs.
 	Base string
-	// PullRequest is the forge's description of the pull request, for
-	// StartPullRequest; Line, when set, overrides the local line's name.
-	PullRequest *PullRequest
+	// Head is what StartHead checks out; Line, when set, overrides the local
+	// line's name.
+	Head *Head
 }
 
-// PullRequest is what checking out a pull request needs from its forge.
-type PullRequest struct {
-	Number int
-	// HeadLine is the line in the head repository.
-	HeadLine string
-	// HeadRemoteURL is the head repository's URL, origin's for a pull
-	// request from the same repository.
-	HeadRemoteURL string
-	// HeadOwner is the head repository's owner, which names a fork's line.
-	HeadOwner string
-	Fork      bool
-	// BaseLine is the line the pull request merges into.
-	BaseLine string
+// Head is work published in this repository or a fork of it.
+type Head struct {
+	// Line is its line in the repository that holds it, at RemoteURL.
+	Line      string
+	RemoteURL string
+	// Fork is set when that is another repository, whose Owner names the
+	// local line, as two forks may share a name.
+	Fork  bool
+	Owner string
+	// Base is the line it will join.
+	Base string
+	// Ref is where origin publishes the same work, which stays when Line is
+	// deleted.
+	Ref string
+}
+
+// LocalLine is the line made for h when nothing else names it.
+func (h Head) LocalLine() string {
+	if h.Fork {
+		return h.Owner + "-" + h.Line
+	}
+	return h.Line
 }
 
 // Resolved is a Start ready to check out: Line, made from From by Add when
@@ -159,18 +185,22 @@ type Resolved struct {
 	Base string
 }
 
-// Source names a branch or a pull request in a repo.
+// Source names a line in a repo, or the Ref where origin publishes a Head.
 type Source struct {
-	Branch      string
-	PullRequest int
+	Line string
+	// Local looks for Line here alone, not on a remote.
+	Local bool
+	Ref   string
 }
 
-// SourceTip pins a source to a commit. A branch names either its local line
+// SourceTip pins a source to a commit. A line names either its local line
 // or the full remote-tracking ref fetched from the server.
 type SourceTip struct {
 	Commit    string
 	LocalLine string
-	RemoteRef string
+	// RemoteLine is the line's name on its remote, and RemoteRef what a
+	// Worktree made from it records as its base.
+	RemoteLine, RemoteRef string
 }
 
 // OnDisk is a working copy the repository knows of.
@@ -199,6 +229,22 @@ func (e *ConflictError) Error() string {
 	return fmt.Sprintf("%s stopped on conflicts in %s", e.Op, strings.Join(e.Files, ", "))
 }
 
+// RepoName is the name of the repository at remote, the last part of its
+// address, or empty for an address with fewer than two.
+func RepoName(remote string) string {
+	remote = strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(remote), "/"), ".git")
+	if _, rest, ok := strings.Cut(remote, "://"); ok {
+		_, remote, _ = strings.Cut(rest, "/")
+	} else if server, rest, ok := strings.Cut(remote, ":"); ok && strings.Contains(server, "@") {
+		remote = rest
+	}
+	at := strings.LastIndex(remote, "/")
+	if at < 1 {
+		return ""
+	}
+	return remote[at+1:]
+}
+
 // VCS is a source-control system.
 type VCS interface {
 	Kind() Kind
@@ -208,12 +254,19 @@ type VCS interface {
 	// State reads dir's state; false when dir is no checkout with an origin
 	// and a line.
 	State(ctx context.Context, dir string) (State, bool, error)
+	// Standing compares dir's work with what others have. It will join base,
+	// or the default line when that is empty. published is a version known to
+	// be elsewhere, or empty.
+	Standing(ctx context.Context, dir, base, published string) (Standing, error)
 	// Line is the line dir has checked out, empty when none.
 	Line(ctx context.Context, dir string) (string, error)
 	// HasLine reports whether the repository at root has line.
 	HasLine(ctx context.Context, root, line string) bool
 	// SourceTip resolves a branch or PR without switching a checkout or moving a local branch.
 	SourceTip(ctx context.Context, root string, source Source) (SourceTip, error)
+	// Remote reports whether base, as a Worktree records it, is a line kept on
+	// a remote, which nothing can be merged into here.
+	Remote(base string) bool
 	// Resolve fetches what start needs and says what to check out.
 	Resolve(ctx context.Context, root string, start Start) (Resolved, error)
 	// Add makes a working copy of root at path; it runs none of the

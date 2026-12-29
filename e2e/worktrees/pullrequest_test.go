@@ -13,9 +13,7 @@ func TestAPullRequestCanBeCheckedOutWithoutReviewMetadata(t *testing.T) {
 	s := sandbox.New(t)
 	s.WriteConfig(`capabilities = { vcs = { review_metadata = false } }`)
 	root := newRepo(t, s, `return {}`)
-	origin := filepath.Join(s.Root, "origin.git")
-	git(t, s, root, "clone", "-q", "--bare", root, origin)
-	git(t, s, root, "remote", "add", "origin", origin)
+	s.GitHub(root, "o/app")
 	git(t, s, root, "fetch", "-q", "origin")
 	git(t, s, root, "checkout", "-q", "-b", "feature-x")
 	commit(t, s, root, "x", "x\n")
@@ -24,7 +22,7 @@ func TestAPullRequestCanBeCheckedOutWithoutReviewMetadata(t *testing.T) {
 	git(t, s, root, "branch", "-q", "-D", "feature-x")
 	fakeGH(t, s, `{"number":7,"headRefName":"feature-x","baseRefName":"main","isCrossRepository":false,"headRepositoryOwner":{"login":"o"},"headRepository":{"name":"app"}}`)
 
-	created := create(t, s, root, "--pr", "7", "--no-setup")
+	created := create(t, s, root, "--review", "7", "--no-setup")
 	if created.Worktree.Name != "feature-x" || created.Worktree.Line != "feature-x" || created.Worktree.Base != "main" {
 		t.Fatalf("created=%+v", created)
 	}
@@ -47,19 +45,16 @@ func TestAPullRequestCanBeCheckedOutWithoutReviewMetadata(t *testing.T) {
 func TestAForksPullRequestGetsALineNamedForItsOwnerAndWaitsToBeSetUp(t *testing.T) {
 	s := sandbox.New(t)
 	root := newRepo(t, s, `return { files = { copy = { ".env" } }, setup = { commands = { "touch ran" } } }`)
-	fork := filepath.Join(s.Root, "fork.git")
-	git(t, s, root, "clone", "-q", "--bare", root, fork)
-	git(t, s, root, "remote", "add", "origin", fork)
+	s.GitHub(root, "o/app")
+	fork := s.GitHub(root, "friend/app")
 	git(t, s, root, "checkout", "-q", "-b", "patch")
 	commit(t, s, root, "p", "p\n")
 	git(t, s, root, "push", "-q", fork, "patch")
 	git(t, s, root, "checkout", "-q", "main")
 	git(t, s, root, "branch", "-q", "-D", "patch")
-	// The fork's GitHub URL leads to the local copy.
-	git(t, s, root, "config", "url."+fork+".insteadOf", "https://github.com/friend/app.git")
 	fakeGH(t, s, `{"number":9,"headRefName":"patch","baseRefName":"main","isCrossRepository":true,"headRepositoryOwner":{"login":"friend"},"headRepository":{"name":"app"}}`)
 
-	created := create(t, s, root, "--pr", "9")
+	created := create(t, s, root, "--review", "9")
 	if created.Worktree.Line != "friend-patch" || created.Worktree.Base != "main" {
 		t.Fatalf("created=%+v", created)
 	}

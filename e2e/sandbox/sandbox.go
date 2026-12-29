@@ -72,6 +72,15 @@ const builtVariable = "MUXSY_E2E_BUILT"
 // pace is how many times faster than released the tests' muxsy waits.
 const pace = "4"
 
+// tags adds the forge that is not GitHub to muxsy, for SetReview, and leaves
+// the bundled readers out for the tests that install them.
+func tags() string {
+	if os.Getenv("MUXSY_E2E_UNBUNDLED") == "1" {
+		return "muxsy_e2e,muxsy_unbundled"
+	}
+	return "muxsy_e2e"
+}
+
 // Build puts everything the sandboxes run in dir: muxsy, the fake agents,
 // the adapters they load and the tmux shim.
 func Build(dir string) error {
@@ -79,7 +88,7 @@ func Build(dir string) error {
 	for _, target := range []struct{ name, from, pkg string }{
 		{"muxsy", root, "./cmd/muxsy"}, {"fake", filepath.Join(root, "e2e"), "./agents/fake"},
 	} {
-		cmd := exec.Command("go", "build", "-ldflags", "-X github.com/napisani/muxsy/internal/pace.rate="+pace, "-o", filepath.Join(dir, target.name), target.pkg)
+		cmd := exec.Command("go", "build", "-tags", tags(), "-ldflags", "-X github.com/napisani/muxsy/internal/pace.rate="+pace, "-o", filepath.Join(dir, target.name), target.pkg)
 		cmd.Dir, cmd.Stderr = target.from, os.Stderr
 		if err := cmd.Run(); err != nil {
 			return fmt.Errorf("build %s: %w", target.name, err)
@@ -254,6 +263,12 @@ func Open(options ...Option) (*Sandbox, error) {
 			return nil, err
 		}
 	}
+	// Both names a system's browser goes by, so no test opens the user's own.
+	for _, name := range []string{"open", "xdg-open"} {
+		if err := os.WriteFile(filepath.Join(s.Bin, name), fmt.Appendf(nil, "#!/bin/sh\nprintf %%s \"$1\" > %q\n", s.openedPage()), 0o755); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.Multiplexer.prepare(s); err != nil {
 		return nil, err
 	}
@@ -316,6 +331,7 @@ func (s *Sandbox) Env() []string {
 		"MUXSY_STATE_DIR=" + s.State,
 		"MUXSY_CONFIG=" + s.Config,
 		"MUXSY_E2E_AGENTS=" + s.Agents(),
+		"MUXSY_E2E_FORGE=" + s.forgeFile(),
 		"SHELL=/bin/sh",
 		"TERM=xterm-256color",
 		"LANG=en_US.UTF-8",

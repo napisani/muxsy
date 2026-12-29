@@ -253,10 +253,11 @@ type PeerSessions interface {
 // multiplexer: it resizes nothing, and Clients and PaneClient never name it.
 type Terminals interface {
 	// OpenTerminal streams pane to out until ctx ends, the pane closes or the
-	// stream fails, which the Terminal's Done reports. The first output holds
+	// stream fails, which the Terminal's Done reports. session is the one last
+	// seen holding pane, which may have moved since. The first output holds
 	// the pane's size and screen. out is called from one goroutine and must
 	// not block.
-	OpenTerminal(ctx context.Context, pane PaneID, out func(TerminalOutput)) (Terminal, error)
+	OpenTerminal(ctx context.Context, session SessionID, pane PaneID, out func(TerminalOutput)) (Terminal, error)
 }
 
 // TerminalOutput is the next part of a terminal's stream.

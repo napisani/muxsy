@@ -16,7 +16,7 @@ import (
 	"github.com/napisani/muxsy/internal/snapshot"
 )
 
-// Refreshes share this daemon's GitHub credentials even for remote sessions.
+// Refreshes share this daemon's credentials with the forge even for remote sessions.
 // Keep one lookup in flight and space out starts even on fast cache misses.
 const metadataInterval = 250 * time.Millisecond
 
@@ -65,9 +65,9 @@ func lookupFailed(lookups []api.Lookup) bool {
 	return false
 }
 
-// enrichSession runs every lookup for one Session. GitHub is asked from
-// here, so a host without the gh CLI still shows its pull requests; Git is
-// read on the Session's own host, which keeps the answers.
+// enrichSession runs every lookup for one Session. The forge is asked from
+// here, so a host that cannot reach it still shows its reviews; the checkout
+// is read on the Session's own host, which keeps the answers.
 func (s *Server) enrichSession(ctx context.Context, params api.SessionEnrichParams) (api.SessionEnrichResult, error) {
 	if s.deps.Enrichers == nil {
 		return api.SessionEnrichResult{}, &api.Error{Code: api.CodeUnsupported, Message: "this daemon looks nothing up"}
@@ -86,7 +86,10 @@ func (s *Server) enrichSession(ctx context.Context, params api.SessionEnrichPara
 		sessionHost = ownSession{server: s, session: session}
 		row.Metadata = session.Metadata
 	}
-	row, results := enrich.Lookup(row, sessionHost, params.Force, s.deps.Enrichers)
+	row, results := enrich.Lookup(ctx, row, sessionHost, params.Force, s.deps.Enrichers)
+	if !s.relayed(peer) {
+		s.work.ask(row.ShortID, false)
+	}
 	return wireEnrichResult(row, results), nil
 }
 
@@ -120,21 +123,22 @@ func (s *Server) own(short, name string) (snapshot.Session, error) {
 	return snapshot.Session{}, fmt.Errorf("%s/%s: %w", s.deps.Self, short, mux.ErrSessionGone)
 }
 
-func (s *Server) sessionGit(ctx context.Context, params api.SessionGitParams) (api.SessionGitResult, error) {
+func (s *Server) sessionCheckout(ctx context.Context, params api.SessionCheckoutParams) (api.SessionCheckoutResult, error) {
 	session, err := s.own(params.Session, params.Name)
 	if err != nil {
-		return api.SessionGitResult{}, err
+		return api.SessionCheckoutResult{}, err
 	}
-	facts, found, err := s.deps.CheckoutState(session.ID)
+	checkout, found, err := s.deps.CheckoutState(session.ID)
 	if err != nil {
-		return api.SessionGitResult{}, err
+		return api.SessionCheckoutResult{}, err
 	}
+	s.work.ask(session.ShortID, false)
 	project, err := s.deps.Sessions.Cached(ctx, session.ShortID, metadata.ProjectKey)
 	if err != nil {
-		return api.SessionGitResult{}, err
+		return api.SessionCheckoutResult{}, err
 	}
-	pullRequest, err := s.deps.Sessions.Cached(ctx, session.ShortID, metadata.PRKey)
-	return api.SessionGitResult{Facts: wireGitFacts(facts), Found: found, Project: project, PullRequest: pullRequest}, err
+	review, err := s.deps.Sessions.Cached(ctx, session.ShortID, metadata.ReviewKey)
+	return api.SessionCheckoutResult{Checkout: wireCheckout(checkout), Found: found, Project: project, Review: review}, err
 }
 
 func (s *Server) cacheSession(ctx context.Context, params api.SessionCacheParams) error {
@@ -143,11 +147,18 @@ func (s *Server) cacheSession(ctx context.Context, params api.SessionCacheParams
 		return err
 	}
 	switch params.Key {
-	case api.CacheProject, api.CachePullRequest:
+	case api.CacheProject, api.CacheReview:
 	default:
-		return &api.Error{Code: api.CodeInvalidParams, Message: fmt.Sprintf("session.cache keeps %s or %s, not %q", api.CacheProject, api.CachePullRequest, params.Key)}
+		return &api.Error{Code: api.CodeInvalidParams, Message: fmt.Sprintf("session.cache keeps %s or %s, not %q", api.CacheProject, api.CacheReview, params.Key)}
 	}
-	return s.deps.Sessions.Cache(ctx, session.ShortID, metadata.Key(params.Key), params.Value)
+	if err := s.deps.Sessions.Cache(ctx, session.ShortID, metadata.Key(params.Key), params.Value); err != nil {
+		return err
+	}
+	if params.Key == api.CacheReview {
+		// The review may join another base than the work was compared with.
+		s.work.ask(session.ShortID, false)
+	}
+	return nil
 }
 
 // ownSession is one of this host's Sessions, as the lookups reach it.
@@ -178,7 +189,7 @@ func (h ownSession) CheckoutState(string) (vcs.State, bool, error) {
 	return h.server.deps.CheckoutState(h.session.ID)
 }
 
-// peerSession is another host's Session, whose daemon reads its Git state
+// peerSession is another host's Session, whose daemon reads its checkout
 // and keeps the answers.
 type peerSession struct {
 	ctx    context.Context
@@ -187,32 +198,32 @@ type peerSession struct {
 	short  string
 	name   string
 
-	once   sync.Once
-	git    api.SessionGitResult
-	gitErr error
+	once    sync.Once
+	found   api.SessionCheckoutResult
+	readErr error
 }
 
-func (h *peerSession) read() (api.SessionGitResult, error) {
+func (h *peerSession) read() (api.SessionCheckoutResult, error) {
 	h.once.Do(func() {
-		client, err := h.server.peer(h.peer, api.MethodSessionGit, api.Protocol{})
+		client, err := h.server.peer(h.peer, api.MethodSessionCheckout, api.Protocol{})
 		if err != nil {
-			h.gitErr = err
+			h.readErr = err
 			return
 		}
-		h.gitErr = client.Call(h.ctx, api.MethodSessionGit, api.SessionGitParams{Session: h.short, Name: h.name}, &h.git)
+		h.readErr = client.Call(h.ctx, api.MethodSessionCheckout, api.SessionCheckoutParams{Session: h.short, Name: h.name}, &h.found)
 	})
-	return h.git, h.gitErr
+	return h.found, h.readErr
 }
 
 func (h *peerSession) SessionValue(_ string, key metadata.Key) (string, error) {
-	git, err := h.read()
+	found, err := h.read()
 	if err != nil {
 		return "", err
 	}
 	if key == metadata.ProjectKey {
-		return git.Project, nil
+		return found.Project, nil
 	}
-	return git.PullRequest, nil
+	return found.Review, nil
 }
 
 func (h *peerSession) SetSessionValue(_ string, key metadata.Key, value string) error {
@@ -224,6 +235,6 @@ func (h *peerSession) SetSessionValue(_ string, key metadata.Key, value string) 
 }
 
 func (h *peerSession) CheckoutState(string) (vcs.State, bool, error) {
-	git, err := h.read()
-	return gitFactsOf(git.Facts), git.Found, err
+	found, err := h.read()
+	return checkoutOf(found.Checkout), found.Found, err
 }

@@ -411,7 +411,7 @@ func (m Model) handleEvent(event core.Event) (Model, tea.Cmd) {
 			case msg.Result.Failed > 0:
 				m.say(fmt.Sprintf("Metadata: %d of %d sessions failed", msg.Result.Failed, len(msg.Result.Sessions)), footerWarning)
 			default:
-				m.say("Project and PR refreshed", footerSuccess)
+				m.say("Project and review refreshed", footerSuccess)
 			}
 		}
 		return m, nil
@@ -419,7 +419,7 @@ func (m Model) handleEvent(event core.Event) (Model, tea.Cmd) {
 		m.reconcileSelection(m.selected)
 		if msg.Err() != nil {
 			if m.core.Idle() {
-				m.say("Project and PR lookups are unavailable; the picker still works", footerWarning)
+				m.say("Project and review lookups are unavailable; the picker still works", footerWarning)
 			}
 		} else if m.footerTone == footerWarning && m.core.Idle() {
 			if warning := m.hostWarning(); warning != "" {
@@ -439,11 +439,11 @@ func (m Model) handleEvent(event core.Event) (Model, tea.Cmd) {
 		}
 		m.say(msg.Summary(), tone)
 		return m, nil
-	case core.PROpened:
+	case core.ReviewOpened:
 		if msg.Err != nil {
-			m.say(failure("open the pull request", msg.Err), footerError)
+			m.say(failure("open the review", msg.Err), footerError)
 		} else {
-			m.say("Opened the pull request", footerSuccess)
+			m.say("Opened the review", footerSuccess)
 		}
 		return m, nil
 	case core.ActiveCategorySaved:
@@ -677,20 +677,20 @@ func (m Model) updateKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		task := m.core.CycleSort()
 		m.reconcileSelection(selected)
 		return m, run(task)
-	case core.PROpen:
+	case core.ReviewOpen:
 		row, ok := m.selectedRow()
 		if !ok {
 			return m, nil
 		}
 		if !m.core.Enriched(row.Ref()) {
-			m.say("Looking up the pull request…", footerProgress)
+			m.say("Looking up the review…", footerProgress)
 			return m, m.lookupSelected()
 		}
-		if !row.Metadata.PullRequest.Found {
-			m.say("The session has no pull request", footerNormal)
+		if !row.Metadata.Review.Found() {
+			m.say("The session has no review", footerNormal)
 			return m, nil
 		}
-		return m, run(m.core.OpenPR(row.Metadata.PullRequest.URL))
+		return m, run(m.core.OpenReview(row.Metadata.Review.URL))
 	case core.SessionCreate:
 		return m.openCreateForm()
 	case core.FacetMenu:

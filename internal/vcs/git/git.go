@@ -48,7 +48,8 @@ func (g Git) quiet(ctx context.Context, dir string, args ...string) (string, err
 func (g Git) Find(ctx context.Context, dir string) (vcs.Checkout, error) {
 	output, err := g.git(ctx, dir, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel")
 	if err != nil {
-		if errors.Is(err, command.ErrUnreachable) {
+		// Only git itself can say so: a timeout leaves it unknown.
+		if _, answered := command.ExitCode(err); !answered {
 			return vcs.Checkout{}, err
 		}
 		return vcs.Checkout{}, fmt.Errorf("%s %w", dir, vcs.ErrNotARepo)
@@ -98,6 +99,10 @@ func (g Git) State(ctx context.Context, dir string) (vcs.State, bool, error) {
 	}
 	state.DefaultLine = g.defaultLine(ctx, dir)
 	state.UpstreamRemote, state.UpstreamRef, err = g.upstream(ctx, dir, line)
+	state.UpstreamLine, _ = strings.CutPrefix(state.UpstreamRef, "refs/heads/")
+	if state.UpstreamLine == state.UpstreamRef {
+		state.UpstreamLine = ""
+	}
 	return state, true, err
 }
 
@@ -185,8 +190,8 @@ func (g Git) Resolve(ctx context.Context, root string, start vcs.Start) (vcs.Res
 			return vcs.Resolved{}, err
 		}
 		return vcs.Resolved{Line: start.Line, Made: true}, nil
-	case vcs.StartPullRequest:
-		return g.resolvePullRequest(ctx, root, start)
+	case vcs.StartHead:
+		return g.resolveHead(ctx, root, start)
 	}
 	return vcs.Resolved{}, fmt.Errorf("unknown start %q", start.Kind)
 }
@@ -198,45 +203,38 @@ func (g Git) validLine(ctx context.Context, root, line string) error {
 	return nil
 }
 
-// resolvePullRequest fetches a pull request's head into a local line that
-// tracks the head repository's line, so a push goes to the pull request.
-// A fork's line is named after its owner, as two forks may share a name.
-func (g Git) resolvePullRequest(ctx context.Context, root string, start vcs.Start) (vcs.Resolved, error) {
-	pr := start.PullRequest
-	if pr == nil {
-		return vcs.Resolved{}, errors.New("a pull request start needs the pull request")
+// resolveHead fetches published work into a local line that tracks the one it
+// came from, so a push goes back there.
+func (g Git) resolveHead(ctx context.Context, root string, start vcs.Start) (vcs.Resolved, error) {
+	head := start.Head
+	if head == nil {
+		return vcs.Resolved{}, errors.New("nothing names the work to check out")
 	}
-	line := start.Line
-	if line == "" {
-		line = pr.HeadLine
-		if pr.Fork {
-			line = pr.HeadOwner + "-" + pr.HeadLine
-		}
-	}
+	line := cmp.Or(start.Line, head.LocalLine())
 	if err := g.validLine(ctx, root, line); err != nil {
 		return vcs.Resolved{}, err
 	}
-	resolved := vcs.Resolved{Line: line, Base: pr.BaseLine}
-	// The base is what the pull request merges into: fetched so merges and
+	resolved := vcs.Resolved{Line: line, Base: head.Base}
+	// The base is what the work joins: fetched so merges and
 	// diffs compare against its current tip; a failure leaves the last one.
-	if pr.BaseLine != "" {
-		_, _ = g.git(ctx, root, "fetch", "origin", "+refs/heads/"+pr.BaseLine+":refs/remotes/origin/"+pr.BaseLine)
+	if head.Base != "" {
+		_, _ = g.git(ctx, root, "fetch", "origin", "+refs/heads/"+head.Base+":refs/remotes/origin/"+head.Base)
 	}
 	if g.HasLine(ctx, root, line) {
 		return resolved, nil
 	}
 	remote := "origin"
-	if pr.Fork {
+	if head.Fork {
 		var err error
-		if remote, err = g.remoteFor(ctx, root, pr.HeadOwner, pr.HeadRemoteURL); err != nil {
+		if remote, err = g.remoteFor(ctx, root, head.Owner, head.RemoteURL); err != nil {
 			return vcs.Resolved{}, err
 		}
 	}
-	tracking := remote + "/" + pr.HeadLine
-	if _, err := g.git(ctx, root, "fetch", remote, "+refs/heads/"+pr.HeadLine+":refs/remotes/"+tracking); err != nil {
-		// The head line may be deleted while the pull request's ref remains.
-		if _, prErr := g.git(ctx, root, "fetch", "origin", fmt.Sprintf("refs/pull/%d/head", pr.Number)); prErr != nil {
-			return vcs.Resolved{}, fmt.Errorf("fetch pull request %d: %w", pr.Number, err)
+	tracking := remote + "/" + head.Line
+	if _, err := g.git(ctx, root, "fetch", remote, "+refs/heads/"+head.Line+":refs/remotes/"+tracking); err != nil {
+		// Its line may be deleted while the ref origin publishes remains.
+		if _, refErr := g.git(ctx, root, "fetch", "origin", head.Ref); refErr != nil {
+			return vcs.Resolved{}, fmt.Errorf("fetch %s: %w", head.Line, err)
 		}
 		if _, err := g.git(ctx, root, "branch", line, "FETCH_HEAD"); err != nil {
 			return vcs.Resolved{}, err

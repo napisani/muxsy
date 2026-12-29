@@ -34,10 +34,10 @@ func KanagawaDragon() Theme {
 		AgentTime:   dragonAqua,
 		InputTokens: dragonBlue,
 
-		PullRequestOpen:   dragonGreen,
-		PullRequestDraft:  dragonMuted,
-		PullRequestMerged: dragonPurple,
-		PullRequestClosed: dragonRed,
+		ReviewOpen:   dragonGreen,
+		ReviewDraft:  dragonMuted,
+		ReviewMerged: dragonPurple,
+		ReviewClosed: dragonRed,
 
 		Projects: []string{dragonPurple, dragonGreen, dragonBlue, dragonGold, dragonAqua, dragonRed, dragonOrange, dragonText},
 		Hosts:    []string{dragonAqua, dragonOrange, dragonPurple, dragonGreen, dragonBlue, dragonText},

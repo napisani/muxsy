@@ -112,7 +112,7 @@ export const Walkthrough = Schema.Struct({
   kind: Schema.Literal("walkthrough"),
   title: Text,
   summary: Text,
-  comparison: Schema.Literals(["worktree", "published", "pr-local"]),
+  comparison: Schema.Literals(["worktree", "published", "everything"]),
   overview: Schema.optional(Visual),
   steps: Schema.NonEmptyArray(
     Schema.Struct({

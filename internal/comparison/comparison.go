@@ -8,10 +8,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"regexp"
-	"strconv"
 	"strings"
 	"unicode"
 
+	"github.com/napisani/muxsy/internal/forge"
 	"github.com/napisani/muxsy/internal/vcs"
 )
 
@@ -26,7 +26,7 @@ type Source interface {
 type Review struct {
 	source     Source
 	versions   vcs.Range
-	pull       PullRequest
+	published  forge.Published
 	localTip   string
 	checkLocal func(context.Context) error
 }
@@ -62,8 +62,8 @@ func (r Review) Versions() vcs.Range { return r.versions }
 func (r Review) Key(host, selection string) string {
 	v := r.versions
 	parts := []string{host, selection, v.Base.Root, v.Base.Version, v.After}
-	if p := r.pull; p.Number != 0 {
-		parts = append(parts, p.Repository, strconv.Itoa(p.Number), p.BaseLine, p.Base, p.HeadRepository, p.HeadLine, p.Head)
+	if p := r.published; p.ID != "" {
+		parts = append(parts, p.Repository, p.ID, p.BaseLine, p.Base, p.HeadRepository, p.HeadLine, p.Head)
 	}
 	if r.localTip != "" {
 		parts = append(parts, r.localTip)

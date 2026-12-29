@@ -136,8 +136,10 @@ export function previewChanges(
 ): SessionChanges {
   const mode = handle ?? comparison ?? "worktree";
 
-  const pull = {
-    number: 17,
+  const published = {
+    id: "17",
+    label: "#17",
+    noun: "pull request",
     repository: "demo/storefront",
     head_repository: "demo/storefront",
     base_line: "checkout-base",
@@ -152,8 +154,8 @@ export function previewChanges(
     comparison: mode,
     before: "129a3c76",
     live: mode !== "published",
-    pull: mode === "worktree" ? undefined : pull,
-    after: mode === "published" ? pull.head : undefined,
+    published: mode === "worktree" ? undefined : published,
+    after: mode === "published" ? published.head : undefined,
   };
 
   const files =

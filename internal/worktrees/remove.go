@@ -461,9 +461,9 @@ func (m *Manager) Setup(ctx context.Context, ref string, files bool) (SetupPlan,
 	if profile.Setup.Or(true) {
 		plan.Commands = cfg.Setup.Commands
 	}
-	if len(plan.Commands) > 0 || entry.ForkPR > 0 {
+	if len(plan.Commands) > 0 || entry.Fork != "" {
 		err = m.update(ctx, entry.Path, func(record *store.Worktree) {
-			if record.ForkPR == entry.ForkPR && entry.ForkPR > 0 {
+			if record.Fork == entry.Fork && entry.Fork != "" {
 				record.ForkReviewed = true
 			}
 			if len(plan.Commands) > 0 {

@@ -10,6 +10,8 @@
 package enrich
 
 import (
+	"context"
+
 	"github.com/napisani/muxsy/internal/metadata"
 	"github.com/napisani/muxsy/internal/snapshot"
 )
@@ -66,7 +68,7 @@ type Enricher interface {
 	// Enrich looks the Session up. A non-nil error with a State of Present,
 	// Absent or Stale is a warning about the answer, such as a cache that could
 	// not be written; with Failed it is the reason there is no answer.
-	Enrich(in Input) (Enrichment, error)
+	Enrich(ctx context.Context, in Input) (Enrichment, error)
 }
 
 // Result is the outcome of one Enricher for one lookup.
@@ -112,11 +114,11 @@ func Shared[T any](once *Once, key string, fn func() (T, error)) (T, error) {
 // slow reads, and applies each answer to the Session it returns; one failing
 // leaves the others' answers alone. sessionHost reaches the Session on its
 // Host, and force bypasses fresh caches.
-func Lookup(session snapshot.Session, sessionHost metadata.SessionHost, force bool, enrichers []Enricher) (snapshot.Session, []Result) {
+func Lookup(ctx context.Context, session snapshot.Session, sessionHost metadata.SessionHost, force bool, enrichers []Enricher) (snapshot.Session, []Result) {
 	input := Input{Session: session, Host: sessionHost, Force: force, Once: NewOnce()}
 	results := make([]Result, 0, len(enrichers))
 	for _, enricher := range enrichers {
-		enrichment, err := enricher.Enrich(input)
+		enrichment, err := enricher.Enrich(ctx, input)
 		if enrichment.Apply != nil {
 			enrichment.Apply(&session)
 		}

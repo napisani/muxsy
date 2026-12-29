@@ -32,7 +32,7 @@ func TestADelayedReleaseCannotUndoAnotherConnectionsFit(t *testing.T) {
 	}
 	pane := snap.Sessions[0].Windows[0].Panes[0].ID
 	open := func() *terminal {
-		stream, err := b.OpenTerminal(ctx, pane, func(mux.TerminalOutput) {})
+		stream, err := b.OpenTerminal(ctx, session, pane, func(mux.TerminalOutput) {})
 		if err != nil {
 			t.Fatal(err)
 		}

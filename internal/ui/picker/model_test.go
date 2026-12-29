@@ -121,10 +121,10 @@ func TestTypingFiltersAndArrowsMoveSelection(t *testing.T) {
 func TestCtrlSCyclesSortPersistsAndPreservesSelection(t *testing.T) {
 	actions := &fakeActions{}
 	model := newModel([]Row{
-		{Host: api.LocalHost, ID: "$3", Name: "three", Metadata: api.Metadata{Branch: "charlie", PullRequest: api.PullRequest{Number: 30}}},
-		{Host: "peer", ID: "$3", Name: "one", Metadata: api.Metadata{Branch: "alpha", PullRequest: api.PullRequest{Number: 10}}},
+		{Host: api.LocalHost, ID: "$3", Name: "three", Metadata: api.Metadata{Line: "charlie", Review: api.LineReview{ID: "30", Label: "#30"}}},
+		{Host: "peer", ID: "$3", Name: "one", Metadata: api.Metadata{Line: "alpha", Review: api.LineReview{ID: "10", Label: "#10"}}},
 	}, actions)
-	for _, want := range []sortorder.Order{sortorder.Branch, sortorder.PRNumber, sortorder.Recency} {
+	for _, want := range []sortorder.Order{sortorder.Branch, sortorder.ByReview, sortorder.Recency} {
 		updated, persist := model.Update(key("s"))
 		model = asModel(t, updated)
 		if persist == nil || model.core.SortOrder() != want || model.selected.Ref != (api.SessionRef{Host: api.LocalHost, ID: "$3"}) {
@@ -133,7 +133,7 @@ func TestCtrlSCyclesSortPersistsAndPreservesSelection(t *testing.T) {
 		updated, _ = model.Update(persist())
 		model = asModel(t, updated)
 	}
-	if got := actions.Writes(core.SettingSort); !reflect.DeepEqual(got, []string{string(sortorder.Branch), string(sortorder.PRNumber), string(sortorder.Recency)}) {
+	if got := actions.Writes(core.SettingSort); !reflect.DeepEqual(got, []string{string(sortorder.Branch), string(sortorder.ByReview), string(sortorder.Recency)}) {
 		t.Fatalf("persisted=%#v", got)
 	}
 }
@@ -173,7 +173,7 @@ func TestQueryChangesResetSelectionToFirstMatch(t *testing.T) {
 }
 
 func TestLazyMetadataLookupUpdatesProjectPRAndHeaderOnce(t *testing.T) {
-	actions := &fakeActions{LookupResult: api.Metadata{Project: "loancrate", PullRequest: api.PullRequest{Found: true, Number: 42, Title: "Fix cache", URL: "https://example.test/42"}}}
+	actions := &fakeActions{LookupResult: api.Metadata{Project: "loancrate", Review: api.LineReview{ID: "42", Label: "#42", Title: "Fix cache", URL: "https://example.test/42"}}}
 	model := newModel([]Row{{Host: api.LocalHost, ID: "$1", Name: "feature"}}, actions)
 	lookup := model.Init()
 	if lookup == nil {
@@ -181,7 +181,7 @@ func TestLazyMetadataLookupUpdatesProjectPRAndHeaderOnce(t *testing.T) {
 	}
 	updated, _ := model.Update(lookup())
 	model = asModel(t, updated)
-	if len(actions.LookupForces) != 1 || actions.LookupForces[0] || model.core.Rows()[0].Metadata.Project != "loancrate" || model.core.Rows()[0].Metadata.PullRequest.Number != 42 {
+	if len(actions.LookupForces) != 1 || actions.LookupForces[0] || model.core.Rows()[0].Metadata.Project != "loancrate" || model.core.Rows()[0].Metadata.Review.ID != "42" {
 		t.Fatalf("forces=%#v row=%#v", actions.LookupForces, model.core.Rows()[0])
 	}
 	if content := model.View().Content; !strings.Contains(content, "Fix cache") {
@@ -194,17 +194,17 @@ func TestLazyMetadataLookupUpdatesProjectPRAndHeaderOnce(t *testing.T) {
 
 func TestMetadataFailureShowsNonBlockingWarning(t *testing.T) {
 	stale := api.Metadata{
-		Project:     "loancrate",
-		PullRequest: api.PullRequest{Found: true, Number: 42, Title: "Cached PR"},
+		Project: "loancrate",
+		Review:  api.LineReview{ID: "42", Label: "#42", Title: "Cached PR"},
 	}
 	actions := &fakeActions{LookupResult: stale, LookupErr: errors.New("github offline")}
 	model := newModel([]Row{{Host: api.LocalHost, ID: "$1", Name: "feature"}, {Host: api.LocalHost, ID: "$2", Name: "other"}}, actions)
 	updated, _ := model.Update(model.Init()())
 	model = asModel(t, updated)
-	if model.footer != "Project and PR lookups are unavailable; the picker still works" || model.footerTone != footerWarning {
+	if model.footer != "Project and review lookups are unavailable; the picker still works" || model.footerTone != footerWarning {
 		t.Fatalf("footer=%q tone=%d", model.footer, model.footerTone)
 	}
-	if model.core.Rows()[0].Metadata.PullRequest.Number != 42 {
+	if model.core.Rows()[0].Metadata.Review.ID != "42" {
 		t.Fatalf("stale metadata was discarded: %#v", model.core.Rows()[0].Metadata)
 	}
 
@@ -234,7 +234,7 @@ func TestMetadataWarningDoesNotReplaceRemovalProgress(t *testing.T) {
 
 func TestMForcesMetadataRefreshAndClearsAbsentPR(t *testing.T) {
 	actions := &fakeActions{LookupResult: api.Metadata{Project: "loancrate"}}
-	model := newModel([]Row{{Host: api.LocalHost, ID: "$1", Name: "feature", Metadata: api.Metadata{Project: "loancrate", PullRequest: api.PullRequest{Found: true, Number: 42, Title: "Old PR"}}}}, actions)
+	model := newModel([]Row{{Host: api.LocalHost, ID: "$1", Name: "feature", Metadata: api.Metadata{Project: "loancrate", Review: api.LineReview{ID: "42", Label: "#42", Title: "Old PR"}}}}, actions)
 	model.core.Apply(core.EnrichFinished{Ref: local("$1"), Result: api.SessionEnrichResult{Lookups: []api.Lookup{{Name: coretest.LookupName, State: api.LookupPresent}}}})
 	updated, refresh := model.Update(key("M"))
 	model = asModel(t, updated)
@@ -243,7 +243,7 @@ func TestMForcesMetadataRefreshAndClearsAbsentPR(t *testing.T) {
 	}
 	updated, _ = model.Update(refresh())
 	model = asModel(t, updated)
-	if len(actions.LookupForces) != 1 || !actions.LookupForces[0] || model.core.Rows()[0].Metadata.PullRequest.Number != 0 || model.footer != "Project and PR refreshed" {
+	if len(actions.LookupForces) != 1 || !actions.LookupForces[0] || model.core.Rows()[0].Metadata.Review.ID != "" || model.footer != "Project and review refreshed" {
 		t.Fatalf("forces=%#v row=%#v footer=%q", actions.LookupForces, model.core.Rows()[0], model.footer)
 	}
 }

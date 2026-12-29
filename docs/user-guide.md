@@ -40,7 +40,7 @@ Its categories, and how often it polls for changes tmux's hooks do not report
 watches, read when the daemon starts:
 
 ```lua
-categories = { "Active", "PR", "Parked" }
+categories = { "Active", "Review", "Parked" }
 poll_interval = 5 -- seconds, 1 to 3600; the default is 5
 multiplexer = "tmux" -- or "rex", "zellij" or "wezterm"; see below
 ```
@@ -725,21 +725,57 @@ entry it skips as a peer.
 Muxsy works with existing sessions. The daemon can also manage worktrees
 and rebuild saved tmux layouts; neither requires a particular UI.
 
-### Branch-to-PR association
+### Reviews
 
-PR lookup uses Git and GitHub, without a launcher manifest or workspace purpose.
-A configured `branch.<name>.merge=refs/pull/<N>/head` resolves by PR number against
+A session's review is where others read its branch: on GitHub, its pull
+request. muxsy asks the host of the checkout's `origin`. GitHub is the only one
+it knows: `github.com`, an ssh alias such as `github.com-work`, or the server
+`GH_HOST` names. A repository anywhere else shows no review.
+
+A configured `branch.<name>.merge=refs/pull/<N>/head` resolves by pull request number against
 that branch's remote. A tracked `refs/heads/<name>` resolves by upstream branch,
-including the fork owner when it differs from the target repository. Branches
-without tracking retain local branch-name lookup. Ambiguous open PR matches
-produce a warning rather than choosing an unrelated PR.
+including the fork owner when it differs from the target repository. A branch
+without tracking is looked up by its own name in the repository, never in a fork. Several open pull requests that match
+produce a warning rather than a guess.
 
 Metadata refresh does not assign categories or infer lifecycle policy.
 
+### Work only on this machine
+
+muxsy counts the files edited in a session's checkout and the commits no remote
+has. In the web client they are in the chip beside the session's name, with its
+review: `#4123 ✓ ↑2 · 3 edits`. Choose the chip to see them spelled out, with:
+
+- how far the branch is behind the one it will join, which the chip itself says
+  when there is nothing else to show
+- the checks that failed and how many review comments are open, each with a
+  button that asks the session's agent to deal with it
+- the reviews below and above it in its stack
+- links to **Changes** and to the review itself
+
+Once no agent is working in a session, its row marks work that only that
+checkout has: a computer icon in the web client, and `↑2 ±3` (two commits, three
+files) in the picker's REVIEW column. The picker's preview says the same in
+words. To list every such session, choose **Only on this machine** under
+**Filter and group**, or press `f` in the picker.
+
+The counts are read when an agent's turn ends and when you open or select the
+session, not continuously, so edits you make by hand appear the next time you
+open it. Behind is as of the last `git fetch`. A repository with no remote has
+nowhere to push, so its commits are not counted. The end of a turn also looks the
+review up again.
+
 ### Filtering, grouping and labels
 
+The filter box of either list finds a session by name, host or review
+number, and an agent also by its kind or address. Letters may be skipped:
+`wb` finds `web`. It also finds what is written about the session: its
+project, branch, category, labels (`area=web`), review title and `#123`.
+Those have to contain what you type. In Sessions, matches by name come first.
+
 Both lists, Sessions and the Inbox, can be filtered and grouped by host, repo,
-category, state, agent kind and any label. Each of these is a facet. In the web
+category, state, agent kind, work only on this machine and any label. Each of
+these is a facet. In the web
 client, open **Filter and group** beside the list's filter box. In the picker,
 press `f` for the filter menu, move with `j` and `k`, toggle with Space and
 clear with `X`; press `b` to group by the next facet, and again until none.
@@ -758,9 +794,9 @@ muxsy session list --filter area=web --filter host=supermicro
 ```
 
 Labels are saved and restored with the session. Agents also carry the labels
-they were spawned with, which filter and group the same way. Repo is looked up
-lazily, so a session not yet looked up counts as **No repo** until its metadata
-is refreshed (`M` in the picker).
+they were spawned with, which filter and group the same way. Repo and
+**Only on this machine** are looked up lazily, so a session nobody has opened
+matches neither until its metadata is refreshed (`M` in the picker).
 
 ### Session removal blocks
 
@@ -768,7 +804,7 @@ An owner can block a Session's removal with a nonempty reason:
 `muxsy session set SESSION remove-blocked "agent still running"`. The picker displays
 that reason and refuses removal before switching clients, running removal
 hooks, or killing the Session. It does not interpret the reason. Clear it with
-an empty value to allow ordinary removal. Category and PR association do not
+an empty value to allow ordinary removal. Category and review do not
 affect eligibility. Commands run outside muxsy, such as tmux's own, bypass
 this guard.
 
@@ -839,7 +875,7 @@ muxsy worktree create feat/login                 # a new line from the repo's ba
 muxsy worktree create feat/login --base release  # from another revision
 muxsy worktree create fix --existing             # a line that exists
 muxsy worktree create topic --remote upstream    # fetched from a remote, tracking it
-muxsy worktree create --pr 123 --profile review  # a pull request's head; its base is recorded
+muxsy worktree create --review 123 --profile review  # a pull request's head; its base is recorded
 muxsy worktree create feat --agent claude --prompt "build it"
 muxsy worktree list
 muxsy worktree merge feat-login --squash --message "feat: login"
@@ -990,7 +1026,7 @@ In normal mode:
   selected row's host and repo with the prompt focused; `Tab` / `Shift-Tab`
   (or `↓` / `↑`) move between fields and `←` / `→` choose, or type a letter to
   jump to a choice. After picking a repo, **Start from** accepts a branch,
-  a PR number or GitHub PR URL for that repo, or **Default**. Use `origin/name`
+  a review's number or address for that repo, or **Default**. Use `origin/name`
   to fetch the current remote branch even when a local branch has the same
   name. **New session** reuses a matching checkout or creates an isolated
   worktree without switching another checkout. For a PR, the checkout must
@@ -1038,7 +1074,8 @@ In normal mode:
   [Automations](#automations))
 - `I` for the inbox: every agent grouped by what it needs from you, the ones
   that ask or failed first, then the unread, working and idle ones, each
-  group newest first and pinned agents first. Both lists shorten host or
+  group newest first. Agents you pin have a **Pinned** section above them all,
+  in order of session name, and stay there whatever they do. Both lists shorten host or
   project metadata before cutting into long session names. Capital `S` switches to the
   selected agent's window; `Enter` does nothing in the list. `r` replies to
   the agent or answers what it asks, `e` marks it seen (until its next
@@ -1046,7 +1083,7 @@ In normal mode:
   undone by pressing the same key again; `H` shows the snoozed and settled
   ones, which are folded away. The preview
   shows the selected agent's terminal or last reply, as on the sessions
-  screen. Press `/` to fuzzy-filter by session name, agent kind or address.
+  screen. Press `/` to [filter](#filtering-grouping-and-labels).
   `Enter` or `Esc` returns to normal mode and keeps the Inbox query.
   Press `c` to create a session, even in an empty Inbox. `Esc` in the form
   returns to the same Inbox filter.
@@ -1059,9 +1096,9 @@ In normal mode:
   [What needs you](#orchestrating-agents).
 - Capital `C` in the Inbox or Sessions command mode opens the selected local
   pane's Changes in your [configured diff viewer](configuration.md#configure-clients-with-ui_config).
-  With a comparison-aware viewer, choose **Worktree**, **Published PR**
-  or **PR + local** with j/k or the arrows. Enter opens the comparison;
-  Escape cancels. Worktree is selected first. Legacy viewers open the
+  With a comparison-aware viewer, choose **Uncommitted**, **Published**
+  or **Everything** with j/k or the arrows. Enter opens the comparison;
+  Escape cancels. Uncommitted is selected first. Legacy viewers open the
   worktree directly. Quitting returns to the picker without switching
   sessions or marking the agent seen.
 - `u` in Sessions to [recover a failed agent](#recover-a-failed-agent) or
@@ -1074,30 +1111,29 @@ In normal mode:
   current launch settings. If the old process has not exited in time, Muxsy
   leaves `remain-on-exit` on for the pane and does not start a replacement.
   Inspect the pane before trying again.
-- `M` to refresh project, branch and pull-request metadata for all listed sessions, across hosts and categories, regardless of the filter; also in the inbox
-- `s` to cycle sorting through recency, branch, and PR number
-- `o` to open the selected session's pull request
+- `M` to refresh project, branch and review metadata for all listed sessions, across hosts and categories, regardless of the filter; also in the inbox
+- `s` to cycle sorting through recency, branch, and review
+- `o` to open the selected session's review in your browser
 - `q` or `Ctrl-C` to close; `Esc` does nothing in normal mode
 
 The selected Session lazily resolves its Git `origin`, current branch, and
-associated pull request, through the daemon: Git is read on the session's own
+[review](#reviews), through the daemon: Git is read on the session's own
 host and GitHub is asked from this one, so a host without `gh` still shows its
-pull requests. The repository's default branch has none, unless the checkout
-tracks one. Project names and complete PR records—including aggregate CI
+reviews. The repository's default branch has none, unless the checkout
+tracks one. Project names and complete reviews—including aggregate CI
 and review status—are kept by the session's daemon, so later picker launches,
-on any host, populate the PROJECT and PR columns immediately. A cached PR is reused for 15 minutes
+on any host, populate the PROJECT and REVIEW columns immediately. A cached review is reused for 15 minutes
 when its repository and branch still match. Changed Git identity, expired
-entries, and `M` refresh through the GitHub CLI adapter. A manual refresh
+entries, and `M` refresh through `gh`. A manual refresh
 runs one session at a time with a quarter-second pause between sessions.
 The same daemon won’t start a second pass while one is running. The PROJECT column
-assigns each project a distinct theme color. The PR column uses Nerd Font icons
-colored green for open, grey for draft, purple for merged, and red for closed
-pull requests. `C✓` / `C✗` / `C…` report passing, failing, or pending checks;
+assigns each project a distinct theme color. The REVIEW column uses Nerd Font icons
+colored green for open, grey for draft, purple for merged, and red for closed. `C✓` / `C✗` / `C…` report passing, failing, or pending checks;
 `R✓` / `R!` / `R?` report approval, requested changes, or a required review.
-Open PRs whose base/head relationships form a stack add their position, such as
-`● 2/4`. The shape and its color identify the stack: every PR in one stack shares
+Open reviews whose base/head relationships form a stack add their position, such as
+`● 2/4`. The shape and its color identify the stack: every review in one stack shares
 them, and different stacks get different shape and color pairings (35 before any
-repeat). Pairings are assigned over all sessions in project/PR order, so they can
+repeat). Pairings are assigned over all sessions in project and review order, so they can
 shift when a stack appears or disappears. All enrichment is best effort: GitHub commands time out after five seconds,
 matching cached metadata survives failures and cache schema changes, and an
 unavailable dependency produces a footer warning without blocking the picker.
@@ -1232,8 +1268,9 @@ choosing a session in the list reopens it the way you left it in this browser. O
 smaller screens it opens the chat. A session you haven't opened starts in the
 chat, with your latest choice of Text or Terminal and of **Session alongside**.
 
-The inbox groups agents as the picker's does. Use **Filter agents** to search
-by session name, agent kind or address without changing the group order.
+The inbox groups agents as the picker's does, with those you pin in a
+**Pinned** section at the top. Use **Filter agents** to
+[search](#filtering-grouping-and-labels) without changing the group order.
 Select **+** beside Inbox search to open **New session**. **Cancel** returns
 to the Inbox.
 
@@ -1263,7 +1300,7 @@ focus to the input. Answers apply only to the screen you saw.
 If a shortcut opens another question, answer it separately. Text sends
 Enter automatically only when the pane shows just the text you added
 and the agent still waits. Otherwise, check the pane and choose **Press
-Enter** if the current question needs it.
+Enter** if the current question needs it, or press Enter in the empty box.
 You can check Changes or switch agents without losing an answer in this tab.
 If the screen changes, you can keep editing. **Answer** stays disabled
 until you review the current question and choose **Reuse answer**.
@@ -1302,7 +1339,8 @@ the keyboard types into it, as the terminal at your desk would, with Esc, Tab,
 Ctrl and arrow keys under it on a phone. While you type, the pane's window
 takes the browser's size so its text is readable, and your desk shows it at
 that size until you stop typing or close the page. Reading only, it shows the
-pane at its own size, scaled down to fit. Pair with one host that is usually on
+pane at its own size, scaled down to fit. The page keeps the last four
+terminals you left open for two minutes, so going back to one is immediate. Pair with one host that is usually on
 and links to the others, and one page reaches them all. A host whose multiplexer
 cannot stream, or whose muxsy is too old to, shows a read-only screen that is
 read every second or so. `muxsy agent log --action terminal` lists each terminal
@@ -1398,25 +1436,25 @@ choice carries between the two views.
 In the web app, open **Changes** on a session or Inbox agent. The selector
 in the header chooses what to compare in the selected pane:
 
-- **Worktree** (default): staged changes, unstaged edits and non-ignored
+- **Uncommitted** (default): staged changes, unstaged edits and non-ignored
   new files against `HEAD` at open, or an empty tree before the first commit.
-- **Published PR**: pushed changes only, from the common ancestor with the
-  PR's actual base to its published head. Stacked PRs use their own base,
+- **Published**: what the branch's review has, from the common ancestor with
+  its actual base to its published head. Stacked reviews use their own base,
   not the repository default. Muxsy renders the diff locally; GitHub's
   presentation can differ.
-- **PR + local**: compare the live checkout with its common ancestor with
-  the PR base. This includes local commits and edits. If the local branch
-  doesn't contain the published head, choose **Published PR** or update
+- **Everything**: compare the live checkout with its common ancestor with
+  the review's base. This includes local commits and edits. If the local branch
+  doesn't contain the published head, choose **Published** or update
   the branch first.
 
-The two PR choices need authenticated `gh` and Git with `--no-lazy-fetch`
+The last two need authenticated `gh` and Git with `--no-lazy-fetch`
 support on the **session host**. Published diffs also use `--attr-source`.
 Muxsy looks up a tracked GitHub.com PR or the unique open PR matching the
 branch and its upstream repository, including a tracked fork. It never
 checks out or fetches a PR for review. If revisions are missing, fetch the
 relevant history yourself on that host. **More** shows the resolved PR,
 branches and versions. Choose **More → Refresh** after a push or daemon
-restart, or if the local revision changes during **PR + local**. Published
+restart, or if the local revision changes during **Everything**. Published
 reads stay on the original revisions until you refresh or reopen.
 
 Filter the file tree by name, path glob, after-side contents, changed token, file kind, change type, Viewed status, or draft

@@ -2,7 +2,9 @@ package present
 
 import (
 	"cmp"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/napisani/muxsy/api"
@@ -13,27 +15,34 @@ type InboxRow struct {
 	Agent api.Agent
 	// Session is nil when no visible session lists the agent's pane.
 	Session *api.Session
-	// Section is the agent's state facet, and SectionTitle how it reads.
-	Section      api.AttentionStatus
-	SectionTitle string
+	// Section is the agent's state facet, or SectionPinned, and SectionTitle
+	// how it reads.
+	Section, SectionTitle string
 	// Group is the facet value the row is listed under, when the inbox is
 	// grouped, and GroupTitle how it reads.
 	Group, GroupTitle string
 }
 
-// MatchesSearch filters by the agent's kind or address, or its session name.
+// MatchesSearch filters by the agent's kind, address or labels, or as its
+// session is filtered.
 func (row InboxRow) MatchesSearch(query string) bool {
-	name := ""
+	names := []string{row.Agent.Kind, Qualified(AgentHost(row.Agent), row.Agent.ID)}
+	facts := LabelFacts(row.Agent.Labels)
 	if row.Session != nil {
-		name = row.Session.Name
+		names = append(names, SearchNames(*row.Session)...)
+		facts = append(facts, SearchFacts(*row.Session)...)
 	}
-	address := Qualified(AgentHost(row.Agent), row.Agent.ID)
-	return SearchMatches(query, name, row.Agent.Kind, address)
+	return SearchMatches(query, names...) || FactsMatch(query, facts)
 }
 
-// Inbox is the list's agents grouped by their state facet: what they need from
-// a person, in its reading order. Within a group a pinned agent comes first and then
-// the one that returned most recently, so every client orders an inbox alike.
+// SectionPinned holds the agents a person pinned, whatever their state.
+const SectionPinned = "pinned"
+
+// Inbox is the list's agents under what they need from a person, their state
+// facet, in its reading order and the one that returned most recently first.
+// Pinned agents come before them all in a section of their own, by session
+// name, so that a pinned one stays where it is as it works. Every client
+// orders an inbox alike.
 func Inbox(list api.SessionList) []InboxRow {
 	placement := Place(list.Visible())
 	rows := make([]InboxRow, len(list.Agents))
@@ -42,10 +51,17 @@ func Inbox(list api.SessionList) []InboxRow {
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return before(rows[i], rows[j]) })
 	ordered := make([]InboxRow, 0, len(rows))
+	for _, row := range rows {
+		if row.Pinned() {
+			row.Section, row.SectionTitle = SectionPinned, "Pinned"
+			ordered = append(ordered, row)
+		}
+	}
+	rows = slices.DeleteFunc(rows, InboxRow.Pinned)
 	state := func(row InboxRow) FacetValues { return row.Agent.Facets }
 	for _, section := range GroupByFacet(NewFacets(list.Facets), rows, state, api.FacetState) {
 		for _, row := range section.Rows {
-			row.Section, row.SectionTitle = api.AttentionStatus(section.Value), section.Title
+			row.Section, row.SectionTitle = section.Value, section.Title
 			ordered = append(ordered, row)
 		}
 	}
@@ -75,16 +91,30 @@ func InboxGrouped(rows []InboxRow, facets Facets, key string) []InboxRow {
 
 // before orders the agents of one section.
 func before(a, b InboxRow) bool {
-	if pinned(a) != pinned(b) {
-		return pinned(a)
-	}
-	if c := returned(b).Compare(returned(a)); c != 0 {
+	if a.Pinned() && b.Pinned() {
+		if c := cmp.Compare(a.sessionName(), b.sessionName()); c != 0 {
+			return c < 0
+		}
+	} else if c := returned(b).Compare(returned(a)); c != 0 {
 		return c < 0
 	}
 	return cmp.Compare(Qualified(AgentHost(a.Agent), a.Agent.ID), Qualified(AgentHost(b.Agent), b.Agent.ID)) < 0
 }
 
-func pinned(row InboxRow) bool { return row.Agent.Attention != nil && row.Agent.Attention.Pinned }
+// Pinned reports whether a person pinned the row's agent.
+func (row InboxRow) Pinned() bool { return row.Agent.Attention != nil && row.Agent.Attention.Pinned }
+
+// Folded reports whether the inbox keeps the row out of sight until asked.
+func (row InboxRow) Folded() bool {
+	return row.Section == string(api.AttentionSnoozed) || row.Section == string(api.AttentionSettled)
+}
+
+func (row InboxRow) sessionName() string {
+	if row.Session == nil {
+		return ""
+	}
+	return strings.ToLower(row.Session.Name)
+}
 
 // returned is when the agent last changed state: the Attention's time, else
 // the agent's own.

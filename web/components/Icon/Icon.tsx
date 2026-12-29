@@ -69,6 +69,21 @@ const paths = {
   ),
   pin: <path d="M8 4h8l-1 7 3 3v1H6v-1l3-3zM12 15v6" />,
   message: <path d="M4 4h16v12H9l-5 4zM8 9h8m-8 3h5" />,
+  // A reviewer's comment asking for edits, and work nobody has looked at.
+  changesRequested: <path d="M4 4h16v12H9l-5 4zM12 6.5v4m-2-2h4M10 13h4" />,
+  reviewRequired: (
+    <>
+      <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+      <circle cx="12" cy="12" r="2.8" />
+    </>
+  ),
+  // A computer: work that is on this one alone.
+  onlyHere: (
+    <>
+      <rect x="4.5" y="5" width="15" height="10.5" rx="1.5" />
+      <path d="M2.5 19h19" />
+    </>
+  ),
   approval: (
     <>
       <circle cx="12" cy="12" r="8.5" />

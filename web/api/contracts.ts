@@ -25,7 +25,7 @@ function defaultWhenNull<S extends Schema.Constraint>(
 }
 
 // The protocol this page speaks; the daemon refuses another major version.
-export const PROTOCOL = "4.3";
+export const PROTOCOL = "5.0";
 
 export const pluginStatusSchema = Schema.Struct({
   plugins: Schema.Array(
@@ -110,18 +110,43 @@ export const windowSchema = Schema.Struct({
   panes: list(paneSchema),
 });
 
-export const pullRequestSchema = Schema.Struct({
-  found: Schema.Boolean,
-  number: Schema.optional(Schema.Finite),
+const reviewLinkSchema = Schema.Struct({
+  label: Schema.String,
+  url: Schema.optional(Schema.String),
+});
+
+/** Where others read a session's line: a pull request, or what its host calls one. */
+const lineReviewSchema = Schema.Struct({
+  id: Schema.String,
+  label: Schema.String,
+  noun: Schema.optional(Schema.String),
   title: Schema.optional(Schema.String),
   url: Schema.optional(Schema.String),
   state: Schema.optional(Schema.String),
-  draft: Schema.optional(Schema.Boolean),
+  base: Schema.optional(Schema.String),
+  verdict: Schema.optional(Schema.String),
   checks: Schema.optional(Schema.String),
-  review: Schema.optional(Schema.String),
-  stack_position: Schema.optional(Schema.Finite),
-  stack_total: Schema.optional(Schema.Finite),
-  stack_root: Schema.optional(Schema.Finite),
+  /** The checks that failed, by name. */
+  failing: Schema.optional(Schema.Array(Schema.String)),
+  /** How many of the reviewers' comments are open. */
+  comments: Schema.optional(Schema.Finite),
+  stack: Schema.optional(
+    Schema.Struct({
+      position: Schema.Finite,
+      total: Schema.Finite,
+      root: Schema.String,
+      below: Schema.optional(reviewLinkSchema),
+      above: Schema.optional(reviewLinkSchema),
+    }),
+  ),
+});
+
+/** What a session's checkout holds that others may not have. A count left out is none or not known. */
+const workSchema = Schema.Struct({
+  base: Schema.optional(Schema.String),
+  uncommitted: Schema.optional(Schema.Finite),
+  ahead: Schema.optional(Schema.Finite),
+  behind: Schema.optional(Schema.Finite),
 });
 
 const facetValuesSchema = Schema.Record(
@@ -153,8 +178,9 @@ export const sessionSchema = Schema.Struct({
   facets: Schema.optional(facetValuesSchema),
   metadata: Schema.Struct({
     project: Schema.optional(Schema.String),
-    branch: Schema.optional(Schema.String),
-    pull_request: pullRequestSchema,
+    line: Schema.optional(Schema.String),
+    review: Schema.optional(lineReviewSchema),
+    work: Schema.optional(workSchema),
   }),
   freshness: Schema.Finite,
   hidden: Schema.optional(Schema.Boolean),
@@ -390,6 +416,8 @@ export const reposSchema = Schema.Struct({
       name: Schema.String,
       root: Schema.String,
       default_line: Schema.optional(Schema.String),
+      /** What its review host calls a review; without one none can be checked out. */
+      review_noun: Schema.optional(Schema.String),
     }),
   ),
 });
@@ -565,7 +593,7 @@ const changedFileSchema = Schema.Struct({
 export const comparisonSchema = Schema.Literals([
   "worktree",
   "published",
-  "pr-local",
+  "everything",
 ]);
 
 export type Comparison = typeof comparisonSchema.Type;
@@ -579,9 +607,11 @@ const reviewSchema = Schema.Struct({
   before: version,
   after: Schema.optional(version),
   live: Schema.Boolean,
-  pull: Schema.optional(
+  published: Schema.optional(
     Schema.Struct({
-      number: Schema.Int.check(Schema.isGreaterThan(0)),
+      id: Schema.NonEmptyString,
+      label: Schema.NonEmptyString,
+      noun: Schema.String,
       repository: Schema.NonEmptyString,
       head_repository: Schema.NonEmptyString,
       base_line: Schema.NonEmptyString,
@@ -596,15 +626,15 @@ const reviewSchema = Schema.Struct({
       if (review.comparison === "published") {
         return (
           !review.live &&
-          review.pull !== undefined &&
-          review.after === review.pull.head
+          review.published !== undefined &&
+          review.after === review.published.head
         );
       }
 
       return (
         review.live &&
         !review.after &&
-        Boolean(review.pull) === (review.comparison === "pr-local")
+        Boolean(review.published) === (review.comparison === "everything")
       );
     },
     { message: "The response did not identify the requested comparison." },
@@ -680,7 +710,9 @@ export type Pane = typeof paneSchema.Type;
 
 export type Window = typeof windowSchema.Type;
 
-export type PullRequest = typeof pullRequestSchema.Type;
+export type Work = typeof workSchema.Type;
+
+export type LineReview = typeof lineReviewSchema.Type;
 
 export type Facet = typeof facetSchema.Type;
 

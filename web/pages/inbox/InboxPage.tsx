@@ -52,7 +52,9 @@ import {
   filterInbox,
   folded,
   inbox,
+  PINNED,
   rowFacets,
+  sectionOf,
   inboxRowName,
   type InboxRow as Row,
 } from "./inbox.ts";
@@ -218,7 +220,9 @@ function InboxSections({
     ([section, members]) => (
       <section key={section} aria-labelledby={`section-${section}`}>
         <h2 id={`section-${section}`} className={styles.section}>
-          <span>{rules.valueTitle("state", section)}</span>
+          <span>
+            {section === PINNED ? "Pinned" : rules.valueTitle("state", section)}
+          </span>
           <span>{members.length}</span>
         </h2>
         {group
@@ -236,7 +240,10 @@ function InboxSections({
 
 // nextWaiting is the agent after current that needs the person, wrapping.
 function nextWaiting(rows: readonly Row[], current: Row): Next | undefined {
-  const waiting = rows.filter((row) => row.section === Attention.needsYou);
+  const waiting = rows.filter(
+    (row) => sectionOf(row.agent) === Attention.needsYou,
+  );
+
   const at = waiting.findIndex((row) => row.address === current.address);
   const next = waiting[(at + 1) % waiting.length];
 
@@ -314,6 +321,7 @@ function InboxHeader({
           <ForkLink agent={agent} />
         )
       }
+      session={session}
     >
       {session ? <SessionFacts session={session} /> : null}
     </SessionHeader>
@@ -402,7 +410,9 @@ function useInboxKeys(
     }
 
     if (event.key.toLowerCase() === "n") {
-      const first = rows.find((row) => row.section === Attention.needsYou);
+      const first = rows.find(
+        (row) => sectionOf(row.agent) === Attention.needsYou,
+      );
 
       const next = current
         ? nextWaiting(all, current)?.href

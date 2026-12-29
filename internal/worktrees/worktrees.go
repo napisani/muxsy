@@ -22,6 +22,7 @@ import (
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/agents"
 	"github.com/napisani/muxsy/internal/command"
+	"github.com/napisani/muxsy/internal/forge"
 	"github.com/napisani/muxsy/internal/hook"
 	"github.com/napisani/muxsy/internal/host"
 	"github.com/napisani/muxsy/internal/lifecycle"
@@ -67,11 +68,6 @@ func subject(path string, worktree store.Worktree) Subject {
 		Repo: worktree.Repo, RepoRoot: worktree.RepoRoot, Name: worktree.Name, Path: path,
 		Line: worktree.Line, Base: worktree.Base, Profile: worktree.Profile,
 	}
-}
-
-// Forge looks up what checking out a pull request needs.
-type Forge interface {
-	PullRequestCheckout(remoteURL, repository string, number int) (vcs.PullRequest, error)
 }
 
 // Launch is an agent about to start in a pane: its id, and how the pane
@@ -137,7 +133,7 @@ type Deps struct {
 	Settings hook.Settings
 	// Layouts answers init.lua's prepare_layout.
 	Layouts             hook.Caller
-	Forge               Forge
+	Forges              forge.Set
 	Agents              Launcher
 	MutationsDisabled   bool
 	AgentLaunchDisabled bool
@@ -357,7 +353,10 @@ type Repo struct {
 	Root     string
 	VCS      vcs.Kind
 	Identity vcs.Identity
-	Config   repoconfig.State
+	// ReviewNoun is what a Review of it that can be checked out is called, or
+	// empty when none can.
+	ReviewNoun string
+	Config     repoconfig.State
 }
 
 // forkNames bounds the names ForkStart tries before giving up.
@@ -419,7 +418,7 @@ func (m *Manager) Repo(ctx context.Context, dir string) (Repo, error) {
 	if state.Config != nil && state.Config.Name != "" {
 		name = state.Config.Name
 	}
-	return Repo{Name: name, Root: checkout.Root, VCS: m.deps.VCS.Kind(), Identity: identity, Config: state}, nil
+	return Repo{Name: name, Root: checkout.Root, VCS: m.deps.VCS.Kind(), Identity: identity, ReviewNoun: m.deps.Forges.HeadNoun(identity.RemoteURL), Config: state}, nil
 }
 
 // config is the repo's usable configuration: its trusted file, or the

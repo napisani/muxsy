@@ -4,7 +4,9 @@ import type { Agent, Session, SessionList } from "../../api/contracts.ts";
 import { Attention } from "../../model/lamp.ts";
 import { facets, mergeFacets, type FacetValues } from "../../model/facet.ts";
 import { seenOnOpen, type MarkParams } from "../../model/marks.ts";
+import { markedWork } from "../../model/work.ts";
 import {
+  agentsIn,
   ago,
   compareText,
   displayName,
@@ -13,16 +15,28 @@ import {
   qualified,
   stateWord,
 } from "../../model/present.ts";
-import { searchMatches } from "../../model/search.ts";
+import {
+  factsMatch,
+  labelFacts,
+  searchFacts,
+  searchMatches,
+  searchNames,
+} from "../../model/search.ts";
 
 export type InboxRow = {
   agent: Agent;
   // session is the visible session showing the agent's pane, if any.
   session?: Session;
+  /** Its state facet, or PINNED. */
   section: string;
   // address names the agent to the daemon, qualified with its host.
   address: string;
+  /** Work only the session's checkout has, once no agent is working there. */
+  onlyHere: readonly string[];
 };
+
+/** The section of agents a person pinned, whatever their state. */
+export const PINNED = "pinned";
 
 export function inboxRowName(row: InboxRow): string {
   return row.session ? displayName(row.session.name) : "no session shows it";
@@ -36,8 +50,21 @@ export function filterInbox(
     return rows;
   }
 
-  return rows.filter((row) =>
-    searchMatches(query, row.session?.name ?? "", row.agent.kind, row.address),
+  return rows.filter((row) => rowMatches(row, query));
+}
+
+function rowMatches({ agent, address, session }: InboxRow, query: string) {
+  return (
+    searchMatches(
+      query,
+      agent.kind,
+      address,
+      ...(session ? searchNames(session) : []),
+    ) ||
+    factsMatch(query, [
+      ...labelFacts(agent.labels),
+      ...(session ? searchFacts(session) : []),
+    ])
   );
 }
 
@@ -65,7 +92,7 @@ export function bulkMarks(
   return marks;
 }
 
-/** What the agent needs from a person: its state facet, the inbox's section. */
+/** What the agent needs from a person: its state facet. */
 export function sectionOf(agent: Agent): string {
   return agent.facets?.state?.[0] ?? "";
 }
@@ -82,31 +109,46 @@ export function rowFacets(row: InboxRow): FacetValues {
 export function inbox(list: SessionList): InboxRow[] {
   const sessionOf = place(list.all.filter((session) => !session.hidden));
 
-  const rows = list.agents.map((agent) => ({
-    agent,
-    session: sessionOf(agent),
-    section: sectionOf(agent),
-    address: qualified(hostOf(agent.host), agent.id),
-  }));
+  const rows = list.agents.map((agent) => {
+    const session = sessionOf(agent);
 
-  const ordered = rows.toSorted((a, b) => {
-    const pinned =
-      Number(Boolean(b.agent.attention?.pinned)) -
-      Number(Boolean(a.agent.attention?.pinned));
-
-    if (pinned !== 0) {
-      return pinned;
-    }
-
-    const recent = returned(b.agent) - returned(a.agent);
-
-    return recent || compareText(a.address, b.address);
+    return {
+      agent,
+      session,
+      section: agent.attention?.pinned ? PINNED : sectionOf(agent),
+      address: qualified(hostOf(agent.host), agent.id),
+      onlyHere: session
+        ? markedWork(
+            session,
+            agentsIn(session.host, session.windows, list.agents),
+          )
+        : [],
+    };
   });
 
-  // The state facet's definition holds the sections' reading order.
-  return facets(list.facets)
-    .group(ordered, (row) => row.agent.facets ?? {}, "state")
-    .flatMap((section) => section.rows);
+  const { pinned = [], others = [] } = Object.groupBy(rows, (row) =>
+    row.section === PINNED ? "pinned" : "others",
+  );
+
+  const recent = others.toSorted(
+    (a, b) =>
+      returned(b.agent) - returned(a.agent) ||
+      compareText(a.address, b.address),
+  );
+
+  const name = (row: InboxRow) => (row.session?.name ?? "").toLowerCase();
+
+  return [
+    // By name, so that a pinned agent stays where it is as it works.
+    ...pinned.toSorted(
+      (a, b) =>
+        compareText(name(a), name(b)) || compareText(a.address, b.address),
+    ),
+    // The state facet's definition holds the other sections' reading order.
+    ...facets(list.facets)
+      .group(recent, (row) => row.agent.facets ?? {}, "state")
+      .flatMap((section) => section.rows),
+  ];
 }
 
 // folded are the sections the inbox keeps out of sight until asked.

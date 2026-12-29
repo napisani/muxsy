@@ -51,7 +51,7 @@ func TestSessionsWithTheSameTmuxIDOnDifferentHostsAreIndependent(t *testing.T) {
 func TestResolvedMetadataSurvivesARowRefresh(t *testing.T) {
 	actions := &fakeActions{
 		Rows:         []Row{remoteRow("supermicro", "$3", "homelab", api.Live)},
-		LookupResult: api.Metadata{Project: "monorepo", PullRequest: api.PullRequest{Found: true, Number: 407}},
+		LookupResult: api.Metadata{Project: "monorepo", Review: api.LineReview{ID: "407", Label: "#407"}},
 	}
 	model := newModel([]Row{remoteRow("supermicro", "$3", "homelab", api.Stored)}, actions)
 	updated, _ := model.Update(model.core.Enrich(model.core.Rows()[0], false)())
@@ -59,7 +59,7 @@ func TestResolvedMetadataSurvivesARowRefresh(t *testing.T) {
 	stale := api.SessionList{All: []Row{remoteRow("supermicro", "$3", "homelab", api.Live)}, HostStates: []api.HostState{{Name: "supermicro"}}}
 	updated, _ = model.Update(core.SnapshotChanged{Current: stale})
 	model = asModel(t, updated)
-	if model.core.Rows()[0].Metadata.PullRequest.Number != 407 || model.core.Rows()[0].Freshness != api.Live {
+	if model.core.Rows()[0].Metadata.Review.ID != "407" || model.core.Rows()[0].Freshness != api.Live {
 		t.Fatalf("row=%#v", model.core.Rows()[0])
 	}
 }

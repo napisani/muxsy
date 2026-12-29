@@ -28,4 +28,5 @@ const (
 	FacetCategory = "category"
 	FacetState    = "state"
 	FacetKind     = "kind"
+	FacetOnlyHere = "only-here"
 )

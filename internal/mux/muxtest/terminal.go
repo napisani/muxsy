@@ -31,7 +31,7 @@ type Terminal struct {
 
 // OpenTerminal streams a pane that Sessions lists: its size and Screens
 // entry first, then what Print sends. Closing the pane ends the stream.
-func (b *Backend) OpenTerminal(ctx context.Context, pane mux.PaneID, out func(mux.TerminalOutput)) (mux.Terminal, error) {
+func (b *Backend) OpenTerminal(ctx context.Context, _ mux.SessionID, pane mux.PaneID, out func(mux.TerminalOutput)) (mux.Terminal, error) {
 	b.mu.Lock()
 	if err := b.record("terminal " + string(pane)); err != nil {
 		b.mu.Unlock()

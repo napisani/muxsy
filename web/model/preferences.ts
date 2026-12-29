@@ -3,7 +3,7 @@ import { Effect, Option, Schema } from "effect";
 export const SortOrder = {
   recency: "recency",
   branch: "branch",
-  prNumber: "pr-number",
+  review: "review",
 } as const;
 
 export type SortOrder = (typeof SortOrder)[keyof typeof SortOrder];

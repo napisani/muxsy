@@ -9,18 +9,21 @@ import (
 )
 
 func (g Git) SourceTip(ctx context.Context, root string, source vcs.Source) (vcs.SourceTip, error) {
-	if source.PullRequest > 0 {
+	if source.Ref != "" {
+		published, ok := strings.CutPrefix(source.Ref, "refs/")
+		if !ok {
+			return vcs.SourceTip{}, fmt.Errorf("%q is no ref", source.Ref)
+		}
 		// FETCH_HEAD is shared with other commands in this repository.
-		ref := fmt.Sprintf("refs/muxsy/pull/%d", source.PullRequest)
-		fetch := fmt.Sprintf("+refs/pull/%d/head:%s", source.PullRequest, ref)
-		if _, err := g.quiet(ctx, root, "fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", fetch); err != nil {
-			return vcs.SourceTip{}, fmt.Errorf("fetch pull request %d: %w", source.PullRequest, err)
+		ref := "refs/muxsy/" + published
+		if _, err := g.quiet(ctx, root, "fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", "+"+source.Ref+":"+ref); err != nil {
+			return vcs.SourceTip{}, fmt.Errorf("fetch %s: %w", source.Ref, err)
 		}
 		commit, err := g.sourceCommit(ctx, root, ref)
 		return vcs.SourceTip{Commit: commit}, err
 	}
 
-	name := source.Branch
+	name := source.Line
 	if ref, explicit := strings.CutPrefix(name, "refs/remotes/"); explicit {
 		remote, branch, ok := strings.Cut(ref, "/")
 		if !ok {
@@ -31,15 +34,17 @@ func (g Git) SourceTip(ctx context.Context, root string, source vcs.Source) (vcs
 	if branch, explicit := strings.CutPrefix(name, "origin/"); explicit {
 		return g.remoteSource(ctx, root, "origin", branch)
 	}
-	line := strings.TrimPrefix(name, "refs/heads/")
+	line, explicit := strings.CutPrefix(name, "refs/heads/")
 	if commit, err := g.sourceCommit(ctx, root, "refs/heads/"+line); err == nil {
 		return vcs.SourceTip{LocalLine: line, Commit: commit}, nil
 	}
-	if name != line {
+	if explicit || source.Local {
 		return vcs.SourceTip{}, fmt.Errorf("no local branch %q", line)
 	}
 	return g.remoteSource(ctx, root, "origin", name)
 }
+
+func (Git) Remote(base string) bool { return strings.HasPrefix(base, "refs/remotes/") }
 
 func (g Git) remoteSource(ctx context.Context, root, remote, branch string) (vcs.SourceTip, error) {
 	from, to := "refs/heads/"+branch, "refs/remotes/"+remote+"/"+branch
@@ -53,7 +58,7 @@ func (g Git) remoteSource(ctx context.Context, root, remote, branch string) (vcs
 		return vcs.SourceTip{}, fmt.Errorf("fetch %s from %s: %w", branch, remote, err)
 	}
 	commit, err := g.sourceCommit(ctx, root, to)
-	return vcs.SourceTip{Commit: commit, RemoteRef: to}, err
+	return vcs.SourceTip{Commit: commit, RemoteLine: branch, RemoteRef: to}, err
 }
 
 func (g Git) sourceCommit(ctx context.Context, root, ref string) (string, error) {

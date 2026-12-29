@@ -38,7 +38,8 @@
 }
 
 .facts {
-  flex: 1 2 0;
+  /* Gives way before the name does. */
+  flex: 0 1000 auto;
   min-width: 0;
   overflow: hidden;
   color: var(--color-text-muted);
@@ -46,9 +47,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-.facts a { color: inherit; }
-.facts a:hover { color: var(--color-text-strong); }
 
 .actions {
   display: flex;
@@ -198,8 +196,15 @@
 
 @container (width < 40rem) {
   .identity { padding-block: 6px 2px; }
-  .identity > .title { display: block; position: relative; container: identity / inline-size; }
-  .facts a { position: relative; }
+  .identity > .title {
+    display: grid;
+    /* A name spans both, and only a flexible track keeps it from widening them. */
+    grid-template-columns: minmax(0, 1fr) auto;
+    position: relative;
+    container: identity / inline-size;
+  }
+
+  .title h2 { grid-column: 1 / -1; }
   a.action span { display: none; }
   a.action { min-width: var(--touch); padding: 0; }
 }

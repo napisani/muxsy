@@ -84,11 +84,11 @@ func (m Model) helpLines(width int) []string {
 	item(icons.Alert, "the session has an alert; the line above the keys says it")
 	item("▸3 ▾3", "a session of 3 windows, folded or listed under it")
 	item("*", "the window a session shows")
-	item(strings.Join([]string{icons.PullRequestOpen, icons.PullRequestDraft, icons.PullRequestMerged, icons.PullRequestClosed}, " "),
-		"a pull request: open, draft, merged, closed")
+	item(strings.Join([]string{icons.ReviewOpen, icons.ReviewDraft, icons.ReviewMerged, icons.ReviewClosed}, " "),
+		"a review: open, draft, merged, closed")
 	item(icons.ChecksPassing+" "+icons.ChecksFailing+" "+icons.ChecksPending, "its checks passed, failed, still running")
 	item(icons.ReviewApproved+" "+icons.ReviewChangesRequested+" "+icons.ReviewRequired, "its review: approved, changes requested, needed")
-	item("● 2/4", "its place in a stack of pull requests; one shape and color per stack")
+	item("● 2/4", "its place in a stack of reviews; one shape and color per stack")
 	item("host 3m", "another host's row as the host last answered, 3 minutes ago; ? before it has")
 
 	heading("Messages")

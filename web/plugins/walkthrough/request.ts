@@ -37,7 +37,7 @@ export const instructions = `Read every changed file first. Then publish the wal
 
 ${JSON.stringify(example)}
 
-- comparison is worktree (uncommitted work against HEAD), pr-local (this branch's pull request plus local work) or published (the pull request as pushed).
+- comparison is worktree (uncommitted work against HEAD), published (what this branch's open review has, such as its pull request) or everything (that plus local work).
 - steps follow the ideas, not the file list: the core change first, wiring and tests last with "supporting": true. Titles state what is now true.
 - quote copies whole lines from the file, which begin at line start. They must be in the diff, within 12 lines of an edit. For removed lines, add "side": "before" and use the old file's lines.
 - overview, and a list of visuals on a step, are optional drawings with a kind and a label. flow: nodes, edges. sequence: lanes [{id, label, detail?, path?}], messages [{from, to, text}]. entities: boxes [{id, label, at, fields: [[name, type]], path?}], links [{from, to, label?}]. table: head [cell], rows [[cell]]. code: lang, text. at is [column, row] from 0, up to [11, 29]; no line may cross a box. Keep labels under 40 characters.

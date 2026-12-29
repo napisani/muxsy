@@ -24,7 +24,7 @@ import (
 
 type stalledTerminal struct{ *muxtest.Backend }
 
-func (stalledTerminal) OpenTerminal(ctx context.Context, _ mux.PaneID, _ func(mux.TerminalOutput)) (mux.Terminal, error) {
+func (stalledTerminal) OpenTerminal(ctx context.Context, _ mux.SessionID, _ mux.PaneID, _ func(mux.TerminalOutput)) (mux.Terminal, error) {
 	<-ctx.Done()
 	return nil, ctx.Err()
 }
@@ -38,7 +38,7 @@ func TestStalledAttachmentReleasesTheTerminalSlot(t *testing.T) {
 		backend := stalledTerminal{muxtest.New()}
 		backend.Supports.Terminals = true
 		row := snapshot.Session{Host: host.Local, Windows: []snapshot.Window{{Panes: []snapshot.Pane{{ID: "%1"}}}}}
-		s := &Server{deps: Deps{Backend: backend, Snapshots: fakeSnapshots{All: []snapshot.Session{row}}}}
+		s := &Server{hub: newHub(), deps: Deps{Backend: backend, Snapshots: fakeSnapshots{All: []snapshot.Session{row}}}}
 		start := time.Now()
 		s.openTerminal(t.Context(), openingConn{}, "browser", api.NetworkOpen{Pane: "%1"})
 		if elapsed := time.Since(start); elapsed != terminalAttachTimeout {
@@ -93,7 +93,7 @@ func streamingServer() *Server {
 	backend := muxtest.New(muxtest.Session("$1", "alpha"))
 	backend.Supports.Terminals = true
 	row := snapshot.Session{Host: host.Local, Windows: []snapshot.Window{{Panes: []snapshot.Pane{{ID: "%$1"}}}}}
-	return &Server{deps: Deps{Backend: backend, Snapshots: fakeSnapshots{All: []snapshot.Session{row}}, Logger: slog.New(slog.DiscardHandler)}}
+	return &Server{hub: newHub(), deps: Deps{Backend: backend, Snapshots: fakeSnapshots{All: []snapshot.Session{row}}, Logger: slog.New(slog.DiscardHandler)}}
 }
 
 // A client retries a stream that breaks, but not one whose pane closed.

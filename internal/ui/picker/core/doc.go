@@ -29,7 +29,7 @@
 //	category.next, category.prev       show the next or previous Category
 //	sort.cycle                         cycle and remember the Sort Order
 //	metadata.refresh                   refresh Metadata for all Sessions
-//	pr.open                            open a Session's pull request
+//	review.open                            open a Session's review
 //	picker.close                       close the picker
 //	filter.backspace                   edit the filter text
 //	filter.focus, filter.leave         type into the filter, or use keys as commands

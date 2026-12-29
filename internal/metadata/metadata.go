@@ -1,104 +1,88 @@
-// Package metadata holds Session Metadata and the format its pull request
-// cache takes among a Host's session settings. It reads no Git or GitHub state: the
+// Package metadata holds Session Metadata and the format its review cache takes
+// among a Host's session settings. It asks no source control or forge: the
 // Enrichers under internal/enrich look that up, and snapshot hydrates the
 // cached answers from this package at startup.
 package metadata
 
 import (
 	"encoding/json"
-	"path"
 	"time"
 
+	"github.com/napisani/muxsy/internal/forge"
 	"github.com/napisani/muxsy/internal/vcs"
-
-	"github.com/napisani/muxsy/internal/github"
 )
 
 const (
-	// CacheSchema versions Record; a cached Record of another schema is never
-	// fresh, but still stands in for a lookup that fails.
-	CacheSchema = 9
+	// CacheSchema versions Record; one of another schema is not read.
+	CacheSchema = 10
 	// ProjectKey is the session setting that caches the project name.
 	ProjectKey Key = "project"
-	// PRKey is the session setting that caches the pull request Record.
-	PRKey Key = "pr"
+	// ReviewKey is the session setting that caches the review Record.
+	ReviewKey Key = "review"
+	// WorkKey is the session setting that keeps the work last read.
+	WorkKey Key = "work"
 )
 
 // Key names one setting muxsy keeps for a session.
 type Key string
 
-// Result is what is known about a Session's project and pull request.
+// Result is what is known about a Session's project and the review of its line.
 type Result struct {
-	Project     string             `json:"project,omitempty"`
-	Branch      string             `json:"branch,omitempty"`
-	PullRequest github.PullRequest `json:"pull_request"`
+	Project string
+	Line    string
+	Review  forge.Review
+	// Work is what the checkout holds that others may not have. It is zero
+	// until read, and for a checkout with nothing of its own.
+	Work vcs.Standing
 }
 
-// Record is the pull request cache as stored in PRKey: the identity it was
-// looked up for, when, and the pull request found.
+// EncodeWork is the value WorkKey keeps.
+func EncodeWork(work vcs.Standing) (string, error) {
+	encoded, err := json.Marshal(work)
+	return string(encoded), err
+}
+
+// parseWork decodes the value of WorkKey; anything else is none.
+func parseWork(raw string) vcs.Standing {
+	var work vcs.Standing
+	if raw == "" || json.Unmarshal([]byte(raw), &work) != nil {
+		return vcs.Standing{}
+	}
+	return work
+}
+
+// Record is the review cache as stored in ReviewKey: the checkout it was
+// looked up for, when, and the review found.
 type Record struct {
-	Schema        int                 `json:"schema"`
-	Repository    string              `json:"repository"`
-	Branch        string              `json:"branch"`
-	PRNumber      int                 `json:"prNumber,omitempty"`
-	LookupBranch  string              `json:"lookupBranch,omitempty"`
-	CheckedAt     time.Time           `json:"checkedAt"`
-	Found         bool                `json:"found"`
-	Number        int                 `json:"number,omitempty"`
-	Title         string              `json:"title,omitempty"`
-	URL           string              `json:"url,omitempty"`
-	State         string              `json:"state,omitempty"`
-	Draft         bool                `json:"draft,omitempty"`
-	Checks        github.CheckStatus  `json:"checks,omitempty"`
-	Review        github.ReviewStatus `json:"review,omitempty"`
-	StackPosition int                 `json:"stackPosition,omitempty"`
-	StackTotal    int                 `json:"stackTotal,omitempty"`
-	StackRoot     int                 `json:"stackRoot,omitempty"`
+	Schema    int          `json:"schema"`
+	Checkout  vcs.State    `json:"checkout"`
+	CheckedAt time.Time    `json:"checked_at"`
+	Review    forge.Review `json:"review"`
 }
 
-// NewRecord caches pr as looked up for the given identity at checkedAt.
-func NewRecord(repository, branch string, prNumber int, lookupBranch string, checkedAt time.Time, pr github.PullRequest) Record {
-	return Record{
-		Schema: CacheSchema, Repository: repository, Branch: branch, PRNumber: prNumber, LookupBranch: lookupBranch, CheckedAt: checkedAt,
-		Found: pr.Found, Number: pr.Number, Title: pr.Title,
-		URL: pr.URL, State: pr.State, Draft: pr.Draft,
-		Checks: pr.Checks, Review: pr.Review,
-		StackPosition: pr.StackPosition, StackTotal: pr.StackTotal, StackRoot: pr.StackRoot,
-	}
+// NewRecord caches review as looked up for checkout at checkedAt.
+func NewRecord(checkout vcs.State, checkedAt time.Time, review forge.Review) Record {
+	return Record{Schema: CacheSchema, Checkout: checkout, CheckedAt: checkedAt, Review: review}
 }
 
-// PullRequest is the cached pull request.
-func (record Record) PullRequest() github.PullRequest {
-	return github.PullRequest{
-		Found: record.Found, Number: record.Number, Title: record.Title,
-		URL: record.URL, State: record.State, Draft: record.Draft,
-		Checks: record.Checks, Review: record.Review,
-		StackPosition: record.StackPosition, StackTotal: record.StackTotal, StackRoot: record.StackRoot,
-	}
-}
-
-func (record Record) result(project string) Result {
-	return Result{Project: project, Branch: record.Branch, PullRequest: record.PullRequest()}
-}
-
-// Hydrate interprets metadata captured by the startup snapshot without
-// performing Git or GitHub work.
-func Hydrate(projectName, cachedPR string) Result {
-	record, ok := ParseRecord(cachedPR)
-	if projectName == "" && ok {
-		projectName = path.Base(record.Repository)
-	}
+// Hydrate interprets metadata captured by the startup snapshot, asking nobody.
+func Hydrate(projectName, cachedReview, cachedWork string) Result {
+	work := parseWork(cachedWork)
+	record, ok := ParseRecord(cachedReview)
 	if !ok {
-		return Result{Project: projectName}
+		return Result{Project: projectName, Work: work}
 	}
-	return record.result(projectName)
+	if projectName == "" {
+		projectName = vcs.RepoName(record.Checkout.RemoteURL)
+	}
+	return Result{Project: projectName, Line: record.Checkout.Line, Review: record.Review, Work: work}
 }
 
-// ParseRecord decodes the value of PRKey; it reports false for an empty or
-// malformed one.
+// ParseRecord decodes the value of ReviewKey; it reports false for one that is
+// empty, malformed or of another schema.
 func ParseRecord(raw string) (Record, bool) {
 	var record Record
-	if raw == "" || json.Unmarshal([]byte(raw), &record) != nil {
+	if raw == "" || json.Unmarshal([]byte(raw), &record) != nil || record.Schema != CacheSchema {
 		return Record{}, false
 	}
 	return record, true
@@ -116,9 +100,9 @@ type SessionHost interface {
 	CheckoutState(id string) (vcs.State, bool, error)
 }
 
-// LoadRecord reads the cached pull request of Session id.
+// LoadRecord reads the cached review of Session id.
 func LoadRecord(store ValueStore, id string) (Record, bool) {
-	raw, err := store.SessionValue(id, PRKey)
+	raw, err := store.SessionValue(id, ReviewKey)
 	if err != nil {
 		return Record{}, false
 	}
@@ -131,5 +115,5 @@ func SaveRecord(store ValueStore, id string, record Record) error {
 	if err != nil {
 		return err
 	}
-	return store.SetSessionValue(id, PRKey, string(encoded))
+	return store.SetSessionValue(id, ReviewKey, string(encoded))
 }

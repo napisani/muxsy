@@ -1,72 +1,44 @@
 package metadata
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 	"time"
 
-	"github.com/napisani/muxsy/internal/github"
+	"github.com/napisani/muxsy/internal/forge"
+	"github.com/napisani/muxsy/internal/vcs"
 )
 
-// fakeStore keeps one Session's settings.
-type fakeStore struct{ options map[Key]string }
+var record = NewRecord(
+	vcs.State{RemoteURL: "https://forge.example/o/repo.git", Line: "feature", UpstreamLine: "feature"}, time.Date(2026, 9, 5, 12, 0, 0, 0, time.UTC),
+	forge.Review{ID: "12", Label: "!12", Noun: "merge request", Title: "Title", State: forge.Draft, Checks: forge.ChecksFailing, Verdict: forge.ChangesRequested, Stack: &forge.Stack{Position: 2, Total: 4, Root: "9"}},
+)
 
-func (store *fakeStore) SessionValue(_ string, key Key) (string, error) {
-	return store.options[key], nil
-}
-func (store *fakeStore) SetSessionValue(_ string, key Key, value string) error {
-	store.options[key] = value
-	return nil
-}
-
-func TestTmuxStorePersistsCompleteCacheRecord(t *testing.T) {
-	store := &fakeStore{options: make(map[Key]string)}
-	want := Record{
-		Schema: CacheSchema, Repository: "o/r", Branch: "feature",
-		CheckedAt: time.Date(2026, 9, 5, 12, 0, 0, 0, time.UTC),
-		Found:     true, Number: 12, Title: "Title", URL: "https://example.test/12", State: "OPEN",
-	}
-	if err := SaveRecord(store, "$1", want); err != nil {
+func TestARecordRoundTripsAndHydratesARowWithoutAsking(t *testing.T) {
+	raw, err := json.Marshal(record)
+	if err != nil {
 		t.Fatal(err)
 	}
-	got, ok := LoadRecord(store, "$1")
-	if !ok || !reflect.DeepEqual(got, want) {
-		t.Fatalf("got=%#v ok=%v want=%#v", got, ok, want)
+	if got, ok := ParseRecord(string(raw)); !ok || !reflect.DeepEqual(got, record) {
+		t.Fatalf("got %+v", got)
 	}
-	if _, ok := store.options[PRKey]; !ok {
-		t.Fatalf("record not under %s: %v", PRKey, store.options)
+	want := Result{Project: "repo", Line: "feature", Review: record.Review, Work: vcs.Standing{Base: "main", Ahead: 2}}
+	if got := Hydrate("", string(raw), `{"base":"main","ahead":2}`); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
 	}
-}
-
-func TestRecordRoundTripsAPullRequestWithItsStack(t *testing.T) {
-	pr := github.PullRequest{
-		Found: true, Number: 7, Title: "Status", URL: "https://example.test/7", State: "OPEN", Draft: true,
-		Checks: github.ChecksPassing, Review: github.ReviewApproved, StackPosition: 2, StackTotal: 4, StackRoot: 5,
+	if got := Hydrate("named", string(raw), "").Project; got != "named" {
+		t.Fatalf("an explicit project name must win, got %q", got)
 	}
-	record := NewRecord("o/r", "feature", 0, "feature", time.Now(), pr)
-	if record.Schema != CacheSchema || !reflect.DeepEqual(record.PullRequest(), pr) {
-		t.Fatalf("record=%#v", record)
+	if got := Hydrate("only-project", "", "not json"); !reflect.DeepEqual(got, Result{Project: "only-project"}) {
+		t.Fatalf("no cache: %+v", got)
 	}
 }
 
-func TestParseRecordRejectsEmptyAndMalformedValues(t *testing.T) {
-	for _, raw := range []string{"", "not json", "{"} {
+func TestARecordThatIsEmptyMalformedOrOfAnotherSchemaIsNotRead(t *testing.T) {
+	for _, raw := range []string{"", "not json", "{", `{"schema":9,"repository":"o/r","branch":"feature","found":true,"number":12}`} {
 		if _, ok := ParseRecord(raw); ok {
 			t.Errorf("ParseRecord(%q) accepted", raw)
 		}
-	}
-}
-
-func TestHydrateUsesCachedPullRequestAndDerivesMissingProjectName(t *testing.T) {
-	raw := `{"schema":4,"repository":"o/repo","branch":"feature","found":true,"number":12,"title":"Title","url":"https://example.test/12","state":"OPEN","checks":"failing","review":"changes-requested","stackPosition":2,"stackTotal":4}`
-	result := Hydrate("", raw)
-	if result.Project != "repo" || result.Branch != "feature" || result.PullRequest.Number != 12 || result.PullRequest.Title != "Title" || result.PullRequest.Checks != github.ChecksFailing || result.PullRequest.Review != github.ReviewChangesRequested || result.PullRequest.StackPosition != 2 || result.PullRequest.StackTotal != 4 {
-		t.Fatalf("result=%#v", result)
-	}
-	if got := Hydrate("named", raw).Project; got != "named" {
-		t.Fatalf("an explicit project name must win, got %q", got)
-	}
-	if got := Hydrate("only-project", ""); got.Project != "only-project" || got.PullRequest.Found {
-		t.Fatalf("no cache: %#v", got)
 	}
 }

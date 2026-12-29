@@ -121,10 +121,12 @@ type Deps struct {
 	// pane, and Enrichers are the lookups over a Session's host; nil
 	// Enrichers look nothing up.
 	CheckoutState func(id string) (vcs.State, bool, error)
-	Enrichers     []enrich.Enricher
-	Reviews       comparison.Source
-	Files         vcs.FileSource
-	ReviewForge   comparison.Forge
+	// Standing compares the work in that checkout with what others have.
+	Standing  func(ctx context.Context, id, base, published string) (vcs.Standing, error)
+	Enrichers []enrich.Enricher
+	Reviews   comparison.Source
+	Files     vcs.FileSource
+	Publisher comparison.Publisher
 	// Deliverer types messages into agents; Audit records what agents did.
 	// Either may be nil.
 	Deliverer *delivery.Deliverer
@@ -193,6 +195,8 @@ type Server struct {
 	reviews reviewCache
 	replies replyCache
 	moments moments
+	// work and lookups are the sessions whose checkouts and reviews are due.
+	work, lookups *sessionQueue
 	// layouts saves the host's layout; nil when Deps.Layouts is. restoring
 	// holds one restore at a time.
 	layouts            *restore.Saver
@@ -242,7 +246,7 @@ func (s *Server) drain(grace time.Duration) {
 }
 
 func New(deps Deps) *Server {
-	s := &Server{deps: deps, hub: newHub(), moments: newMoments(), unread: make(map[mux.PaneID]struct{}), hello: api.Hello{
+	s := &Server{deps: deps, hub: newHub(), moments: newMoments(), work: newSessionQueue(), lookups: newSessionQueue(), unread: make(map[mux.PaneID]struct{}), hello: api.Hello{
 		Protocol:     api.Current,
 		Caps:         api.Methods,
 		Version:      deps.Version,
@@ -285,6 +289,14 @@ func New(deps Deps) *Server {
 func (s *Server) Refresh() { s.refresher.Trigger() }
 
 func (s *Server) refresh() {
+	if s.publishList() {
+		s.settleList()
+	}
+}
+
+// publishList reads the host and publishes its SessionList, and reports
+// whether it could.
+func (s *Server) publishList() bool {
 	read := time.Now()
 	list, err := s.ownSessions()
 	if err == nil && s.deps.Agents != nil && s.deps.Agents.Reconcile(s.agentChecks(list, read)) {
@@ -294,7 +306,7 @@ func (s *Server) refresh() {
 	}
 	if err != nil {
 		s.deps.Logger.Warn("daemon.refresh", "err", err.Error())
-		return
+		return false
 	}
 	s.hub.mu.Lock()
 	previous := s.hub.current
@@ -308,6 +320,11 @@ func (s *Server) refresh() {
 			s.deps.Logger.Warn("automation.work", "err", err.Error())
 		}
 	}
+	return true
+}
+
+// settleList does what follows a published list and no client waits for.
+func (s *Server) settleList() {
 	s.keepLayout()
 	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 	defer cancel()
@@ -472,8 +489,15 @@ func (s *Server) Serve(ctx context.Context, unix, network net.Listener) error {
 		listeners = append(listeners, network)
 	}
 	s.keepHooks(ctx)
-	s.refresh()
-	workers.Go(func() { s.refresher.run(ctx) })
+	published := s.publishList()
+	workers.Go(func() {
+		// Saving the layout starts several processes, which on a busy machine
+		// outlast a client waiting for the daemon to answer.
+		if published {
+			s.settleList()
+		}
+		s.refresher.run(ctx)
+	})
 	if s.deps.Worktrees != nil {
 		s.deps.Worktrees.Reconcile(ctx)
 	}
@@ -481,6 +505,10 @@ func (s *Server) Serve(ctx context.Context, unix, network net.Listener) error {
 	if s.deps.Agents != nil {
 		workers.Go(func() { s.saveAgents(ctx) })
 		workers.Go(func() { s.runMoments(ctx) })
+	}
+	if s.deps.Standing != nil {
+		workers.Go(func() { s.work.run(ctx, s.workReader()) })
+		workers.Go(func() { s.lookups.run(ctx, s.lookUpAfterTurn) })
 	}
 	if s.deps.Deliverer != nil && s.canSend() {
 		workers.Go(func() { s.deps.Deliverer.Run(ctx) })

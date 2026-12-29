@@ -15,7 +15,7 @@ reader falls behind on and draws the screen again, as it does for its own.
 
 The owning host still checks that the pane is its own, sizes it, draws it and
 audits it, under the name of the host that asked. The daemon in between audits
-which browser it was. It limits each browser to eight terminals across all hosts;
+which browser it was. It limits each browser to sixteen terminals across all hosts;
 a peer gets more, since it carries all of its browsers'.
 
 This lets a peer's credential open a terminal, which only a browser's could. A

@@ -377,8 +377,10 @@ func TestAnotherHostsWindowRowShowsThatWindow(t *testing.T) {
 const asker = `cp /bin/bash ~/asker && cat > ~/ask.sh <<'SCRIPT'
 report() { printf '%s\n' "$1" | muxsy internal agent-event claude; }
 report '{"hook_event_name":"UserPromptSubmit","session_id":"r1","prompt_id":"p1"}'
+# The question is on the screen before anyone hears of it.
+printf 'Run it? 1 yes, 2 no: '
 report '{"hook_event_name":"PermissionRequest","session_id":"r1","prompt_id":"p1","tool_name":"Bash"}'
-read -r -p 'Run it? 1 yes, 2 no: ' answer
+read -r answer
 echo "chose $answer"
 SCRIPT
 tmux new-session -d -s asker -x 120 -y 40 '~/asker ~/ask.sh; sleep 600'`

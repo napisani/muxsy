@@ -71,9 +71,9 @@ type diffResolved struct {
 type diffClosed struct{ err error }
 
 var comparisons = [...]struct{ id, label string }{
-	{api.CompareWorktree, "Worktree       Local edits since the current revision"},
-	{api.ComparePublished, "Published PR   Pushed changes only"},
-	{api.CompareLocal, "PR + local     Pushed changes and local work"},
+	{api.CompareWorktree, "Uncommitted    Edits since the current revision"},
+	{api.ComparePublished, "Published      What its review has"},
+	{api.CompareEverything, "Everything     Published and local work"},
 }
 
 type comparisonChoice struct {

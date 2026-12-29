@@ -147,6 +147,9 @@ func (c *Core) recordRowLookups(row *api.Session, finished EnrichFinished) {
 	}
 	if applied {
 		metadata := finished.Result.Metadata
+		// Work is no lookup's: the daemon reads it after them, and the list
+		// that brings it can arrive before this answer.
+		metadata.Work = row.Metadata.Work
 		setMetadata(row, metadata)
 		stored.metadata = &metadata
 	}
@@ -164,7 +167,7 @@ func (c *Core) applyLookups(row *api.Session) {
 		delete(c.lookups, row.Ref())
 		return
 	}
-	if row.Metadata != found.snapshot {
+	if !row.Metadata.Equal(found.snapshot) {
 		found.snapshot = row.Metadata
 		found.metadata = nil
 	} else if found.metadata != nil {

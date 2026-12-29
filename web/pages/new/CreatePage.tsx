@@ -27,6 +27,7 @@ import {
   tuningOf,
   type CreateAnswers,
   type HostChoices,
+  reviewLabel,
 } from "./createForm.ts";
 import { useHostChoices, useModels } from "./useChoices.ts";
 
@@ -198,10 +199,13 @@ function CheckoutFields({
   answers,
   set,
   showWorktree,
+  review,
 }: {
   answers: CreateAnswers;
   set: (change: Partial<CreateAnswers>) => void;
   showWorktree: boolean;
+  /** What the repo's review host calls a review. */
+  review?: string;
 }) {
   return (
     <>
@@ -215,26 +219,26 @@ function CheckoutFields({
 
               if (
                 value === "default" ||
-                value === "branch" ||
-                value === "pull_request"
+                value === "line" ||
+                value === "review"
               ) {
                 set({ startFrom: value, source: "" });
               }
             }}
           >
             <option value="default">Default</option>
-            <option value="branch">Branch</option>
-            <option value="pull_request">Pull request</option>
+            <option value="line">Branch</option>
+            {review ? <option value="review">{review}</option> : null}
           </select>
         </label>
       ) : null}
       {answers.startFrom !== "default" ? (
         <Field
-          label={answers.startFrom === "branch" ? "Branch" : "Pull request"}
+          label={answers.startFrom === "line" ? "Branch" : (review ?? "Review")}
           note={
-            answers.startFrom === "branch"
+            answers.startFrom === "line"
               ? "Branch name, e.g. release/2.x."
-              : "PR number or GitHub URL."
+              : "Its number or address."
           }
         >
           {({ id, describedBy }) => (
@@ -507,6 +511,7 @@ function CreateForm({
             answers={answers}
             set={set}
             showWorktree={fields.includes("worktree")}
+            review={reviewLabel(answers, choices)}
           />
         ) : null}
         <Field

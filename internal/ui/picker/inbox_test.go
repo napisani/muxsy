@@ -111,14 +111,14 @@ func TestInboxCategoryGroupingKeepsTheSelectionAndMovesInDisplayOrder(t *testing
 	list := inboxList()
 	list.Categories = []string{"Work", "Reviews"}
 	list.All[0].Category = "Reviews"
-	list.Agents[0].Attention.Pinned = true
 	list.Agents[1].Attention.Status = api.AttentionNeedsYou
+	list.Agents[0].Attention.ReturnedAt = list.Agents[1].Attention.ReturnedAt.Add(time.Minute)
 	fake := &fakeActions{}
 	model := newModelFromSnapshot(facetstest.List(list), fake)
 	model.width, model.height = 110, 30
 	model, _ = keys(t, model, key("I"))
 	if model.inbox.selected != "a%1" {
-		t.Fatalf("initial selection is %q, want the pinned agent", model.inbox.selected)
+		t.Fatalf("initial selection is %q, want the latest to return", model.inbox.selected)
 	}
 	model, cmd := keys(t, model, key("b"))
 	model = settle(t, model, cmd)
