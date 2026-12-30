@@ -15,7 +15,8 @@ import { ReadOnly } from "../Screen/ReadOnly.tsx";
 import { Screen } from "../Screen/Screen.tsx";
 import { LiveTerminal } from "../Terminal/LiveTerminal.tsx";
 import styles from "./AgentPanel.module.css";
-import { Conversation } from "../Conversation/Conversation.tsx";
+import { Conversation, type AfterTurn } from "../Conversation/Conversation.tsx";
+import { WorkingNote } from "../Conversation/WorkingNote.tsx";
 import { LastReply } from "./LastReply.tsx";
 import { Reply } from "./Reply.tsx";
 import { Queue } from "../Queue/Queue.tsx";
@@ -27,7 +28,92 @@ import { useLastReply } from "./useLastReply.ts";
 // Choice is one of the agents beside this one, which the panel switches to.
 export type Choice = { agent: Agent; label: string };
 
-/** The chat with one agent: its last reply and message box, or its terminal. */
+type ChatProps = {
+  agent: Agent;
+  address: string;
+  name: string;
+  surface: AgentViewSurface;
+  session?: string;
+};
+
+/** The chat with one agent: its conversation and message box, or its terminal, as the session has it. */
+function Chat({
+  agent,
+  address,
+  name,
+  surface,
+  session,
+  sharesDraft = false,
+  after,
+}: ChatProps & {
+  /** What to draw under each turn of the conversation. */
+  after?: AfterTurn;
+  /** Set where an AnnotationWorkspace around the chat already shows the agent's draft. */
+  sharesDraft?: boolean;
+}) {
+  const daemon = useDaemon();
+  const view = useAgentView(surface, session);
+  const { mode } = view;
+  const waiting = asking(agent);
+  const host = hostOf(agent.host);
+  const policy = hostCapabilities(daemon.list, host);
+  const live = streamsTerminals(daemon, host);
+
+  const screen = useAgentScreen(
+    address,
+    mode === "terminal" ? !live : waiting,
+    agent.since,
+  );
+
+  return (
+    <>
+      <FeedbackDetails
+        host={host}
+        agent={agent.id}
+        pane={agent.pane}
+        mode={mode}
+        agentState={agent.state}
+        agentKind={agent.kind}
+        liveTerminal={mode === "terminal" && live}
+      />
+      {mode === "terminal" ? (
+        <TerminalView
+          live={live}
+          host={host}
+          pane={agent.pane}
+          screen={screen}
+          label={`${agent.kind} in ${name}`}
+          waiting={waiting}
+          policy={policy}
+          view={view}
+        />
+      ) : (
+        <TextView
+          after={after}
+          terminal={() => view.select("terminal")}
+          agent={agent}
+          address={address}
+          session={session}
+          sharesDraft={sharesDraft}
+          waiting={waiting}
+          screen={screen}
+          policy={policy}
+        />
+      )}
+    </>
+  );
+}
+
+/** The chat beside another view of its session. */
+export function ChatAlongside({ id, ...chat }: ChatProps & { id: string }) {
+  return (
+    <aside id={id} className={styles.body} aria-label="Chat">
+      <Chat {...chat} sharesDraft />
+    </aside>
+  );
+}
+
+/** The chat with one agent, with what switches to those around it and the session's newest widget beside it. */
 export function AgentPanel({
   agent,
   address,
@@ -48,33 +134,8 @@ export function AgentPanel({
   /** Switches to the other panes of the agent's window. */
   panes?: ReactNode;
 }) {
-  const daemon = useDaemon();
-  const view = useAgentView(surface, source?.session);
-  const { mode } = view;
-  const waiting = asking(agent);
-  const host = hostOf(agent.host);
-  const policy = hostCapabilities(daemon.list, host);
-  const live = streamsTerminals(daemon, host);
-
-  const screen = useAgentScreen(
-    address,
-    mode === "terminal" ? !live : waiting,
-    agent.since,
-  );
-
-  const label = `${agent.kind} in ${name}`;
-
   return (
     <>
-      <FeedbackDetails
-        host={host}
-        agent={agent.id}
-        pane={agent.pane}
-        mode={mode}
-        agentState={agent.state}
-        agentKind={agent.kind}
-        liveTerminal={mode === "terminal" && live}
-      />
       {panes}
       {choices.length > 1 ? (
         <div className={styles.switcher} role="group" aria-label="Agents here">
@@ -93,26 +154,14 @@ export function AgentPanel({
       ) : null}
       <div className={styles.body}>
         <WidgetBeside agent={agent} address={address} source={source}>
-          {mode === "terminal" ? (
-            <TerminalView
-              live={live}
-              host={host}
-              pane={agent.pane}
-              screen={screen}
-              label={label}
-              waiting={waiting}
-              policy={policy}
-              view={view}
-            />
-          ) : (
-            <TextView
-              terminal={() => view.select("terminal")}
+          {(after) => (
+            <Chat
               agent={agent}
               address={address}
+              name={name}
+              surface={surface}
               session={source?.session}
-              waiting={waiting}
-              screen={screen}
-              policy={policy}
+              after={after}
             />
           )}
         </WidgetBeside>
@@ -122,6 +171,7 @@ export function AgentPanel({
 }
 
 function TextView({
+  after,
   agent,
   address,
   session,
@@ -129,11 +179,14 @@ function TextView({
   screen,
   policy,
   terminal,
+  sharesDraft,
 }: {
   terminal: () => void;
+  after?: AfterTurn;
   agent: Agent;
   address: string;
   session?: string;
+  sharesDraft: boolean;
   waiting: boolean;
   screen: ReturnType<typeof useAgentScreen>;
   policy: ReturnType<typeof hostCapabilities>;
@@ -156,47 +209,57 @@ function TextView({
     unavailable = "This agent exited and cannot receive new messages.";
   }
 
-  const composer = canReply ? (
-    <Reply
-      address={address}
-      agent={agent}
-      waiting={waiting}
-      hash={hash}
-      waitingPane={waitingPane}
-    />
-  ) : (
-    <p className={styles.note}>{unavailable}</p>
+  const composer = (
+    <div className={styles.column}>
+      <Queue address={address} />
+      {canReply ? (
+        <Reply
+          address={address}
+          agent={agent}
+          waiting={waiting}
+          hash={hash}
+          waitingPane={waitingPane}
+        />
+      ) : (
+        <p className={styles.note}>{unavailable}</p>
+      )}
+    </div>
   );
 
-  return (
+  const conversation = (
+    <Conversation
+      key={address}
+      address={address}
+      agent={agent}
+      annotates={canAnnotate}
+      waitingPane={waitingPane}
+      after={after}
+      empty={<NothingYet agent={agent} />}
+      instead={(problem) => (
+        <OnlyLastReply
+          problem={problem}
+          agent={agent}
+          address={address}
+          annotates={canAnnotate}
+          terminal={terminal}
+          waitingPane={waitingPane}
+        />
+      )}
+    />
+  );
+
+  return sharesDraft ? (
+    <>
+      {conversation}
+      {composer}
+    </>
+  ) : (
     <AnnotationWorkspace
       address={address}
       session={session}
-      composer={
-        <div className={styles.column}>
-          <Queue address={address} />
-          {composer}
-        </div>
-      }
+      composer={composer}
     >
-      <Conversation
-        key={address}
-        address={address}
-        agent={agent}
-        annotates={canAnnotate}
-        waitingPane={waitingPane}
-        empty={<NothingYet agent={agent} />}
-        instead={(problem) => (
-          <OnlyLastReply
-            problem={problem}
-            agent={agent}
-            address={address}
-            annotates={canAnnotate}
-            terminal={terminal}
-            waitingPane={waitingPane}
-          />
-        )}
-      />
+      {conversation}
     </AnnotationWorkspace>
   );
 }
@@ -236,6 +299,11 @@ function OnlyLastReply({
           />
         }
         waitingPane={waitingPane}
+        working={
+          agent.state === AgentState.working ? (
+            <WorkingNote agent={agent} />
+          ) : undefined
+        }
       />
     </>
   );

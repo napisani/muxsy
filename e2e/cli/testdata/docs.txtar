@@ -1,0 +1,20 @@
+# muxsy docs lists the guides a daemon ships for agents, and prints one.
+exec muxsy docs
+stdout '^plugins  Web plugins$'
+stdout '^widgets  Session widgets$'
+stdout '^    How to write a widget'
+exec muxsy docs widgets
+stdout '^# Session widgets$'
+stdout 'muxsy.state.change'
+exec muxsy docs --section 'The tools' widgets
+stdout '^## The tools$'
+! stdout '^## Examples$'
+! exec muxsy docs --section missing widgets
+stderr 'no section'
+! exec muxsy docs nothing
+stderr 'no doc named "nothing"; this muxsy has plugins, widgets, sdk'
+! exec muxsy docs widgets again
+stderr '^usage: muxsy docs \[ID\]$'
+exec muxsy docs --help
+stdout '^usage: muxsy docs \[ID\]'
+! stderr .

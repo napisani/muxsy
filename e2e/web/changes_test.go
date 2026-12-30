@@ -385,8 +385,8 @@ func TestReviewOptionsFollowTheAvailablePaneWidth(t *testing.T) {
 	lastReply(t, s, "narrow", "ok: check the guide")
 	page := browser.Open(t, s, browser.Size{Width: 1569, Height: 780, Phone: true}, sessionRoute(t, s, "narrow"))
 	page.Click(playwright.AriaRoleLink, "Changes")
-	page.Click(playwright.AriaRoleButton, "Session alongside")
-	page.ExpectVisible(page.Role(playwright.AriaRoleComplementary, "Session alongside"), "the session")
+	page.Click(playwright.AriaRoleButton, "Text")
+	page.ExpectVisible(page.Role(playwright.AriaRoleComplementary, "Chat"), "the session")
 	button := func(name string) playwright.Locator { return page.Role(playwright.AriaRoleButton, name) }
 	more := button("Review options")
 	need := playwright.NewPlaywrightAssertions(5000)
@@ -400,7 +400,7 @@ func TestReviewOptionsFollowTheAvailablePaneWidth(t *testing.T) {
 	page.Press("Escape")
 	guide := page.Role(playwright.AriaRoleArticle, "guide.md")
 	page.ExpectIn(guide, "Before · HEAD", "a split diff beside the session")
-	page.Click(playwright.AriaRoleButton, "Session alongside")
+	page.Click(playwright.AriaRoleButton, "Text")
 	if err := need.Locator(continuous).ToHaveAttribute("aria-pressed", "true"); err != nil {
 		t.Fatal(err)
 	}
@@ -456,8 +456,8 @@ func TestWebChangesFilesToggleIsIndependentOfSession(t *testing.T) {
 	patch := page.Role(playwright.AriaRoleRegion, "File diff")
 	need := playwright.NewPlaywrightAssertions(5000)
 	page.ExpectVisible(files, "files by default")
-	page.Click(playwright.AriaRoleButton, "Session alongside")
-	page.ExpectVisible(page.Role(playwright.AriaRoleComplementary, "Session alongside"), "the session")
+	page.Click(playwright.AriaRoleButton, "Text")
+	page.ExpectVisible(page.Role(playwright.AriaRoleComplementary, "Chat"), "the session")
 	page.ExpectVisible(files, "files beside the session")
 	page.Click(playwright.AriaRoleButton, "Files (2)")
 	if err := need.Locator(files).ToBeHidden(); err != nil {
@@ -472,7 +472,7 @@ func TestWebChangesFilesToggleIsIndependentOfSession(t *testing.T) {
 	page.ExpectVisible(files, "files after selecting a row")
 	page.ExpectVisible(divider, "the resizable split after selecting a row")
 	page.Click(playwright.AriaRoleButton, "Files (2)")
-	page.Click(playwright.AriaRoleButton, "Session alongside")
+	page.Click(playwright.AriaRoleButton, "Text")
 	if err := page.Playwright().SetViewportSize(799, 800); err != nil {
 		t.Fatal(err)
 	}

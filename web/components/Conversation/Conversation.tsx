@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -9,12 +10,14 @@ import {
 } from "react";
 import type { Agent, Turn } from "../../api/contracts.ts";
 import { usePinnedScroll } from "../../hooks/usePinnedScroll.ts";
+import { AgentState } from "../../model/present.ts";
 import { TextAnnotation } from "../AgentPanel/TextAnnotation.tsx";
 import { WaitingPane } from "../AgentPanel/WaitingPane.tsx";
 import { JumpToLatest } from "../Screen/JumpToLatest.tsx";
 import styles from "./Conversation.module.css";
 import { TurnView } from "./TurnView.tsx";
 import { useConversation } from "./useConversation.ts";
+import { WorkingNote } from "./WorkingNote.tsx";
 
 type Props = {
   agent: Agent;
@@ -26,7 +29,16 @@ type Props = {
   empty: ReactNode;
   /** What to show for a conversation that cannot be read. */
   instead: (problem: string) => ReactNode;
+  /** What to draw under a turn, such as what the agent opened during it. */
+  after?: AfterTurn;
 };
+
+/** A document goes at its opening call, or under the turn if the record lacks the call. */
+export type AfterTurn = (
+  turn: Turn,
+  next: Turn | undefined,
+  openings: ReadonlyMap<string, string>,
+) => { steps: ReadonlyMap<number, ReactNode>; after: ReactNode };
 
 /** What a person and an agent said to each other, with what the agent did in between folded away. */
 export function Conversation(props: Props) {
@@ -58,6 +70,7 @@ export function Conversation(props: Props) {
 }
 
 function Messages({
+  agent,
   address,
   annotates,
   waitingPane,
@@ -67,7 +80,8 @@ function Messages({
   asking,
   onOlder,
   behind,
-}: Omit<Props, "agent" | "instead"> & {
+  after,
+}: Omit<Props, "instead"> & {
   turns: readonly Turn[];
   older?: string;
   asking: boolean;
@@ -77,6 +91,7 @@ function Messages({
 }) {
   // Every change to them counts: a turn that ends grows by a row of its own.
   const content = useMemo(() => ({ turns, waitingPane }), [turns, waitingPane]);
+  const last = turns.at(-1);
 
   const { ref, onScroll, away, toEnd, jumpTo } = usePinnedScroll<
     HTMLDivElement,
@@ -84,6 +99,20 @@ function Messages({
   >(content);
 
   useSteadyScroll(ref, turns[0]?.id);
+
+  const openings = useMemo(() => {
+    const recorded = new Map<string, string>();
+
+    for (const turn of turns) {
+      for (const step of turn.steps ?? []) {
+        if (step.widget) {
+          recorded.set(step.widget, turn.id);
+        }
+      }
+    }
+
+    return recorded;
+  }, [turns]);
 
   const passages = useMemo(
     () => new Map(turns.map((turn) => [turn.id, turn.answer ?? ""])),
@@ -95,6 +124,9 @@ function Messages({
       <div
         ref={ref}
         onScroll={onScroll}
+        // What a click unfolds moves the end without a scroll. Following it
+        // still would take what was unfolded away.
+        onClick={() => requestAnimationFrame(onScroll)}
         className={styles.messages}
         role="region"
         aria-label="Messages"
@@ -109,8 +141,24 @@ function Messages({
           />
         ) : null}
         {turns.length > 0
-          ? turns.map((turn) => <TurnView key={turn.id} turn={turn} />)
+          ? turns.map((turn, index) => {
+              const documents = after?.(turn, turns[index + 1], openings);
+
+              return (
+                <Fragment key={turn.id}>
+                  <TurnView
+                    turn={turn}
+                    address={address}
+                    documents={documents?.steps}
+                  />
+                  {documents?.after}
+                </Fragment>
+              );
+            })
           : empty}
+        {last && !last.running && agent.state === AgentState.working ? (
+          <WorkingNote agent={agent} />
+        ) : null}
         {behind ? (
           <p className={styles.note} role="status">
             Not up to date: {behind}

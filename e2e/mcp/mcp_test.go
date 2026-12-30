@@ -233,6 +233,27 @@ func TestConnectedMCPClientSeesToolPolicyChangeAfterDaemonRestart(t *testing.T) 
 	}
 }
 
+func TestAnAgentReadsTheGuideForWhatItBuilds(t *testing.T) {
+	t.Parallel()
+	s := sandbox.New(t)
+	s.NewSession("main")
+	client := connect(t, s)
+	var listed api.Docs
+	if got := call(t, client, "docs_list", nil, &listed); got.IsError || len(listed.Docs) == 0 {
+		t.Fatalf("docs_list: %s", text(got))
+	}
+	for _, entry := range listed.Docs {
+		var doc api.Doc
+		got := call(t, client, "docs_read", api.DocsReadParams{Doc: entry.ID}, &doc)
+		if got.IsError || len(doc.Text) != entry.Bytes || !strings.HasPrefix(doc.Text, "# "+entry.Title+"\n") || entry.Summary == "" {
+			t.Fatalf("docs_read %s does not match its entry %+v: %s", entry.ID, entry, text(got))
+		}
+	}
+	if got := call(t, client, "docs_read", api.DocsReadParams{Doc: "nothing"}, nil); !got.IsError || !strings.Contains(text(got), "this muxsy has plugins, widgets, sdk") {
+		t.Fatalf("an unknown guide: %s", text(got))
+	}
+}
+
 func TestConfigFromMCPWithAnOrdinaryEditor(t *testing.T) {
 	t.Parallel()
 	s := sandbox.New(t)

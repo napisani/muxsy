@@ -1,3 +1,4 @@
+import { RowActions, RowMarks } from "../../../extensions/Mount.tsx";
 import {
   Freshness,
   LOCAL_HOST,
@@ -12,6 +13,7 @@ import {
 } from "../../../components/StateIcon/StateIcon.tsx";
 import { useNow } from "../../../hooks/useNow.ts";
 import {
+  AgentState,
   ago,
   agentsIn,
   displayName,
@@ -22,7 +24,8 @@ import {
   statusIcons,
   windowName,
 } from "../../../model/present.ts";
-import { href } from "../../../app/route.ts";
+import { close, href } from "../../../app/route.ts";
+import { SessionActions } from "../SessionPanel/SessionActions.tsx";
 import styles from "./SessionRow.module.css";
 
 function detail(
@@ -104,6 +107,9 @@ export function SessionRow({
   onToggleWindows: () => void;
 }) {
   const own = agentsIn(session.host, session.windows, agents);
+  const running = own.filter((agent) => agent.state !== AgentState.exited);
+  // A mark on one of several would not say which.
+  const only = running.length === 1 ? running[0] : undefined;
   const now = useNow();
   const said = detail(session, own, now);
   const windows = `windows-${session.host}-${session.short_id ?? session.id}`;
@@ -134,12 +140,29 @@ export function SessionRow({
 
   return (
     <ListRow
+      session={session}
       href={to}
       selected={selected && !openWindow}
       name={name}
+      after={<RowMarks session={session} />}
       review={session.metadata.review}
       detail={said}
       fold={fold}
+      actions={
+        <>
+          <SessionActions
+            session={session}
+            agent={only}
+            row={name}
+            onRemoved={() => {
+              if (selected) {
+                close("sessions");
+              }
+            }}
+          />
+          <RowActions session={session} />
+        </>
+      }
       icon={
         <StatusIcons
           icons={statusIcons(session.host, session.windows, agents)}

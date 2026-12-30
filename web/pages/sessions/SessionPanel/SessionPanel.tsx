@@ -1,14 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { Agent, Pane, Session, Window } from "../../../api/contracts.ts";
-import { href } from "../../../app/route.ts";
+import { close, href } from "../../../app/route.ts";
 import type { SourceTarget } from "../../../app/route.ts";
 import {
   AgentPanel,
   type Choice,
 } from "../../../components/AgentPanel/AgentPanel.tsx";
-import { ForkLink } from "../../../components/AgentPanel/ForkLink.tsx";
 import { useAgentView } from "../../../components/AgentPanel/useAgentView.ts";
-import { Marks } from "../../../components/Marks/Marks.tsx";
 import type { OpenSection } from "../../../components/SessionHeader/section.ts";
 import { SessionHeader } from "../../../components/SessionHeader/SessionHeader.tsx";
 import {
@@ -364,14 +362,11 @@ function PanelHeader({
           : null
       }
       actions={
-        <SessionActions session={session} agent={agent}>
-          {agent && address ? (
-            <>
-              <Marks agent={agent} address={address} />
-              <ForkLink agent={agent} />
-            </>
-          ) : null}
-        </SessionActions>
+        <SessionActions
+          session={session}
+          agent={agent}
+          onRemoved={() => close("sessions")}
+        />
       }
       session={session}
     >

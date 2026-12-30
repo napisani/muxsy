@@ -11,6 +11,7 @@ import (
 	"github.com/napisani/muxsy/internal/agents/delivery"
 	"github.com/napisani/muxsy/internal/host"
 	"github.com/napisani/muxsy/internal/mux"
+	"github.com/napisani/muxsy/internal/plugins"
 	"github.com/napisani/muxsy/internal/snapshot"
 )
 
@@ -36,12 +37,15 @@ type caller struct {
 	// byDaemon is a process this daemon started, as for a hook or an
 	// automation's command; the daemon's own process is not one.
 	byDaemon bool
+	// plugin is the web plugin whose backend made the call.
+	plugin string
 }
 
 // callerOf is the caller behind ctx. from is the sender a call names, which
 // counts only on a paired host's connection.
 func (s *Server) callerOf(ctx context.Context, from *delivery.Sender) caller {
 	c := caller{s: s, mcp: ctx.Value(mcpCaller{}) != nil}
+	c.plugin, _, _ = plugins.CallerOf(ctx)
 	c.ancestry, _ = ctx.Value(peerKey{}).([]int)
 	c.pairing, _ = ctx.Value(pairingKindKey{}).(api.PairingKind)
 	_, c.network = ctx.Value(connectionKey{}).(int)
@@ -90,6 +94,9 @@ func (s *Server) agentAmong(ctx context.Context, ancestry []int) (agents.Agent, 
 // audit log name it: this host's calling agent, else the agent a paired host
 // named; nil for anyone else.
 func (c caller) sender() *delivery.Sender {
+	if c.plugin != "" {
+		return &delivery.Sender{ID: c.plugin, Kind: "plugin", Host: string(c.s.deps.Self)}
+	}
 	if !c.isAgent {
 		return c.named
 	}
@@ -106,9 +113,9 @@ func (c caller) sender() *delivery.Sender {
 	return sender
 }
 
-// automated reports whether an agent, or a command muxsy runs for a hook or
-// an automation, made the call: who may not answer dialogs or mark agents.
-func (c caller) automated() bool { return c.isAgent || c.named != nil || c.byDaemon }
+// automated reports whether an agent, a plugin, or a command muxsy runs for a
+// hook or an automation, made the call: who may not answer dialogs or mark agents.
+func (c caller) automated() bool { return c.isAgent || c.named != nil || c.byDaemon || c.plugin != "" }
 
 // person reports whether a person made the call at this host's own socket:
 // a call over the network carries no provenance beyond the agent it names,
@@ -129,6 +136,8 @@ func (c caller) initiator() agents.Initiator {
 		return agents.Initiator{Kind: agents.ByAgent, ID: cmp.Or(c.named.Identity, c.named.ID)}
 	case c.pairing == api.PairPeer && c.pairedHost != "":
 		return agents.Initiator{Kind: agents.ByPeer, ID: c.pairedHost}
+	case c.plugin != "":
+		return agents.Initiator{Kind: agents.ByAutomation, ID: c.plugin}
 	case c.byDaemon:
 		return agents.Initiator{Kind: agents.ByAutomation}
 	}

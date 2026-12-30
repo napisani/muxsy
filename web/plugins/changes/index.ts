@@ -12,6 +12,9 @@ export default {
     ),
   },
   parts: {
+    "muxsy.changes/review": lazy(() =>
+      import("./ChangesPage.tsx").then(({ Review }) => ({ default: Review })),
+    ),
     "muxsy.changes/tree": lazy(() =>
       import("./FileSelector.tsx").then(({ ChangedTree }) => ({
         default: ChangedTree,

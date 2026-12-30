@@ -65,6 +65,7 @@ var Commands = []Command{
 	{"", "restore", bindRestore},
 	{"", "web", bindWeb},
 	{"", "widget", bindWidget},
+	{"", "docs", bindDocs},
 	{"", "plugins", bindPlugins},
 	{"session", "list", bindSessionList},
 	{"session", "kill", plain(exactly(1, func(env Env, args []string) int { return runKill(env, args[0]) }))},

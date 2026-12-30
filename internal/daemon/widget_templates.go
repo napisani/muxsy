@@ -119,7 +119,7 @@ func readWidgetFiles(root *os.Root) (widgetSource, error) {
 	if err != nil || json.Unmarshal(b, &src) != nil || strings.TrimSpace(src.Title) == "" || len(src.Title) > 120 {
 		return widgetSource{}, invalid
 	}
-	html, err := widgetFile(root, "index.html", 64<<10)
+	html, err := widgetFile(root, "index.html", widgetHTMLLimit)
 	if err != nil || len(strings.TrimSpace(string(html))) == 0 {
 		return widgetSource{}, invalid
 	}

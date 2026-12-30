@@ -15,6 +15,7 @@ import { HostField } from "../../components/Form/HostField.tsx";
 import { useRunEffect } from "../../hooks/effectTasks.ts";
 import { useDaemon, useDaemonStore } from "../../hooks/useDaemon.ts";
 import { hostCapabilities, hostOffline } from "../../model/capabilities.ts";
+import { PluginSettings } from "./PluginSettings.tsx";
 import styles from "./SettingsPage.module.css";
 
 export function SettingsPage() {
@@ -45,14 +46,28 @@ export function SettingsPage() {
         <section className={styles.restore} aria-label="Web plugins">
           <h2>Web plugins</h2>
           {plugins.map((plugin) => (
-            <p key={plugin.id}>
-              <strong>{plugin.id}</strong> ·{" "}
-              {plugin.disabled
-                ? "Disabled"
-                : "Selected " + plugin.active.slice(0, 10)}
-              {" · Loaded " + (plugin.loaded?.slice(0, 10) ?? "none")}{" "}
-              {plugin.problem}
-            </p>
+            <div key={plugin.id}>
+              <p>
+                <strong>{plugin.id}</strong> ·{" "}
+                {plugin.disabled
+                  ? "Disabled"
+                  : "Selected " + plugin.active.slice(0, 10)}
+                {" · Loaded " + (plugin.loaded?.slice(0, 10) ?? "none")}{" "}
+                {plugin.problem}
+                {plugin.loaded ? (
+                  <a
+                    href={
+                      "/?preview=" + encodeURIComponent(plugin.id) + "#/home"
+                    }
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Preview with sample data
+                  </a>
+                ) : null}
+              </p>
+              <PluginSettings plugin={plugin} />
+            </div>
           ))}
           <a href="/?safe=1#/settings">Restart without user plugins</a>
         </section>

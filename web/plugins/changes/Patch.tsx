@@ -1,12 +1,11 @@
 import {
-  Row,
+  DiffRows,
   anchorDiff,
   contextGap,
   editedWords,
   hunkStops,
   includesLine,
   lineNumber,
-  pairLines,
   rowEvents,
   sideName,
   sourceStyles as styles,
@@ -17,19 +16,24 @@ import {
   type Gutters,
   type Hunk,
   type Line,
+  type LineNotes,
   type LinePoint,
   type Markup,
   useCodeMarkup,
   useLineSelection,
 } from "@muxsy/sdk";
 import {
+  Fragment,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
+
+import { noteElement, placeNotes } from "./notes.tsx";
 
 const visibleLineLimit = 4000;
 
@@ -54,47 +58,7 @@ function blocks(lines: readonly Line[]): Block[] {
   return groups;
 }
 
-type RowsProps = {
-  lines: readonly Line[];
-  split: boolean;
-  hunk: number;
-  gutters: Gutters;
-  markup: Markup;
-};
-
-function Rows({ lines, split, hunk, gutters, markup }: RowsProps) {
-  if (!split) {
-    return lines.map((line, index) => (
-      <Row
-        key={index}
-        line={line}
-        side="unified"
-        hunk={hunk}
-        gutters={gutters}
-        markup={markup}
-      />
-    ));
-  }
-
-  return pairLines(lines).map(({ before, after }, index) => (
-    <div className={styles.pair} key={index}>
-      <Row
-        line={before}
-        side="before"
-        hunk={hunk}
-        gutters={gutters}
-        markup={markup}
-      />
-      <Row
-        line={after}
-        side="after"
-        hunk={hunk}
-        gutters={gutters}
-        markup={markup}
-      />
-    </div>
-  ));
-}
+type RowsProps = ComponentProps<typeof DiffRows>;
 
 type Expansion = {
   complete: boolean;
@@ -111,11 +75,11 @@ function Context({
   location: "leading" | "middle" | "trailing";
   expansion: Expansion;
 }) {
-  const { lines, markup, gutters } = props;
+  const { lines, markup, gutters, notes } = props;
   const gap = contextGap(lines, location, expansion.complete, expansion.shown);
 
   if (!gap) {
-    return <Rows {...props} />;
+    return <DiffRows {...props} />;
   }
 
   const { head, tail, hidden, load, down, up } = gap;
@@ -130,11 +94,12 @@ function Context({
           target.side,
           lineNumber(line, target.side) ?? -1,
         )) ||
-      markup.matches.has(line),
+      markup.matches.has(line) ||
+      notes?.has(line),
   );
 
   if (revealed && !load) {
-    return <Rows {...props} />;
+    return <DiffRows {...props} />;
   }
 
   const earlier = () => expansion.expand(up, load, up - tail + 1);
@@ -142,7 +107,7 @@ function Context({
 
   return (
     <>
-      <Rows
+      <DiffRows
         {...props}
         lines={lines.slice(
           0,
@@ -180,7 +145,7 @@ function Context({
           </button>
         )}
       </div>
-      <Rows
+      <DiffRows
         {...props}
         lines={lines.slice(
           revealed && location === "leading" ? 0 : lines.length - tail,
@@ -313,11 +278,16 @@ function PatchRows({
   loading,
   gutters,
   markup,
+  notes,
+  fills,
   wrap,
   split,
   limit,
   showMore,
 }: {
+  /** Gives a hunk that only adds both columns of a split view. */
+  fills: boolean;
+  notes: LineNotes;
   view: ReturnType<typeof patchView>;
   hunks: readonly Hunk[];
   file: FileChange;
@@ -332,6 +302,10 @@ function PatchRows({
   showMore: () => void;
 }) {
   const { rows, expansion } = useExpansion(complete, loading, loadContext);
+
+  const splits = (lines: readonly Line[]) =>
+    split && (!fills || lines.some(({ kind }) => kind === "deleted"));
+
   let width: string | undefined;
 
   if (!wrap) {
@@ -367,26 +341,27 @@ function PatchRows({
         data-wrap={wrap}
         style={{ width }}
       >
-        {split ? (
+        {view.some(({ lines }) => splits(lines)) ? (
           <div className={styles.sides}>
             <span>Before · {sideName(gutters.range, "before")}</span>
             <span>After · {sideName(gutters.range, "after")}</span>
           </div>
         ) : null}
-        {view.map(({ heading, groups, index }) => (
+        {view.map(({ heading, lines, groups, index }) => (
           <section key={index}>
             <h3 className={styles.hunk}>{heading}</h3>
             {groups.map((block, at) => {
               const props = {
                 lines: block.lines,
-                split,
+                split: splits(lines),
                 hunk: index,
                 gutters,
                 markup,
+                notes,
               };
 
               if (block.kind !== "same") {
-                return <Rows key={block.at} {...props} />;
+                return <DiffRows key={block.at} {...props} />;
               }
 
               let location: "leading" | "middle" | "trailing" = "middle";
@@ -429,6 +404,8 @@ export function Patch({
   wrap,
   embedded,
   positions,
+  notes,
+  spot,
   checkout,
   edge,
   onHunkBoundary,
@@ -441,7 +418,12 @@ export function Patch({
   const prefix = useRef<"[" | "]" | undefined>(undefined);
   const lastHunk = useRef<HTMLElement | null>(null);
   const hunks = file.hunks;
-  const shown = complete ? Number.POSITIVE_INFINITY : limit;
+  const placed = useMemo(() => placeNotes(notes, hunks), [notes, hunks]);
+
+  const shown = complete
+    ? Number.POSITIVE_INFINITY
+    : Math.max(limit, placed.through);
+
   const view = useMemo(() => patchView(hunks, shown), [hunks, shown]);
 
   const { find, matches, matchIndex, markup } = useCodeMarkup(
@@ -479,6 +461,13 @@ export function Patch({
       scroll.current.scrollTop = positions.get(path) ?? 0;
     }
   }, [embedded, path, positions]);
+  useLayoutEffect(() => {
+    if (spot?.note) {
+      noteElement(scroll.current, spot.note)?.scrollIntoView({
+        block: "center",
+      });
+    }
+  }, [spot]);
   useLayoutEffect(() => {
     if (target) {
       const button = scroll.current?.querySelector<HTMLElement>(
@@ -626,7 +615,12 @@ export function Patch({
             These lines changed. The original excerpt is in your draft.
           </p>
         ) : null}
+        {placed.lost.map(({ id, card }) => (
+          <Fragment key={id}>{card}</Fragment>
+        ))}
         <PatchRows
+          notes={placed.lines}
+          fills={notes !== undefined}
           view={view}
           hunks={hunks}
           file={file}

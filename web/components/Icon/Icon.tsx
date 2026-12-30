@@ -40,12 +40,6 @@ const paths = {
       <path d="M9.5 4v16" />
     </>
   ),
-  alongside: (
-    <>
-      <path d="M2.5 4.5h12.5v11H9l-4 4v-4H2.5z" />
-      <path d="M20 3.5v17" />
-    </>
-  ),
   plus: <path d="M12 5v14M5 12h14" />,
   filter: <path d="M3.5 5h17l-6.5 8v6l-4-2v-4z" />,
   search: (

@@ -2,16 +2,17 @@ import { Effect } from "effect";
 import { useId, type ReactNode } from "react";
 import type { Agent, Session } from "../../api/contracts.ts";
 import { viewHref, type SourceTarget } from "../../app/route-fragment.ts";
+import { useChatWidth } from "../../components/AgentPanel/useChatWidth.ts";
 import { Icon } from "../../components/Icon/Icon.tsx";
 import { useRunEffect } from "../../hooks/effectTasks.ts";
-import { useDaemon } from "../../hooks/useDaemon.ts";
 import { DESKTOP, useMediaQuery } from "../../hooks/useWide.ts";
-import { hostOf } from "../../model/present.ts";
 import { newestWidget } from "./newest.ts";
 import { ResizeHandle } from "../../components/ResizeHandle/ResizeHandle.tsx";
-import { useChatWidth } from "./useChatWidth.ts";
+import { useAgentSession } from "./useAgentSession.ts";
 import { useChatWidget } from "./useChatWidget.ts";
 import { useWidgets } from "./useWidgets.ts";
+import type { AfterTurn } from "../../components/Conversation/Conversation.tsx";
+import { widgetTurns } from "./WidgetTurns.tsx";
 import { WidgetFrame } from "./WidgetFrame.tsx";
 import styles from "./Widgets.module.css";
 
@@ -19,28 +20,15 @@ type Props = {
   agent: Agent;
   address: string;
   source?: SourceTarget;
+  children: (after: AfterTurn | undefined) => ReactNode;
 };
 
 /** Shows the session's newest widget beside the agent, or as a link where there is no room. */
-export function WidgetBeside({
-  agent,
-  children,
-  ...props
-}: Props & { children: ReactNode }) {
-  const { list } = useDaemon();
-  const host = hostOf(agent.host);
+export function WidgetBeside({ agent, children, ...props }: Props) {
   const chat = useId();
   const wide = useMediaQuery(DESKTOP);
-  const { container, width, handle } = useChatWidth(wide);
-
-  const session = list?.all.find(
-    (item) =>
-      !item.hidden &&
-      item.host === host &&
-      item.windows.some((window) =>
-        window.panes.some((pane) => pane.id === agent.pane),
-      ),
-  );
+  const { container, width, handle } = useChatWidth(wide, 0.4);
+  const session = useAgentSession(agent);
 
   return (
     <div
@@ -48,13 +36,11 @@ export function WidgetBeside({
       className={styles.beside}
       style={{ gridTemplateColumns: `${width}px auto minmax(0, 1fr)` }}
     >
-      <div id={chat} className={styles.main}>
-        {children}
-      </div>
       {session ? (
-        <Newest
+        <SessionWidgets
           key={session.host + ":" + session.id}
           session={session}
+          main={chat}
           handle={
             wide ? (
               <ResizeHandle
@@ -66,29 +52,48 @@ export function WidgetBeside({
             ) : undefined
           }
           {...props}
-        />
-      ) : null}
+        >
+          {children}
+        </SessionWidgets>
+      ) : (
+        <div id={chat} className={styles.main}>
+          {children(undefined)}
+        </div>
+      )}
     </div>
   );
 }
 
-function Newest({
+function SessionWidgets({
+  main,
+  children,
   session,
   address,
   source,
   handle,
 }: Omit<Props, "agent"> & {
   session: Session;
+  main: string;
   /** Sets the chat's width beside the widget, where both fit. */
   handle?: ReactNode;
 }) {
-  const run = useRunEffect();
   const { items, refresh } = useWidgets(session);
   const item = newestWidget(items ?? []);
   const chat = useChatWidget(item);
 
-  if (!item || !chat || chat.isHidden) {
-    return null;
+  const run = useRunEffect();
+  const shown = item && chat && !chat.isHidden;
+  const beside = handle && shown ? item.id : undefined;
+  const inline = (items ?? []).filter((entry) => entry.id !== beside);
+
+  const conversation = (
+    <div id={main} className={styles.main}>
+      {children(widgetTurns(inline, session.host, address, refresh))}
+    </div>
+  );
+
+  if (!shown) {
+    return <>{conversation}</>;
   }
 
   const hide = () => run(chat.toggle.pipe(Effect.ignore));
@@ -108,22 +113,26 @@ function Newest({
 
   if (!handle) {
     return (
-      <div className={styles.card}>
-        {link ? (
-          <a href={link}>
-            {item.title}
-            <Icon name="chevron" size="sm" />
-          </a>
-        ) : (
-          <span>{item.title}</span>
-        )}
-        {close}
-      </div>
+      <>
+        {conversation}
+        <div className={styles.card}>
+          {link ? (
+            <a href={link}>
+              {item.title}
+              <Icon name="chevron" size="sm" />
+            </a>
+          ) : (
+            <span>{item.title}</span>
+          )}
+          {close}
+        </div>
+      </>
     );
   }
 
   return (
     <>
+      {conversation}
       {handle}
       <aside className={styles.aside} aria-label={item.title}>
         <header>

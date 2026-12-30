@@ -254,6 +254,36 @@ build is distinct from mounting the bundled app. Browser connections automatical
 [Noise](api.md#direct-network-transport-40). Use a trusted network:
 the page itself still loads over HTTP.
 
+## Configure plugins
+
+The serving host watches `web.plugin_source` ([setup](web-plugins.md)).
+Only point it at trusted code: a backend can run commands as the daemon user.
+**Settings → Web plugins** shows configuration problems and the schema a
+Lua backend declares with `plugin.configure`, including public values,
+descriptions and defaults. The copyable Lua entry mirrors those configured
+values, leaving defaults implicit. Check the backend validation result after
+editing; a missing required field is a prompt, not a usable value. It never edits your file or resolves credentials.
+
+Give each plugin its own settings by manifest id:
+
+```lua
+plugins = {
+  ["acme.deploys"] = {
+    settings = { team = "ops" },
+    secrets = { token = "$DEPLOY_TOKEN" },
+    tools = false,
+  },
+}
+```
+
+Settings can reach paired browsers. Only give secrets by reference:
+`$NAME` reads the daemon environment and `!command` reads a local command's
+output. The backend resolves them on demand and caches them for five minutes.
+`tools` defaults to true. False withdraws the plugin's MCP tools and
+instructions, not its operations, listeners or schedules. Reload init.lua
+after editing this table. Use `muxsy plugins disable acme.deploys` to stop both
+halves. See the [backend guide](../internal/agentdocs/plugins.md#the-lua-backend).
+
 ## Configure clients with `ui_config`
 
 `ui_config` is a map from client IDs to opaque JSON objects. The daemon
@@ -612,6 +642,7 @@ and, for events, `event` with `name`, `host`, `agent`, `kind`, `session`,
 | `muxsy.skip(reason)` | ends the run as skipped |
 | `muxsy.sessions(host)` | a host's sessions, or every host's with no argument: `{host, name, category, alert}` |
 | `muxsy.agents(host)` | a host's agents, or every host's: `{id, host, kind, session, pane, state, outcome}` |
+| `muxsy.plugin(id, operation, params)` | calls a local plugin operation with a table and returns its answer |
 | `muxsy.last_reply(agent)` | an agent's latest answer, `""` before it has one |
 
 A program in init.lua can call init.lua's own local functions, but it runs in

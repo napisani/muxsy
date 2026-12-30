@@ -75,6 +75,8 @@ func (s *Server) ConfigureAutomations() {
 	if s.deps.AutomationConfig != nil {
 		config = s.deps.AutomationConfig()
 	}
+	// init.lua's own come last, so that one of a plugin's name wins.
+	config = append(s.pluginAutomations(), config...)
 	warnings, err := s.automations.engine.Configure(config, time.Now())
 	for _, warning := range warnings {
 		s.deps.Logger.Warn("automation.config", "warning", warning)

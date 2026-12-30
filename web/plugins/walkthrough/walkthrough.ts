@@ -1,3 +1,4 @@
+import type { DiffPlace } from "@muxsy/sdk";
 import { Schema } from "effect";
 
 const Text = Schema.NonEmptyString;
@@ -136,18 +137,10 @@ type Numbered = { text: string; before?: number; after?: number };
 
 type Hunks = readonly { lines: readonly Numbered[] }[];
 
-/** Where a note sits: line indexes within one hunk, which span any lines of the other side between them. */
-export type Place = {
-  hunk: number;
-  first: number;
-  last: number;
-  side: "before" | "after";
-};
-
 /** Trailing space is easily lost when an agent copies a line. */
 const quoted = (text: string) => text.trimEnd();
 
-function sideLines(lines: readonly Numbered[], side: Place["side"]) {
+function sideLines(lines: readonly Numbered[], side: DiffPlace["side"]) {
   return lines.flatMap((line, at) => {
     const number = line[side];
 
@@ -161,9 +154,9 @@ function sideLines(lines: readonly Numbered[], side: Place["side"]) {
 export function locate(
   hunks: Hunks,
   { side = "after", start, quote }: Pick<Note, "side" | "start" | "quote">,
-): Place | undefined {
+): DiffPlace | undefined {
   const wanted = quote.replace(/\n$/, "").split("\n").map(quoted);
-  const places: { place: Place; number: number }[] = [];
+  const places: { place: DiffPlace; number: number }[] = [];
 
   for (const [hunk, { lines }] of hunks.entries()) {
     const own = sideLines(lines, side);
@@ -197,6 +190,27 @@ export function stepsOn(
 ): number[] {
   return steps.flatMap(({ notes }, index) =>
     notes.some((note) => note.path === path) ? [index + 1] : [],
+  );
+}
+
+/** Names the steps that have a note on each file. */
+export function stepTags(
+  tour: Walkthrough,
+  files: readonly { path: string }[],
+) {
+  return new Map(
+    files.flatMap(({ path }) => {
+      const steps = stepsOn(tour.steps, path);
+
+      return steps.length
+        ? [
+            [
+              path,
+              { text: steps.join(" "), label: `In step ${steps.join(", ")}` },
+            ] as const,
+          ]
+        : [];
+    }),
   );
 }
 

@@ -83,6 +83,8 @@ starts empty.
 | `repo_trust` | each trusted `.muxsy.lua`, by path: its hash and content | `repo.trust` |
 | `automations`, `automation_states` | runtime automations, and every automation's next due time, pause, failures, sends and last 20 runs | the automations engine |
 | `audit` | what agents did and every input; the newest 50000 entries of the last 90 days | `daemon.Server.audit` |
+| `plugin_values` | JSON values by plugin, scope and key; Session values expire with the Session | Lua backend store, 256 KiB per value and 10,000 values or 32 MiB per plugin |
+| `pinned_widgets` | the widgets pinned to this host's Home, each as JSON | `widget.pin`, `widget.unpin`, and document or state changes on Home |
 | `layouts` | the layouts saved for a restore: `current` and `previous` | `restore.Saver` ([restore.md](restore.md)) |
 | `counters` | the wait, send, agent and run counters | the repositories above |
 

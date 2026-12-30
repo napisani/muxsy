@@ -33,6 +33,7 @@ export type DaemonSnapshot = {
   devFeedback?: boolean;
   /** Revision of the automation list, independent of the session mirror. */
   automations: number;
+  pluginSignals?: Readonly<Record<string, { name: string; seq: number }>>;
   settings: Readonly<Record<string, string>>;
 };
 
@@ -57,6 +58,19 @@ export class DaemonStore {
         storageKey: "muxsy.pairing",
         update: (update) => this.#applyUpdate(update),
         onEvent: (event) => {
+          if (
+            event.type === Event.pluginSignal &&
+            event.plugin &&
+            event.signal
+          ) {
+            this.#set({
+              pluginSignals: {
+                ...this.snapshot().pluginSignals,
+                [event.plugin]: { name: event.signal, seq: event.seq },
+              },
+            });
+          }
+
           if (event.type === Event.automationChanged) {
             this.#set({ automations: this.snapshot().automations + 1 });
           }

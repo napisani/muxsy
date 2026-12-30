@@ -15,7 +15,7 @@ Constraints: Gen Surface's Kanagawa Dragon palette as lineage, no shared code; n
 
 THESIS: The picker's own list, in its order and with its names, read at a glance through one column of lamps down its left edge. It refuses the dashboard of cards and pills.
 
-OWN-WORLD: Sumi ground #12120f, panel #1a1916, hairline rules #2a2925, ink #c8c9c2, muted #8f8d84. Lamps carry the andon palette: amber #e6c384 lit means needs you, red #e46876 failed, a teal #7aa89f ring means working, dark means idle or done. Amber is also the one primary-action color. Inter for controls and prose, JetBrains Mono for code, paths and terminal output. Body and source text 14px, small controls 13px. Hierarchy by weight and size, no boxes, no pills.
+OWN-WORLD: Two surfaces. What an agent wrote sits on the sumi ground #12120f; the top bar, the lists and the session header sit on the panel #1c1b18 a step above, and the open tab takes the ground so it joins what it shows. Hairline rules #2c2b26, ink #c8c9c2, reply text #dedcd2, muted #a3a197. The open row is tinted amber #2e281d, hover is #262520, and menus and dialogs cast a soft shadow. Lamps carry the andon palette: amber #e6c384 lit means needs you, red #e46876 failed, a teal #7aa89f ring means working, dark means idle or done. Amber is also the one primary-action color. Inter for controls and prose, JetBrains Mono for code, paths and terminal output. Body and source text 14px, small controls 13px. Hierarchy by weight and size, no boxes, no pills.
 
 STORY: The visitor sees which agents wait on them, opens the selected agent, reads its reply or terminal, answers, then opens the next waiting agent or returns to the Inbox.
 
@@ -27,7 +27,7 @@ FORM: Switchboard lamps, fifth of my ordered list after a steered re-roll; seed:
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
 
-FRAME: Inbox and Sessions share one frame at tablet width and up: list, drag handle, session. The list hides from the session header, and its width and state hold everywhere. One header serves every view of a session: identity, underlined tabs (Text, Terminal, Changes, Files, Widgets, More for plugins), then Next waiting in Inbox and one ⋯ menu of everything done to the session and its agent. Inbox differs only by its attention sections. Icon toggles at the left (list, Session alongside) are primary while on. The list is global; every other view choice belongs to its session and returns with it. New per-session features join a tab, More or a menu, never the row itself.
+FRAME: Inbox and Sessions share one frame at tablet width and up: list, drag handle, session. The list hides from the session header, and its width and state hold everywhere. One header serves every view of a session: identity, a toggle for the chat (Text or Terminal, filled while it shows), tabs whose open one joins the content and closes it (Changes, Files, Widgets, More for plugins), then Next waiting in Inbox and one ⋯ menu of everything done to the session and its agent. Inbox differs only by its attention sections. The list's icon toggle at the left is primary while on. The chat is not a tab: it shows beside any view where both fit. The list is global; every other view choice belongs to its session and returns with it. New per-session features join a tab, More or a menu, never the row itself.
 
 ## Unresolved
 - Light theme: not required now.

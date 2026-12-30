@@ -112,6 +112,12 @@ a {
   }
 }
 
+/* A menu or dialog floats over the page; a hairline alone reads as part of it. */
+[popover],
+dialog {
+  box-shadow: var(--shadow-float);
+}
+
 ::selection {
   background: rgb(230 195 132 / 0.33);
   color: var(--color-text-strong);

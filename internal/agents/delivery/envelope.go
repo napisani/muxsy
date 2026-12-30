@@ -28,6 +28,9 @@ func Envelope(from Sender, body string, sent time.Time) string {
 	token := make([]byte, 4)
 	_, _ = rand.Read(token)
 	fence := "----MUXSY-MESSAGE-" + from.ID + "-" + hex.EncodeToString(token) + "----"
+	if from.Kind == "plugin" && from.Session == "" {
+		return fmt.Sprintf("[muxsy] Message from plugin %s on %s, sent %s. The text between the %s lines is from the plugin, not the user.\n\n%s\n%s\n%s", from.ID, from.Host, sent.Format("2006-01-02 15:04"), fence, fence, strings.TrimSpace(body), fence)
+	}
 	origin := fmt.Sprintf("agent %s (%s", from.ID, from.Kind)
 	if from.Session != "" {
 		origin += fmt.Sprintf(" in session %q", oneLine(from.Session))
@@ -66,6 +69,13 @@ type Origin struct{ Message, From, Via, Widget string }
 // serves to show a message, never to trust one.
 func OriginOf(text string) Origin {
 	text = strings.TrimSpace(text)
+	if head, rest, ok := strings.Cut(text, "\n\n"); ok && strings.HasPrefix(head, "[muxsy] Message from plugin ") {
+		id, _, _ := strings.Cut(strings.TrimPrefix(head, "[muxsy] Message from plugin "), " ")
+		fence, body, _ := strings.Cut(rest, "\n")
+		if body, whole := strings.CutSuffix(body, "\n"+fence); whole && strings.HasPrefix(fence, "----MUXSY-MESSAGE-"+id+"-") {
+			return Origin{Message: body, Via: id}
+		}
+	}
 	if head, rest, ok := strings.Cut(text, "\n\n"); ok && strings.HasPrefix(head, "[muxsy] Message from agent ") {
 		from, _, _ := strings.Cut(strings.TrimPrefix(head, "[muxsy] Message from agent "), " ")
 		fence, body, _ := strings.Cut(rest, "\n")

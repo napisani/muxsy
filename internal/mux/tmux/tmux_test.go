@@ -97,6 +97,28 @@ func TestSnapshotReadsSessionsWindowsAndPanesInOneCall(t *testing.T) {
 	}
 }
 
+// cutRunner answers a snapshot with each reply in turn.
+type cutRunner struct{ replies []string }
+
+func (r *cutRunner) Run(context.Context, string, ...string) ([]byte, error) {
+	reply := r.replies[0]
+	r.replies = r.replies[1:]
+	return []byte(reply), nil
+}
+
+// A pane missing from a snapshot is taken for closed, and its agent for gone.
+func TestSnapshotReadsAgainWhenTmuxCutsAnyPartOfARow(t *testing.T) {
+	first, second := row("$1", "alpha", "@1", 0, true, "%1", false, "main"), row("$2", "beta", "@2", 0, true, "%2", false, "main")
+	whole := first + second
+	for length := range len(first) - 1 {
+		runner := &cutRunner{replies: []string{first[:length] + "\n" + second, whole}}
+		topology, err := New(runner).Snapshot(t.Context())
+		if err != nil || len(topology.Sessions) != 2 || topology.Sessions[0].ID != "$1" || topology.Sessions[1].ID != "$2" {
+			t.Fatalf("a row cut to %q: %+v %v", first[:length], topology.Sessions, err)
+		}
+	}
+}
+
 func TestSnapshotKeepsTabsAndNewlinesInADirectoryWithItsOtherFields(t *testing.T) {
 	line := strings.Join([]string{
 		"$1", "work", "1795000000", "1795000100", "@1", "0", "1", "%1", "0",

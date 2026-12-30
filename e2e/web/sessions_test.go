@@ -473,3 +473,59 @@ func TestAHiddenPageGivesThePaneItsSizeBackUntilItShows(t *testing.T) {
 		t.Fatalf("a hidden page took the pane's size back: %q", size)
 	}
 }
+
+// A row's own menu acts on it without opening it, from either list.
+func TestARowsMenuActsOnItsSessionWhileAnotherIsOpen(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	open := spawn(t, s, "reading", "say one")
+	lastReply(t, s, "reading", "ok: say one")
+	spawn(t, s, "browsed", "say two")
+	lastReply(t, s, "browsed", "ok: say two")
+	page := browser.Open(t, s, browser.Desktop, "#/inbox/"+open)
+	page.Expect("ok: say one")
+	need := playwright.NewPlaywrightAssertions(5000)
+	list := page.Role(playwright.AriaRoleRegion, "Inbox agents")
+	menu := page.Role(playwright.AriaRoleButton, "Actions for browsed")
+	if err := need.Locator(menu).ToHaveCSS("opacity", "0"); err != nil {
+		t.Fatalf("a row at rest shows its menu: %v", err)
+	}
+	if err := list.GetByRole(*playwright.AriaRoleLink, playwright.LocatorGetByRoleOptions{Name: "browsed"}).Hover(); err != nil {
+		t.Fatal(err)
+	}
+	if err := need.Locator(menu).ToHaveCSS("opacity", "1"); err != nil {
+		t.Fatalf("a row pointed at hides its menu: %v", err)
+	}
+	page.Click(playwright.AriaRoleButton, "Actions for browsed")
+	page.Click(playwright.AriaRoleButton, "Pin")
+	page.ExpectVisible(page.Role(playwright.AriaRoleHeading, "Pinned 1"), "the pinned section")
+	page.ExpectRoute("#/inbox/" + open)
+
+	remove := func(name string) {
+		t.Helper()
+		page.Click(playwright.AriaRoleButton, "Actions for "+name)
+		page.Click(playwright.AriaRoleButton, "Remove…")
+		page.Click(playwright.AriaRoleButton, "Remove")
+		if err := need.Locator(page.Role(playwright.AriaRoleButton, "Actions for "+name)).ToHaveCount(0); err != nil {
+			t.Fatalf("%s is still listed: %v", name, err)
+		}
+	}
+	remove("browsed")
+	page.ExpectRoute("#/inbox/" + open)
+	page.Expect("ok: say one")
+
+	// A session with no agent has only what is done to the session.
+	page.Goto(sessionRoute(t, s, "reading"))
+	page.Click(playwright.AriaRoleButton, "Actions for alpha")
+	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Remove…"), "the session's menu")
+	if err := need.Locator(page.Role(playwright.AriaRoleGroup, "Agent marks")).ToHaveCount(0); err != nil {
+		t.Fatal(err)
+	}
+	page.Press("Escape")
+	remove("alpha")
+	page.ExpectVisible(page.Role(playwright.AriaRoleHeading, "reading"), "the session still open")
+
+	// Removing the one that is open leaves it.
+	remove("reading")
+	page.ExpectGone("That session is gone.")
+}

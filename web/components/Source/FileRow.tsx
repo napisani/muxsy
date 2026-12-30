@@ -1,4 +1,5 @@
 import { Icon, type IconName } from "../Icon/Icon.tsx";
+import type { FileTag } from "../../extensions/contracts.ts";
 import type { FileChange, FileKind } from "../../model/source/changeModel.ts";
 import styles from "./Source.module.css";
 
@@ -56,7 +57,9 @@ export function FileRow({
   notes,
   onPick,
   flat,
+  tag,
 }: {
+  tag?: FileTag;
   flat?: boolean;
   file: Entry;
   active: boolean;
@@ -67,7 +70,7 @@ export function FileRow({
   const diff = "status" in file ? file : undefined;
   const { status, counts, mark } = changeDetails(diff);
   const noteLabel = `${notes} draft annotation${notes === 1 ? "" : "s"}`;
-  const label = `${file.path}, ${status ? `${status}, ` : ""}${file.kind}${viewed ? ", Viewed" : ""}${counts}${notes ? `, ${noteLabel}` : ""}`;
+  const label = `${file.path}, ${status ? `${status}, ` : ""}${file.kind}${viewed ? ", Viewed" : ""}${counts}${notes ? `, ${noteLabel}` : ""}${tag ? `, ${tag.label}` : ""}`;
 
   return (
     <button
@@ -108,6 +111,11 @@ export function FileRow({
         ) : null}
         {diff && !diff.deferred ? (
           <Delta adds={diff.adds} deletes={diff.deletes} />
+        ) : null}
+        {tag ? (
+          <span className={styles.fileTag} title={tag.label}>
+            {tag.text}
+          </span>
         ) : null}
       </span>
     </button>

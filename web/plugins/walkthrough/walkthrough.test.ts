@@ -3,7 +3,7 @@ import { Schema } from "effect";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { drawingProblems } from "./drawing.ts";
-import { example } from "./request.ts";
+import { example, instructions, lastCheck, writing } from "./request.ts";
 import { locate, Walkthrough, type Note } from "./walkthrough.ts";
 
 const hunk = (start: number, ...lines: string[]) => ({
@@ -27,6 +27,12 @@ test("the formats agents are told to copy can be read", async () => {
   const { data } = JSON.parse(shown);
   Schema.decodeUnknownSync(Walkthrough)(data);
   Schema.decodeUnknownSync(Walkthrough)(example);
+
+  // Each has to work alone, so both hold the rules.
+  for (const text of [skill, instructions]) {
+    assert.ok(text.includes(writing));
+    assert.ok(text.includes(lastCheck));
+  }
 });
 
 test("a note stays on its lines, or follows them when they moved to one place", () => {

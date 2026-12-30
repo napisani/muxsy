@@ -13,6 +13,27 @@
 .open:hover,
 .open:has(+ :popover-open) { background: var(--color-raised); color: var(--color-text-strong); }
 
+/* Over the end of its row, which is otherwise as it was. */
+.inRow {
+  grid-area: 1 / 1;
+  justify-self: end;
+  padding-inline: var(--space-8) var(--gutter);
+  border-radius: 0;
+  background: linear-gradient(to right, transparent, var(--row-ground) var(--space-7));
+  opacity: 0;
+}
+
+.inRow:is(:hover, :has(+ :popover-open)) { background: linear-gradient(to right, transparent, var(--row-ground) var(--space-7)); }
+:is(:hover, :has(> :focus-visible)) > .inRow,
+.inRow:has(+ :popover-open) { opacity: 1; }
+.inRow ~ :is(.note, .problem) { padding: var(--space-1) var(--gutter); }
+
+/* Nothing points at a row on a touch screen, so the button stays. */
+@media (hover: none) {
+  .inRow { width: var(--touch); padding: 0; background: none; opacity: 1; }
+  .inRow:is(:hover, :has(+ :popover-open)) { background: none; }
+}
+
 .popover {
   width: min(19rem, 100% - 16px);
   padding: var(--space-3);

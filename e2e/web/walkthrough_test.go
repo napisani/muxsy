@@ -75,16 +75,22 @@ func TestWebReadsAnAgentsWalkthroughBesideTheCode(t *testing.T) {
 	page.Click(playwright.AriaRoleLink, "Annotated diff")
 	page.Expect("1 of 1 reviewed")
 	page.Click(playwright.AriaRoleButton, "Start")
-	diff := page.Role(playwright.AriaRoleRegion, "Annotated diff")
+	diff := page.Role(playwright.AriaRoleRegion, "File diff")
+	refresh := func() {
+		t.Helper()
+		page.Click(playwright.AriaRoleButton, "Review options")
+		page.Click(playwright.AriaRoleButton, "Refresh")
+		page.Press("Escape")
+	}
 	page.ExpectIn(diff, "Three keeps the wait short.", "the note on its line")
 
 	// The noted line moves, then changes: the note follows it, and then says so.
 	write("retry.go", "package app\n\n// Tries is a limit.\nconst tries = 3\n")
-	page.Click(playwright.AriaRoleButton, "Refresh")
+	refresh()
 	page.ExpectIn(diff, "Tries is a limit.", "the refreshed diff")
 	page.ExpectGone("These lines are not in the diff.")
 	write("retry.go", "package app\n\nconst tries = 4\n")
-	page.Click(playwright.AriaRoleButton, "Refresh")
+	refresh()
 	page.ExpectIn(diff, "These lines are not in the diff.", "an edited line")
 
 	publish(published.ID, "Retries again", `{"path":"retry.go","start":3,"quote":"const tries = 4","text":"Four now."}`)
@@ -122,4 +128,127 @@ func TestWebReadsAnAgentsWalkthroughBesideTheCode(t *testing.T) {
 	page.Click(playwright.AriaRoleButton, "Refresh")
 	page.ExpectIn(guide, "big.txt", "the large file")
 	page.ExpectIn(guide, "const tries = 4", "a file the comparison left for later")
+}
+
+func TestTheAnnotatedDiffHasTheControlsOfChanges(t *testing.T) {
+	t.Parallel()
+	s, root := repoWorld(t, "")
+	var notes []string
+	for _, name := range []string{"alpha.go", "beta.go", "gamma.go", "omega.go"} {
+		body := "package app\n" + strings.Repeat("\n// A line of "+name+" to scroll past.", 60) + "\nconst last = \"" + name + "\"\n"
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if name != "beta.go" {
+			notes = append(notes, fmt.Sprintf(`{"title":"Step on %s","why":"Why.","notes":[{"path":%q,"start":62,"quote":%q,"text":"The note on %s."}]}`, name, name, fmt.Sprintf("const last = %q", name), name))
+		}
+	}
+	agent, err := s.Client().Spawn(t.Context(), api.SpawnParams{Kind: "claude", Name: "author", Dir: root, Prompt: "make"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lastReply(t, s, "author", "ok: make")
+	data := `{"kind":"walkthrough","title":"Constants","summary":"Four files.","comparison":"worktree","steps":[` + strings.Join(notes, ",") + `]}`
+	if _, err := s.Client().OpenWidget(t.Context(), api.WidgetOpenParams{Run: agent.Agent, Title: "Constants", HTML: "<p>Open More, then Guide.</p>", Data: json.RawMessage(data)}); err != nil {
+		t.Fatal(err)
+	}
+	page := browser.Open(t, s, browser.Size{Width: 1883, Height: 900}, "#/inbox/"+agent.Agent)
+	need := playwright.NewPlaywrightAssertions(5000)
+	button := func(name string) playwright.Locator { return page.Role(playwright.AriaRoleButton, name) }
+	inView := func(text string) {
+		t.Helper()
+		if err := need.Locator(page.Text(text)).ToBeInViewport(); err != nil {
+			t.Fatalf("%s: %v", text, err)
+		}
+	}
+	page.Click(playwright.AriaRoleButton, "More")
+	page.Click(playwright.AriaRoleLink, "Annotated diff")
+	page.ExpectVisible(page.Role(playwright.AriaRoleHeading, "Constants"), "the overview")
+	page.Click(playwright.AriaRoleButton, "Start")
+	inView("The note on alpha.go.")
+	page.ExpectGone("The note on gamma.go.")
+
+	// One stream has the overview, every file and every note, and moves to the note asked for.
+	page.Click(playwright.AriaRoleButton, "Continuous review")
+	inView("The note on alpha.go.")
+	beta := page.Role(playwright.AriaRoleArticle, "beta.go")
+	page.ExpectVisible(beta, "a file with no note")
+	page.Click(playwright.AriaRoleButton, "Next note")
+	inView("The note on gamma.go.")
+	page.Press("n")
+	inView("The note on omega.go.")
+	page.Click(playwright.AriaRoleButton, "Collapse all")
+	page.ExpectGone("The note on omega.go.")
+	page.Press("p")
+	inView("The note on gamma.go.")
+	page.ExpectGone("The note on omega.go.")
+	page.Click(playwright.AriaRoleButton, "Expand all")
+
+	// One file at a time opens on the file scrolled to, not on the note.
+	if _, err := beta.Evaluate(`file => file.scrollIntoView({ block: "start" })`, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := need.Locator(page.Locator(`button[title="beta.go"]`)).ToHaveAttribute("aria-current", "true"); err != nil {
+		t.Fatal(err)
+	}
+	page.Click(playwright.AriaRoleButton, "Continuous review")
+	inView("// A line of beta.go to scroll past.")
+	page.Click(playwright.AriaRoleButton, "Back to the walkthrough")
+	inView("The note on gamma.go.")
+	page.Click(playwright.AriaRoleButton, "Continuous review")
+	if err := page.Role(playwright.AriaRoleNavigation, "Steps").GetByText("Overview").Click(); err != nil {
+		t.Fatal(err)
+	}
+	inView("Four files.")
+
+	// A file of the reader's own choice leaves the walkthrough, which waits.
+	page.Click(playwright.AriaRoleButton, "Find file…")
+	page.Fill("Find changed file", "beta")
+	page.Press("Enter")
+	inView("// A line of beta.go to scroll past.")
+	page.Click(playwright.AriaRoleButton, "Back to the overview")
+	inView("Four files.")
+
+	// Marks and modes are the ones Changes has.
+	if err := beta.GetByRole(*playwright.AriaRoleButton, playwright.LocatorGetByRoleOptions{Name: "Mark viewed"}).Click(); err != nil {
+		t.Fatal(err)
+	}
+	page.Click(playwright.AriaRoleLink, "Changes")
+	if err := need.Locator(button("Continuous review")).ToHaveAttribute("aria-pressed", "true"); err != nil {
+		t.Fatal(err)
+	}
+	page.ExpectVisible(beta.GetByRole(*playwright.AriaRoleButton, playwright.LocatorGetByRoleOptions{Name: "Viewed", Exact: playwright.Bool(true)}), "the file marked in the other view")
+}
+
+func TestTheGuideGivesCodeTheWidthOfItsPane(t *testing.T) {
+	t.Parallel()
+	s, root := repoWorld(t, "")
+	if err := os.WriteFile(filepath.Join(root, "wide.go"), []byte("package app\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	agent, err := s.Client().Spawn(t.Context(), api.SpawnParams{Kind: "claude", Name: "author", Dir: root, Prompt: "make"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lastReply(t, s, "author", "ok: make")
+	data := `{"kind":"walkthrough","title":"Wide","summary":"S","comparison":"worktree","steps":[{"title":"One","why":"W","notes":[{"path":"wide.go","start":1,"quote":"package app","text":"N"}]}]}`
+	if _, err := s.Client().OpenWidget(t.Context(), api.WidgetOpenParams{Run: agent.Agent, Title: "Wide", HTML: "<p>Open More, then Guide.</p>", Data: json.RawMessage(data)}); err != nil {
+		t.Fatal(err)
+	}
+	page := browser.Open(t, s, browser.Size{Width: 2560, Height: 900}, "#/inbox/"+agent.Agent)
+	page.Click(playwright.AriaRoleButton, "More")
+	page.Click(playwright.AriaRoleLink, "Guide")
+	width := func(locator playwright.Locator, what string) float64 {
+		t.Helper()
+		page.ExpectVisible(locator, what)
+		box, err := locator.BoundingBox()
+		if err != nil || box == nil {
+			t.Fatalf("%s has no box: %v", what, err)
+		}
+		return box.Width
+	}
+	code, pane := width(page.Role(playwright.AriaRoleArticle, "wide.go"), "the code"), width(page.Role(playwright.AriaRoleRegion, "Guide"), "the pane")
+	if pane-code > 60 {
+		t.Fatalf("the code has %.0fpx of a pane of %.0fpx", code, pane)
+	}
 }

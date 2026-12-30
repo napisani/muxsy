@@ -11,6 +11,8 @@ export type View =
   | "inbox"
   | "sessions"
   | "automations"
+  | "home"
+  | "page"
   | "settings"
   | "new"
   | "fork"
@@ -22,6 +24,8 @@ const views: readonly View[] = [
   "inbox",
   "sessions",
   "automations",
+  "home",
+  "page",
   "settings",
   "new",
   "fork",

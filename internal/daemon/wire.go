@@ -18,6 +18,7 @@ import (
 	"github.com/napisani/muxsy/internal/worktrees"
 
 	"github.com/napisani/muxsy/api"
+	"github.com/napisani/muxsy/internal/agentdocs"
 	"github.com/napisani/muxsy/internal/agents"
 	"github.com/napisani/muxsy/internal/agents/delivery"
 	"github.com/napisani/muxsy/internal/audit"
@@ -29,6 +30,7 @@ import (
 	"github.com/napisani/muxsy/internal/lifecycle"
 	"github.com/napisani/muxsy/internal/metadata"
 	"github.com/napisani/muxsy/internal/mux"
+	"github.com/napisani/muxsy/internal/plugins"
 	"github.com/napisani/muxsy/internal/relay"
 	"github.com/napisani/muxsy/internal/restore"
 	"github.com/napisani/muxsy/internal/snapshot"
@@ -576,6 +578,8 @@ func wireAutomation(self host.Name, view automations.View) api.Automation {
 		wired.CloseAfter = view.CloseAfter.String()
 	}
 	switch {
+	case view.Program.Plugin != "":
+		wired.Run = "plugin: " + view.Program.Plugin + "." + view.Program.Schedule
 	case view.Program.Source != "":
 		wired.Run = view.Program.Source
 	case view.Program.Function:
@@ -704,4 +708,49 @@ func wireInitiator(initiator agents.Initiator) *api.Initiator {
 		return nil
 	}
 	return &api.Initiator{Kind: string(initiator.Kind), ID: initiator.ID}
+}
+
+func wireDocs(docs []agentdocs.Doc) api.Docs {
+	entries := make([]api.DocEntry, len(docs))
+	for i, doc := range docs {
+		entries[i] = api.DocEntry{ID: doc.ID, Title: doc.Title, Summary: doc.Summary, Bytes: len(doc.Text), Sections: doc.Outline()}
+	}
+	return api.Docs{Docs: entries}
+}
+
+func wireDoc(doc agentdocs.Doc) api.Doc {
+	return api.Doc{ID: doc.ID, Title: doc.Title, Text: doc.Text}
+}
+
+func wirePinned(widget store.PinnedWidget) api.Widget {
+	return api.Widget{
+		WidgetRef: api.WidgetRef{ID: widget.ID, Revision: widget.Revision}, Title: widget.Title, HTML: widget.HTML,
+		Data: widget.Data, State: widget.State, Version: widget.Version,
+		Opened: widget.Pinned, Updated: cmp.Or(widget.Updated, widget.Pinned), Identity: widget.Identity,
+	}
+}
+
+func wirePluginTools(tools []plugins.PluginTool, instructions string) api.PluginTools {
+	given := api.PluginTools{Tools: make([]api.PluginTool, len(tools)), Instructions: instructions}
+	for i, tool := range tools {
+		given.Tools[i] = api.PluginTool{Name: plugins.ToolName(tool.Plugin, tool.Name), Plugin: tool.Plugin, Description: tool.Description, Input: tool.Input}
+	}
+	return given
+}
+
+func wirePluginBackend(status plugins.Status) api.PluginBackend {
+	backend := api.PluginBackend{SettingsSchema: status.SettingsSchema, Generation: status.Generation, Problem: status.Problem, Needs: status.Needs, Events: status.Events}
+	for _, operation := range status.Operations {
+		backend.Operations = append(backend.Operations, operation.Name)
+	}
+	for _, tool := range status.Tools {
+		backend.Tools = append(backend.Tools, tool.Name)
+	}
+	for _, schedule := range status.Schedules {
+		backend.Schedules = append(backend.Schedules, schedule.Name+": "+schedule.When.String())
+	}
+	for _, line := range status.Log {
+		backend.Log = append(backend.Log, api.PluginLogLine{At: line.At, Text: line.Text})
+	}
+	return backend
 }

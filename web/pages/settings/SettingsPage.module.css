@@ -21,6 +21,29 @@
   overflow-wrap: anywhere;
 }
 
+.schema summary {
+  cursor: pointer;
+  padding-block: var(--space-2);
+  color: var(--color-text-strong);
+}
+
+.schema dl > div {
+  margin-block: var(--space-4);
+}
+
+.schema dt {
+  color: var(--color-text-strong);
+}
+
+.schema pre {
+  margin-block: var(--space-2);
+  padding: var(--space-4);
+  background: var(--color-well);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
 .restore h2 {
   color: var(--color-text-strong);
   font-size: var(--text-lg);
@@ -35,7 +58,9 @@
   min-width: 0;
 }
 
-.controls > div { flex-wrap: wrap; }
+.controls > div {
+  flex-wrap: wrap;
+}
 .controls {
   flex-wrap: wrap;
   margin-block: var(--space-2);
@@ -61,4 +86,7 @@
   border-color: var(--color-primary);
 }
 
-.controls :disabled { opacity: 0.6; cursor: default; }
+.controls :disabled {
+  opacity: 0.6;
+  cursor: default;
+}

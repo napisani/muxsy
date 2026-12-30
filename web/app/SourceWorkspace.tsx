@@ -1,8 +1,21 @@
 import { DESKTOP, TABLET, useMediaQuery } from "../hooks/useWide.ts";
 import { useAlongside } from "../components/SessionHeader/useAlongside.ts";
-import { ReplyAside } from "../components/Source/ReplyAside.tsx";
+import { ChatAlongside } from "../components/AgentPanel/AgentPanel.tsx";
+import {
+  useAgentView,
+  type AgentViewSurface,
+} from "../components/AgentPanel/useAgentView.ts";
+import { useChatWidth } from "../components/AgentPanel/useChatWidth.ts";
+import { ResizeHandle } from "../components/ResizeHandle/ResizeHandle.tsx";
+import { displayName } from "../model/present.ts";
 import type { ViewProps } from "../extensions/contracts.ts";
-import { Activity, useLayoutEffect, useRef, useState } from "react";
+import {
+  Activity,
+  useId,
+  useLayoutEffect,
+  useState,
+  type RefObject,
+} from "react";
 import { Reply } from "../components/AgentPanel/Reply.tsx";
 import { Queue, Undelivered } from "../components/Queue/Queue.tsx";
 import { AnnotationWorkspace } from "../components/Annotations/AnnotationWorkspace.tsx";
@@ -17,7 +30,7 @@ import { useRegistry } from "../extensions/registry.ts";
 import sourceStyles from "../components/Source/Source.module.css";
 import styles from "./SourceWorkspace.module.css";
 import { FeedbackButton, FeedbackDetails } from "./Feedback/Feedback.tsx";
-import { href, sourceHref, type Route } from "./route.ts";
+import { href, sourceHref, type Route, type SourceTarget } from "./route.ts";
 import { resolveSource, type ResolvedSource } from "./sourceTarget.ts";
 
 function RecoverDrafts({ entries }: { entries: readonly [string, Draft][] }) {
@@ -86,18 +99,9 @@ function ExtensionPage({ id, model }: { id: string; model: ViewProps }) {
   );
 }
 
-/** The agent to show beside the view, once the person asked for it on a screen with room. */
-function useAlongsideAgent(session: string, address: string | undefined) {
-  const { on } = useAlongside(session);
-  const room = useMediaQuery(DESKTOP);
-
-  return on && room ? address : undefined;
-}
-
-/** Whether an element has room for a list and two columns of code. taken is the share of it something else has. */
-function useRoom(taken: number) {
-  const element = useRef<HTMLDivElement>(null);
-  const [rems, setRems] = useState(0);
+/** Whether an element has room for a list and two columns of code beside the pixels already taken. */
+function useRoom(element: RefObject<HTMLElement | null>, taken: number) {
+  const [wide, setWide] = useState(false);
 
   useLayoutEffect(() => {
     const node = element.current;
@@ -107,11 +111,9 @@ function useRoom(taken: number) {
     }
 
     const measure = () =>
-      setRems(
-        Math.floor(
-          node.clientWidth /
-            parseFloat(getComputedStyle(document.documentElement).fontSize),
-        ),
+      setWide(
+        node.clientWidth - taken >=
+          56 * parseFloat(getComputedStyle(document.documentElement).fontSize),
       );
 
     const observer = new ResizeObserver(measure);
@@ -119,9 +121,36 @@ function useRoom(taken: number) {
     observer.observe(node);
 
     return () => observer.disconnect();
-  }, []);
+  }, [element, taken]);
 
-  return { element, wide: rems * (1 - taken) >= 56 };
+  return wide;
+}
+
+/** The chat beside the view, once the person asked for it on a screen with room, and whether the view has room of its own. */
+function useChatBeside(
+  { session, fromAgent }: SourceTarget,
+  run: Recipient | undefined,
+) {
+  const { on } = useAlongside(session);
+  const desktop = useMediaQuery(DESKTOP);
+  const beside = on && desktop ? run : undefined;
+  const surface: AgentViewSurface = fromAgent ? "inbox" : "sessions";
+  const { mode } = useAgentView(surface, session);
+
+  const { container, width, handle } = useChatWidth(beside !== undefined, 0.28);
+
+  const wide = useRoom(container, beside ? width : 0);
+
+  return {
+    beside,
+    surface,
+    /** Set while the chat has the message box. */
+    composes: beside !== undefined && mode === "text",
+    container,
+    width,
+    handle,
+    wide,
+  };
 }
 
 type Recipient = Extract<
@@ -177,8 +206,11 @@ function SourceViews({
   const files = route.view === "files";
   const extension = route.view === "extension";
   const fileRoute = useFileRoute(route);
-  const alongside = useAlongsideAgent(target.session, run?.address);
-  const { element, wide } = useRoom(alongside ? 0.28 : 0);
+
+  const { beside, surface, composes, container, width, handle, wide } =
+    useChatBeside(target, run);
+
+  const chat = useId();
 
   const filesHref = views.has("muxsy.files")
     ? sourceHref("files", target, fileRoute?.path, fileRoute?.line)
@@ -194,8 +226,33 @@ function SourceViews({
   };
 
   const body = (
-    <div className={styles.body} data-alongside={Boolean(alongside)}>
-      {alongside ? <ReplyAside agent={alongside} /> : null}
+    <div
+      className={styles.body}
+      style={{
+        gridTemplateColumns: beside
+          ? `${width}px auto minmax(0, 1fr)`
+          : undefined,
+      }}
+    >
+      {beside ? (
+        <>
+          <ChatAlongside
+            key={beside.address}
+            id={chat}
+            agent={beside.agent}
+            address={beside.address}
+            name={displayName(session.name)}
+            surface={surface}
+            session={target.session}
+          />
+          <ResizeHandle
+            label="Chat"
+            controls={chat}
+            width={width}
+            handle={handle}
+          />
+        </>
+      ) : null}
       <div className={styles.view}>
         <Activity mode={route.view === "changes" ? "visible" : "hidden"}>
           <ViewMount
@@ -222,13 +279,13 @@ function SourceViews({
   );
 
   return (
-    <div className={styles.page} ref={element}>
+    <div className={styles.page} ref={container}>
       <FeedbackDetails
         host={session.host}
         session={session.id}
         pane={target.pane}
         agent={run?.agent.id}
-        alongside={Boolean(alongside)}
+        alongside={Boolean(beside)}
       />
       <Unsent source={source} />
       {run && run.kind !== "readOnly" ? (
@@ -236,7 +293,8 @@ function SourceViews({
           key={run.address}
           address={run.address}
           session={target.session}
-          composer={<Composer run={run} />}
+          // Text has the message box; a second one would edit the same draft.
+          composer={composes ? null : <Composer run={run} />}
         >
           {body}
         </AnnotationWorkspace>

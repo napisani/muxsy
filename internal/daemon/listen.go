@@ -75,6 +75,7 @@ func (s *Server) serveHello(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	s.mu.Lock()
 	hello := s.hello
+	hello.PluginTools = s.pluginToolsVersion()
 	s.mu.Unlock()
 	enabled := s.feedbackEnabled()
 	hello.DevFeedback = enabled && s.admitsPairing(api.PairBrowser)

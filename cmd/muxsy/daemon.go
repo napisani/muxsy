@@ -34,6 +34,8 @@ import (
 	"github.com/napisani/muxsy/internal/host"
 	"github.com/napisani/muxsy/internal/lifecycle"
 	"github.com/napisani/muxsy/internal/mux"
+	"github.com/napisani/muxsy/internal/plugins"
+	"github.com/napisani/muxsy/internal/plugins/luaplugin"
 	"github.com/napisani/muxsy/internal/relay"
 	"github.com/napisani/muxsy/internal/restore"
 	"github.com/napisani/muxsy/internal/snapshot"
@@ -191,11 +193,12 @@ func newServer(ctx context.Context, runner command.Runner, configPath string, db
 	categories := func() []string { names, _ := category.Setting.Get(live); return names }
 	sessions := daemon.NewSessions(db.Sessions(), backend.Instance(), categories)
 	loader := snapshot.NewLocalLoader(sessions.Source(local), logger)
-	loader.SetHooks(live)
+	hooks := &plugins.Hooks{Next: live}
+	loader.SetHooks(hooks)
 	viewers := daemon.NewViewers(backend, db.Viewers(), logger)
 	forges := append(forge.Set{github.New(runner)}, testForges()...)
 	spawner := &spawn.Spawner{
-		Backend: backend, Hooks: live, Settings: live, Programs: programs, Agents: tracked,
+		Backend: backend, Hooks: hooks, Settings: live, Programs: programs, Agents: tracked,
 		LaunchDisabled: !capabilities.AgentLaunch, Find: command.Find,
 		ModelCatalog: agents.NewModelCatalog(runner, time.Now),
 		SkillCatalog: agents.NewSkillCatalog(agentSetup(), time.Now),
@@ -209,7 +212,7 @@ func newServer(ctx context.Context, runner command.Runner, configPath string, db
 	names := lifecycle.NewNames(backend)
 	spawner.Names = names
 	trees := worktrees.New(worktrees.Deps{
-		VCS: git.New(runner), Worktrees: db.Worktrees(), RepoTrust: db.RepoTrust(), Backend: backend, Hooks: live, Settings: live, Layouts: live, Forges: forges,
+		VCS: git.New(runner), Worktrees: db.Worktrees(), RepoTrust: db.RepoTrust(), Backend: backend, Hooks: hooks, Settings: live, Layouts: live, Forges: forges,
 		Agents: spawner, Names: names, Runner: runner, Self: selfCommand(), Host: string(self), Logger: logger,
 		MutationsDisabled: !capabilities.Worktrees, AgentLaunchDisabled: !capabilities.AgentLaunch,
 	})
@@ -220,7 +223,7 @@ func newServer(ctx context.Context, runner command.Runner, configPath string, db
 	}
 	spawner.Worktrees = trees
 	sessionLifecycle := lifecycle.NewManager(lifecycle.Deps{
-		Multiplexer: backend, Snapshots: loader, Hooks: live, Logger: logger,
+		Multiplexer: backend, Snapshots: loader, Hooks: hooks, Logger: logger,
 		Blocks: sessions, Viewers: viewers, Worktrees: trees, Names: names,
 	})
 	enrichers := []enrich.Enricher{project.New()}
@@ -243,17 +246,21 @@ func newServer(ctx context.Context, runner command.Runner, configPath string, db
 	}
 	var web http.Handler
 	var managePlugins func(api.PluginParams) (api.PluginStatus, error)
+	var pluginSource string
+	var library *webui.Library
+	var manager *plugins.Manager
 	var webApps []api.WebApp
 	webConfig, _ := webui.Setting.Get(live)
 	if capabilities.Web {
 		routes, apps := webui.Mount(webConfig)
 		web, webApps = routes, apps
 		if webConfig.PluginSource != "" {
-			library, err := webui.WatchPlugins(ctx, webConfig.PluginSource, routes, logger)
+			library, err = webui.OpenPlugins(webConfig.PluginSource, routes, logger)
 			if err != nil {
 				return nil, nil, fmt.Errorf("web plugin directory: %w", err)
 			}
 			managePlugins = library.Manage
+			pluginSource = webConfig.PluginSource
 		}
 	}
 	listen := capabilityListener(live, self, capabilities)
@@ -271,6 +278,9 @@ func newServer(ctx context.Context, runner command.Runner, configPath string, db
 	reloaded := func() {
 		configure()
 		server.Refresh()
+		if manager != nil {
+			manager.Reload()
+		}
 		server.ConfigureAutomations()
 	}
 	server = daemon.New(daemon.Deps{
@@ -293,6 +303,7 @@ func newServer(ctx context.Context, runner command.Runner, configPath string, db
 		AgentEntries:    db.AgentEntries(),
 		AutomationStore: automationStore,
 		UIStore:         db.UISettings(),
+		Pinned:          db.PinnedWidgets(),
 		UIConfig:        live,
 		WaitStore:       db.Waits(),
 		Relay:           links,
@@ -314,7 +325,7 @@ func newServer(ctx context.Context, runner command.Runner, configPath string, db
 			return configured
 		},
 		Worktrees:           trees,
-		Hooks:               live,
+		Hooks:               hooks,
 		AutomationFunctions: live,
 		Commands:            runner,
 		AutomationConfig: func() []automations.Automation {
@@ -336,10 +347,23 @@ func newServer(ctx context.Context, runner command.Runner, configPath string, db
 		RelayProblem:  relayProblem,
 		Web:           web,
 		ManagePlugins: managePlugins,
+		PluginSource:  pluginSource,
+		PluginValues:  db.PluginValues(),
 		WidgetSource:  webConfig.WidgetSource,
 		WebApps:       webApps,
 		Multiplexer:   func() string { return configuredMultiplexer(live) },
 	})
+	if library != nil {
+		manager = plugins.NewManager(ctx, plugins.Ports{
+			Runtime: luaplugin.Runtime{}, Host: server.PluginHost, Changed: server.PluginsChanged, Logger: logger,
+			Config: func() map[string]plugins.Config {
+				settings, _ := plugins.Setting.Get(live)
+				return settings
+			},
+		})
+		server.SetPlugins(manager, library)
+		hooks.Attach(manager)
+	}
 	configure()
 	go live.Watch(ctx, configCheckInterval, reloaded)
 	return server, live, nil

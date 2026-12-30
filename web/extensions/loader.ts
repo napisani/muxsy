@@ -27,7 +27,7 @@ const component = Schema.declare<ComponentType<never>>(
       ].includes(value.$$typeof)),
 );
 
-const partMap = Schema.Record(Schema.String, component);
+const componentMap = Schema.Record(Schema.String, component);
 
 const definition = Schema.Struct({
   sdk: Schema.Literal(1),
@@ -44,17 +44,47 @@ const definition = Schema.Struct({
   ),
   action: Schema.optional(component),
   selection: Schema.optional(component),
-  parts: Schema.optional(partMap),
-  replace: Schema.optional(partMap),
-});
+  preview: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
+  parts: Schema.optional(componentMap),
+  replace: Schema.optional(componentMap),
+  answer: Schema.optional(component),
+  cards: Schema.optional(componentMap),
+  fences: Schema.optional(componentMap),
+  page: Schema.optional(
+    Schema.Struct({
+      title: Schema.String,
+      render: component,
+      nav: Schema.optional(Schema.Boolean),
+    }),
+  ),
+  tile: Schema.optional(component),
+  row: Schema.optional(component),
+  rowAction: Schema.optional(component),
+  suggestions: Schema.optional(component),
+  composerMenu: Schema.optional(component),
+  composer: Schema.optional(component),
+  complete: Schema.optional(Schema.instanceOf(Function)),
+  commands: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        title: Schema.String,
+        key: Schema.optional(Schema.String),
+        run: Schema.instanceOf(Function),
+      }),
+    ),
+  ),
+} satisfies Record<keyof Plugin, Schema.Constraint>);
 
 const check = Schema.decodeUnknownOption(definition, {
   onExcessProperty: "error",
 });
 
-const plugin = Schema.declare<Plugin>((value): value is Plugin =>
-  Option.isSome(check(value)),
-);
+export function isPlugin(value: unknown): value is Plugin {
+  return Option.isSome(check(value));
+}
+
+const plugin = Schema.declare<Plugin>(isPlugin);
 
 const decode = Schema.decodeUnknownOption(
   Schema.Struct({ default: plugin, css: Schema.String }),
@@ -62,9 +92,43 @@ const decode = Schema.decodeUnknownOption(
 
 type Loaded = { plugin: Plugin; css: string; active: string };
 
-type Report = PluginStatus["plugins"][number] & { loaded?: string };
+export type Report = PluginStatus["plugins"][number] & {
+  loaded?: string;
+  settings?: Schema.JsonObject;
+  backend?: NonNullable<PluginStatus["backends"]>[string];
+};
 
 export const PluginReports = createContext<readonly Report[]>([]);
+
+/**
+ * Tells the daemon what a plugin hit in this browser, for the agent that
+ * wrote it. Without a provider, as in a test, it tells nobody.
+ */
+export const PluginReporter = createContext<
+  (id: string, error: string) => void
+>(() => undefined);
+
+/** The reporter for the builds `reports` says this browser loaded. */
+export function usePluginReporter(reports: readonly Report[]) {
+  const store = useDaemonStore();
+
+  return (id: string, error: string) => {
+    const active = reports.find((report) => report.id === id)?.loaded;
+
+    if (active) {
+      Effect.runFork(
+        store
+          .call(
+            Method.pluginReport,
+            { id, active, error: error.slice(0, 900) },
+            Schema.Struct({}),
+            10_000,
+          )
+          .pipe(Effect.ignore),
+      );
+    }
+  };
+}
 
 const load = (active: string, attempt: number) =>
   Effect.tryPromise(async () => {
@@ -120,7 +184,13 @@ export const reconcile = Effect.fnUntraced(function* (
       loaded.push(current);
     }
 
-    reports.push({ ...entry, problem, loaded: current?.active });
+    reports.push({
+      ...entry,
+      problem,
+      loaded: current?.active,
+      settings: status.settings?.[id],
+      backend: status.backends?.[id],
+    });
   }
 
   const result = collect([...bundled, ...loaded.map((item) => item.plugin)]);
@@ -147,7 +217,11 @@ export const reconcile = Effect.fnUntraced(function* (
   return { loaded, reports, retry, registration: result };
 });
 
-export function usePlugins(bundled: readonly Plugin[], online: boolean) {
+export function usePlugins(
+  bundled: readonly Plugin[],
+  online: boolean,
+  preview?: string,
+) {
   const store = useDaemonStore();
 
   const [state, update] = useState(() => ({
@@ -163,6 +237,7 @@ export function usePlugins(bundled: readonly Plugin[], online: boolean) {
       return;
     }
 
+    const reported = new Set<string>();
     let key = "";
     let current = loaded();
     let attempt = 0;
@@ -171,7 +246,14 @@ export function usePlugins(bundled: readonly Plugin[], online: boolean) {
     const poll = Effect.suspend(() =>
       store.call(Method.plugins, {}, pluginStatusSchema, 10_000),
     ).pipe(
-      Effect.flatMap((status) => {
+      Effect.flatMap((all) => {
+        const status = preview
+          ? {
+              ...all,
+              plugins: all.plugins.filter((plugin) => plugin.id === preview),
+            }
+          : all;
+
         const next = JSON.stringify(status);
 
         if (key === next && performance.now() < retryAt) {
@@ -191,6 +273,40 @@ export function usePlugins(bundled: readonly Plugin[], online: boolean) {
             attempt++;
             current = result.loaded;
             update(result);
+
+            // Do not report the daemon's own build errors back to it.
+            for (const report of result.reports) {
+              const built = status.plugins.find(({ id }) => id === report.id);
+
+              const error =
+                report.problem !== built?.problem ? report.problem : "";
+
+              const known = JSON.stringify([
+                report.id,
+                report.active,
+                report.loaded,
+                error,
+              ]);
+
+              if ((error || report.loaded) && !reported.has(known)) {
+                reported.add(known);
+                Effect.runFork(
+                  store
+                    .call(
+                      Method.pluginReport,
+                      {
+                        id: report.id,
+                        active: report.active,
+                        error,
+                        loaded: report.loaded,
+                      },
+                      Schema.Struct({}),
+                      10_000,
+                    )
+                    .pipe(Effect.ignore),
+                );
+              }
+            }
           }),
         );
       }),
@@ -200,7 +316,7 @@ export function usePlugins(bundled: readonly Plugin[], online: boolean) {
     return mountEffect(
       poll.pipe(Effect.repeat(Schedule.spaced(2000)), Effect.asVoid),
     );
-  }, [bundled, online, store]);
+  }, [bundled, online, store, preview]);
 
   return state;
 }

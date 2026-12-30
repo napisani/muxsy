@@ -131,6 +131,9 @@ func (f programFunctions) hostName(name string) string {
 
 // runProgram runs a program automation's run.
 func (s *Server) runProgram(ctx context.Context, r running, occurrence automations.Occurrence) (automations.Outcome, string, []automations.Call) {
+	if r.automation.Program.Plugin != "" {
+		return s.runPluginSchedule(ctx, r.automation.Program, occurrence)
+	}
 	var config program.Config
 	if s.deps.AutomationFunctions != nil {
 		config = s.deps.AutomationFunctions

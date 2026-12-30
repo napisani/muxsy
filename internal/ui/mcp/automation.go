@@ -19,7 +19,7 @@ const AutomationAddDescription = "Add a requested runtime job on host (default: 
 	"Choose one action: prompt or run. For prompt, set either target.session (set target.dir to start a missing local agent; " +
 	"target.continue_conversation keeps one local conversation) or target.new (name a fresh session per run). " +
 	"run is the Lua body of function(occ, muxsy), limited to muxsy.prompt(session, text), muxsy.spawn(recipe, name, text), " +
-	"muxsy.run_command(host, argv), muxsy.alert(session, text), muxsy.skip(reason), muxsy.sessions(), muxsy.agents() and muxsy.last_reply(agent). " +
+	"muxsy.run_command(host, argv), muxsy.alert(session, text), muxsy.skip(reason), muxsy.sessions(), muxsy.agents(), muxsy.last_reply(agent) and muxsy.plugin(id, operation, params). " +
 	"Runs time out after 60s by default, never wait for replies and skip while the previous prompt is queued. " +
 	"Prompts cannot retrigger the job. It pauses after cap acting runs per hour (default 20) or 3 consecutive failures. " +
 	"close_after \"10m\" closes each session a run creates once its agent has finished successfully and stayed idle that long; " +

@@ -16,6 +16,15 @@ Only two things are replaced:
 
 For proposed checks and the behavior each would protect, see the [future test coverage backlog](../future-test-coverage.md).
 
+## Plugin authoring checks
+
+`internal/webui` builds the TSX recipes in the embedded plugin guide with
+the production compiler. `e2e/web/plugins_test.go` checks both live and
+fixture tabs, including layout reports at desktop and phone widths, and
+exercises selection edits, completions and text attachments. `e2e/mcp`
+reads an installed plugin's documentation through the real server. These
+browser tests are development checks, not dependencies of preview mode.
+
 ## Choosing a test
 
 1. **Name the promise and its observer.** State what would go wrong and who

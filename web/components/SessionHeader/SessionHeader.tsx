@@ -1,16 +1,20 @@
 import { useEffect, type ReactNode } from "react";
 import type { Agent, Session } from "../../api/contracts.ts";
+import { HostPart } from "../../extensions/Mount.tsx";
 import { FeedbackButton } from "../../app/Feedback/Feedback.tsx";
 import { useRoute, type SourceTarget } from "../../app/route.ts";
 import { rememberLayout } from "../../hooks/useSessionLayout.ts";
 import { DESKTOP, TABLET, useMediaQuery } from "../../hooks/useWide.ts";
-import type { useAgentView } from "../AgentPanel/useAgentView.ts";
+import type {
+  AgentViewMode,
+  useAgentView,
+} from "../AgentPanel/useAgentView.ts";
 import { Icon } from "../Icon/Icon.tsx";
 import { SourceLinks } from "../SourceLinks.tsx";
 import { LIST_ID } from "../Split/Split.tsx";
 import { useListPane } from "../Split/useListPane.ts";
 import { AgentStatus } from "../AgentDetails/AgentDetails.tsx";
-import { sessionKey } from "../../model/present.ts";
+import { AgentState, sessionKey } from "../../model/present.ts";
 import { WorkChip } from "../WorkChip/WorkChip.tsx";
 import styles from "./SessionHeader.module.css";
 import { useAlongside } from "./useAlongside.ts";
@@ -87,14 +91,6 @@ export function SessionHeader({
   const roomy = useMediaQuery(TABLET);
   const desktop = useMediaQuery(DESKTOP);
 
-  function show(mode: "text" | "terminal") {
-    view.select(mode);
-
-    if (section) {
-      location.hash = chat;
-    }
-  }
-
   return (
     <header className={styles.header}>
       {source && opened ? (
@@ -102,9 +98,6 @@ export function SessionHeader({
       ) : null}
       <div className={styles.identity}>
         {desktop || (roomy && !section) ? <ListToggle /> : null}
-        {section && agent && source && desktop ? (
-          <AlongsideToggle session={source.session} />
-        ) : null}
         {!roomy && inbox?.back ? (
           <a
             className={styles.icon}
@@ -118,44 +111,21 @@ export function SessionHeader({
           </a>
         ) : null}
         {icons}
-        <Title
-          name={name}
-          agent={agent}
-          address={address}
-          session={session}
-          source={source}
-        >
-          {children}
-        </Title>
+        <HostPart
+          name="muxsy.session/header"
+          original={Title}
+          model={{ name, agent, address, session, source, children }}
+        />
       </div>
       <nav className={styles.tabs} aria-label="Session views">
-        {agent ? (
-          <div className={styles.mode} role="group" aria-label="Agent view">
-            <button
-              type="button"
-              aria-pressed={!section && view.mode === "text"}
-              onClick={() => show("text")}
-            >
-              Text
-            </button>
-            <button
-              type="button"
-              aria-pressed={!section && view.mode === "terminal"}
-              onClick={() => show("terminal")}
-            >
-              Terminal
-            </button>
-          </div>
-        ) : (
-          <button
-            type="button"
-            aria-pressed={!section}
-            onClick={() => show("terminal")}
-          >
-            Terminal
-          </button>
-        )}
-        <SourceLinks source={source} current={section} />
+        <ChatToggle
+          agent={agent}
+          view={view}
+          section={section}
+          chat={chat}
+          session={source?.session}
+        />
+        <SourceLinks source={source} current={section} chat={chat} />
       </nav>
       <div className={styles.actions}>
         {inbox?.next ? <NextWaiting next={inbox.next} /> : null}
@@ -164,6 +134,69 @@ export function SessionHeader({
       </div>
       {notices}
     </header>
+  );
+}
+
+/** Shows the chat as text or as its terminal. It is no tab: with room, another view stays open beside it, and pressing the one that shows hides it. */
+function ChatToggle({
+  agent,
+  view,
+  section,
+  chat,
+  session,
+}: Pick<Props, "agent" | "view" | "section" | "chat"> & { session?: string }) {
+  const desktop = useMediaQuery(DESKTOP);
+  const { on, show } = useAlongside(session);
+
+  const fits =
+    desktop &&
+    session !== undefined &&
+    agent !== undefined &&
+    agent.state !== AgentState.exited;
+
+  const shown = !section || (fits && on);
+
+  function press(mode: AgentViewMode) {
+    if (section && shown && view.mode === mode) {
+      show(false);
+
+      return;
+    }
+
+    view.select(mode);
+
+    if (section && fits) {
+      show(true);
+    } else if (section) {
+      location.assign(chat);
+    }
+  }
+
+  const modes: [AgentViewMode, string][] = agent
+    ? [
+        ["text", "Text"],
+        ["terminal", "Terminal"],
+      ]
+    : [["terminal", "Terminal"]];
+
+  return (
+    <div className={styles.mode} role="group" aria-label="Chat">
+      {modes.map(([mode, label]) => {
+        const pressed = shown && (!agent || view.mode === mode);
+
+        return (
+          <button
+            key={mode}
+            type="button"
+            aria-pressed={pressed}
+            title={section && pressed ? "Hide the chat" : undefined}
+            onClick={() => press(mode)}
+          >
+            {label}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -230,23 +263,6 @@ function ListToggle() {
       onClick={toggle}
     >
       <Icon name="sidebar" />
-    </button>
-  );
-}
-
-function AlongsideToggle({ session }: { session: string }) {
-  const { on, toggle } = useAlongside(session);
-
-  return (
-    <button
-      type="button"
-      className={styles.icon}
-      aria-label="Session alongside"
-      title={on ? "Hide the last reply" : "Show the last reply beside this"}
-      aria-pressed={on}
-      onClick={toggle}
-    >
-      <Icon name="alongside" />
     </button>
   );
 }

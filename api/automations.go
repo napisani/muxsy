@@ -142,6 +142,8 @@ type AutomationSource string
 const (
 	SourceConfig  AutomationSource = "config"
 	SourceRuntime AutomationSource = "runtime"
+	// SourcePlugin is a schedule a web plugin's backend registered (6.0).
+	SourcePlugin AutomationSource = "plugin"
 )
 
 // AutomationPause is why an automation is paused: by a person, at its

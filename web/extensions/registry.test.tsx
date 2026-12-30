@@ -13,7 +13,9 @@ import { fireEvent, render } from "@testing-library/react";
 import { Suspense, useEffect } from "react";
 import { expect, it, vi } from "bun:test";
 import { session } from "../model/fixtures.ts";
+import { Passage } from "../components/Passage/Passage.tsx";
 import { SourceLinks } from "../components/SourceLinks.tsx";
+import { isPlugin } from "./loader.ts";
 import { RegistryContext, collect } from "./registry.ts";
 import { ViewMount, SelectionActions, PartMount } from "./Mount.tsx";
 import type { Plugin, ViewProps } from "./contracts.ts";
@@ -94,7 +96,8 @@ it("refuses incompatible, duplicate and ambiguous registrations before publishin
   };
 
   expect(collect([files, files]).ok).toBe(false);
-  expect(collect([{ ...files, sdk: 2 }]).ok).toBe(false);
+  expect(isPlugin({ ...files, sdk: 2 })).toBe(false);
+  expect(isPlugin(files)).toBe(true);
   expect(collect([files, wrap, { ...wrap, id: "example.again" }]).ok).toBe(
     false,
   );
@@ -289,4 +292,60 @@ it("keeps unsaved annotation text when an action suggests a note", () => {
     "value",
     "My note\nWhat tests cover a.ts?",
   );
+});
+
+it("lets one plugin draw a fenced language and falls back when it throws", () => {
+  const chart: Plugin = {
+    id: "acme.charts",
+    sdk: 1,
+    fences: { chart: ({ code }) => <figure>{`drawn ${code}`}</figure> },
+    commands: [
+      { id: "acme.charts.redraw", title: "Redraw", run: () => undefined },
+    ],
+  };
+
+  const broken: Plugin = {
+    id: "acme.broken",
+    sdk: 1,
+    fences: {
+      plan: () => {
+        throw new Error("no plan");
+      },
+    },
+  };
+
+  const answer =
+    "Here:\n\n```chart\na,1\n```\n\n```plan\nfirst\n```\n\n```go\nx := 1\n```";
+
+  const registration = collect([chart, broken]);
+
+  if (!registration.ok) {
+    throw new Error(registration.problem);
+  }
+
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+  const view = render(
+    <RegistryContext value={registration.registry}>
+      <Passage id="t1" text={answer} />
+    </RegistryContext>,
+  );
+
+  quiet.mockRestore();
+  expect(view.getByText("drawn a,1").tagName).toBe("FIGURE");
+  expect(view.getByText("first").closest("pre")).not.toBeNull();
+  expect(view.getByText("x := 1").closest("pre")).not.toBeNull();
+
+  expect(
+    collect([chart, { ...chart, id: "acme.other", commands: [] }]),
+  ).toEqual({ ok: false, problem: "Two plugins draw chart code blocks." });
+
+  expect(
+    collect([
+      {
+        ...chart,
+        commands: [{ id: "other.redraw", title: "x", run: () => undefined }],
+      },
+    ]).ok,
+  ).toBe(false);
 });

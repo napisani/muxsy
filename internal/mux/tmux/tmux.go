@@ -209,8 +209,10 @@ func (b *Backend) parseTopology(ctx context.Context, output string) (mux.Topolog
 		if line == "" {
 			continue
 		}
-		fields := strings.SplitN(line, fieldSeparator, len(snapshotFields))
-		if len(fields) != len(snapshotFields) {
+		fields := strings.Split(line, fieldSeparator)
+		// A row cut short has no record separator, so what is left of it runs
+		// into the next. Cut in its first field, the two have a row's fields.
+		if len(fields) != len(snapshotFields) || strings.Contains(fields[0], "\n") {
 			return mux.Topology{}, fmt.Errorf("malformed tmux snapshot row %q", line)
 		}
 		numbers := make(map[int]int)

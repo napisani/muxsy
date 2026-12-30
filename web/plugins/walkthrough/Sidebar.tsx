@@ -11,8 +11,9 @@ import {
   type Filters,
   type Viewed,
 } from "@muxsy/sdk";
+import { useMemo } from "react";
 import styles from "./shell.module.css";
-import { stepsOn, type Walkthrough } from "./walkthrough.ts";
+import { stepTags, type Walkthrough } from "./walkthrough.ts";
 
 function StepButton({
   index,
@@ -51,7 +52,7 @@ function StepButton({
   );
 }
 
-function Steps({
+export function Steps({
   tour,
   step,
   done,
@@ -87,7 +88,7 @@ function Steps({
   const support = list(true);
 
   return (
-    <nav aria-label="Steps">
+    <nav className={styles.steps} aria-label="Steps">
       <ol>
         <StepButton
           index={0}
@@ -112,7 +113,6 @@ type FilesProps = {
   tour: Walkthrough;
   files: readonly FileChange[];
   total: readonly FileChange[];
-  active?: string;
   viewed: Viewed;
   notes: ReadonlyMap<string, number>;
   filters: Filters;
@@ -141,13 +141,14 @@ function Files({
   tour,
   files,
   total,
-  active,
   viewed,
   notes,
   filters,
   onFilter,
   onPick,
 }: FilesProps) {
+  const tags = useMemo(() => stepTags(tour, total), [tour, total]);
+
   return (
     <section aria-label="Changed files">
       <div className={styles.filesHead}>
@@ -186,31 +187,18 @@ function Files({
           <div key={folder}>
             {folder ? <p className={styles.folder}>{folder}</p> : null}
             <ul className={sourceStyles.tree}>
-              {entries.map((file) => {
-                const steps = stepsOn(tour.steps, file.path);
-
-                return (
-                  <li key={file.path} className={styles.file}>
-                    <FileRow
-                      file={file}
-                      active={file.path === active}
-                      viewed={isViewed(file, viewed)}
-                      notes={notes.get(file.path) ?? 0}
-                      onPick={onPick}
-                    />
-                    <span
-                      className={styles.fileSteps}
-                      title={
-                        steps.length
-                          ? `In step ${steps.join(", ")}`
-                          : "Not in the walkthrough"
-                      }
-                    >
-                      {steps.join(" ")}
-                    </span>
-                  </li>
-                );
-              })}
+              {entries.map((file) => (
+                <li key={file.path}>
+                  <FileRow
+                    file={file}
+                    active={false}
+                    viewed={isViewed(file, viewed)}
+                    notes={notes.get(file.path) ?? 0}
+                    tag={tags.get(file.path)}
+                    onPick={onPick}
+                  />
+                </li>
+              ))}
             </ul>
           </div>
         ))}

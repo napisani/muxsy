@@ -25,9 +25,21 @@ function defaultWhenNull<S extends Schema.Constraint>(
 }
 
 // The protocol this page speaks; the daemon refuses another major version.
-export const PROTOCOL = "5.2";
+export const PROTOCOL = "6.1";
 
 export const pluginStatusSchema = Schema.Struct({
+  backends: Schema.optional(
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({
+        needs: Schema.optional(Schema.String),
+        problem: Schema.optional(Schema.String),
+        generation: Schema.optional(Schema.String),
+        settings_schema: Schema.optional(Schema.JsonObject),
+      }),
+    ),
+  ),
+  settings: Schema.optional(Schema.Record(Schema.String, Schema.JsonObject)),
   plugins: Schema.Array(
     Schema.Struct({
       id: Schema.String,
@@ -37,6 +49,9 @@ export const pluginStatusSchema = Schema.Struct({
       disabled: Schema.Boolean,
       problem: Schema.String,
     }),
+  ),
+  errors: Schema.optional(
+    Schema.Record(Schema.String, Schema.Array(Schema.String)),
   ),
 });
 
@@ -53,12 +68,22 @@ const widgetSchema = Schema.Struct({
   version: Schema.Int,
   state: Schema.Record(Schema.String, Schema.Json),
   updated: Schema.optional(Schema.String),
+  opened: Schema.optional(Schema.String),
   template: Schema.optional(Schema.String),
+  identity: Schema.optional(Schema.String),
 });
 
 export type Widget = typeof widgetSchema.Type;
 
 export const widgetListSchema = Schema.Struct({
+  index: list(
+    Schema.Struct({
+      id: Schema.String,
+      revision: Schema.Int,
+      version: Schema.Int,
+      template: Schema.optional(Schema.String),
+    }),
+  ),
   generation: Schema.String,
   widgets: list(widgetSchema),
 });
@@ -72,6 +97,14 @@ export const widgetTemplatesSchema = Schema.Struct({
   templates: Schema.Array(
     Schema.Struct({ ...widgetTemplateSchema.fields, digest: Schema.String }),
   ),
+});
+
+export const widgetStateSchema = Schema.Struct({ version: Schema.Int });
+
+/** What a frame is asked to do: nothing, or run code and answer the call. */
+export const widgetAttentionSchema = Schema.Struct({
+  call: Schema.optional(Schema.String),
+  code: Schema.optional(Schema.String),
 });
 
 export const widgetRefSchema = Schema.Struct({
@@ -313,6 +346,8 @@ export const sessionListSchema = Schema.Struct({
 });
 
 export const eventSchema = Schema.Struct({
+  plugin: Schema.optional(Schema.String),
+  signal: Schema.optional(Schema.String),
   seq: Schema.Finite,
   type: Schema.String,
   session: Schema.optional(sessionSchema),
@@ -358,6 +393,10 @@ const turnSchema = Schema.Struct({
       Schema.Struct({
         tool: Schema.optional(Schema.String),
         text: Schema.optional(Schema.String),
+        input: Schema.optional(Schema.Json),
+        call: Schema.optional(Schema.String),
+        widget: Schema.optional(Schema.String),
+        output: Schema.optional(Schema.String),
       }),
     ),
   ),

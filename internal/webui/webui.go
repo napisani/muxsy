@@ -21,6 +21,17 @@ const assetsPrefix = "/assets/"
 //go:embed widget.html
 var widgetFrame []byte
 
+// widgetPolicy lets a widget load and call anything over TLS, and nothing
+// else: not this daemon, which answers over plain HTTP, and not a server on
+// the person's own machine. The sandbox, with no allow-same-origin, keeps
+// what it loads out of the page's storage. Libraries that compile templates
+// or charts at run time need the eval sources.
+const widgetPolicy = "sandbox allow-scripts; default-src 'none'; " +
+	"script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https:; style-src 'unsafe-inline' https:; " +
+	"img-src data: blob: https:; font-src data: https:; media-src data: blob: https:; " +
+	"connect-src https: wss:; worker-src blob:; " +
+	"form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
+
 func serveWidgetFrame(w http.ResponseWriter, _ *http.Request) {
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
@@ -28,7 +39,7 @@ func serveWidgetFrame(w http.ResponseWriter, _ *http.Request) {
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=(), clipboard-read=(), clipboard-write=()")
-	h.Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'")
+	h.Set("Content-Security-Policy", widgetPolicy)
 	_, _ = w.Write(widgetFrame)
 }
 

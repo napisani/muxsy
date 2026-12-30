@@ -14,8 +14,6 @@ import {
 } from "../../api/contracts.ts";
 import { close, href } from "../../app/route.ts";
 import { AgentPanel } from "../../components/AgentPanel/AgentPanel.tsx";
-import { ForkLink } from "../../components/AgentPanel/ForkLink.tsx";
-import { Marks } from "../../components/Marks/Marks.tsx";
 import { useAgentView } from "../../components/AgentPanel/useAgentView.ts";
 import {
   FacetChips,
@@ -319,15 +317,9 @@ function InboxHeader({
             session={session}
             agent={agent}
             onRemoved={() => close("inbox")}
-          >
-            <Marks agent={agent} address={address} />
-            <ForkLink agent={agent} />
-          </SessionActions>
+          />
         ) : (
-          <AgentActions>
-            <Marks agent={agent} address={address} />
-            <ForkLink agent={agent} />
-          </AgentActions>
+          <AgentActions agent={agent} />
         )
       }
       session={session}

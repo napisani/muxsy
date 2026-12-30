@@ -46,6 +46,7 @@ var allowed = []function{
 	{"sessions", (*run).sessions, "fun(host?: string): {host: string, name: string, category: string, alert: string}[]", "a host's sessions, or every host's"},
 	{"agents", (*run).agents, "fun(host?: string): {id: string, host: string, kind: string, session: string, pane: string, state: string, outcome: string}[]",
 		"a host's agents, or every host's"},
+	{"plugin", (*run).plugin, "fun(id: string, operation: string, params?: table): any", "calls a plugin operation on this host"},
 	{"last_reply", (*run).lastReply, "fun(agent: string): string", "an agent's latest answer, empty before it has one"},
 }
 
@@ -211,6 +212,26 @@ func (r *run) list(l *lua.LState, read func(context.Context, host.Name) ([]hook.
 }
 
 // lastReply is muxsy.last_reply(agent), "" before the agent has answered.
+func (r *run) plugin(l *lua.LState) int {
+	id, name := l.CheckString(1), l.CheckString(2)
+	call := automations.Call{Fn: "plugin", Target: id + "." + name}
+	params, err := luavm.EncodeJSON(l, l.OptTable(3, l.NewTable()))
+	if err != nil {
+		return r.fail(l, call, err)
+	}
+	answer, err := r.fns.Plugin(r.ctx, id, name, params)
+	if err != nil {
+		return r.fail(l, call, err)
+	}
+	value, err := luavm.DecodeJSON(l, answer)
+	if err != nil {
+		return r.fail(l, call, err)
+	}
+	r.calls = append(r.calls, call)
+	l.Push(value)
+	return 1
+}
+
 func (r *run) lastReply(l *lua.LState) int {
 	reply, err := r.fns.LastReply(r.ctx, l.CheckString(1))
 	if err != nil {

@@ -3,9 +3,11 @@ package daemon
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -21,9 +23,14 @@ const (
 	historyTurns    = 10
 	maxHistoryTurns = 50
 	// maxTurnText bounds a prompt or an answer sent, and maxTurnSteps the
-	// steps of one turn: the latest ones, which a person looks for.
+	// steps of one turn: the latest ones, which a person looks for. The latest
+	// of those are sent whole until they come to maxStepsText, and the ones
+	// before them as a line each.
 	maxTurnText  = 64 << 10
 	maxTurnSteps = 200
+	maxStepsText = 32 << 10
+	// maxTurnDetail bounds the inputs and outputs of one turn's steps.
+	maxTurnDetail = 64 << 10
 )
 
 // history is a page of the agent's conversation, from its own record of it.
@@ -62,7 +69,11 @@ func (s *Server) history(ctx context.Context, params api.HistoryParams) (api.His
 	}
 	page.Older = kept.older
 	for _, turn := range kept.turns {
-		page.Turns = append(page.Turns, turn.sentBy(sends))
+		sent := turn.sentBy(sends)
+		if !params.Detail {
+			sent.Steps = withoutDetail(sent.Steps)
+		}
+		page.Turns = append(page.Turns, sent)
 	}
 	if latest := len(page.Turns) - 1; latest >= 0 && params.Before == "" && page.Turns[latest].Outcome == "" {
 		turn := &page.Turns[latest]
@@ -73,6 +84,27 @@ func (s *Server) history(ctx context.Context, params api.HistoryParams) (api.His
 		}
 	}
 	return page, nil
+}
+
+func openedWidget(step agents.Step) string {
+	if step.Tool != "widget_open" && !strings.HasSuffix(step.Tool, "__widget_open") {
+		return ""
+	}
+	var ref api.WidgetRef
+	if json.Unmarshal([]byte(step.Output), &ref) != nil || ref.Revision != 1 || !widgetID.MatchString(ref.ID) {
+		return ""
+	}
+	return ref.ID
+}
+
+// withoutDetail is steps without their inputs and outputs. It copies them:
+// the page they came from is kept for the next reader.
+func withoutDetail(steps []api.TurnStep) []api.TurnStep {
+	plain := slices.Clone(steps)
+	for index := range plain {
+		plain[index].Call, plain[index].Input, plain[index].Output = "", nil, ""
+	}
+	return plain
 }
 
 // historyFromPeer names the agents in it as this host does: a sender on
@@ -148,9 +180,19 @@ func keep(turns []agents.Turn) keptPage {
 		kept.Prompt, promptCut = cutText(origin.Message)
 		kept.Answer, answerCut = cutText(turn.Answer)
 		kept.Cut = promptCut || answerCut
-		for _, step := range turn.Steps[max(0, len(turn.Steps)-maxTurnSteps):] {
-			kept.Steps = append(kept.Steps, api.TurnStep{Tool: strings.Clone(step.Tool), Text: strings.Clone(agents.OneLine(step.Text))})
+		left, detail := maxStepsText, 0
+		for _, step := range slices.Backward(turn.Steps[max(0, len(turn.Steps)-maxTurnSteps):]) {
+			text := agents.StepText(step.Text)
+			if left -= len(text); left < 0 {
+				text = agents.OneLine(step.Text)
+			}
+			sent := api.TurnStep{Widget: openedWidget(step), Tool: strings.Clone(step.Tool), Text: strings.Clone(text)}
+			if detail += len(step.Call) + len(step.Input) + len(step.Output); detail <= maxTurnDetail {
+				sent.Call, sent.Input, sent.Output = strings.Clone(step.Call), step.Input, step.Output
+			}
+			kept.Steps = append(kept.Steps, sent)
 		}
+		slices.Reverse(kept.Steps)
 		page.turns = append(page.turns, kept)
 	}
 	return page

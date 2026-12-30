@@ -69,12 +69,22 @@ func TestAPageIsReadAgainOnceItsRecordOrTurnMovedOn(t *testing.T) {
 func TestAPageKeepsNoMoreThanItSends(t *testing.T) {
 	long := strings.Repeat("é", maxTurnText)
 	steps := make([]agents.Step, maxTurnSteps+50)
+	for index := range steps {
+		steps[index] = agents.Step{Tool: "bash", Text: "cd app\n" + strings.Repeat("x", 900)}
+	}
 	steps[len(steps)-1] = agents.Said(long)
 	kept := keep([]agents.Turn{{Prompt: long, Answer: long, Steps: steps}}).turns[0]
 	if len(kept.Prompt) > maxTurnText || len(kept.Answer) > maxTurnText || len(kept.typed) > maxTurnText || !kept.Cut {
 		t.Fatalf("kept %d, %d and %d bytes", len(kept.Prompt), len(kept.Answer), len(kept.typed))
 	}
-	if last := kept.Steps[len(kept.Steps)-1]; len(kept.Steps) != maxTurnSteps || kept.StepCount != maxTurnSteps+50 || len(last.Text) > 1000 {
-		t.Fatalf("%d of %d steps, the last %d bytes", len(kept.Steps), kept.StepCount, len(last.Text))
+	sent := 0
+	for _, step := range kept.Steps {
+		sent += len(step.Text)
+	}
+	if len(kept.Steps) != maxTurnSteps || kept.StepCount != maxTurnSteps+50 || sent > maxStepsText+maxTurnSteps*len("cd app") {
+		t.Fatalf("%d of %d steps, %d bytes", len(kept.Steps), kept.StepCount, sent)
+	}
+	if early, late := kept.Steps[0].Text, kept.Steps[maxTurnSteps-2].Text; early != "cd app" || late != steps[0].Text {
+		t.Fatalf("an early step is %q and a late one %d bytes", early, len(late))
 	}
 }

@@ -86,6 +86,11 @@
 ---@field widget_source? string
 ---@field apps? table<string, string>
 
+---@class (exact) muxsy.plugins.Config
+---@field settings? table
+---@field secrets? table<string, string>
+---@field tools? boolean
+
 ---@class (exact) muxsy.host.hostEntry
 ---@field ssh string|string[]
 ---@field muxsy? string
@@ -233,6 +238,7 @@
 ---@field skip fun(reason?: string) # ends the run as skipped
 ---@field sessions fun(host?: string): {host: string, name: string, category: string, alert: string}[] # a host's sessions, or every host's
 ---@field agents fun(host?: string): {id: string, host: string, kind: string, session: string, pane: string, state: string, outcome: string}[] # a host's agents, or every host's
+---@field plugin fun(id: string, operation: string, params?: table): any # calls a plugin operation on this host
 ---@field last_reply fun(agent: string): string # an agent's latest answer, empty before it has one
 
 ---@alias muxsy.Event "session.creating"|"session.created"|"session.removing"|"session.removed"|"spawn.creating"|"spawn.created"|"worktree.creating"|"worktree.created"|"worktree.removing"|"worktree.removed"|"agent.settled"|"agent.asked"|"agent.exited"|"session.listing"
@@ -289,6 +295,9 @@ capabilities = nil
 
 ---@type muxsy.webui.Config
 web = nil
+
+---@type table<string, muxsy.plugins.Config>
+plugins = nil
 
 ---@type boolean
 dev_feedback = nil

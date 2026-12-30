@@ -23,6 +23,11 @@ The code is the source of truth, and the docs describe it as built:
   why a side leaves it out. Daemon-facing CLI commands are listed in `cli.Commands`.
   For CLI changes in either `cmd/muxsy` or `internal/ui/cli`, follow
   [the CLI help contract](internal/ui/cli/AGENTS.md).
+- `internal/agentdocs/` holds the guides agents read through `docs_read`
+  before they extend muxsy. Update the guide in the change that alters what it
+  teaches: a widget's document, its `muxsy` object, its look or its limits.
+  `e2e/web` runs the widget guide's examples, each an `html` block followed by
+  its `json` data.
 - `CONTEXT.md` when a domain word is added or changes meaning; the README
   for anything a person runs or configures; the MCP server's `Instructions`
   and tool descriptions (`internal/ui/mcp`) for anything an agent calls. Tests hold some of these: `api/doc_test.go`,

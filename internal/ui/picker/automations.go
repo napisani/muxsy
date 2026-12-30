@@ -144,6 +144,8 @@ func (m Model) updateAutomations(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	case core.AutomationRemove:
 		switch {
 		case !selected:
+		case automation.Source == api.SourcePlugin:
+			m.say(automation.Address+" is defined by a plugin: remove it there, or pause it here", footerWarning)
 		case automation.Source == api.SourceConfig:
 			m.say(automation.Address+" is defined in init.lua: remove it there, or pause it here", footerWarning)
 		default:
@@ -418,6 +420,8 @@ func sourceLabel(source api.AutomationSource) string {
 	switch source {
 	case api.SourceConfig:
 		return "Config"
+	case api.SourcePlugin:
+		return "Plugin"
 	case api.SourceRuntime:
 		return "Runtime"
 	default:
@@ -584,6 +588,8 @@ func creatorText(automation api.Automation) string {
 	switch {
 	case automation.Source == api.SourceConfig:
 		return "init.lua on " + automation.Host
+	case automation.Source == api.SourcePlugin:
+		return "plugin on " + automation.Host
 	case creator.Kind == "agent":
 		text := "agent " + creator.Agent
 		if creator.AgentKind != "" {

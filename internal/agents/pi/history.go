@@ -23,6 +23,7 @@ func readRecord(data []byte) (agents.Record, bool) {
 		Message struct {
 			agents.Message
 			StopReason string `json:"stopReason"`
+			Answers    string `json:"toolCallId"`
 		} `json:"message"`
 	}
 	// The header's id is the session's.
@@ -34,6 +35,7 @@ func readRecord(data []byte) (agents.Record, bool) {
 	case entry.Type != "message":
 		return place, false
 	case entry.Message.Role == "toolResult":
+		place.Results = map[string]string{entry.Message.Answers: entry.Message.ResultOf()}
 		return place, true
 	}
 	record, ok := entry.Message.Record(entry.At)

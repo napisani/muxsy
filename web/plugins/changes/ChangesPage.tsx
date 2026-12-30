@@ -23,6 +23,9 @@ import {
   type FileChange,
   type Filters,
   type Session,
+  type ReviewGuide,
+  type ReviewProps,
+  type ReviewSpot,
   type SessionChanges,
   type SourceTarget,
   type ViewProps,
@@ -51,12 +54,14 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type ReactNode,
   type RefObject,
 } from "react";
 import { Effect, Option, Schema } from "effect";
 
 import { FileSelector } from "./FileSelector.tsx";
+import { noteElement } from "./notes.tsx";
 import type { EdgeJump } from "./Patch.tsx";
 
 const viewedEntries = Schema.fromJsonString(
@@ -81,16 +86,6 @@ function saveViewed(key: string, viewed: Viewed) {
   );
 }
 
-type ReviewProps = ChangesSource & {
-  path?: string;
-  agent?: string;
-  base: SessionChanges;
-  target: SourceTarget;
-  heading: ReactNode;
-  refresh: ReactNode;
-  wide: boolean;
-};
-
 type ReaderProps = ChangesSource & {
   jump?: DiffAnchor;
   handle: string;
@@ -107,6 +102,8 @@ type ReaderProps = ChangesSource & {
   checkout: Omit<Checkout, "path">;
   onHunkBoundary: (path: string, direction: 1 | -1) => void;
   edge?: EdgeJump;
+  /** Set where a guide takes the place of the file navigation. */
+  guide?: ReviewGuide;
   embedded?: boolean;
   collapsed?: boolean;
   onCollapse?: () => void;
@@ -272,6 +269,7 @@ function FileBody({
     onPick,
     checkout,
     edge,
+    guide,
     embedded = false,
     onHunkBoundary,
     active = true,
@@ -309,6 +307,8 @@ function FileBody({
         embedded,
         positions,
         edge,
+        notes: guide && (guide.notes.get(file.path) ?? []),
+        spot: guide?.spot?.path === file.path ? guide.spot : undefined,
         checkout: {
           ...checkout,
           path: file.path,
@@ -331,8 +331,16 @@ function FileBody({
 }
 
 function Reader(props: ReaderProps) {
-  const { files, viewed, onViewed, onPick, embedded, collapsed, onCollapse } =
-    props;
+  const {
+    files,
+    viewed,
+    onViewed,
+    onPick,
+    guide,
+    embedded,
+    collapsed,
+    onCollapse,
+  } = props;
 
   const { session, pane, handle, file, checkout, active = true } = props;
 
@@ -384,7 +392,7 @@ function Reader(props: ReaderProps) {
             Annotate
           </button>
         ) : null}
-        {embedded ? (
+        {embedded || guide ? (
           <ViewedButton
             canonical={data.canonical}
             viewed={viewed}
@@ -400,7 +408,7 @@ function Reader(props: ReaderProps) {
           annotating={!touch || selecting}
         />
       )}
-      {embedded ? null : (
+      {embedded || guide ? null : (
         <FileNavigation
           files={files}
           unviewed={props.unviewed}
@@ -475,8 +483,19 @@ function useReviewFiles(
   filters: Filters,
   viewed: Viewed,
   notes: ReadonlyMap<string, number>,
-  requested: string | undefined,
+  {
+    jump,
+    spot,
+    requested,
+  }: {
+    jump?: DiffAnchor;
+    /** Where a guide is. No filter hides its file. */
+    spot?: ReviewSpot;
+    requested?: string;
+  },
 ) {
+  const kept = jump ? undefined : spot?.path;
+  const wanted = jump?.path ?? kept ?? requested;
   const contains = filters.contains.trim();
 
   const search = useChanges({
@@ -507,14 +526,24 @@ function useReviewFiles(
       .toSorted((left, right) => left.path.localeCompare(right.path));
   }, [contains, matching, total]);
 
-  const files = matchingFiles(found, filters, viewed, notes);
+  const matched = matchingFiles(found, filters, viewed, notes);
+
+  const missed = matched.some((file) => file.path === kept)
+    ? undefined
+    : total.find((file) => file.path === kept);
+
+  const files = missed
+    ? [...matched, missed].toSorted((left, right) =>
+        left.path.localeCompare(right.path),
+      )
+    : matched;
 
   const unavailable =
-    path && requested === path && !total.some((entry) => entry.path === path);
+    path && wanted === path && !total.some((entry) => entry.path === path);
 
   const current = unavailable
     ? undefined
-    : (files.find((file) => file.path === requested) ?? files[0]);
+    : (files.find((file) => file.path === wanted) ?? files[0]);
 
   const skipped = found.filter((file) => file.deferred).length;
 
@@ -596,6 +625,7 @@ function useReviewNavigation({
   currentPath,
   continuous,
   jump,
+  spot,
   select,
   onPick,
 }: {
@@ -603,6 +633,7 @@ function useReviewNavigation({
   currentPath?: string;
   continuous: boolean;
   jump?: DiffAnchor;
+  spot?: ReviewSpot;
   select: (path: string) => void;
   onPick: () => void;
 }) {
@@ -612,13 +643,60 @@ function useReviewNavigation({
   const stream = useRef<HTMLDivElement>(null);
   const edgePath = edge?.path;
   const edgeSerial = edge?.serial;
-  useLayoutEffect(() => {
-    if (continuous && currentPath && edgePath !== currentPath && !jump) {
-      stream.current
-        ?.querySelector(`[data-file="${CSS.escape(currentPath)}"]`)
-        ?.scrollIntoView({ block: "start" });
+  const [seen, setSeen] = useState(spot);
+
+  if (seen !== spot) {
+    setSeen(spot);
+
+    const path = spot?.path;
+
+    if (path) {
+      setEdge(undefined);
+
+      if (closed.has(path)) {
+        toggleFile(path);
+      }
     }
-  }, [continuous, currentPath, edgePath, edgeSerial, jump]);
+  }
+
+  // Where the stream was put to show a note. Files that load above the note
+  // move it, so it is shown again until the reader scrolls away from here.
+  const held = useRef<number>(undefined);
+
+  function reveal() {
+    const region = stream.current;
+
+    if (!continuous || !region || !currentPath) {
+      return;
+    }
+
+    if (spot && !spot.path) {
+      region.scrollTo({ top: 0 });
+    } else if (edgePath !== currentPath && !jump) {
+      const file = region.querySelector<HTMLElement>(
+        `[data-file="${CSS.escape(currentPath)}"]`,
+      );
+
+      const note = spot?.note ? noteElement(file, spot.note) : undefined;
+
+      (note ?? file)?.scrollIntoView({ block: note ? "center" : "start" });
+    }
+
+    if (held.current !== undefined) {
+      held.current = region.scrollTop;
+    }
+  }
+
+  const showCurrent = useEffectEvent(reveal);
+
+  useLayoutEffect(() => {
+    showCurrent();
+  }, [continuous, currentPath, edgePath, edgeSerial, jump, spot]);
+
+  useLayoutEffect(() => {
+    held.current =
+      continuous && spot?.path ? stream.current?.scrollTop : undefined;
+  }, [continuous, spot]);
 
   function toggleFile(path: string) {
     setClosed((previous) => {
@@ -669,7 +747,25 @@ function useReviewNavigation({
     }
   }
 
-  return { closed, setClosed, edge, stream, pick, moveHunk, toggleFile };
+  return {
+    closed,
+    setClosed,
+    edge,
+    stream,
+    pick,
+    moveHunk,
+    toggleFile,
+    settle: () => {
+      if (held.current !== undefined) {
+        reveal();
+      }
+    },
+    letGo: (region: HTMLElement) => {
+      if (Math.abs(region.scrollTop - (held.current ?? 0)) > 2) {
+        held.current = undefined;
+      }
+    },
+  };
 }
 
 function useReviewState({
@@ -784,7 +880,8 @@ function activeFilters(filters: Filters) {
     .join(", ");
 }
 
-function Review({
+/** Reads the changed files of one comparison, one at a time or in one stream. */
+export function Review({
   session,
   pane,
   agent,
@@ -794,7 +891,9 @@ function Review({
   refresh,
   path,
   wide,
+  guide,
 }: ReviewProps) {
+  const spot = guide?.spot;
   const compact = !useMediaQuery(TABLET);
   const roomy = wide && !compact;
 
@@ -849,12 +948,18 @@ function Review({
     }
   }, [path, setFilters, setRequested, setCompactListOpen]);
 
+  useLayoutEffect(() => {
+    if (spot) {
+      setCompactListOpen(false);
+    }
+  }, [spot, setCompactListOpen]);
+
   const review = useReviewFiles(
     { session, pane, base, path },
     filters,
     viewed,
     notes,
-    jump?.path ?? requested,
+    { jump, spot, requested },
   );
 
   const { total, files, current, emptyNote, searchProblem, unsearched } =
@@ -872,18 +977,29 @@ function Review({
   const readingIndex = files.findIndex((file) => file.path === reading);
   const unviewed = nextUnviewed(files, readingIndex, viewed);
 
-  const { closed, setClosed, edge, stream, pick, moveHunk, toggleFile } =
-    useReviewNavigation({
-      files,
-      currentPath,
-      continuous,
-      jump,
-      select: setRequested,
-      onPick: () => {
-        unfollow();
-        handlePick();
-      },
-    });
+  const {
+    closed,
+    setClosed,
+    edge,
+    stream,
+    pick,
+    moveHunk,
+    toggleFile,
+    letGo,
+    settle,
+  } = useReviewNavigation({
+    files,
+    currentPath,
+    continuous,
+    jump,
+    spot,
+    select: setRequested,
+    onPick: () => {
+      unfollow();
+      handlePick();
+      guide?.onLeave();
+    },
+  });
 
   const panel = useSourcePanel(
     files.length ? () => setPicker(true) : undefined,
@@ -943,6 +1059,7 @@ function Review({
       onPick: pick,
       onHunkBoundary: moveHunk,
       edge: edge?.path === file.path ? edge : undefined,
+      guide,
       checkout: {
         root: base.root,
         reviewKey: base.review.key,
@@ -968,7 +1085,7 @@ function Review({
         compact={compact}
         roomy={roomy}
         onPicker={() => setPicker(true)}
-        showNext={compact || continuous}
+        showNext={compact || continuous || Boolean(guide)}
         next={unviewed ? () => pick(unviewed.path) : undefined}
         heading={heading}
         refresh={refresh}
@@ -976,6 +1093,7 @@ function Review({
         missing={Boolean(missing)}
         filesButton={filesButton}
         filesOpen={filesOpen}
+        filesLabel={guide?.label ?? `Files (${files.length})`}
         onFiles={toggleFiles}
         contrast={contrast}
         onContrast={() => setContrast(!contrast)}
@@ -991,6 +1109,10 @@ function Review({
             // One file at a time opens on the one being read.
             if (continuous && reading) {
               setRequested(reading);
+
+              if (reading !== currentPath) {
+                guide?.onLeave();
+              }
             }
 
             setContinuous(!continuous);
@@ -1000,12 +1122,14 @@ function Review({
       </ReviewToolbar>
       <div className={styles.workspace}>
         <FileSplit
-          label="Changed files"
+          label={guide?.label ?? "Changed files"}
           list={panel.list}
           active={!compact && filesOpen}
           wide={wide}
           files={
-            <FileSelector
+            <ReviewFiles
+              guide={guide}
+              continuous={continuous}
               compact={compact}
               files={files}
               total={total}
@@ -1024,11 +1148,16 @@ function Review({
           }
         >
           <ReviewBody
+            guide={guide}
+            onResize={settle}
             current={current}
             files={files}
             continuous={continuous}
             stream={stream}
-            onScroll={follow}
+            onScroll={(region) => {
+              letGo(region);
+              follow(region);
+            }}
             emptyNote={emptyNote}
             readerProps={readerProps}
             closed={closed}
@@ -1079,7 +1208,58 @@ function ChangedPicker({
   );
 }
 
+const pathsOf = (files: readonly FileChange[]) =>
+  new Set(files.map((file) => file.path));
+
+const atIntro = ({ spot }: ReviewGuide) => spot !== undefined && !spot.path;
+
+function ReviewFiles({
+  guide,
+  continuous,
+  active,
+  ...list
+}: Omit<ComponentProps<typeof FileSelector>, "tags"> & {
+  guide?: ReviewGuide;
+  continuous: boolean;
+}) {
+  if (!guide) {
+    return <FileSelector {...list} active={active} tags={undefined} />;
+  }
+
+  return (
+    <>
+      {guide.steps(pathsOf(list.files))}
+      <FileSelector
+        {...list}
+        active={continuous || !atIntro(guide) ? active : undefined}
+        tags={guide.tags}
+      />
+    </>
+  );
+}
+
 function ReviewBody({
+  guide,
+  ...props
+}: Omit<ComponentProps<typeof Diffs>, "intro"> & { guide?: ReviewGuide }) {
+  if (!guide) {
+    return <Diffs {...props} />;
+  }
+
+  return (
+    <div className={styles.reader}>
+      <Diffs
+        {...props}
+        intro={props.continuous || atIntro(guide) ? guide.intro : undefined}
+      />
+      {guide.bar(pathsOf(props.files))}
+    </div>
+  );
+}
+
+function Diffs({
+  intro,
+  onResize,
   current,
   files,
   continuous,
@@ -1091,6 +1271,10 @@ function ReviewBody({
   jump,
   toggleFile,
 }: {
+  /** Shown ahead of the stream, or in place of the one file. */
+  intro?: ReactNode;
+  /** Called when a file in the stream has changed its height. */
+  onResize: () => void;
   current?: FileChange;
   files: readonly FileChange[];
   continuous: boolean;
@@ -1102,6 +1286,10 @@ function ReviewBody({
   jump?: DiffAnchor;
   toggleFile: (path: string) => void;
 }) {
+  if (intro && !(continuous && current)) {
+    return <div className={styles.reader}>{intro}</div>;
+  }
+
   if (!current) {
     return (
       <div className={styles.reader}>
@@ -1124,12 +1312,16 @@ function ReviewBody({
       onScroll={(event) => onScroll(event.currentTarget)}
       aria-label="Continuous diff"
     >
+      {intro}
       {files.map((file) => (
         <StreamFile
           key={file.path}
           {...readerProps(file)}
           selected={current.path === file.path}
-          onResize={onScroll}
+          onResize={(region) => {
+            onResize();
+            onScroll(region);
+          }}
           collapsed={closed.has(file.path) && jump?.path !== file.path}
           onCollapse={() => toggleFile(file.path)}
         />
@@ -1190,6 +1382,7 @@ type ToolbarProps = {
   missing: boolean;
   filesButton: RefObject<HTMLButtonElement | null>;
   filesOpen: boolean;
+  filesLabel: string;
   onFiles: () => void;
   roomy: boolean;
   onPicker: () => void;
@@ -1211,6 +1404,7 @@ function ReviewToolbar({
   missing,
   filesButton,
   filesOpen,
+  filesLabel,
   onFiles,
   roomy,
   onPicker,
@@ -1260,9 +1454,7 @@ function ReviewToolbar({
         aria-expanded={compact ? filesOpen : undefined}
         aria-pressed={compact ? undefined : filesOpen}
       >
-        {compact && filesOpen
-          ? "Back to diff"
-          : `Files (${review.files.length})`}
+        {compact && filesOpen ? "Back to diff" : filesLabel}
       </button>
       {compact ? null : find}
       {roomy ? modes : null}

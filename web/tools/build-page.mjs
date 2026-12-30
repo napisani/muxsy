@@ -2,6 +2,7 @@ import { lstatSync } from "node:fs";
 import { cp, readdir, rm } from "node:fs/promises";
 import { basename, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
+import { sdkGuide } from "./sdk-guide.mjs";
 
 const { values } = parseArgs({
   args: Bun.argv.slice(2),
@@ -127,6 +128,8 @@ if (!names?.length) {
   throw new Error("The build does not contain the plugin SDK");
 }
 
+const { guide, types } = sdkGuide(sdk);
+
 await rm(outdir, { recursive: true, force: true });
 
 await cp("public", outdir, { recursive: true });
@@ -148,6 +151,10 @@ await Promise.all(
 );
 
 await Bun.write(resolve(outdir, "sdk-exports.json"), JSON.stringify(names));
+
+await Bun.write(resolve(outdir, "sdk.md"), guide);
+
+await Bun.write(resolve(outdir, "sdk.d.ts"), types);
 
 if (outdir === embedded) {
   await Bun.write(resolve(outdir, ".gitkeep"), "");

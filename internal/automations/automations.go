@@ -27,6 +27,8 @@ const (
 	Config Source = "config"
 	// Runtime automations were added through the API.
 	Runtime Source = "runtime"
+	// Plugin automations are schedules a web plugin's backend registered.
+	Plugin Source = "plugin"
 )
 
 // Creator is who defined an automation: init.lua, a person, or an agent.
@@ -82,15 +84,18 @@ type Automation struct {
 	CloseAfter time.Duration `json:"close_after,omitempty"`
 }
 
-// Program is a Lua function in init.lua, for a config automation, or Lua
-// source run on its own, for a runtime one.
+// Program is a Lua function in init.lua, for a config automation, Lua
+// source run on its own, for a runtime one, or a plugin's schedule.
 type Program struct {
 	Function bool   `json:"function,omitempty"`
 	Source   string `json:"source,omitempty"`
+	// Plugin and Schedule name the schedule a plugin's backend registered.
+	Plugin   string `json:"plugin,omitempty"`
+	Schedule string `json:"schedule,omitempty"`
 }
 
 // Set reports whether there is a program.
-func (p Program) Set() bool { return p.Function || p.Source != "" }
+func (p Program) Set() bool { return p.Function || p.Source != "" || p.Plugin != "" }
 
 // Target is the session an automation acts on: the same one each run, or a
 // new one per run named from a template.
@@ -397,7 +402,9 @@ func (e *Engine) settle(now time.Time) []string {
 	var warnings []string
 	all := e.all()
 	for key := range e.saved.States {
-		if _, ok := all[key]; !ok {
+		// A plugin's schedules come once its backend has loaded, and go while it
+		// is disabled: a pause outlives both.
+		if _, ok := all[key]; !ok && !strings.HasPrefix(key, stateKey(Plugin, "")) {
 			delete(e.saved.States, key)
 		}
 	}
@@ -636,7 +643,7 @@ func (e *Engine) sent(name, id, send string) error {
 // run finds run id of the automation name, which may be a runtime one
 // shadowed since it started.
 func (e *Engine) run(name, id string) (string, State, int, bool) {
-	for _, source := range []Source{Config, Runtime} {
+	for _, source := range []Source{Config, Plugin, Runtime} {
 		key := stateKey(source, name)
 		state, ok := e.saved.States[key]
 		if index := slices.IndexFunc(state.Runs, func(run Run) bool { return run.ID == id }); ok && index >= 0 {

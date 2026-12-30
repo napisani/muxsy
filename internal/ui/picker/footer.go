@@ -181,7 +181,7 @@ func (m Model) applies(mode core.Mode, action core.Action) bool {
 			runs, _, _ := m.core.Runs(automation.Address)
 			return ok && !m.auto.hidden && len(runs) > 1
 		case core.AutomationRemove:
-			return ok && automation.Source != api.SourceConfig
+			return ok && automation.Source == api.SourceRuntime
 		case core.PreviewScrollUp, core.PreviewScrollDown:
 			return ok && !m.auto.hidden
 		}

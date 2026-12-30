@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"strings"
@@ -175,6 +176,12 @@ func (s *Server) sendToIdentity(ctx context.Context, entry store.AgentEntry, par
 	prompt := params.Text
 	if sender != nil {
 		prompt = delivery.Envelope(*sender, prompt, time.Now())
+	} else if params.Widget != "" && params.Wake {
+		pin, found := s.pinned(ctx, params.Widget)
+		if !found || pin.Identity != entry.Short {
+			return api.Send{}, invalidParams(errors.New("only a pinned widget can wake its own agent"))
+		}
+		prompt = delivery.FromWidget(prompt, pin.Title, pin.ID)
 	}
 	id, _, err := s.continuity.reach(ctx, entry, resumeStart{Prompt: prompt}, params.Wake, func(agent agents.Agent) (string, error) {
 		sent, err := s.enqueue(ctx, agent, params, sender)
@@ -201,11 +208,18 @@ func (s *Server) enqueue(ctx context.Context, agent agents.Agent, params api.Sen
 		}
 		send.Text, send.Message, send.From = delivery.Envelope(*sender, params.Text, time.Now()), params.Text, sender.ID
 	case params.Widget != "":
-		title, err := s.widgetTitle(params.Widget, string(agent.Pane))
+		title, err := s.widgetTitle(ctx, params.Widget, string(agent.Pane))
 		if err != nil {
 			return delivery.Send{}, err
 		}
 		send.Text, send.Message, send.Via = delivery.FromWidget(params.Text, title, params.Widget), params.Text, title
+	}
+	if sender != nil && sender.Kind == "plugin" {
+		send.From, send.Via = "", sender.ID
+		// Do not tell a plugin about the end of a turn it started here.
+		if sender.Host == string(s.deps.Self) {
+			send.Cause = sender.ID
+		}
 	}
 	sent, err := s.deps.Deliverer.Enqueue(send)
 	if err == nil && s.callerOf(ctx, sender).person() {
@@ -408,6 +422,8 @@ func (s *Server) audit(ctx context.Context, method string, call route, params js
 		entry.Agent, entry.Kind, entry.Pane = c.agent.ID, string(c.agent.Kind), string(c.agent.Pane)
 	} else if from := c.named; from != nil {
 		entry.Agent, entry.Kind = from.ID, from.Kind
+	} else if c.plugin != "" {
+		entry.Agent, entry.Kind = c.plugin, "plugin"
 	} else if !call.auditPeople {
 		return
 	}

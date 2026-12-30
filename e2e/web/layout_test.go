@@ -55,10 +55,7 @@ func TestEveryViewOfASessionSharesOneFrame(t *testing.T) {
 			}
 			resized = width(list)
 		}
-		alongside := page.Role(playwright.AriaRoleButton, "Session alongside")
-		if err := need.Locator(alongside).ToHaveCount(0); err != nil {
-			t.Fatalf("the chat needs no chat beside it: %v", err)
-		}
+		text := page.Role(playwright.AriaRoleButton, "Text")
 		for _, view := range []struct {
 			tab   string
 			shows playwright.Locator
@@ -70,7 +67,7 @@ func TestEveryViewOfASessionSharesOneFrame(t *testing.T) {
 			page.Click(playwright.AriaRoleLink, view.tab)
 			page.ExpectVisible(view.shows, view.tab)
 			page.ExpectVisible(page.Role(playwright.AriaRoleHeading, "framed"), "the same header over "+view.tab)
-			page.ExpectVisible(alongside, "the toggle over "+view.tab)
+			page.ExpectVisible(text, "the chat's toggle over "+view.tab)
 			if err := need.Locator(page.Role(playwright.AriaRoleLink, view.tab)).ToHaveAttribute("aria-current", "page"); err != nil {
 				t.Fatal(err)
 			}
@@ -82,8 +79,12 @@ func TestEveryViewOfASessionSharesOneFrame(t *testing.T) {
 		if err := need.Locator(list).ToBeHidden(); err != nil {
 			t.Fatal(err)
 		}
-		page.Click(playwright.AriaRoleButton, "Text")
+		// The open view's own tab closes it, which leaves the chat.
+		page.Click(playwright.AriaRoleLink, "Widgets")
 		page.Expect("ok: hello")
+		if err := need.Locator(page.Role(playwright.AriaRoleLink, "Widgets")).Not().ToHaveAttribute("aria-current", "page"); err != nil {
+			t.Fatal(err)
+		}
 		if err := need.Locator(list).ToBeHidden(); err != nil {
 			t.Fatalf("the list came back with the chat: %v", err)
 		}
@@ -117,22 +118,24 @@ func TestASessionReopensTheWayItWasLeft(t *testing.T) {
 		}
 		page.ExpectVisible(page.Role(playwright.AriaRoleHeading, name), "the header of "+name)
 	}
-	aside := page.Role(playwright.AriaRoleComplementary, "Session alongside")
+	aside := page.Role(playwright.AriaRoleComplementary, "Chat")
 	page.Click(playwright.AriaRoleLink, "Changes")
-	page.Click(playwright.AriaRoleButton, "Session alongside")
+	pressed("Text", "false")
+	page.Click(playwright.AriaRoleButton, "Text")
+	pressed("Text", "true")
 	page.ExpectIn(aside, "ok: hello reviewed", "the reply beside its changes")
 	page.Click(playwright.AriaRoleButton, "Side by side")
 
 	row("Sessions list", "chatted")
-	pressed("Terminal", "true")
-	page.Click(playwright.AriaRoleButton, "Text")
+	pressed("Text", "true")
 	page.Expect("ok: hello chatted")
 	page.Click(playwright.AriaRoleLink, "Files")
-	page.Click(playwright.AriaRoleButton, "Session alongside")
+	page.Click(playwright.AriaRoleButton, "Text")
 	if err := need.Locator(aside).ToBeHidden(); err != nil {
 		t.Fatal(err)
 	}
-	page.Click(playwright.AriaRoleButton, "Text")
+	page.Click(playwright.AriaRoleLink, "Files")
+	page.Click(playwright.AriaRoleButton, "Terminal")
 
 	row("Sessions list", "reviewed")
 	page.ExpectIn(aside, "ok: hello reviewed", "the reply, still beside its changes")
@@ -141,8 +144,7 @@ func TestASessionReopensTheWayItWasLeft(t *testing.T) {
 	page.ExpectIn(aside, "ok: hello reviewed", "the layout after a reload")
 
 	row("Sessions list", "chatted")
-	page.Expect("ok: hello chatted")
-	pressed("Text", "true")
+	pressed("Terminal", "true")
 
 	page.Goto("#/inbox")
 	row("Inbox agents", "reviewed")

@@ -41,7 +41,7 @@ func runMCP(env environment, args []string) int {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		watchMCPPolicy(ctx, setPolicy)
+		watchMCPPolicy(ctx, policy, setPolicy)
 	}()
 	defer func() {
 		stop()
@@ -54,27 +54,42 @@ func runMCP(env environment, args []string) int {
 	return 0
 }
 
-func localMCPPolicy(ctx context.Context) (api.Capabilities, error) {
+func localMCPPolicy(ctx context.Context) (mcp.Inventory, error) {
 	client, err := connectDaemon(ctx)
 	if err != nil {
-		return api.Capabilities{}, err
+		return mcp.Inventory{}, err
 	}
 	defer client.Close()
-	return readMCPPolicy(ctx)
+	return readMCPPolicy(ctx, mcp.Inventory{})
 }
 
-func readMCPPolicy(ctx context.Context) (api.Capabilities, error) {
+func readMCPPolicy(ctx context.Context, current mcp.Inventory) (mcp.Inventory, error) {
 	hello, err := daemonHello(ctx)
 	if err != nil {
-		return api.Capabilities{}, err
+		return mcp.Inventory{}, err
 	}
 	if hello.Capabilities == nil {
-		return api.Capabilities{}, errors.New("the daemon did not report its MCP policy")
+		return mcp.Inventory{}, errors.New("the daemon did not report its MCP policy")
 	}
-	return *hello.Capabilities, nil
+	next := mcp.Inventory{Capabilities: *hello.Capabilities}
+	if hello.PluginTools == "" || !next.MCP.Allows(api.MethodPluginTools) {
+		return next, nil
+	}
+	next.Version = hello.PluginTools
+	if current.Version == next.Version {
+		next.Plugins = current.Plugins
+		return next, nil
+	}
+	client, err := connectMCP(ctx)
+	if err != nil {
+		return mcp.Inventory{}, err
+	}
+	defer client.Close()
+	next.Plugins, err = client.PluginTools(ctx)
+	return next, err
 }
 
-func watchMCPPolicy(ctx context.Context, setPolicy func(api.Capabilities)) {
+func watchMCPPolicy(ctx context.Context, current mcp.Inventory, setPolicy func(mcp.Inventory)) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
@@ -83,11 +98,12 @@ func watchMCPPolicy(ctx context.Context, setPolicy func(api.Capabilities)) {
 			return
 		case <-ticker.C:
 			probe, cancel := context.WithTimeout(ctx, time.Second)
-			policy, err := readMCPPolicy(probe)
+			policy, err := readMCPPolicy(probe, current)
 			cancel()
 			// Keep the last inventory through a restart without starting the daemon.
 			if err == nil {
 				setPolicy(policy)
+				current = policy
 			}
 		}
 	}

@@ -119,6 +119,25 @@ and notifications.
 A picker key copies the selected agent's last reply, or one code block from
 it, to the clipboard. From agent-deck and agent-manager (`y`).
 
+## Generative customization
+
+The [generative customization spec](specs/generative-ui.md) records the
+shipped surfaces. [ADR 0054](adr/0054-plugin-authoring-feedback.md) explains
+why authoring uses paired tabs and local files.
+
+### Themes
+
+A light palette, a documented contract for the theme variables, and palettes
+a plugin contributes. The page is dark only today. From bb, whose plugins
+contribute palettes and code themes.
+
+### Shared presence and further customization
+
+Revisit ephemeral pointers or presence if a shared widget needs more than
+synchronized state. Add a replacement surface when a concrete plugin cannot
+use one of the existing parts. Keep the message text editable; a rich editor
+or a replaceable application shell would need its own design.
+
 ## Clients
 
 The [client parity checklist](client-parity.md) tracks the bundled clients. See the [user guide](user-guide.md) for `muxsy tui [VIEW]`.

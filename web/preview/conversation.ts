@@ -68,8 +68,15 @@ export function previewHistory(
             running: true,
             outcome: undefined,
             began: new Date(now - 48_000).toISOString(),
-            steps: steps.slice(0, 2),
-            step_count: 6,
+            steps: [
+              ...steps,
+              ...steps,
+              {
+                tool: "bash",
+                text: 'cd e2e && for run in 1 2 3; do\n  go test ./web -run "Login|Checkout|Retry" -count=20 -parallel 4 2>&1 | tee "/tmp/run-$run.log" | grep -E "^(ok|FAIL|---)" || true\ndone',
+              },
+            ],
+            step_count: 11,
           })
         : said(18, "Then sum it up.", reply),
     ],

@@ -27,15 +27,29 @@ const (
 	// MethodUIGet and MethodUISet keep each client's own settings, which the
 	// daemon stores without reading them.
 	// MethodUIConfig reads a client's opaque Lua configuration.
-	MethodUIConfig            = "ui.config"
-	MethodUIGet               = "ui.get"
-	MethodUISet               = "ui.set"
-	MethodUIFeedback          = "ui.feedback"
-	MethodWebPlugins          = "web.plugins"
-	MethodWidgetOpen          = "widget.open"
-	MethodWidgetUse           = "widget.use"
-	MethodWidgetList          = "widget.list"
-	MethodWidgetState         = "widget.state"
+	MethodUIConfig    = "ui.config"
+	MethodUIGet       = "ui.get"
+	MethodUISet       = "ui.set"
+	MethodUIFeedback  = "ui.feedback"
+	MethodWebPlugins  = "web.plugins"
+	MethodWidgetOpen  = "widget.open"
+	MethodWidgetUse   = "widget.use"
+	MethodWidgetList  = "widget.list"
+	MethodWidgetState = "widget.state"
+	// MethodWidgetMerge merges a patch into a widget's state for an agent,
+	// MethodWidgetFrames lists the frames that have one open and
+	// MethodWidgetRun runs code in one. A browser holds MethodWidgetAttend
+	// for each frame and answers with MethodWidgetAnswer (6.0).
+	MethodWidgetMerge  = "widget.merge"
+	MethodWidgetFrames = "widget.frames"
+	MethodWidgetRun    = "widget.run"
+	MethodWidgetAttend = "widget.attend"
+	MethodWidgetAnswer = "widget.answer"
+	// MethodWidgetPin copies a Session's widget to its host's Home, where
+	// MethodWidgetPinned lists it until MethodWidgetUnpin removes it (6.0).
+	MethodWidgetPin           = "widget.pin"
+	MethodWidgetPinned        = "widget.pinned"
+	MethodWidgetUnpin         = "widget.unpin"
 	MethodWidgetSave          = "widget.save"
 	MethodWidgetRemove        = "widget.remove"
 	MethodWidgetLibraryRemove = "widget.library.remove"
@@ -65,7 +79,7 @@ const (
 	MethodRead       = "agent.read"
 	// MethodHistory reads an agent's conversation (5.1).
 	MethodHistory = "agent.history"
-	MethodSpawn      = "agent.spawn"
+	MethodSpawn   = "agent.spawn"
 	// MethodFork starts a new agent on a copy of an agent's conversation
 	// (3.12).
 	MethodFork    = "agent.fork"
@@ -96,7 +110,7 @@ const (
 var Methods = []string{
 	MethodSessionList, MethodSessionSwitch, MethodSessionCreate, MethodSessionRemove, MethodSessionSet, MethodSessionEnrich, MethodRefreshMetadata, MethodSessionRecover, MethodSessionPreview, MethodSessionChanges, MethodSessionFiles, MethodSessionFile, MethodSessionSearch, MethodSessionCancelSearch, MethodSessionDiff, MethodSubscribe,
 	MethodUIConfig, MethodUIGet, MethodUISet, MethodUIFeedback,
-	MethodWebPlugins, MethodWidgetOpen, MethodWidgetUse, MethodWidgetList, MethodWidgetState, MethodWidgetSave, MethodWidgetRemove, MethodWidgetLibraryRemove, MethodWidgetTemplates, MethodWidgetRead, MethodWidgetReport,
+	MethodWebPlugins, MethodPluginReport, MethodPluginNew, MethodPluginCall, MethodPluginTools, MethodPluginTool, MethodWidgetOpen, MethodWidgetUse, MethodWidgetList, MethodWidgetState, MethodWidgetMerge, MethodWidgetFrames, MethodWidgetRun, MethodWidgetAttend, MethodWidgetAnswer, MethodWidgetPin, MethodWidgetPinned, MethodWidgetUnpin, MethodWidgetSave, MethodWidgetRemove, MethodWidgetLibraryRemove, MethodWidgetTemplates, MethodWidgetRead, MethodWidgetReport,
 	MethodPairCreate, MethodPairList, MethodPairRevoke,
 	MethodSessionCheckout, MethodSessionCache, MethodClientRegister, MethodClientSwitch,
 	MethodSend, MethodSendStatus, MethodQueue, MethodUnsend, MethodWait, MethodRead, MethodHistory, MethodInput, MethodMark, MethodSpawn, MethodFork, MethodRestart, MethodStopped, MethodResume, MethodAgentKinds, MethodAgentModels, MethodAgentSkills, MethodAuditQuery, MethodFeedbackSubmit, MethodFeedbackIntent,
@@ -105,6 +119,7 @@ var Methods = []string{
 	MethodWorktreeAdopt, MethodWorktreePrune, MethodWorktreeSetup, MethodWorktreeSetupDone,
 	MethodAutomationAdd, MethodAutomationRemove, MethodAutomationSet, MethodAutomationRun, MethodAutomationList, MethodAutomationRuns,
 	MethodHostCheck, MethodMeshStatus, MethodConfigShow, MethodConfigValidate, MethodConfigReload, MethodConfigTypes,
+	MethodDocsList, MethodDocsRead,
 	MethodRestoreRun, MethodRestoreDiscard,
 }
 
@@ -451,6 +466,8 @@ type HistoryParams struct {
 	Agent  string `json:"agent"`
 	Before string `json:"before,omitempty"`
 	Limit  int    `json:"limit,omitempty"`
+	// Detail asks for each step's input and output too (6.0).
+	Detail bool `json:"detail,omitempty"`
 }
 
 // History is a page of a conversation, oldest first, from the agent's own
@@ -494,10 +511,20 @@ type Turn struct {
 }
 
 // TurnStep is a tool called and what it was called on, or, without a Tool,
-// something the agent said on the way.
+// something the agent said on the way. Text can have several lines, such as a
+// script's; an early step of a long turn has only its first.
 type TurnStep struct {
-	Tool string `json:"tool,omitempty"`
-	Text string `json:"text,omitempty"`
+	// Widget is the id returned by a widget_open that made a new widget.
+	Widget string `json:"widget,omitempty"`
+	Call   string `json:"call,omitempty"`
+	Tool   string `json:"tool,omitempty"`
+	Text   string `json:"text,omitempty"`
+	// Input is the call's arguments and Output what the tool answered, when
+	// asked for with Detail and the agent's record has them. Long text in
+	// either is cut, and a turn's earliest steps have neither once its
+	// latest fill 64 KiB (6.0).
+	Input  json.RawMessage `json:"input,omitempty"`
+	Output string          `json:"output,omitempty"`
 }
 
 // InputParams answers what Agent waits on, an approval, a question or a
@@ -778,6 +805,9 @@ const (
 	// EventAutomationChanged says Host's automations changed, for a client
 	// to list them again; it changes nothing in the SessionList (3.7).
 	EventAutomationChanged = "automation.changed"
+	// EventPluginSignal is a passing signal from a plugin's backend to the
+	// pages that are open; it changes nothing in the SessionList (6.0).
+	EventPluginSignal = "plugin.signal"
 )
 
 // Event is one numbered change to the daemon's SessionList, or a notice of
@@ -793,6 +823,9 @@ type Event struct {
 	List *SessionList `json:"list,omitempty"`
 	// Host is the host an automation.changed event is about.
 	Host string `json:"host,omitempty"`
+	// Plugin and Signal are a plugin.signal event's (6.0).
+	Plugin string `json:"plugin,omitempty"`
+	Signal string `json:"signal,omitempty"`
 	// Relayed marks an event about another host's sessions, which a daemon
 	// never passes on: relaying is one hop.
 	Relayed bool `json:"relayed,omitempty"`

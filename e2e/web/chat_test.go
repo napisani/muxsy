@@ -144,6 +144,35 @@ func TestEveryAgentsConversationIsShown(t *testing.T) {
 	}
 }
 
+// What runs now is read at a glance, whole, and folds away once it is answered.
+func TestTheStepUnderWayIsShownWhole(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	id := spawnReplied(t, s)
+	command := "sleep 6; echo " + strings.Repeat("a-long-argument ", 30) + "the-end"
+	spoken := "[shell " + command + "] check it"
+	if _, err := s.Client().Send(t.Context(), api.SendParams{Agent: id, Text: spoken}); err != nil {
+		t.Fatal(err)
+	}
+	page := browser.Open(t, s, browser.Desktop, sessionRoute(t, s, "agent"))
+	page.Click(playwright.AriaRoleButton, "Text")
+	work := page.Role(playwright.AriaRoleRegion, "Messages").Locator("article").Last().Locator("details")
+	step := work.Locator(`[aria-current="step"]`)
+	page.ExpectVisible(step, "the step under way")
+	page.ExpectIn(step, command, "all of its command")
+	fits, err := step.Locator("span").Evaluate(`text => text.scrollWidth <= text.clientWidth && text.clientHeight > 2 * parseFloat(getComputedStyle(text).lineHeight)`, nil)
+	if err != nil || fits != true {
+		t.Fatalf("the command wraps in its column: %v %v", fits, err)
+	}
+	need := playwright.NewPlaywrightAssertions(20000)
+	if err := need.Locator(step).ToHaveCount(0); err != nil {
+		t.Fatalf("the steps of an answered turn stay open: %v", err)
+	}
+	if err := need.Locator(work).Not().ToHaveAttribute("open", ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestOlderMessagesLoadWithoutMovingWhatIsRead(t *testing.T) {
 	t.Parallel()
 	s := world(t, "")

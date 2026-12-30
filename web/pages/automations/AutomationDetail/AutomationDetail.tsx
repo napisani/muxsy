@@ -55,6 +55,8 @@ function definitionOf(automation: Automation, now: number): [string, string][] {
 
   if (automation.source === "config") {
     edit = `Edit init.lua on ${automation.host === LOCAL_HOST ? "this host" : automation.host}.`;
+  } else if (automation.source === "plugin") {
+    edit = "Edit the schedule in the plugin’s backend.lua.";
   } else if (automation.source === "runtime") {
     edit =
       "Save the definition, then remove and recreate with muxsy automation add or the API.";
@@ -219,7 +221,13 @@ export function AutomationDetail({
   const [confirming, setConfirming] = useState(false);
   const runs = useRuns(automation.address);
   const paused = automation.pause !== undefined && automation.pause !== "";
-  const fromConfig = automation.source === "config";
+
+  const removalHint =
+    automation.source === "plugin"
+      ? "Remove this schedule in backend.lua"
+      : "init.lua defines it; remove it there";
+
+  const fromConfig = automation.source !== "runtime";
 
   const run = useRunEffect();
 
@@ -344,9 +352,7 @@ export function AutomationDetail({
             <button
               type="button"
               disabled={outcome.state === "busy" || fromConfig}
-              title={
-                fromConfig ? "init.lua defines it; remove it there" : undefined
-              }
+              title={fromConfig ? removalHint : undefined}
               onClick={() => setConfirming(true)}
             >
               Remove…

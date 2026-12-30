@@ -27,8 +27,10 @@ function Tree({
   active,
   viewed,
   notes,
+  tags,
   flat,
 }: {
+  tags: TreeProps["tags"];
   flat?: boolean;
   folder: Folder;
   isOpen: (path: string) => boolean;
@@ -74,6 +76,7 @@ function Tree({
                 active={active}
                 viewed={viewed}
                 notes={notes}
+                tags={tags}
               />
             ) : null}
           </li>
@@ -87,6 +90,7 @@ function Tree({
             active={file.path === active}
             viewed={isViewed(file, viewed)}
             notes={notes.get(file.path) ?? 0}
+            tag={tags?.get(file.path)}
             onPick={onPick}
           />
         </li>
@@ -102,6 +106,7 @@ export function ChangedTree({
   onPick,
   viewed,
   notes,
+  tags,
 }: TreeProps) {
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -131,6 +136,7 @@ export function ChangedTree({
       active={active}
       viewed={viewed}
       notes={notes}
+      tags={tags}
     />
   );
 }
@@ -143,6 +149,7 @@ export function FileSelector({
   filters,
   viewed,
   notes,
+  tags,
   searchProblem,
   unsearched,
   onFilter,
@@ -155,6 +162,7 @@ export function FileSelector({
   filters: Filters;
   viewed: Viewed;
   notes: ReadonlyMap<string, number>;
+  tags: TreeProps["tags"];
   searchProblem?: string;
   unsearched: number;
   onFilter: (filters: Filters) => void;
@@ -274,7 +282,7 @@ export function FileSelector({
         {files.length ? (
           <PartMount
             name="muxsy.changes/tree"
-            model={{ files, flat, onPick, active, viewed, notes }}
+            model={{ files, flat, onPick, active, viewed, notes, tags }}
           />
         ) : (
           <p className={styles.note}>No matching files.</p>

@@ -37,6 +37,8 @@ var parity = []struct {
 	{api.MethodConfigValidate, on("config validate"), on("config_validate")},
 	{api.MethodConfigReload, on("config reload"), on("config_reload")},
 	{api.MethodConfigTypes, omit("config types generates the same declarations offline"), on("config_types")},
+	{api.MethodDocsList, on("docs"), on("docs_list")},
+	{api.MethodDocsRead, on("docs", "plugins"), on("docs_read")},
 	{api.MethodSessionList, on("session list", "agent list"), on("session_list", "agent_list")},
 	{api.MethodSessionSwitch, omit("the picker moves a person's terminal"), omit("an agent never moves a person's terminal")},
 	{api.MethodSessionCreate, omit("sessions come from tmux, agent spawn or worktree create"), omit("agent_spawn makes an agent's session")},
@@ -53,7 +55,12 @@ var parity = []struct {
 	{api.MethodSessionChanges, omit("browser renders patch data"), omit("browser renders patch data")},
 	{api.MethodSessionDiff, omit("the local picker opens the configured viewer"), omit("only the person's local picker needs the live conversation")},
 	{api.MethodSubscribe, omit("a stream for long-lived clients: the picker and other hosts' daemons"), omit("a stream for long-lived clients")},
-	{api.MethodWebPlugins, on("plugins"), omit("trusted web code is managed locally by a person")},
+	{api.MethodWebPlugins, on("plugins"), on("plugin_list")},
+	{api.MethodPluginNew, on("plugins"), on("plugin_new")},
+	{api.MethodPluginCall, on("plugins"), omit("plugins expose agent-facing actions separately with plugin.tool")},
+	{api.MethodPluginTools, omit("internal MCP inventory"), omit("discovers the live tools at connection and reload")},
+	{api.MethodPluginTool, omit("plugins expose CLI operations separately"), omit("each registered tool has its own dynamic name")},
+	{api.MethodPluginReport, omit("a browser reports what a plugin hit"), omit("a browser reports what a plugin hit")},
 	{api.MethodWidgetOpen, on("widget"), on("widget_open")},
 	{api.MethodWidgetUse, omit("paired browser decision"), omit("paired browser decision")},
 	{api.MethodWidgetRead, on("widget"), on("widget_read")},
@@ -64,6 +71,14 @@ var parity = []struct {
 	{api.MethodWidgetRemove, omit("paired browser decision"), omit("paired browser decision")},
 	{api.MethodWidgetLibraryRemove, omit("paired browser decision"), omit("paired browser decision")},
 	{api.MethodWidgetState, omit("browser widget state"), omit("browser widget state")},
+	{api.MethodWidgetMerge, omit("an agent changes a widget's state over MCP; a person uses the widget"), on("widget_state")},
+	{api.MethodWidgetFrames, omit("an agent checks its widget over MCP"), on("widget_frames")},
+	{api.MethodWidgetRun, omit("an agent checks its widget over MCP"), on("widget_run")},
+	{api.MethodWidgetAttend, omit("a browser holds this for each frame it shows"), omit("a browser holds this for each frame it shows")},
+	{api.MethodWidgetAnswer, omit("a browser answers the code a frame ran"), omit("a browser answers the code a frame ran")},
+	{api.MethodWidgetPin, omit("paired browser decision"), omit("paired browser decision")},
+	{api.MethodWidgetPinned, omit("the browser's Home page"), omit("the browser's Home page")},
+	{api.MethodWidgetUnpin, omit("paired browser decision"), omit("paired browser decision")},
 	{api.MethodUIFeedback, omit("developer feedback from paired browsers only"), omit("developer feedback from paired browsers only")},
 	{api.MethodUIConfig, omit("read directly by UI clients"), omit("read directly by UI clients")},
 	{api.MethodUIGet, omit("a client's own settings, kept for it"), omit("a client's own settings, kept for it")},
@@ -134,7 +149,7 @@ func TestEveryMethodCommandAndToolIsInTheParityTable(t *testing.T) {
 		methods[row.method] = true
 		if len(row.cli.names) > 0 && len(row.mcp.names) == 0 {
 			switch row.method {
-			case api.MethodInput, api.MethodMark, api.MethodUnsend, api.MethodWebPlugins,
+			case api.MethodInput, api.MethodMark, api.MethodUnsend, api.MethodWebPlugins, api.MethodPluginCall,
 				api.MethodPairCreate, api.MethodPairRevoke, api.MethodRepoTrust,
 				api.MethodRestoreRun, api.MethodRestoreDiscard:
 			default:
@@ -204,7 +219,7 @@ func mcpTools(t *testing.T) map[string]bool {
 	connect := func(context.Context) (*apiclient.Client, error) { return nil, context.Canceled }
 	serverEnd, clientEnd := sdk.NewInMemoryTransports()
 	ctx := context.Background()
-	server, _ := mcp.Server(t.Context(), connect, "test", t.TempDir(), api.Caller{}, api.Capabilities{MCP: api.MCPControl, FeedbackCollection: true})
+	server, _ := mcp.Server(t.Context(), connect, "test", t.TempDir(), api.Caller{}, mcp.Inventory{Capabilities: api.Capabilities{MCP: api.MCPControl, FeedbackCollection: true}})
 	if _, err := server.Connect(ctx, serverEnd, nil); err != nil {
 		t.Fatal(err)
 	}

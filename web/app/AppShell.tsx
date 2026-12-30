@@ -12,6 +12,8 @@ import { useDaemon } from "../hooks/useDaemon.ts";
 import { useNow } from "../hooks/useNow.ts";
 import { anyHostAllows } from "../model/capabilities.ts";
 import { ago } from "../model/present.ts";
+import { useRegistry } from "../extensions/registry.ts";
+import { CommandPalette } from "./Commands/CommandPalette.tsx";
 import styles from "./AppShell.module.css";
 import { href, type View } from "./route.ts";
 import { inNativeApp, tellNativeApp } from "./native.ts";
@@ -20,11 +22,12 @@ import { summarize, type Summary } from "./summary.ts";
 const tabs: {
   view: View;
   label: string;
-  icon: "inbox" | "sessions" | "automations";
+  icon: "inbox" | "sessions" | "automations" | "pin";
 }[] = [
   { view: "inbox", label: "Inbox", icon: "inbox" },
   { view: "sessions", label: "Sessions", icon: "sessions" },
   { view: "automations", label: "Automations", icon: "automations" },
+  { view: "home", label: "Home", icon: "pin" },
 ];
 
 function lastAnswered(at: string | undefined, now: number) {
@@ -118,11 +121,13 @@ function HostStatus({ hosts }: { hosts: Summary["hosts"] }) {
 export function AppShell({
   view,
   within,
+  page,
   inboxDetail,
   children,
 }: {
   view: View;
   within: View;
+  page?: string;
   inboxDetail: boolean;
   children: ReactNode;
 }) {
@@ -178,6 +183,8 @@ export function AppShell({
     }
   });
 
+  const pages = useRegistry().plugins.filter((plugin) => plugin.page?.nav);
+
   const nav = (
     <nav className={styles.nav} aria-label="Views">
       {visibleTabs.map((tab) => (
@@ -185,7 +192,11 @@ export function AppShell({
           key={tab.view}
           href={href(tab.view)}
           className={styles.tab}
-          aria-current={tab.view === within ? "page" : undefined}
+          aria-current={
+            tab.view === within && !pages.some(({ id }) => page === id)
+              ? "page"
+              : undefined
+          }
         >
           <Icon name={tab.icon} />
           <span>{tab.label}</span>
@@ -197,6 +208,17 @@ export function AppShell({
               {summary.needsYou}
             </span>
           ) : null}
+        </a>
+      ))}
+      {pages.map(({ id, page: entry }) => (
+        <a
+          key={id}
+          className={styles.tab}
+          href={href("page", id)}
+          aria-current={page === id ? "page" : undefined}
+        >
+          <Icon name="pin" />
+          <span>{entry?.title}</span>
         </a>
       ))}
     </nav>
@@ -239,6 +261,7 @@ export function AppShell({
           </p>
           <HostStatus hosts={summary.hosts} />
           <FeedbackButton />
+          <CommandPalette />
           <HelpButton inHeader />
           <a
             className={styles.settings}

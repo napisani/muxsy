@@ -57,7 +57,7 @@ func TestAConversationIsReadPageByPageWithWhoSentWhat(t *testing.T) {
 		t.Fatalf("latest page: %d turns, %+v %v", len(page.Turns), page, err)
 	}
 	last := page.Turns[9]
-	if last.Prompt != "and the tests?" || last.From != "a7" || !last.Running || last.Answer != "" || last.StepCount != 2 || last.Steps[1] != (api.TurnStep{Tool: "Bash", Text: "make check"}) {
+	if last.Prompt != "and the tests?" || last.From != "a7" || !last.Running || last.Answer != "" || last.StepCount != 2 || last.Steps[1].Tool != "Bash" || last.Steps[1].Text != "make check" || last.Steps[1].Input != nil {
 		t.Fatalf("the turn under way: %+v", last)
 	}
 	if first := page.Turns[0]; first.Prompt != "ask 4" || first.Answer != "answer 4" || first.Running || first.Outcome != api.OutcomeOK {
@@ -129,5 +129,51 @@ func TestARecordThatCannotBeOpenedSaysSo(t *testing.T) {
 	page, err := dial(t, paths).History(t.Context(), api.HistoryParams{Agent: "a1"})
 	if err != nil || !strings.Contains(page.Problem, "is no regular file") {
 		t.Fatalf("page=%+v err=%v", page, err)
+	}
+}
+
+func TestAWidgetKeepsItsOpeningStepWithoutToolDetail(t *testing.T) {
+	t.Parallel()
+	path, add := claudeFile(t)
+	add("user", `"show me"`)
+	add("assistant", `[{"type":"tool_use","id":"call","name":"mcp__muxsy__widget_open","input":{}}]`)
+	add("user", `[{"type":"tool_result","tool_use_id":"call","content":[{"type":"text","text":"{\"id\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZ\",\"revision\":1}"}]}]`)
+	paths := daemontest.ShortPaths(t)
+	daemontest.Serve(t, paths, daemontest.Deps(t, agentBackend(), nil))
+	report(t, paths, claudeLine("%$1", "SessionStart", `,"detail":"startup","transcript":"`+path+`"`))
+	page, err := dial(t, paths).History(t.Context(), api.HistoryParams{Agent: "a1"})
+	if err != nil || len(page.Turns) != 1 || len(page.Turns[0].Steps) != 1 {
+		t.Fatalf("page: %+v %v", page, err)
+	}
+	if opening := page.Turns[0].Steps[0]; opening.Widget != "ABCDEFGHIJKLMNOPQRSTUVWXYZ" || opening.Output != "" {
+		t.Fatalf("opening: %+v", opening)
+	}
+}
+
+func TestAConversationsStepsCarryWhatACallWasGivenAndAnsweredWhenAsked(t *testing.T) {
+	t.Parallel()
+	path, add := claudeFile(t)
+	add("user", `"check it"`)
+	add("assistant", `[{"type":"tool_use","id":"c1","name":"Bash","input":{"command":"make check"}},{"type":"tool_use","id":"c2","name":"Write","input":{"file_path":"a.txt","content":"`+strings.Repeat("x", 20_000)+`"}}]`)
+	add("user", `[{"type":"tool_result","tool_use_id":"c2","content":[{"type":"text","text":"written"}]},{"type":"tool_result","tool_use_id":"c1","content":"ok, 12 passed"}]`)
+	add("assistant", said("All pass."))
+	paths := daemontest.ShortPaths(t)
+	daemontest.Serve(t, paths, daemontest.Deps(t, agentBackend(), nil))
+	report(t, paths, claudeLine("%$1", "SessionStart", `,"detail":"startup","transcript":"`+path+`"`))
+	client := dial(t, paths)
+	var page api.History
+	if err := client.Call(t.Context(), api.MethodHistory, api.HistoryParams{Agent: "a1", Detail: true}, &page); err != nil || len(page.Turns) != 1 || len(page.Turns[0].Steps) != 2 {
+		t.Fatalf("page: %+v %v", page, err)
+	}
+	run, write := page.Turns[0].Steps[0], page.Turns[0].Steps[1]
+	if run.Call != "c1" || string(run.Input) != `{"command":"make check"}` || run.Output != "ok, 12 passed" {
+		t.Fatalf("the command: input %s, output %q", run.Input, run.Output)
+	}
+	if len(write.Input) == 0 || len(write.Input) > 8<<10 || !strings.Contains(string(write.Input), "a.txt") || write.Output != "written" {
+		t.Fatalf("a long input is shortened, not lost: %d bytes, output %q", len(write.Input), write.Output)
+	}
+	plain, err := client.History(t.Context(), api.HistoryParams{Agent: "a1"})
+	if err != nil || plain.Turns[0].Steps[0].Call != "" || plain.Turns[0].Steps[0].Input != nil || plain.Turns[0].Steps[0].Output != "" || plain.Turns[0].Steps[0].Text != "make check" {
+		t.Fatalf("without detail: %+v %v", plain, err)
 	}
 }

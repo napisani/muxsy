@@ -2,6 +2,7 @@ import { Effect, Schedule } from "effect";
 import { useEffect, useEffectEvent, useState } from "react";
 import { historySchema, Method, type Agent } from "../../api/contracts.ts";
 import { mountEffect, useRunEffect } from "../../hooks/effectTasks.ts";
+import { useRegistry } from "../../extensions/registry.ts";
 import { useDaemonStore } from "../../hooks/useDaemon.ts";
 import {
   nothingSaid,
@@ -39,6 +40,8 @@ function failed(held: Read, problem: string): Read {
 export function useConversation(address: string, agent: Agent) {
   const store = useDaemonStore();
   const run = useRunEffect();
+  // What a call was given and answered is only for a plugin's card.
+  const detail = useRegistry().cards.size > 0;
   const [asking, setAsking] = useState(false);
 
   const [read, setRead] = useState<Read>({
@@ -48,7 +51,7 @@ export function useConversation(address: string, agent: Agent) {
   });
 
   const latest = useEffectEvent(() =>
-    store.call(Method.history, { agent: address }, historySchema).pipe(
+    store.call(Method.history, { agent: address, detail }, historySchema).pipe(
       Effect.match({
         onSuccess: (page) =>
           setRead((held) =>
@@ -75,7 +78,7 @@ export function useConversation(address: string, agent: Agent) {
           Effect.asVoid,
         ),
       ),
-    [agent.since, pause],
+    [agent.since, pause, detail],
   );
 
   const { older } = read.conversation;
@@ -88,7 +91,11 @@ export function useConversation(address: string, agent: Agent) {
     setAsking(true);
     run(
       store
-        .call(Method.history, { agent: address, before: older }, historySchema)
+        .call(
+          Method.history,
+          { agent: address, before: older, detail },
+          historySchema,
+        )
         .pipe(
           Effect.match({
             onSuccess: (page) => {

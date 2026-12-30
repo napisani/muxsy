@@ -3,7 +3,12 @@ import { Option, Schema } from "effect";
 import { AtomRef } from "effect/reactivity";
 import { useCallback } from "react";
 
-const KEY = "muxsy.session-layouts";
+const KEY =
+  typeof location !== "undefined" &&
+  new URLSearchParams(location.search).has("preview")
+    ? "muxsy.preview-layouts"
+    : "muxsy.session-layouts";
+
 const KEPT = 200;
 
 const layoutsSchema = Schema.fromJsonString(
@@ -76,9 +81,9 @@ export function useSessionChoice(
   return [session ? layouts[session]?.[name] || undefined : undefined, choose];
 }
 
-/** An on or off choice each session keeps for itself. */
+/** An on or off choice each session keeps for itself. Without a session it is not kept. */
 export function useSessionSwitch(
-  session: string,
+  session: string | undefined,
   name: string,
   initially: boolean,
 ): [boolean, (on: boolean) => void] {

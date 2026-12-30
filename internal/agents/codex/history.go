@@ -75,17 +75,29 @@ func readRecord(data []byte) (agents.Record, bool) {
 		said.Aside = done.Phase == "commentary"
 		record.Steps = []agents.Step{said}
 	case "CommandExecution":
-		record.Steps = []agents.Step{{Tool: "shell", Text: agents.OneLine(shellCommand(done.Command))}}
+		record.Steps = []agents.Step{shellStep(done.Command)}
+		record.Steps[0].Call = done.ID
 	case "McpToolCall":
 		record.Steps = []agents.Step{agents.ToolStep(done.Tool, done.Arguments)}
+		record.Steps[0].Call = done.ID
 	case "FileChange":
-		record.Steps = []agents.Step{{Tool: "edit", Text: agents.OneLine(strings.Join(slices.Sorted(maps.Keys(done.Changes)), ", "))}}
+		record.Steps = []agents.Step{{Tool: "edit", Text: agents.StepText(strings.Join(slices.Sorted(maps.Keys(done.Changes)), ", "))}}
 	case "WebSearch":
-		record.Steps = []agents.Step{{Tool: "web search", Text: agents.OneLine(done.Query)}}
+		record.Steps = []agents.Step{{Tool: "web search", Text: agents.StepText(done.Query)}}
 	default:
 		return record, false
 	}
 	return record, true
+}
+
+// shellStep is a command run, with the whole script as its input.
+func shellStep(argv []string) agents.Step {
+	script := shellCommand(argv)
+	step := agents.Step{Tool: "shell", Text: agents.StepText(script)}
+	if input, err := json.Marshal(map[string]string{"command": agents.CutOutput(script, 4<<10)}); err == nil {
+		step.Input = input
+	}
+	return step
 }
 
 // shellCommand is the script Codex hands a shell, as in bash -lc SCRIPT, or

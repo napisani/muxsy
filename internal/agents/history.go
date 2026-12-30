@@ -36,6 +36,12 @@ type Turn struct {
 // Tool is empty.
 type Step struct {
 	Tool, Text string
+	// Call is the call's ID in the agent's record, which its result names.
+	Call string
+	// Input is the call's arguments as JSON and Output what the tool
+	// answered, each cut to a few KiB; empty where the record has none.
+	Input  json.RawMessage
+	Output string
 	// Aside is something said on the way that the program marks as no answer.
 	Aside bool
 }
@@ -71,8 +77,10 @@ type Record struct {
 	IsPrompt bool
 	Prompt   string
 	Steps    []Step
-	Outcome  Outcome
-	cursor   string
+	// Results are what tools answered, by the ID of the call.
+	Results map[string]string
+	Outcome Outcome
+	cursor  string
 }
 
 // ReadRecord reads one line of a session file; false for one that is no part
@@ -84,8 +92,10 @@ type ReadRecord func(line []byte) (Record, bool)
 // belongs to a turn not in them, and is left out.
 func TurnsOf(records []Record) []Turn {
 	var turns []Turn
+	calls := make(map[string][]int)
 	for _, record := range records {
 		if record.IsPrompt {
+			clear(calls)
 			turns = append(turns, Turn{ID: cmp.Or(record.TurnID, record.ID), Prompt: strings.TrimSpace(record.Prompt), Began: record.At, Ended: record.At, Cursor: record.cursor})
 			continue
 		}
@@ -93,7 +103,17 @@ func TurnsOf(records []Record) []Turn {
 			continue
 		}
 		turn := &turns[len(turns)-1]
-		turn.Steps = append(turn.Steps, record.Steps...)
+		for _, step := range record.Steps {
+			if step.Call != "" {
+				calls[step.Call] = append(calls[step.Call], len(turn.Steps))
+			}
+			turn.Steps = append(turn.Steps, step)
+		}
+		for call, output := range record.Results {
+			for _, index := range calls[call] {
+				turn.Steps[index].Output = output
+			}
+		}
 		if record.At.After(turn.Ended) {
 			turn.Ended = record.At
 		}
@@ -250,8 +270,8 @@ func linesBackward(ctx context.Context, file io.ReaderAt, end, from int64, line 
 	return nil
 }
 
-// stepText is the longest a step's text is kept: a line to recognize it by.
-const stepText = 300
+// stepText is the longest a step's text is kept: nearly every command whole.
+const stepText = 2000
 
 // called are the arguments that say what a tool was used on, most telling
 // first.
@@ -260,10 +280,10 @@ var called = []string{"command", "cmd", "file_path", "path", "pattern", "query",
 // ToolStep is a call of the tool name with args, a JSON object of its
 // arguments or a string.
 func ToolStep(name string, args json.RawMessage) Step {
-	step := Step{Tool: name}
+	step := Step{Tool: name, Input: cutInput(args)}
 	var text string
 	if json.Unmarshal(args, &text) == nil {
-		step.Text = OneLine(text)
+		step.Text = StepText(text)
 		return step
 	}
 	var fields map[string]json.RawMessage
@@ -272,22 +292,75 @@ func ToolStep(name string, args json.RawMessage) Step {
 	}
 	for _, field := range called {
 		if json.Unmarshal(fields[field], &text) == nil && strings.TrimSpace(text) != "" {
-			step.Text = OneLine(text)
+			step.Text = StepText(text)
 			return step
 		}
 	}
 	return step
 }
 
-// OneLine is the first line of text that says something, cut to a step's
-// length.
+const (
+	// stepInput and stepOutput bound what is kept of a call: enough to draw
+	// a card from, not a file written or read whole.
+	stepInput  = 8 << 10
+	stepOutput = 4 << 10
+	stepField  = 1000
+)
+
+// cutInput is args, with its long text fields shortened when it is large,
+// and nothing when that is not enough.
+func cutInput(args json.RawMessage) json.RawMessage {
+	if !json.Valid(args) {
+		return nil
+	}
+	if len(args) <= stepInput {
+		return bytes.Clone(args)
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(args, &fields) != nil {
+		return nil
+	}
+	for name, value := range fields {
+		var text string
+		if json.Unmarshal(value, &text) != nil || len(text) <= stepField {
+			continue
+		}
+		short, err := json.Marshal(CutOutput(text, stepField))
+		if err != nil {
+			return nil
+		}
+		fields[name] = short
+	}
+	cut, err := json.Marshal(fields)
+	if err != nil || len(cut) > stepInput {
+		return nil
+	}
+	return cut
+}
+
+// CutOutput is text up to limit bytes, marked where it was cut.
+func CutOutput(text string, limit int) string {
+	if len(text) <= limit {
+		return strings.Clone(text)
+	}
+	return strings.ToValidUTF8(text[:limit], "") + "…"
+}
+
+// StepText is text cut to a step's length, with the lines it has.
+func StepText(text string) string { return firstRunes(strings.TrimSpace(text), stepText) }
+
+// OneLine is the first line of text, short enough to recognize it by.
 func OneLine(text string) string {
 	first, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
-	runes := []rune(strings.TrimSpace(first))
-	if len(runes) <= stepText {
-		return string(runes)
+	return firstRunes(strings.TrimSpace(first), 300)
+}
+
+func firstRunes(text string, length int) string {
+	runes := []rune(text)
+	if len(runes) <= length {
+		return text
 	}
-	return string(runes[:stepText]) + "…"
+	return string(runes[:length]) + "…"
 }
 
 // Said is text the agent wrote, as a step.

@@ -23,3 +23,21 @@ func (c *Client) WidgetTemplates(ctx context.Context) (api.WidgetTemplates, erro
 	err := c.Call(ctx, api.MethodWidgetTemplates, nil, &out)
 	return out, err
 }
+
+func (c *Client) MergeWidgetState(ctx context.Context, p api.WidgetMergeParams) (api.WidgetState, error) {
+	var out api.WidgetState
+	err := c.Call(ctx, api.MethodWidgetMerge, p, &out)
+	return out, err
+}
+
+func (c *Client) WidgetFrames(ctx context.Context, p api.WidgetFramesParams) (api.WidgetFrames, error) {
+	var out api.WidgetFrames
+	err := c.Call(ctx, api.MethodWidgetFrames, p, &out)
+	return out, err
+}
+
+func (c *Client) RunInWidget(ctx context.Context, p api.WidgetRunParams) (api.WidgetRan, error) {
+	var out api.WidgetRan
+	err := c.Call(ctx, api.MethodWidgetRun, p, &out)
+	return out, err
+}

@@ -1,11 +1,13 @@
-.scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; background: var(--color-well); }
-.scroll:focus-visible { outline-offset: -2px; }
 .overview { display: grid; flex: 1; align-content: start; grid-template-columns: minmax(0, 62rem); gap: var(--space-6); min-height: 0; overflow: auto; padding: var(--space-8) var(--gutter) var(--space-9); }
+[data-diff-stream] > .overview { min-height: auto; overflow: visible; border-block-end: 2px solid var(--color-rule-strong); }
 .card {
+  /* Lines that do not wrap scroll sideways under it. */
+  position: sticky;
+  inset-inline-start: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
-  max-width: 52rem;
+  width: min(52rem, 100cqi - 5rem - var(--gutter));
   margin: var(--space-3) var(--gutter) var(--space-5) 5rem;
   padding: var(--space-5) var(--space-6);
   border: 1px solid var(--color-ask-edge);
@@ -15,7 +17,7 @@
 }
 .card[data-active="true"] { border-color: var(--color-primary); }
 .card strong { color: var(--color-text-strong); font-weight: 600; }
-.overview .card { margin: 0; }
+.overview .card { width: auto; max-width: 52rem; margin: 0; }
 .fold { justify-self: start; min-height: var(--control-height); padding: 0; border: 0; background: none; color: var(--color-primary); font-size: var(--text-sm); }
 .fold:hover { text-decoration: underline; }
 .bar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); padding: var(--space-3) var(--gutter); border-top: 1px solid var(--color-rule); background: var(--color-panel); }
@@ -23,7 +25,7 @@
 .bar small { color: var(--color-text-muted); font-size: var(--text-xs); }
 
 @media (width < 50rem) {
-  .card { margin-inline: var(--space-4); }
+  .card { width: calc(100cqi - 2 * var(--space-4)); margin-inline: var(--space-4); }
   .bar p { flex-basis: 100%; }
   .bar button { flex: 1; }
 }

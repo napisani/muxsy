@@ -1,43 +1,59 @@
 import type { ReactNode } from "react";
-import type { LineReview } from "../../api/contracts.ts";
+import { HostPart } from "../../extensions/Mount.tsx";
+import type { RowBodyProps } from "../../extensions/contracts.ts";
 import { ReviewMarks } from "../ReviewMarks/ReviewMarks.tsx";
 import styles from "./ListRow.module.css";
 
-type Props = {
-  href: string;
-  selected: boolean;
+type Props = RowBodyProps & {
   failed?: boolean;
   onOpen?: () => void;
-  /** The state, in the lamp column. */
-  icon: ReactNode;
-  glyphs: ReactNode;
-  name: string;
-  /** Marks after the name, such as a pin. */
-  after?: ReactNode;
-  review?: LineReview;
-  age?: string;
-  detail?: string;
-  /** Shows or hides the rows under this one. */
   fold?: ReactNode;
+  /** What can be done to it, over the row's end. */
+  actions?: ReactNode;
   children?: ReactNode;
 };
 
-/** One session or agent in a list, the same in Inbox and Sessions. */
-export function ListRow({
-  href,
-  selected,
-  failed,
-  onOpen,
+function RowBody({
   icon,
-  glyphs,
   name,
+  glyphs,
   after,
-  review,
   age,
   detail,
+  review,
+}: RowBodyProps) {
+  return (
+    <>
+      {icon}
+      <span className={styles.name}>
+        {glyphs}
+        <span title={name}>{name}</span>
+        {after}
+      </span>
+      <span className={styles.age}>{age}</span>
+      {detail || review ? (
+        <span className={styles.under}>
+          <span className={styles.detail} title={detail}>
+            {detail}
+          </span>
+          {review ? <ReviewMarks review={review} /> : null}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+/** One session or agent in a list, the same in Inbox and Sessions. */
+export function ListRow({
+  failed,
+  onOpen,
+  actions,
   fold,
   children,
+  ...model
 }: Props) {
+  const { href, selected } = model;
+
   return (
     <li className={styles.row} data-selected={selected} data-failed={failed}>
       <div className={styles.head}>
@@ -48,22 +64,13 @@ export function ListRow({
           aria-current={selected ? "true" : undefined}
           onClick={onOpen}
         >
-          {icon}
-          <span className={styles.name}>
-            {glyphs}
-            <span title={name}>{name}</span>
-            {after}
-          </span>
-          <span className={styles.age}>{age}</span>
-          {detail || review ? (
-            <span className={styles.under}>
-              <span className={styles.detail} title={detail}>
-                {detail}
-              </span>
-              {review ? <ReviewMarks review={review} /> : null}
-            </span>
-          ) : null}
+          <HostPart
+            name={model.agent ? "muxsy.inbox/row" : "muxsy.sessions/row"}
+            model={model}
+            original={RowBody}
+          />
         </a>
+        {actions}
       </div>
       {children}
     </li>

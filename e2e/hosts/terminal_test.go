@@ -60,6 +60,29 @@ func readUntil(t *testing.T, conn *apiclient.TerminalConn, within time.Duration,
 	}
 }
 
+// fallBehind reads conn to the screen drawn again after its output was dropped.
+// That takes more unread output than every buffer on the way holds, and a
+// reader that keeps up never sees it: each pause is longer, for a busy machine.
+func fallBehind(t *testing.T, conn *apiclient.TerminalConn) {
+	t.Helper()
+	const buffered = 32 << 20
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	for pause := time.Second; ; pause *= 2 {
+		for read := 0; read < buffered; {
+			kind, data, err := conn.Read(ctx)
+			if err != nil {
+				t.Fatalf("the screen was not drawn again: %v", err)
+			}
+			if kind == websocket.MessageText && strings.Contains(string(data), `"type":"size"`) {
+				return
+			}
+			read += len(data)
+		}
+		time.Sleep(pause)
+	}
+}
+
 // Both terminals share one ssh tunnel, so a browser that stops reading one
 // must not hold up the other, nor lose its own stream.
 func TestTerminalsOnAnotherHostShareItsLinkWithoutHoldingEachOtherUp(t *testing.T) {
@@ -92,7 +115,7 @@ capabilities = { web = true }`)
 	}
 	readUntil(t, flood, 5*time.Second, `"type":"size"`)
 	// What it fell behind on was dropped, and the screen drawn again.
-	readUntil(t, flood, 20*time.Second, `"type":"size"`)
+	fallBehind(t, flood)
 
 	host.Run("muxsy daemon stop")
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)

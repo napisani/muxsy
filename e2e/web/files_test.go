@@ -216,12 +216,25 @@ func TestWebFilesShowsTheSessionAlongsideAndKeepsTheChoiceInChanges(t *testing.T
 	page := browser.Open(t, s, browser.Desktop, "#/inbox/"+spawned.Agent)
 	page.Click(playwright.AriaRoleLink, "Files")
 	need := playwright.NewPlaywrightAssertions(5000)
-	aside := page.Role(playwright.AriaRoleComplementary, "Session alongside")
+	aside := page.Role(playwright.AriaRoleComplementary, "Chat")
 	if err := need.Locator(aside).ToBeHidden(); err != nil {
 		t.Fatal(err)
 	}
-	page.Click(playwright.AriaRoleButton, "Session alongside")
-	page.ExpectIn(aside, "ok: review the guide", "the last reply beside the file tree")
+	page.Click(playwright.AriaRoleButton, "Text")
+	page.ExpectIn(aside, "ok: review the guide", "the conversation beside the file tree")
+
+	// It is the chat itself: one message box, the turns before, and what the agent does now.
+	box := page.Playwright().GetByLabel("Message claude")
+	if err := need.Locator(box).ToHaveCount(1); err != nil {
+		t.Fatal(err)
+	}
+	if err := aside.GetByLabel("Message claude").Fill("[slow 3s] and the index?"); err != nil {
+		t.Fatal(err)
+	}
+	page.Press("Enter")
+	page.ExpectIn(aside, "Working", "that the agent works")
+	page.ExpectIn(aside, "ok: review the guide", "the turn before, while it works")
+	page.ExpectIn(aside, "ok: and the index?", "the next answer")
 	page.Click(playwright.AriaRoleLink, "Changes")
 	page.ExpectVisible(page.Role(playwright.AriaRoleRegion, "File diff"), "Changes")
 	page.ExpectVisible(aside, "the choice carried over to Changes")
@@ -229,7 +242,15 @@ func TestWebFilesShowsTheSessionAlongsideAndKeepsTheChoiceInChanges(t *testing.T
 	page.Click(playwright.AriaRoleLink, "Widgets")
 	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Add from library"), "widget library action")
 	page.ExpectIn(aside, "ok: review the guide", "the choice holds beside every view")
-	page.Click(playwright.AriaRoleButton, "Session alongside")
+
+	// It follows the session's choice of Text or Terminal, and the message box stays in reach.
+	page.Click(playwright.AriaRoleButton, "Terminal")
+	page.ExpectVisible(aside.Locator(".xterm"), "the terminal beside the widgets")
+	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Add from library"), "the widgets, still open")
+	if err := need.Locator(box).ToHaveCount(1); err != nil {
+		t.Fatal(err)
+	}
+	page.Click(playwright.AriaRoleButton, "Terminal")
 	if err := need.Locator(aside).ToBeHidden(); err != nil {
 		t.Fatal(err)
 	}

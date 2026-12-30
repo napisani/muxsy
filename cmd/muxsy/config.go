@@ -23,6 +23,7 @@ import (
 	"github.com/napisani/muxsy/internal/layout"
 	"github.com/napisani/muxsy/internal/lifecycle"
 	"github.com/napisani/muxsy/internal/luatypes"
+	"github.com/napisani/muxsy/internal/plugins"
 	"github.com/napisani/muxsy/internal/repoconfig"
 	"github.com/napisani/muxsy/internal/restore"
 	"github.com/napisani/muxsy/internal/snapshot"
@@ -38,7 +39,7 @@ func configEvents() []hook.Spec {
 
 // configSettings are the Settings init.lua may assign.
 func configSettings() []hook.Decoder {
-	return []hook.Decoder{capabilitySetting, webui.Setting, daemon.DevFeedbackSetting, daemon.UIConfigSetting, multiplexerSetting, category.Setting, host.Setting, daemon.PollIntervalSetting, daemon.ListenSetting, spawn.AgentsSetting, spawn.DefaultAgentSetting, restore.Setting, worktrees.ReposSetting, automations.Setting}
+	return []hook.Decoder{capabilitySetting, webui.Setting, plugins.Setting, daemon.DevFeedbackSetting, daemon.UIConfigSetting, multiplexerSetting, category.Setting, host.Setting, daemon.PollIntervalSetting, daemon.ListenSetting, spawn.AgentsSetting, spawn.DefaultAgentSetting, restore.Setting, worktrees.ReposSetting, automations.Setting}
 }
 
 // configCallbacks are the Callbacks init.lua, and a repo's file, may set.

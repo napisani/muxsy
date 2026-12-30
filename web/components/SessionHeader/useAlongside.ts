@@ -5,8 +5,8 @@ import { useSessionSwitch } from "../../hooks/useSessionLayout.ts";
 
 const SETTING = "session_alongside";
 
-/** Whether the agent's reply shows beside a session's other views. A session not opened before starts with the last choice made in any. */
-export function useAlongside(session: string) {
+/** Whether the agent's chat shows beside a session's other views. A session not opened before starts with the last choice made in any. */
+export function useAlongside(session: string | undefined) {
   const { settings } = useDaemon();
   const store = useDaemonStore();
   const run = useRunEffect();
@@ -19,9 +19,9 @@ export function useAlongside(session: string) {
 
   return {
     on,
-    toggle: () => {
-      set(!on);
-      run(store.setSetting(SETTING, on ? "" : "on").pipe(Effect.ignore));
+    show: (next: boolean) => {
+      set(next);
+      run(store.setSetting(SETTING, next ? "on" : "").pipe(Effect.ignore));
     },
   };
 }

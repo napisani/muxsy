@@ -13,7 +13,7 @@ import type { WebDaemon } from "../hooks/useDaemon.ts";
 type Queues = ReadonlyMap<string, readonly Send[]>;
 
 /** What a message was sent from: a widget of the agent's Session, or anything else by name. */
-export type SentFrom = { widget?: string; via?: string };
+export type SentFrom = { widget?: string; via?: string; wake?: boolean };
 
 /**
  * Every agent's queue, as this page last read it. The daemon owns the queue:

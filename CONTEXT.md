@@ -405,7 +405,9 @@ and the Review's pushed head fixed. **Everything** uses the local revision's for
 checkout that contains the pushed head.
 
 **Native web plugin**:
-Trusted browser code selected by the Host serving the web page. A source
+Trusted code selected by the Host serving the web page. The web half runs
+in paired browsers; the optional Lua backend runs on that Host. A generation
+selects both halves together. A source
 revision identifies the files used for a build. An artifact identifies the
 compiled bytes. A paired browser can keep a working registration when loading
 the selected artifact fails.
@@ -418,6 +420,13 @@ Host holds reusable titles and HTML. Adding a Widget from the library starts
 with fresh data and state unless that Session already has a copy. A person's click in a Widget can queue a
 Send to the Agent shown with it. That Send names the Widget, so any Agent in the
 Session can answer by updating it.
+
+**Home**:
+The page of a Host's pinned Widgets. A person pins a Widget from its actions,
+which copies it out of its Session: the copy keeps its HTML, data and state
+and the Agent identity that made it, and stays until the person unpins it.
+A message from the copy can wake that identity, which can revise the copy.
+_Avoid_: dashboard
 
 **Walkthrough**:
 An agent's explanation of one Comparison, in steps. Each step has notes on the

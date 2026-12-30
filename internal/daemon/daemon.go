@@ -37,6 +37,7 @@ import (
 	"github.com/napisani/muxsy/internal/host"
 	"github.com/napisani/muxsy/internal/lifecycle"
 	"github.com/napisani/muxsy/internal/mux"
+	"github.com/napisani/muxsy/internal/plugins"
 	"github.com/napisani/muxsy/internal/relay"
 	"github.com/napisani/muxsy/internal/restore"
 	"github.com/napisani/muxsy/internal/snapshot"
@@ -100,13 +101,15 @@ type Deps struct {
 	AgentEntries    store.AgentEntries
 	AutomationStore store.Automations
 	UIStore         store.UISettings
-	UIConfig        hook.Settings
-	ConfigStatus    func() (api.ConfigStatus, error)
-	ValidateConfig  func() error
-	ReloadConfig    func() error
-	ConfigTypes     func() string
-	MeshStatus      func(context.Context, api.MeshStatusParams) (api.MeshStatus, error)
-	WaitStore       store.Waits
+	// Pinned keeps the widgets pinned to this host's Home; nil keeps none.
+	Pinned         store.PinnedWidgets
+	UIConfig       hook.Settings
+	ConfigStatus   func() (api.ConfigStatus, error)
+	ValidateConfig func() error
+	ReloadConfig   func() error
+	ConfigTypes    func() string
+	MeshStatus     func(context.Context, api.MeshStatusParams) (api.MeshStatus, error)
+	WaitStore      store.Waits
 	// Listen is the network listener's address, such as 127.0.0.1:0; empty
 	// serves only the unix socket. Pairings decides who may use it.
 	Listen   string
@@ -162,7 +165,10 @@ type Deps struct {
 	Web           http.Handler
 	WebApps       []api.WebApp
 	ManagePlugins func(api.PluginParams) (api.PluginStatus, error)
-	WidgetSource  string
+	// PluginSource is the trusted directory plugins are built from; empty has none.
+	PluginSource string
+	PluginValues store.PluginValues
+	WidgetSource string
 	// Multiplexer is the one init.lua names now, which the daemon watches
 	// only once it restarts; nil checks nothing.
 	Multiplexer func() string
@@ -191,11 +197,18 @@ type Server struct {
 	continuity  *continuity
 	intent      feedbackInbox
 
-	widgets   widgetStore
-	reviews   reviewCache
-	replies   replyCache
-	histories historyCache
-	moments   moments
+	widgets      widgetStore
+	frames       frameSet
+	pluginErrors pluginReports
+	plugins      *plugins.Manager
+	watchPlugins func(context.Context)
+	pluginActs   actLimiter
+	pinnedMu     sync.Mutex
+	pinnedErrors map[api.WidgetRef][]string
+	reviews      reviewCache
+	replies      replyCache
+	histories    historyCache
+	moments      moments
 	// work and lookups are the sessions whose checkouts and reviews are due.
 	work, lookups *sessionQueue
 	// layouts saves the host's layout; nil when Deps.Layouts is. restoring
@@ -234,6 +247,7 @@ func (s *Server) drain(grace time.Duration) {
 	s.mu.Lock()
 	s.draining = true
 	s.mu.Unlock()
+	s.frames.close()
 	drained := make(chan struct{})
 	go func() {
 		s.inflight.Wait()
@@ -488,6 +502,10 @@ func (s *Server) Serve(ctx context.Context, unix, network net.Listener) error {
 	if network != nil {
 		servers = append(servers, newServer(s.networkHandler()))
 		listeners = append(listeners, network)
+	}
+	if s.plugins != nil {
+		defer s.plugins.Close()
+		workers.Go(func() { s.watchPlugins(ctx) })
 	}
 	s.keepHooks(ctx)
 	published := s.publishList()

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -91,5 +92,36 @@ func TestABinaryBuiltWithoutThePageSaysHowToBuildIt(t *testing.T) {
 	answer := serve(t, handler(fstest.MapFS{".gitkeep": {}}, true), "/")
 	if answer.Code != http.StatusNotFound || !strings.Contains(answer.Body.String(), "make web") {
 		t.Fatalf("%d %q", answer.Code, answer.Body.String())
+	}
+}
+
+// A widget runs code from anywhere on the web, so its frame must never share
+// the page's origin, reach this daemon, or reach a server without TLS.
+func TestAWidgetFrameReachesTLSOriginsButNeverThePageOrThisDaemon(t *testing.T) {
+	routes, _ := Mount(Config{})
+	frame := serve(t, routes, "/widget-frame.html")
+	if frame.Code != http.StatusOK {
+		t.Fatalf("frame: %d", frame.Code)
+	}
+	directives := map[string][]string{}
+	for directive := range strings.SplitSeq(frame.Header().Get("Content-Security-Policy"), ";") {
+		if words := strings.Fields(directive); len(words) > 0 {
+			directives[words[0]] = words[1:]
+		}
+	}
+	if !reflect.DeepEqual(directives["sandbox"], []string{"allow-scripts"}) || !reflect.DeepEqual(directives["default-src"], []string{"'none'"}) {
+		t.Errorf("the frame must stay a script-only sandbox that allows nothing by default: %v", directives)
+	}
+	for name, sources := range directives {
+		for _, source := range sources {
+			if source == "'self'" && name != "frame-ancestors" || source == "http:" || source == "ws:" || source == "*" || source == "allow-same-origin" {
+				t.Errorf("%s %s reaches the page, this daemon or a server without TLS", name, source)
+			}
+		}
+	}
+	for _, name := range []string{"script-src", "style-src", "img-src", "font-src", "connect-src"} {
+		if !slices.Contains(directives[name], "https:") {
+			t.Errorf("%s does not let a widget load over TLS: %v", name, directives[name])
+		}
 	}
 }

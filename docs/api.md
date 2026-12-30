@@ -86,10 +86,13 @@ methods and fields; a client ignores fields it does not know. A daemon refuses
 a client of another major version with `426 Upgrade Required`, naming its
 host in `Muxsy-Host` and saying which side to upgrade. `apiclient.Connect`
 also refuses a daemon older than itself, which may lack what it needs. The
-current protocol is `5.2`. Upgrade participating daemons together, reload
+current protocol is `6.1`. Upgrade participating daemons together, reload
 open browser tabs and rebuild custom clients with the matching browser
 module. Stored typed pairings still work. Stop older clients before
 upgrading: their requests may disclose a token even if the daemon refuses it.
+
+Protocol 6.0 removed the whole-state write of `widget.state` (`state` and
+`expected`): a widget's state now changes only by a merge patch.
 
 A method or field marked `(3.N)` below needs protocol 3.N. A daemon asked to
 forward such a call to an older peer refuses it with `1001`, naming the host
@@ -180,6 +183,16 @@ MCP read-only allows inspection and validation; reload requires control.
 | `config.reload` | none | `ConfigStatus` after checking disk and applying changes, or an error retaining the last good settings. |
 | `config.types` | none | `ConfigTypes`: LuaLS definitions in `lua`, not user source. |
 
+### Guides for agents (6.0)
+
+The guides a daemon ships for the agents that extend muxsy, embedded in its
+binary so they match its build. Any caller may read them.
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `docs.list` | none | `Docs`: each guide's `id`, `title`, `summary`, size in `bytes` and optional `sections`. |
+| `docs.read` | `DocsReadParams`: `doc`, an id from the list; optional `section` heading or `declarations: true` for `sdk` | `Doc`: Markdown in `text` (including enabled plugins' README as ID and docs/topic.md as ID/topic) or the SDK's complete TypeScript declarations. An unknown id is `-32602`, naming the ids there are. |
+
 ### Sessions
 
 | Method | Params | Result |
@@ -254,20 +267,42 @@ hosts return errors, never a different comparison.
 | `ui.config` | `UIGetParams` (3.21): `ui`, the client ID | The JSON object declared for that client in this daemon's `ui_config`, or `{}` when unset. Read-only; separate from remembered state. Not forwarded to peers. |
 | `ui.get` | `UIGetParams` | the settings the named client keeps, as a JSON object of strings |
 | `ui.set` | `UISetParams` | `{}`; an empty value removes the setting |
-| `web.plugins` | `PluginParams` (3.42): empty for status; local person only for action (rollback/disable/enable), id and expected active digest | `PluginStatus`: serving host's selected and previous builds, source, disabled state and diagnostics. Browser pairings may read, peers cannot. |
-| `widget.open` | `WidgetOpenParams` (3.41): title and html or template, optional data. Include id to revise, by any agent in the Session; a title, HTML or data left out stays as it is. `revision` refuses if it changed, and `edits` replace exact text in the HTML (3.45). | `WidgetRef` for the calling run's live Session. Local person names an exact run; no peer creation. |
+| `web.plugins` | `PluginParams` (3.42): optional action (`rollback`, `disable`, `enable`), id and expected active digest | `PluginStatus`: each plugin's source, active and previous builds, whether it is disabled and its last build problem, and `errors` (6.0), by plugin ID, what the active build hit in a browser. `loaded` names builds seen by browsers, `backends` gives serving generations, registrations, configuration problems and logs, and `settings` is the paired page's public configuration. In 6.1 a backend may include `settings_schema` (up to 32 KiB); local people and agents also get `layouts` by plugin id for the active build. A paired browser or an agent (6.0) reads; only a local person names an action. |
+| `plugin.call` (6.0) | `plugin`, `operation`, optional JSON `params` and `generation` (rejects a stale caller) | `{result}` from this host's plugin. No peer forwarding. |
+| `plugin.tools` (6.0) | none | `{tools, instructions?}` for MCP control. Each tool has a name, plugin, description and optional object input schema. Hello's `plugin_tools` changes with this inventory. |
+| `plugin.tool` (6.0) | `tool`, optional JSON `input` | `{result}` from the named plugin tool. Disabled tools cannot be called. |
+| `web.plugin_new` (6.0) | `PluginNewParams`: a namespaced `id` and a `title` | `PluginNew`: the directory and files written into the host's trusted plugin directory, which the daemon then builds. A local person or an agent; an ID that is taken is refused. |
+| `web.plugin_report` (6.0) | `PluginReportParams`: id, active build, `loaded` or error (1000 bytes), optional `layout` (6.1) | `{}`. A paired browser reports what a plugin's active build hit; 20 distinct errors are kept until the build changes. A layout requires `loaded` equal to `active`, a random 24-hex `tab`, viewport `width` and `height`, optional `preview`, and up to 32 `mounts` (surface, width, height, visible, overflow, buttons, links, inputs). Empty mounts clear the sample. The daemon sets `at` and keeps up to 128 samples for 15 seconds. |
+| `widget.open` | `WidgetOpenParams` (3.41): title and html or template, optional data (6.1: 1 MiB HTML and 256 KiB data). Include id to revise, by any agent in the Session; a title, HTML or data left out stays as it is. `revision` refuses if it changed, and `edits` replace exact text in the HTML (3.45). A `title` given with a `template` replaces the saved one (6.0). | `WidgetRef` for the calling run's live Session. Local person names an exact run; no peer creation. |
 | `widget.templates` | none | `WidgetTemplates`: `WidgetLibraryEntry` values with library folder IDs and titles on this host, with a `digest` of both files (3.46). |
 | `widget.use` | `WidgetUseParams` (3.43): local Session, pane, template, listed digest for a fresh copy (3.46), optional JSON data (defaults to `{}`) and exact live run in that pane | `WidgetRef`: paired browser only. Returns the Session's widget of that template when it has one, else opens an empty one, which the next agent to open the template fills (3.45). |
-| `widget.read` | `WidgetReadParams` (3.45): id, or none to list | `WidgetList`: the calling run's Session widgets without their HTML, data and state, or the one named whole, with the `errors` it hit. |
+| `widget.read` | `WidgetReadParams` (3.45): id, or none to list; with id, an optional `revision` (6.0) | `WidgetList`: the calling run's Session widgets without their HTML, data and state, or the one named whole, with the `errors` it hit and `versions` (6.0), the earlier revisions whose HTML is kept, the last twenty. With `revision`, its `html` is the HTML that revision had. |
 | `widget.report` | `WidgetReportParams` (3.45): id, revision, error (1000 bytes), optional host | `{}`. A browser reports what a widget hit; 20 distinct errors are kept until it is revised. |
-| `widget.list` | `WidgetListParams`: session, optional host, since | `WidgetList`: generation and Session widgets (omitted when unchanged or empty). |
-| `widget.state` | `WidgetStateParams`: id, revision, expected version, state object (16 KiB), optional host | `{}` on compare-and-set on the owning daemon. |
+| `widget.list` | `WidgetListParams`: session, optional host, since, `index`, `id`, `known_revision` | `WidgetList`: generation and Session widgets (omitted when unchanged or empty). |
+| `widget.state` | `WidgetStateParams` (6.0): id, revision, optional host and `patch`, a JSON merge patch (RFC 7386) | `WidgetState`: the `version` and `state` after the change. The patch is merged into whatever the state is, up to 1 MiB, so changes to different keys never refuse each other. |
+| `widget.merge` (6.0) | `WidgetMergeParams`: id and `patch`, a JSON merge patch | `WidgetState`. Merges into a widget of the calling run's Session, without a new revision. Local person names an exact run. |
+| `widget.frames` (6.0) | `WidgetFramesParams`: id | `WidgetFrames`: one `WidgetFrame` for each browser frame that has the widget open: `frame`, `by` (its pairing), the `revision` it shows, `width`, `height`, `visible` and `since`. For the calling run's Session. |
+| `widget.run` (6.0) | `WidgetRunParams`: id, frame, `code` (the body of an async function, 64 KiB), optional `wait_ms` (10000, at most 60000) | `WidgetRan`: `ok` and the `value` the code returned through JSON (6.1: up to 1 MiB), or `error`: what it threw, a frame that is not open, or no answer in time. For the calling run's Session. |
+| `widget.attend` (6.0) | `WidgetAttendParams`: id, revision, optional host, `frame`, `width`, `height`, `visible` | `WidgetAttention`: empty after 20 seconds, or a `call` and the `code` to run. A browser holds one for each frame it shows, which is how the daemon knows the frame is open, and sends `closed` when the frame goes. |
+| `widget.answer` (6.0) | `WidgetAnswerParams`: optional host, `call` and a `WidgetRan` | `{}`. A browser answers the code a frame ran. |
+| `widget.pin` (6.0) | `WidgetRef`: id and revision of a Session's widget | `WidgetRef` of a copy on this host's Home, with its title, HTML, data, state and the agent identity that made it. Local paired browser only. A host keeps up to 24 and 12 MiB total. |
+| `widget.pinned` (6.0) | `WidgetPinnedParams`: optional host, since, `index`, `id`, `known_revision` | `WidgetList`: the host's pinned widgets, each with its `identity` (omitted when unchanged). `widget.state` and `widget.attend` take a pinned widget too, and the creating agent identity can use its id with `widget.read`, `widget.open`, `widget.merge`, `widget.frames` and `widget.run`. A send from the copy can wake that identity. |
+| `widget.unpin` (6.0) | `WidgetRef` | `{}`. Local paired browser only. |
 | `widget.save` | `WidgetRef`: id and revision | `WidgetTemplate`: add the title and HTML to the local paired browser's Widget library. |
 | `widget.remove` | `WidgetRemoveParams` (3.46): session, id, revision and expected state version | `{}`: local paired browser only. Remove this Session's copy and its cached state, not its library files. |
 | `widget.library.remove` | `WidgetLibraryEntry` (3.46): template, title and digest from `widget.templates` | `{}`: local paired browser only. Delete index.html and widget.json and the folder if empty. Live copies keep their contents and lose their library association. |
 | `ui.feedback` | `UIFeedbackParams` (3.35): 32 lowercase hex digits as `id`, nonblank `message` (16 KiB), optional `target` (1 KiB), `context` with RFC 3339 `captured_at`, `view`, `layout` (phone, tablet or desktop), positive CSS pixel `width` and `height`, and string map `details` (16 KiB formatted metadata limit) | `{}` once the private Markdown note exists. Only browser pairings on a daemon with `dev_feedback = true`; never forwarded. An identical retry is safe, even after an upgrade or at capacity; an existing ID cannot be overwritten. New notes are limited to 10 per minute per daemon and 500 in the inbox (error `1023`). |
 
-The daemon stores these without reading them, under the client's name: the
+In 6.1, poll `widget.list` and `widget.pinned` with `index: true` and the
+last generation as `since`. A changed generation returns an ordered `index`
+of id, revision, state version and optional template, not whole widgets.
+An omitted index on a changed generation means empty. Read each changed
+item by `id` without `since`; when `known_revision` matches, reuse the cached
+HTML and data (the reply has `""` and `null` respectively). Retry discovery
+if the item disappeared. A whole-list request too large for one frame fails
+with invalid parameters instead of dropping the connection.
+
+The daemon stores UI settings without reading them, under the client's name: the
 picker keeps `sort`, `category` and `tags` under `picker`. Names are lower
 case letters, digits, `_`, `.` and `-`; a client keeps at most 64 settings of
 at most 64 KiB each.
@@ -282,7 +317,7 @@ at most 64 KiB each.
 | `agent.unsend` | `UnsendParams` (3.45): `send` | `Send`, now `removed`; an `indeterminate` one (4.1) keeps that state, is no longer queued or `dismissible`, and no longer holds later Sends. `-32602` while muxsy is typing it or once it is submitted. Only a person may call it: an agent's call, one another host forwards for an agent, or one from a command this daemon runs for a hook or automation is `1021` |
 | `agent.wait` | `WaitParams` | `WaitResult`: `reached`, `needs_input`, `exited`, `timed_out`, or `pending` after about 25 seconds (or at once, if the daemon could not save the answer), when the caller calls again with its `wait_id`; once answered, every call gives the same answer |
 | `agent.read` | `ReadParams` | `ReadResult`: the agent's screen, or with `last_reply` its latest answer, empty before it has written its session file; `screen_hash` names the visible screen and cursor for `agent.input`, and `colors` reads the visible screen with its colors as escape sequences (3.8) |
-| `agent.history` | `HistoryParams` (5.1): `agent`, optional `limit` (10 turns, at most 50) and `before` | `History`: `turns`, oldest first, and `older`, which is `before` for the page in front. A turn has the `prompt`, who sent it when that was not a person typing (`from`, `via`, `widget`, `automation`), the latest 200 `steps` of `step_count`, the `answer` in Markdown, `running` or `outcome`, and `began` and `ended`. `cut` marks a prompt or answer over 64 KB. `problem` says why there is no conversation to read; `agent.read` with `last_reply` may still answer |
+| `agent.history` | `HistoryParams` (5.1): `agent`, optional `limit` (10 turns, at most 50), `before` and `detail` (6.0; includes recorded call ids, inputs and outputs where available) | `History`: `turns`, oldest first, and `older`, which is `before` for the page in front. A turn has the `prompt`, who sent it when that was not a person typing (`from`, `via`, `widget`, `automation`), the latest 200 `steps` of `step_count` (a recorded opening call carries the `widget` id; each `text` is up to 2,000 characters with its line breaks, until they come to 32 KB from the latest back, then the first line of each), the `answer` in Markdown, `running` or `outcome`, and `began` and `ended`. `cut` marks a prompt or answer over 64 KB. `problem` says why there is no conversation to read; `agent.read` with `last_reply` may still answer |
 | `agent.input` | `InputParams` | `InputResult` (3.8): presses `keys` (`api.InputKeys` names, or single characters typed as they are) or types `text` (printable characters only: no newline or control character) in the pane of an agent that waits (`awaiting_approval`, `awaiting_input` or `blocked`, else `1019`), when its screen still has the hash `screen_hash` names (else `1020`, typing nothing). It answers once the screen has stood still for 100 ms, at most a second, with the screen, its colors as escape sequences, the hash the next input names, and whether the input changed it. A screen-followed agent's `state` is read from that screen first, so a wait that follows does not see the answered question. A pane in the multiplexer's copy mode, which would take the keys, is `-32602`. Only a person may call it: an agent's call, one another host forwards for an agent, or one from a command this daemon runs for a hook or automation is `1021`. Every call is in the audit log, a person's too, with the keys it named and only how many characters it typed |
 | `agent.mark` | `MarkParams` | `MarkResult` (3.11): the agent as marked, with its `attention`. `action` is `seen` (up to `through`, an `attention.returned_at` the caller showed, never later than now and now when left out), `snooze` (until `until`, after now and within 30 days, else `-32602`), `unsnooze`, `settle`, `unsettle`, `pin` or `unpin`. For `settle`, optional `through` (3.26) must equal the current `attention.returned_at`, else `-32602` without changing marks. Only a person may call it: an agent's call, one another host forwards for an agent, or one from a command this daemon runs for a hook or automation is `1021`. On the host's own socket, a person's `session.switch` marks the agents in the window it shows seen, and their `agent.send` to or `agent.input` for an agent marks it seen as of that moment; a call over the network marks nothing, so such a client marks with `agent.mark` |
 | `agent.spawn` | `SpawnParams` | `Spawned`: the agent's id, its session (and the new session's name) and pane, and the send holding its first prompt; `worktree` creates a worktree whose agent pane it gets, or names an existing one; `unique` takes the name, or it with the first free `-N` (3.3); `model` and `effort` tune the agent, as `init.lua`'s `agents` would; an effort is the agent's own word, refused with `-32602` when the model, as its listed models say, or else the agent does not take it (3.7); `labels` (3.39) are the agent's own, added over the labels of the agent that calls, and a label muxsy refuses is `-32602` |
@@ -575,6 +610,8 @@ logs: the owner names the host that asked, which names the browser and logs the
 pane as `host/pane`.
 
 ## Events
+
+`plugin.signal` (6.0) carries `plugin` and `signal`. It is a hint to refresh via an operation, not durable plugin state.
 
 `events.subscribe` answers with where the subscriber starts: `list`, the whole
 `SessionList` after event `seq`, or `events`, the ones it missed. Each later

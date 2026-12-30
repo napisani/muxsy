@@ -6,4 +6,5 @@ export const Event = {
   hostChanged: "host.changed",
   hostRemoved: "host.removed",
   automationChanged: "automation.changed",
+  pluginSignal: "plugin.signal",
 } as const;

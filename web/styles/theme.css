@@ -46,18 +46,22 @@
 :root {
   color-scheme: dark;
 
+  /* Two surfaces: what an agent wrote sits on the ground, and the lists and
+     bars that steer it on the panel a step above. */
   --color-ground: #12120f;
-  --color-panel: #1a1916;
-  --color-raised: #201f1b;
+  --color-panel: #1c1b18;
+  --color-raised: #262520;
+  --color-selected: #2e281d;
   --color-well: #0d0c0b;
-  --color-rule: #2a2925;
-  --color-rule-strong: #3a3933;
+  --color-rule: #2c2b26;
+  --color-rule-strong: #403f38;
   --color-scrim: rgb(0 0 0 / 0.55);
 
   --color-text: #c8c9c2;
   --color-text-strong: #e6e4da;
   --color-text-muted: #a3a197;
   --color-text-faint: #8b897f;
+  --color-text-reading: #dedcd2;
   --color-screen-text: #c9c7bc;
 
   --color-lamp-ask: #e6c384;
@@ -127,6 +131,7 @@
   --list-row-height: 39px;
   --gutter: var(--space-7);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --shadow-float: 0 1px 0 rgb(0 0 0 / 0.5), 0 2px 4px rgb(0 0 0 / 0.35), 0 10px 28px rgb(0 0 0 / 0.5);
 }
 
 @media (width < 48rem) {

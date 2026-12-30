@@ -113,7 +113,9 @@ gives an agent access to Muxsy without requiring it to write a client:
 | Start work and collect a result | `agent_spawn`, `agent_fork`, `agent_send`, `agent_send_status`, `agent_wait`, `agent_read` |
 | Organize sessions and checkouts | `session_set`, `session_kill`, `worktree_list`, `worktree_merge`, `worktree_remove` |
 | Find and resume conversations | `agent_stopped`, `agent_resume` |
-| Show interactive content | `widget_templates`, `widget_open`, `widget_read` |
+| Learn to extend Muxsy | `docs_list`, `docs_read` |
+| Change the page with a web plugin | `plugin_new`, `plugin_list` |
+| Show interactive content | `widget_templates`, `widget_open`, `widget_read`, `widget_state`, `widget_frames`, `widget_run` |
 | Schedule and inspect follow-ups | `automation_list`, `automation_add`, `automation_pause`, `automation_resume`, `automation_run`, `automation_runs`, `automation_remove` |
 
 A coordinator can find a worker, send it a check, wait, and read its last
@@ -329,12 +331,29 @@ same browser origin can access the same pairing storage.
 ### Native web plugins
 
 Only configure a source directory you trust. **Anyone who can write there
-can run code in your paired browsers.** The serving daemon watches it and
+can run code in paired browsers and commands as the daemon user.** The serving daemon watches it and
 automatically publishes successful edits. A failed compile leaves the last
 build available. See [plugin setup and authoring](docs/web-plugins.md).
-Run `muxsy plugins` to inspect builds, `muxsy plugins rollback example.demo`
+An agent can write one for you: it starts a plugin with `plugin_new`, edits
+its files, and reads each build and what it hit in your browser with
+`plugin_list`. Run `muxsy plugins` to inspect builds, `muxsy plugins rollback example.demo`
 to revert, or `muxsy plugins disable example.demo` to withdraw one without
-editing source. Open `/?safe=1#/settings` to start without native additions.
+editing source. Open `/?safe=1#/settings` to skip web contributions in that
+browser; this does not stop backend work.
+
+Use **Settings → Web plugins → Preview with sample data** to test with
+fixture Sessions in a paired tab. An agent can check recent layout sizes
+and control counts with `plugin_list`, not read or control the tab. Preview
+is not staging: edits still publish. Settings also shows declared settings
+and an example for your own `init.lua`.
+
+Plugins can draw tool cards, render code fences, add actions to answers,
+replace row and header contents, offer @ completions and text attachments, add pages and Home tiles, and register
+commands with shortcuts (Command/Control-K). A Lua backend can store data,
+call services, offer MCP tools and respond to events or schedules.
+Run `muxsy docs plugins` for examples, `muxsy plugins types` for the SDK's
+TypeScript declarations, or `muxsy plugins call example.demo status` to try
+the scaffold's operation.
 
 ### Session widgets
 
@@ -347,23 +366,54 @@ example, an agent can pass this JSON directly to `widget_open`:
 {
   "title": "Release vote",
   "data": { "question": "Ship today?" },
-  "html": "<p></p><button onclick=\"muxsy.setState({vote:'yes'})\">Yes</button><button onclick=\"muxsy.send('Ship it')\">Ship it</button><script>muxsy.onSnapshot(({data,state}) => document.querySelector('p').textContent = data.question + ' ' + (state.vote ?? ''))</script>"
+  "html": "<p></p><button onclick=\"muxsy.state.change((draft) => { draft.vote = 'yes' })\">Yes</button><button onclick=\"muxsy.send('Ship it')\">Ship it</button><script>const draw = () => document.querySelector('p').textContent = muxsy.data.value?.question + ' ' + (muxsy.state.value?.vote ?? ''); muxsy.data.watch(draw); muxsy.state.watch(draw)</script>"
 }
 ```
 
 Return the printed `id` with a new title, HTML or data to revise it; what you
 leave out stays. Add `revision` to refuse if it changed since, or `edits`
 (`[{"old": …, "new": …}]`) to replace parts of the HTML. The document runs in a
-script-only sandbox without network fetches. `muxsy widget --read` lists a
-Session's widgets, and `--read --id ID` shows one with the errors it hit.
+script-only sandbox. It may load and call anything over `https:`, such as a
+charting library from a CDN, but never the daemon, a plain `http:` server or
+the page around it ([ADR 0052](docs/adr/0052-a-widget-may-use-the-network.md)).
+Whatever a widget holds can therefore leave your network, so keep credentials
+out of its data and state. Muxsy adds no styles to it: a widget is a page of
+its own, shown as written. One that declares `color-scheme: light dark`
+follows the page around it, which is dark.
+
+Agents learn to write one from the [widget guide](internal/agentdocs/widgets.md),
+which the daemon serves to them as `docs_read` and to you as
+`muxsy docs widgets`. It covers the `muxsy` object, how to style a widget, the
+limits and working examples.
+
+`muxsy widget --read` lists a Session's widgets, and `--read --id ID` shows
+one with the errors it hit and the earlier versions kept of its HTML, the
+last twenty; `--revision N` prints the HTML one of them had. An agent tests
+its own work with `widget_frames`, which lists the browser frames that have a
+widget open, and `widget_run`, which runs its code in one of them and answers
+what the code returned.
+
+On a wide screen the newest widget sits beside the chat. Elsewhere, and for
+older widgets, each appears at the tool call that opened it, or below the
+turn if the record lacks that call. `muxsy.download(blob, name)` offers you a file a
+widget built: the page asks first, with its name and size.
+
+**Pin to Home**, in a widget's actions, keeps a copy on the **Home** page
+after its Session closes, in the daemon's database. It keeps its state, and
+a message can wake the agent identity that made it. That agent can revise
+the copy and its state. **Unpin** removes it. Home holds up to 24 widgets
+and 12 MiB in total.
 
 `muxsy.send(text)` queues a message for the agent shown with the widget, as if
-you had typed it. It works only right after a click or key press, once for each.
+you had typed it. A value that is not text, such as a form's answers, is sent
+as JSON. It works only right after a click or key press, once for each.
 The agent is told which widget it came from, so it can answer there.
 
-`muxsy.setState(object)` resolves to false if the update was
-rejected. Wait for the latest snapshot before choosing whether to retry.
-State is a JSON object shared by browsers. Active widgets live in private
+`muxsy.state.change((draft) => …)` changes a copy of the state and sends what
+changed, so two browsers that tick different items both keep their tick.
+`muxsy.state.watch` and `muxsy.data.watch` follow the state and the agent's
+data. An agent changes the state with `widget_state`. State is a JSON object
+of up to 1 MiB shared by browsers. Active widgets live in private
 temporary storage on the owning host. They survive a muxsy daemon restart
 but expire when the Session closes, the multiplexer restarts or the host
 reboots.
@@ -396,15 +446,18 @@ copy. **Remove from library** deletes the two files and removes the folder
 if empty. Other files and widgets already in Sessions stay intact. Use Git
 for history and recovery. Library and removal actions are local to the host.
 To supply data, agents can use `muxsy widget --templates` or `widget_templates`
-to find the folder ID, then pass `{"template":"ID","data":{}}`. A Session can
-hold eight widgets.
+to find the folder ID, then pass `{"template":"ID","data":{}}`, with a `title`
+of their own if they like. Muxsy ships no widgets of its own: an agent
+writes each new one, and the library holds the ones you chose to keep. A
+Session can hold eight widgets.
 
 ### Walkthroughs
 
 An agent can walk you through its changes. In a session, open **More**, then
 **Guide**, and choose **Ask for walkthrough**. Say what to cover, or leave it
 empty for the current changes. **Guide** reads the walkthrough step by step with
-the code each note is about; **Annotated diff** shows the same notes on the diff.
+the code each note is about; **Annotated diff** shows the same notes on the diff,
+with every control **Changes** has, such as **Continuous review**.
 Your place and the steps you mark reviewed carry between them. If the code moves,
 a note follows it. If the noted lines change, the note says so.
 

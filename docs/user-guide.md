@@ -1258,8 +1258,9 @@ can be copied into a consumer project.
 
 **Text** shows what was said, oldest first: each message to the agent, one line for
 the work it did, such as **Worked 4m · 23 steps**, and its answer. Choose the line
-to see the tools it called and what it said on the way. While the agent works, the
-step it is on shows below. A message from another agent, a widget or an
+to see the tools it called and what it said on the way. While the agent works, its
+latest steps are open, with each command whole and the one it is on highlighted. They
+fold away once it answers. A message from another agent, a widget or an
 automation says so. Scroll up to load older messages.
 
 **Copy**, under an answer, copies it in Markdown. Select part of any answer to
@@ -1276,23 +1277,30 @@ reply and why.
 
 Inbox and Sessions open a session the same way. The list is on the left; drag
 its edge to resize it, or use the button at the left of the session's header to
-hide it. Switch between **Text** and **Terminal** in the header. The selected
-mode is highlighted, and any widget beside it stays in place; drag the divider
-between them to resize the chat, or double-click it for the usual width. The other tabs
+hide it. **Text** and **Terminal** in the header show the chat one way or the
+other. The one that shows is highlighted, and any widget beside it stays in place; drag the divider
+between them to resize the chat, or double-click it for the usual width. The tabs
 open **Changes**, **Files** and **Widgets**. **More** holds
-[**Guide** and **Annotated diff**](../README.md#walkthroughs) and plugin views. In any
-view but the chat, the speech bubble beside the list button, **Session
-alongside**, shows the agent's last reply beside it. Both icons are highlighted
-while what they show is open.
+[**Guide** and **Annotated diff**](../README.md#walkthroughs) and plugin views. Choose the open
+tab again to close it.
+
+On a desktop screen the chat and another view can be open together. With **Changes**
+open, say, **Text** or **Terminal** shows the chat beside it, and choosing the
+highlighted one hides the chat. Drag the divider to resize it. On smaller screens the
+two take turns.
+
 **Session actions** (**⋯**) settles, snoozes, pins or forks the agent, sets
-the category and labels, or removes the session.
+the category and labels, or removes the session. Each row of the list has the same
+menu, so you can act on a session without opening it: point at the row for its **⋯**,
+or on a touch screen use the one shown there. For a session with several agents, open
+it to settle, snooze, pin or fork one of them.
 
 The list's width and whether it is hidden are the same for every session. The
-rest belongs to each session: its open view, Text or Terminal, **Session
-alongside**, and how you set up Changes and Widgets. On a desktop screen,
+rest belongs to each session: its open view, Text or Terminal, whether the chat
+shows beside a view, and how you set up Changes and Widgets. On a desktop screen,
 choosing a session in the list reopens it the way you left it in this browser. On
 smaller screens it opens the chat. A session you haven't opened starts in the
-chat, with your latest choice of Text or Terminal and of **Session alongside**.
+chat, with your latest choice of Text or Terminal and of showing it beside a view.
 
 The inbox groups agents as the picker's does, with those you pin in a
 **Pinned** section at the top. Use **Search agents** to
@@ -1320,7 +1328,7 @@ only the pane, without the reply input. Both open at the bottom; scroll up to
 pause, or use **Jump to latest** to follow again. Opening an Inbox item or session, or selecting an agent, marks only the
 result you opened as seen. A split-view preview does not mark anything, and
 new replies stay unread until you open them. Settle, snooze, and pin are
-under **Session actions** (**⋯**).
+under **Session actions** (**⋯**), in the header or on the row.
 
 In Text, Enter answers what the agent asks or sends a message between turns;
 Shift and Enter adds a new line. **Send**, **Queue** and **Answer** return
@@ -1436,9 +1444,9 @@ writes without deleting existing notes.
 In the browser, open **Files** from a session or an Inbox agent. It reads
 the live Git worktree on the pane's host, even if **Changes** shows a
 published PR. **Open in Files** and **Open in Changes** switch views for
-the current path. Neither edits your files. On a wide screen **Session
-alongside** shows the agent's last reply beside the file, as in **Changes**; the
-choice carries between the two views.
+the current path. Neither edits your files. On a wide screen **Text** or
+**Terminal** shows the chat beside the file, as in **Changes**; the choice carries
+between the two views.
 
 - Folders load as you expand them. Use **Load more** in a wide directory.
   Type part of a path in **Find file** or press Ctrl/⌘+P to search file
@@ -1486,7 +1494,7 @@ reads stay on the original revisions until you refresh or reopen.
 
 Filter the file tree by name, path glob, after-side contents, changed token, file kind, change type, Viewed status, or draft
 annotations. On tablets and desktops, **Files** shows or hides the tree for
-this session. Picking a file or toggling **Session alongside** keeps your choice.
+this session. Picking a file or showing the chat keeps your choice.
 On phones, **Files** opens a searchable list; **Tree** groups it by directory.
 Pick a file to return to the diff.
 When the list and diff are side by side, drag the divider left or
@@ -1506,7 +1514,7 @@ Review starts one file at a time. **Next unviewed** skips files marked
 comparison and file version. Hunk navigation can cross file boundaries.
 Choose **Continuous review** to scroll through all matching files, and
 **Side by side** to show old and new lines beside each other or in one
-column. In a narrow pane these controls move into **Options**. Resizing or opening **Session alongside**
+column. In a narrow pane these controls move into **Options**. Resizing or showing the chat
 keeps your choices. This view has no terminal-picker counterpart.
 
 Select text in an agent's reply and choose **Annotate**, or select a line
@@ -1586,8 +1594,11 @@ The following decisions stay with a person:
 
 - Answer dialogs, mark the inbox or remove queued sends. An agent should
   not approve another agent's work or hide it from the person reviewing it.
-- Grant repo trust, pair or revoke a host or browser, exchange SSH keys or
-  administer trusted plugins. Inspection does not grant access.
+- Grant repo trust, pair or revoke a host or browser, or exchange SSH keys.
+  Inspection does not grant access.
+- Roll a web plugin back to its last build, or disable it. An agent may
+  write and publish a plugin (`plugin_new`, `plugin_list`), so undoing one
+  stays out of its reach.
 - Restore or discard a saved layout. One can restart programs and the other
   removes the recovery point.
 

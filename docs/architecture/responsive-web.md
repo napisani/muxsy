@@ -52,11 +52,12 @@ mouse, and keyboard support are independent of layout width.
 ## Inbox behavior
 
 - **Text is the default.** Keep each session's Inbox mode separate from
-  Sessions. Put the Text and Terminal tabs before the other views. In Text,
+  Sessions. Put the Text and Terminal toggle before the other views' tabs. It is no
+  tab: on a desktop screen the chat shows beside them. In Text,
   show the selected agent's last reply; keep questions and the answer
   workflow available for waiting agents.
 - **The row opens the detail.** One tap opens the agent directly and hides
-  the list on compact screens. Put the marks in the header's Session actions menu. Below
+  the list on compact screens. Put the marks in the Session actions menu, in the header and on the row. Below
   48rem keep 44px targets. At tablet and desktop widths use 28px actions,
   32px fields, list rows starting at 28px and 26px file rows. Pointer type determines
   touch interactions, not the density of the layout.

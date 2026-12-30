@@ -2,6 +2,7 @@ package program_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
@@ -64,6 +65,10 @@ func (f *fakeFunctions) Sessions(context.Context, host.Name) ([]hook.Value, erro
 
 func (f *fakeFunctions) Agents(context.Context, host.Name) ([]hook.Value, error) {
 	return []hook.Value{hook.Table{"id": "a1", "session": "impl", "state": "settled"}}, nil
+}
+
+func (f *fakeFunctions) Plugin(_ context.Context, _, _ string, params json.RawMessage) (json.RawMessage, error) {
+	return params, nil
 }
 
 func (f *fakeFunctions) LastReply(_ context.Context, agent string) (string, error) {

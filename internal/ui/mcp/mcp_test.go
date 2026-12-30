@@ -29,7 +29,7 @@ func session(t *testing.T) (*sdk.ClientSession, *muxtest.Backend) {
 	daemontest.Serve(t, paths, daemontest.Deps(t, backend, nil))
 	report(t, paths, `{"v":1,"agent":"claude","session":"s1","pane":"%$1","event":"SessionStart","detail":"startup"}`)
 	connect := func(ctx context.Context) (*apiclient.Client, error) { return apiclient.Dial(ctx, paths.Socket()) }
-	server, _ := mcp.Server(t.Context(), connect, "test", t.TempDir(), api.Caller{}, api.Capabilities{MCP: api.MCPControl})
+	server, _ := mcp.Server(t.Context(), connect, "test", t.TempDir(), api.Caller{}, mcp.Inventory{Capabilities: api.Capabilities{MCP: api.MCPControl}})
 	serverEnd, clientEnd := sdk.NewInMemoryTransports()
 	ctx := context.Background()
 	if _, err := server.Connect(ctx, serverEnd, nil); err != nil {
@@ -104,8 +104,8 @@ func TestTheToolsAreTheAgentCommands(t *testing.T) {
 		"agent_fork", "agent_kinds", "agent_list", "agent_log", "agent_models", "agent_queue", "agent_read", "agent_resume", "agent_send", "agent_send_status", "agent_skills", "agent_spawn",
 		"agent_stopped", "agent_wait",
 		"automation_add", "automation_list", "automation_pause", "automation_remove", "automation_resume", "automation_run", "automation_runs",
-		"config_reload", "config_show", "config_types", "config_validate", "doctor", "host_pairings", "mesh_status", "repo_list", "repo_status",
-		"session_kill", "session_list", "session_set", "widget_open", "widget_read", "widget_templates",
+		"config_reload", "config_show", "config_types", "config_validate", "docs_list", "docs_read", "doctor", "host_pairings", "mesh_status", "plugin_list", "plugin_new", "repo_list", "repo_status",
+		"session_kill", "session_list", "session_set", "widget_frames", "widget_open", "widget_read", "widget_run", "widget_state", "widget_templates",
 		"worktree_adopt", "worktree_create", "worktree_list", "worktree_merge", "worktree_prune", "worktree_remove",
 	}
 	if !slices.Equal(names, want) {
@@ -193,7 +193,7 @@ func TestADaemonOnAnotherMajorVersionIsAToolErrorThatSaysSo(t *testing.T) {
 	connect := func(context.Context) (*apiclient.Client, error) { return nil, mismatch }
 	serverEnd, clientEnd := sdk.NewInMemoryTransports()
 	ctx := context.Background()
-	server, _ := mcp.Server(t.Context(), connect, "test", t.TempDir(), api.Caller{}, api.Capabilities{MCP: api.MCPControl})
+	server, _ := mcp.Server(t.Context(), connect, "test", t.TempDir(), api.Caller{}, mcp.Inventory{Capabilities: api.Capabilities{MCP: api.MCPControl}})
 	if _, err := server.Connect(ctx, serverEnd, nil); err != nil {
 		t.Fatal(err)
 	}

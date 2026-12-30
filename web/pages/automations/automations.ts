@@ -132,6 +132,8 @@ export function sourceLabel(source: Automation["source"]): string {
   switch (source) {
     case "config":
       return "Config";
+    case "plugin":
+      return "Plugin";
     case "runtime":
       return "Runtime";
     default:
@@ -247,6 +249,10 @@ export function creatorText(automation: Automation): string {
 
   if (automation.source === "config") {
     return `init.lua on ${automation.host}`;
+  }
+
+  if (automation.source === "plugin") {
+    return "plugin on " + automation.host;
   }
 
   if (creator.kind === "agent") {

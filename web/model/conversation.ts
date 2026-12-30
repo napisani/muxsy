@@ -18,7 +18,15 @@ function same(a: Turn, b: Turn): boolean {
     a.answer === b.answer &&
     a.running === b.running &&
     a.outcome === b.outcome &&
-    a.from === b.from
+    a.from === b.from &&
+    detailed(a) === detailed(b)
+  );
+}
+
+/** Whether a turn was read with what its calls were given and answered. */
+function detailed(turn: Turn): boolean {
+  return (turn.steps ?? []).some(
+    ({ input, output }) => input !== undefined || output !== undefined,
   );
 }
 

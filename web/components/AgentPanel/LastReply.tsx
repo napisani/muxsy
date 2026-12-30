@@ -11,11 +11,14 @@ export function LastReply({
   text,
   empty,
   waitingPane,
+  working,
   address,
 }: {
   text: string;
   empty: ReactNode;
   waitingPane?: string;
+  /** Says that the agent is on its next reply. */
+  working?: ReactNode;
   address?: string;
 }) {
   const { ref, onScroll, away, toEnd, jumpTo } = usePinnedScroll<
@@ -37,6 +40,7 @@ export function LastReply({
       >
         {text ? <Passage id="last" text={text} /> : empty}
         {text ? <CopyReply key={text} text={text} /> : null}
+        {text ? working : null}
         <WaitingPane text={waitingPane} />
       </div>
       {away ? <JumpToLatest onJump={toEnd} /> : null}

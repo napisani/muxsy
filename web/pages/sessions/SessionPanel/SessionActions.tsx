@@ -9,10 +9,11 @@ import {
 } from "../../../api/contracts.ts";
 import { HelpButton } from "../../../app/HelpButton.tsx";
 import { Icon } from "../../../components/Icon/Icon.tsx";
-import { close } from "../../../app/route.ts";
 import { useRunEffect } from "../../../hooks/effectTasks.ts";
 import { TABLET, useMediaQuery } from "../../../hooks/useWide.ts";
 import type { CallProblem } from "../../../api/rpc.ts";
+import { ForkLink } from "../../../components/AgentPanel/ForkLink.tsx";
+import { Marks } from "../../../components/Marks/Marks.tsx";
 import { useDaemon, useDaemonStore } from "../../../hooks/useDaemon.ts";
 import { displayName, hostOf, qualified } from "../../../model/present.ts";
 import { facets } from "../../../model/facet.ts";
@@ -31,52 +32,93 @@ class RemovalProblem extends Schema.TaggedError<RemovalProblem>()(
   { message: Schema.String },
 ) {}
 
-/** The same menu for an agent no listed session shows: only what is done to the agent. */
-export function AgentActions({ children }: { children: ReactNode }) {
+/** A menu behind a ⋯ button. Every row of a list has one, so what it holds is mounted only while it is open. */
+function Menu({
+  label,
+  row = false,
+  onClose,
+  children,
+}: {
+  label: string;
+  /** Set in a list row, which shows the button when it is pointed at. */
+  row?: boolean;
+  onClose?: () => void;
+  children: ReactNode;
+}) {
   const id = useId();
+  const [open, setOpen] = useState(false);
 
   return (
     <>
       <button
         type="button"
-        className={styles.open}
-        aria-label="Agent actions"
-        title="Agent actions"
+        className={row ? `${styles.open} ${styles.inRow}` : styles.open}
+        aria-label={label}
+        title={label}
         popoverTarget={id}
       >
         <Icon name="more" />
       </button>
-      <div id={id} popover="auto" className={styles.popover}>
-        <div className={styles.agent}>{children}</div>
+      <div
+        id={id}
+        popover="auto"
+        className={styles.popover}
+        onBeforeToggle={(event) => setOpen(event.newState === "open")}
+        onToggle={(event) => {
+          if (event.newState === "closed") {
+            onClose?.();
+          }
+        }}
+      >
+        {open ? children : null}
       </div>
     </>
   );
 }
 
-/** The session's one menu. children are the actions on the agent shown in it, which come first. */
+function AgentChoices({ agent }: { agent: Agent }) {
+  return (
+    <div className={styles.agent}>
+      <Marks agent={agent} address={qualified(hostOf(agent.host), agent.id)} />
+      <ForkLink agent={agent} />
+    </div>
+  );
+}
+
+const labelOf = (row: string | undefined, label: string) =>
+  row === undefined ? label : `Actions for ${row}`;
+
+/** The same menu for an agent no listed session shows: only what is done to the agent. */
+export function AgentActions({ agent, row }: { agent: Agent; row?: string }) {
+  return (
+    <Menu
+      key={agent.id}
+      label={labelOf(row, "Agent actions")}
+      row={row !== undefined}
+    >
+      <AgentChoices agent={agent} />
+    </Menu>
+  );
+}
+
+/** The session's one menu. What is done to agent, when one is named, comes first. */
 export function SessionActions({
   session,
   agent,
-  children,
-  onRemoved = () => close("sessions"),
+  row,
+  onRemoved,
 }: {
   session: Session;
   agent?: Agent;
-  children?: ReactNode;
-  onRemoved?: () => void;
+  /** The name of the list row the menu is in, which says only what failed. */
+  row?: string;
+  onRemoved: () => void;
 }) {
-  const id = useId();
-  const compact = !useMediaQuery(TABLET);
   const store = useDaemonStore();
-  const { list } = useDaemon();
   const [outcome, setOutcome] = useState<Outcome>({ state: "idle" });
   const [confirming, setConfirming] = useState(false);
   const host = hostOf(session.host);
   const name = displayName(session.name);
-  const rules = facets(list?.facets ?? []);
-  const tabs = rules.values("category");
-  const category = categoryOf(rules, session);
-  const missing = rules.unlisted(session.facets ?? {}, "category");
   const busy = outcome.state === "busy";
 
   const run = useRunEffect();
@@ -189,57 +231,28 @@ export function SessionActions({
 
   return (
     <>
-      <button
-        type="button"
-        className={styles.open}
-        aria-label="Session actions"
-        title="Session actions"
-        popoverTarget={id}
-      >
-        <Icon name="more" />
-      </button>
-      <div
+      <Menu
         key={agent?.id}
-        className={styles.popover}
-        id={id}
-        popover="auto"
-        onToggle={(event) => {
-          if (event.newState === "closed") {
-            setConfirming(false);
-          }
-        }}
+        label={labelOf(row, "Session actions")}
+        row={row !== undefined}
+        onClose={() => setConfirming(false)}
       >
-        {children ? <div className={styles.agent}>{children}</div> : null}
-        <div className={styles.session} role="group" aria-label="Session actions">
-          {tabs.length > 1 || missing ? (
-            <label className={styles.category}>
-              <span>Category</span>
-              <select
-                value={category}
-                disabled={busy}
-                onChange={(event) => void move(event.target.value)}
-              >
-                {missing ? (
-                  <option disabled value={category}>
-                    {category} [{session.category}]
-                  </option>
-                ) : null}
-                {tabs.map((tab) => (
-                  <option key={tab} value={tab}>
-                    {tab}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : null}
+        {agent ? <AgentChoices agent={agent} /> : null}
+        <div
+          className={styles.session}
+          role="group"
+          aria-label="Session actions"
+        >
+          <Category session={session} busy={busy} onMove={move} />
           <SessionLabels session={session} busy={busy} onSet={label} />
           <div className={styles.row}>
             {removal}
-            {compact ? <HelpButton /> : null}
+            {row === undefined ? <CompactHelp /> : null}
           </div>
         </div>
-      </div>
-      {outcome.state === "idle" ? null : (
+      </Menu>
+      {outcome.state === "idle" ||
+      (row !== undefined && outcome.state === "done") ? null : (
         <p
           className={outcome.state === "failed" ? styles.problem : styles.note}
           role="status"
@@ -251,4 +264,47 @@ export function SessionActions({
       )}
     </>
   );
+}
+
+/** On a small screen the page's own help button is out of reach. */
+function CompactHelp() {
+  return useMediaQuery(TABLET) ? null : <HelpButton />;
+}
+
+function Category({
+  session,
+  busy,
+  onMove,
+}: {
+  session: Session;
+  busy: boolean;
+  onMove: (category: string) => void;
+}) {
+  const { list } = useDaemon();
+  const rules = facets(list?.facets ?? []);
+  const tabs = rules.values("category");
+  const category = categoryOf(rules, session);
+  const missing = rules.unlisted(session.facets ?? {}, "category");
+
+  return tabs.length > 1 || missing ? (
+    <label className={styles.category}>
+      <span>Category</span>
+      <select
+        value={category}
+        disabled={busy}
+        onChange={(event) => onMove(event.target.value)}
+      >
+        {missing ? (
+          <option disabled value={category}>
+            {category} [{session.category}]
+          </option>
+        ) : null}
+        {tabs.map((tab) => (
+          <option key={tab} value={tab}>
+            {tab}
+          </option>
+        ))}
+      </select>
+    </label>
+  ) : null;
 }

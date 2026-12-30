@@ -37,11 +37,12 @@ func (mode MCPMode) Allows(method string) bool {
 	switch method {
 	case MethodConfigShow, MethodConfigValidate, MethodConfigTypes, MethodHostCheck, MethodMeshStatus, MethodPairList,
 		MethodRepoList, MethodRepoStatus, MethodAuditQuery, MethodAgentKinds, MethodAgentSkills,
-		MethodSessionList, MethodRead, MethodSendStatus, MethodQueue, MethodWidgetRead, MethodAgentModels, MethodStopped,
-		MethodWorktreeList, MethodAutomationList, MethodAutomationRuns, MethodFeedbackSubmit, MethodFeedbackIntent:
+		MethodSessionList, MethodRead, MethodSendStatus, MethodQueue, MethodWidgetRead, MethodWidgetFrames, MethodWebPlugins, MethodAgentModels, MethodStopped,
+		MethodWorktreeList, MethodAutomationList, MethodAutomationRuns, MethodFeedbackSubmit, MethodFeedbackIntent,
+		MethodDocsList, MethodDocsRead:
 		return mode == MCPReadOnly || mode == MCPControl
 	case MethodConfigReload, MethodWorktreeCreate, MethodWorktreeAdopt, MethodWorktreePrune,
-		MethodWidgetOpen, MethodWidgetTemplates, MethodSessionRemove, MethodSessionSet, MethodSend, MethodWait, MethodSpawn, MethodFork, MethodResume,
+		MethodWidgetOpen, MethodWidgetMerge, MethodWidgetRun, MethodPluginNew, MethodPluginTools, MethodPluginTool, MethodWidgetTemplates, MethodSessionRemove, MethodSessionSet, MethodSend, MethodWait, MethodSpawn, MethodFork, MethodResume,
 		MethodWorktreeMerge, MethodWorktreeRemove, MethodAutomationAdd, MethodAutomationRemove,
 		MethodAutomationSet, MethodAutomationRun:
 		return mode == MCPControl

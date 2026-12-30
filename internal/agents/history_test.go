@@ -150,15 +150,30 @@ func FuzzLinesBackward(f *testing.F) {
 
 func TestAStepSaysWhatAToolWasUsedOn(t *testing.T) {
 	for args, want := range map[string]string{
-		`{"timeout":5,"command":"make check\nmake lint"}`: "make check",
+		`{"timeout":5,"command":"make check\nmake lint"}`: "make check\nmake lint",
 		`{"offset":1,"path":"a.go"}`:                      "a.go",
 		`"text(await tools.exec())"`:                      "text(await tools.exec())",
 		`{"questions":[{"q":1}]}`:                         "",
-		`{"command":"` + strings.Repeat("é", 400) + `"}`:  strings.Repeat("é", stepText) + "…",
+		`{"command":"` + strings.Repeat("é", 2400) + `"}`: strings.Repeat("é", stepText) + "…",
 	} {
 		if got := ToolStep("t", json.RawMessage(args)); got.Tool != "t" || got.Text != want {
 			t.Errorf("%.40s: %q", args, got.Text)
 		}
+	}
+}
+
+func TestTurnsMatchResultsWithinTheirPrompt(t *testing.T) {
+	t.Parallel()
+	turns := TurnsOf([]Record{
+		{IsPrompt: true},
+		{Steps: []Step{{Tool: "read", Call: "a"}, {Tool: "open", Call: "b"}}},
+		{Results: map[string]string{"b": "second", "a": "first"}},
+		{IsPrompt: true},
+		{Results: map[string]string{"a": "unmatched"}},
+		{Steps: []Step{{Tool: "read", Call: "a"}}, Results: map[string]string{"a": "third"}},
+	})
+	if turns[0].Steps[0].Output != "first" || turns[0].Steps[1].Output != "second" || turns[1].Steps[0].Output != "third" {
+		t.Fatalf("outputs: %+v", turns)
 	}
 }
 

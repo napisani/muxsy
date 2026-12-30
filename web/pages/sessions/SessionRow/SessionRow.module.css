@@ -51,13 +51,11 @@
 }
 
 .windowLink:hover {
-  background: var(--color-panel);
+  background: var(--color-raised);
 }
 
 .window.selected .windowLink {
-  background: var(--color-raised);
-  outline: 1px solid var(--color-rule-strong);
-  outline-offset: -1px;
+  background: var(--color-selected);
 }
 
 .windowName {

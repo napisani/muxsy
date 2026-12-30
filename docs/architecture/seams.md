@@ -30,7 +30,28 @@ worth an ADR; a new port needs only a comment saying what it decouples.
 | [Forge](#forge) | `forge.Forge` | `forge/github` | `forgetest.Contract` |
 | [Reaching other hosts](#reaching-other-hosts) | `command.Runner`, `host.Connector`, `relay.Transport` | `command.Local`, `command.SSH`, `host.CommandHost`; `SSHConnector`, `MoshConnector`; `relay.SSH` | only `internal/command` imports `os/exec` |
 | [Config points](#config-points) | `hook.Event`, `hook.Setting`, `hook.Callback`; `hook.Runner`, `Settings`, `Caller` | declared by their owners; run by `config.Engine`, `config.Live` | the engine names no point; `cmd/muxsy/testdata/muxsy-types.lua` golden |
+| [Web plugin presentation](#web-plugin-presentation) | `Plugin`, `Parts`, `Replacement` | bundled views and user plugins | `web/extensions/registry.test.tsx` and `e2e/web/plugins_test.go` |
+| [Plugin runtime](#plugin-runtime) | `plugins.Runtime`, `plugins.Backend` | `plugins/luaplugin` | `plugintest.Contract` and the daemon's generation and schema checks |
 | [Automation functions](#automation-functions) | the `allowed` list, `program.Functions`, `program.Config` | `daemon.programFunctions`; `config.Engine` | `cmd/muxsy/automations_test.go` |
+
+### Plugin runtime
+
+[ADR 0053](../adr/0053-plugin-backends-run-in-the-daemon.md) puts loading
+and invoking source behind `internal/plugins`. The daemon supplies a Host,
+not a Server. A runtime reports registrations without starting work, accepts
+concurrent JSON calls with a deadline and caller, and releases its states
+on close. Test with the same calls, failed loads, configuration, timeouts
+and disposal as `internal/plugins/luaplugin`. The manager and scheduler
+must not need to know a backend's language.
+
+### Web plugin presentation
+
+`web/extensions/contracts.ts` names the supported parts and the model each
+receives. A host part has one built-in renderer and at most one replacement.
+Keep route, selection and draft ownership above that boundary. Test the
+original, a replacement and a failed replacement, not a plugin-specific
+branch in the host. [ADR 0054](../adr/0054-plugin-authoring-feedback.md)
+distinguishes this SDK from the fixture client and layout diagnostics.
 
 ### Multiplexer
 

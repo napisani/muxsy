@@ -1266,7 +1266,7 @@
     }
   },
   {
-    "description": "Add a requested runtime job on host (default: this host). Choose one trigger: schedule or event. Use schedule.at \"YYYY-MM-DD HH:MM\" once, schedule.daily \"09:00\" with optional weekdays [\"fri\"] to repeat, or schedule.every \"30m\" (minimum 1m). Times use the host's zone. missed is skip (default) or once. For local agent events, set event.on to agent.settled, agent.asked or agent.exited. Filter by session, kind or (for agent.settled only) outcome. Choose one action: prompt or run. For prompt, set either target.session (set target.dir to start a missing local agent; target.continue_conversation keeps one local conversation) or target.new (name a fresh session per run). run is the Lua body of function(occ, muxsy), limited to muxsy.prompt(session, text), muxsy.spawn(recipe, name, text), muxsy.run_command(host, argv), muxsy.alert(session, text), muxsy.skip(reason), muxsy.sessions(), muxsy.agents() and muxsy.last_reply(agent). Runs time out after 60s by default, never wait for replies and skip while the previous prompt is queued. Prompts cannot retrigger the job. It pauses after cap acting runs per hour (default 20) or 3 consecutive failures. close_after \"10m\" closes each session a run creates once its agent has finished successfully and stayed idle that long; not with target.session. An agent that could not finish the job keeps its session open by setting remove-blocked with session_set, so tell it to in the prompt. You are recorded as creator.",
+    "description": "Add a requested runtime job on host (default: this host). Choose one trigger: schedule or event. Use schedule.at \"YYYY-MM-DD HH:MM\" once, schedule.daily \"09:00\" with optional weekdays [\"fri\"] to repeat, or schedule.every \"30m\" (minimum 1m). Times use the host's zone. missed is skip (default) or once. For local agent events, set event.on to agent.settled, agent.asked or agent.exited. Filter by session, kind or (for agent.settled only) outcome. Choose one action: prompt or run. For prompt, set either target.session (set target.dir to start a missing local agent; target.continue_conversation keeps one local conversation) or target.new (name a fresh session per run). run is the Lua body of function(occ, muxsy), limited to muxsy.prompt(session, text), muxsy.spawn(recipe, name, text), muxsy.run_command(host, argv), muxsy.alert(session, text), muxsy.skip(reason), muxsy.sessions(), muxsy.agents(), muxsy.last_reply(agent) and muxsy.plugin(id, operation, params). Runs time out after 60s by default, never wait for replies and skip while the previous prompt is queued. Prompts cannot retrigger the job. It pauses after cap acting runs per hour (default 20) or 3 consecutive failures. close_after \"10m\" closes each session a run creates once its agent has finished successfully and stayed idle that long; not with target.session. An agent that could not finish the job keeps its session open by setting remove-blocked with session_set, so tell it to in the prompt. You are recorded as creator.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -3396,6 +3396,107 @@
     }
   },
   {
+    "description": "List the guides this muxsy ships for extending it, each with its id, title, summary and size. Read the matching one before you write a widget or plugin.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "name": "docs_list",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "docs": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "bytes": {
+                "type": "integer"
+              },
+              "id": {
+                "type": "string"
+              },
+              "sections": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "summary": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "summary",
+              "bytes"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "docs"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "Read a guide or one section as Markdown by id and optional heading from docs_list. widgets teaches the document a widget is, its muxsy object, its look and its limits, with working examples. plugins covers the web SDK and Lua backend; sdk gives the declarations from this build. Installed plugins can provide their own README and docs/ guides as ID and ID/topic.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "declarations": {
+          "description": "For sdk only: request the complete TypeScript declaration file instead of the shorter reference.",
+          "type": "boolean"
+        },
+        "doc": {
+          "description": "an id from docs_list, such as widgets",
+          "type": "string"
+        },
+        "section": {
+          "description": "One heading from the guide's sections in docs_list. Omit to read the whole guide.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "doc"
+      ],
+      "type": "object"
+    },
+    "name": "docs_read",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "text"
+      ],
+      "type": "object"
+    }
+  },
+  {
     "description": "Check daemon, config, agent setup and linked hosts. Inspect checks for failures, warnings and fixes. Set local to skip peers.",
     "inputSchema": {
       "additionalProperties": false,
@@ -3579,6 +3680,307 @@
       },
       "required": [
         "peers"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "List this host's web plugins and their builds: each plugin's selected build (active), the one before it, whether it is disabled, the problem of its last build with file and line, and under errors what the active build hit in a browser. Read it after every edit to a plugin's source. layouts shows recently mounted surfaces by tab: viewport, dimensions, visibility, horizontal overflow and control counts, including fixture previews. No layout means no recent sample, not success. backends lists operations, tools, events, schedules, configuration needs and recent log lines. Only a person rolls a build back or disables it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "name": "plugin_list",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "backends": {
+          "additionalProperties": {
+            "additionalProperties": false,
+            "properties": {
+              "events": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "generation": {
+                "type": "string"
+              },
+              "log": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "at": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "text"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "needs": {
+                "type": "string"
+              },
+              "operations": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "problem": {
+                "type": "string"
+              },
+              "schedules": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "settings_schema": {
+                "items": {
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "tools": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              }
+            },
+            "type": "object"
+          },
+          "type": "object"
+        },
+        "errors": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "type": "object"
+        },
+        "layouts": {
+          "additionalProperties": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "at": {
+                  "type": "string"
+                },
+                "height": {
+                  "type": "integer"
+                },
+                "mounts": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "buttons": {
+                        "type": "integer"
+                      },
+                      "height": {
+                        "type": "integer"
+                      },
+                      "inputs": {
+                        "type": "integer"
+                      },
+                      "links": {
+                        "type": "integer"
+                      },
+                      "overflow": {
+                        "type": "boolean"
+                      },
+                      "surface": {
+                        "type": "string"
+                      },
+                      "visible": {
+                        "type": "boolean"
+                      },
+                      "width": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "surface",
+                      "width",
+                      "height",
+                      "visible",
+                      "overflow",
+                      "buttons",
+                      "links",
+                      "inputs"
+                    ],
+                    "type": "object"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "preview": {
+                  "type": "boolean"
+                },
+                "tab": {
+                  "type": "string"
+                },
+                "width": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "tab",
+                "width",
+                "height",
+                "at",
+                "mounts"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "type": "object"
+        },
+        "loaded": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "plugins": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "active": {
+                "type": "string"
+              },
+              "disabled": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "previous": {
+                "type": "string"
+              },
+              "problem": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "source",
+              "active",
+              "previous",
+              "disabled",
+              "problem"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "settings": {
+          "additionalProperties": {
+            "items": {
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "plugins"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "Start a web plugin: writes its starting files, a view under More, into the host's trusted plugin directory and answers where. The daemon builds it within a second, and again on every save. Read the plugins guide first (docs_read).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "A namespaced id of lowercase words joined by dots, such as acme.deploys.",
+          "type": "string"
+        },
+        "title": {
+          "description": "What its view is called under More.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "type": "object"
+    },
+    "name": "plugin_new",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "dir": {
+          "type": "string"
+        },
+        "files": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "dir",
+        "files"
       ],
       "type": "object"
     }
@@ -3999,7 +4401,75 @@
     }
   },
   {
-    "description": "Show a sandboxed widget beside your chat. Supply title and html or template, plus optional JSON data. Include id to update a widget; what you leave out stays, so new data alone is enough, and edits change parts of its HTML. A person's click in it can message you.",
+    "description": "List the browser frames that have a widget of your Session open now: each frame's id, the revision it shows, its size, whether its tab is in front and since when. None means nobody is looking at it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "a widget of your Session",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "widget_frames",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "frames": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "by": {
+                "type": "string"
+              },
+              "frame": {
+                "type": "string"
+              },
+              "height": {
+                "type": "integer"
+              },
+              "revision": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "since": {
+                "type": "string"
+              },
+              "visible": {
+                "type": "boolean"
+              },
+              "width": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "frame",
+              "revision",
+              "width",
+              "height",
+              "visible",
+              "since"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "frames"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "Show a sandboxed widget beside your chat. Read the widgets guide first (docs_read). Supply title and html or template, plus optional JSON data. Include id to update a widget; what you leave out stays, so new data alone is enough, and edits change parts of its HTML. A person's click in it can message you.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -4030,7 +4500,7 @@
           ]
         },
         "html": {
-          "description": "Self-contained HTML with inline scripts. No network. Use muxsy.onSnapshot(snapshot =\u003e ...) and muxsy.setState(object). muxsy.send(text) messages you, only right after a click or key press.",
+          "description": "One HTML document with its styles and scripts inline. It may load and call https origins, never muxsy. muxsy.data.watch and muxsy.state.watch give it your data and the shared state, muxsy.state.change(draft =\u003e ...) changes the state, and muxsy.send(value) messages you, only right after a click or key press.",
           "type": "string"
         },
         "id": {
@@ -4041,7 +4511,7 @@
           "type": "integer"
         },
         "template": {
-          "description": "Saved template ID instead of HTML.",
+          "description": "ID of a widget the person saved in their library, from widget_templates, instead of HTML. A title replaces its own.",
           "type": "string"
         },
         "title": {
@@ -4066,13 +4536,18 @@
     }
   },
   {
-    "description": "List your Session's widgets, or with id read one: its HTML, data, state, and the errors it hit where a person has it open.",
+    "description": "List your Session's widgets, or with id read one: its HTML, data, state, the errors it hit where a person has it open, and versions, the earlier revisions whose HTML is kept. Add revision to read the HTML one of those had; open it again as html to bring it back.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
         "id": {
           "description": "a widget of your Session; leave out to list them",
           "type": "string"
+        },
+        "revision": {
+          "description": "With id: an earlier revision from versions, to read the HTML it had.",
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "type": "object"
@@ -4083,6 +4558,35 @@
       "properties": {
         "generation": {
           "type": "string"
+        },
+        "index": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "revision": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "template": {
+                "type": "string"
+              },
+              "version": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "version"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
         },
         "widgets": {
           "items": {
@@ -4102,6 +4606,12 @@
                 "type": "string"
               },
               "id": {
+                "type": "string"
+              },
+              "identity": {
+                "type": "string"
+              },
+              "opened": {
                 "type": "string"
               },
               "pane": {
@@ -4127,6 +4637,16 @@
               "version": {
                 "minimum": 0,
                 "type": "integer"
+              },
+              "versions": {
+                "items": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
               }
             },
             "required": [
@@ -4137,7 +4657,8 @@
               "data",
               "state",
               "version",
-              "updated"
+              "updated",
+              "opened"
             ],
             "type": "object"
           },
@@ -4154,7 +4675,93 @@
     }
   },
   {
-    "description": "List reusable widget template IDs and titles on this host.",
+    "description": "Run code in one open frame of a widget of your Session, on that person's screen, to check what you built: read the DOM, measure an element, call the widget's own functions. code is the body of an async function; what it returns comes back as value. ok false says why there is none: what the code threw, a frame that closed, or no answer in time.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "description": "The body of an async function, run in the frame beside the widget's own script. What it returns comes back through JSON.",
+          "type": "string"
+        },
+        "frame": {
+          "description": "a frame from widget_frames",
+          "type": "string"
+        },
+        "id": {
+          "description": "a widget of your Session",
+          "type": "string"
+        },
+        "wait_ms": {
+          "description": "How long to wait for the answer: 10000 by default, at most 60000.",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "frame",
+        "code"
+      ],
+      "type": "object"
+    },
+    "name": "widget_run",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "value": true
+      },
+      "required": [
+        "ok"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "Change the state of a widget in your Session without revising it: tick an item, record a result, clear what a person entered. patch is merged into the state and shows at once in every browser that has the widget open. Answers the state after the change.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "a widget of your Session",
+          "type": "string"
+        },
+        "patch": {
+          "description": "A JSON merge patch: each key is set to its value, merged when both are objects, and removed when null.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "patch"
+      ],
+      "type": "object"
+    },
+    "name": "widget_state",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "object"
+        },
+        "version": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "state"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "List the widgets a person saved in their library on this host, by ID and title. Open one with widget_open and its template ID in place of html, with data and a title of your own.",
     "inputSchema": {
       "additionalProperties": false,
       "type": "object"

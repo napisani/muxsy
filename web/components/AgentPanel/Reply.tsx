@@ -1,3 +1,8 @@
+import {
+  ComposerControls,
+  ComposerSuggestions,
+} from "../../extensions/Mount.tsx";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { Agent } from "../../api/contracts.ts";
 import { deliveryBusy } from "../../model/delivery-state.ts";
 import { AgentState } from "../../model/present.ts";
@@ -131,6 +136,87 @@ function SubmitButtons({
   );
 }
 
+function useMessageControls(
+  address: string,
+  text: string,
+  edit: (value: string) => void,
+  waiting: boolean,
+  readOnly: boolean,
+) {
+  const input = useRef<HTMLTextAreaElement>(null);
+  const restore = useRef<number>(undefined);
+
+  const [range, select] = useState<{
+    address: string;
+    value: string;
+    start: number;
+    end: number;
+  }>();
+
+  function read(field: HTMLTextAreaElement) {
+    select({
+      address,
+      value: field.value,
+      start: field.selectionStart,
+      end: field.selectionEnd,
+    });
+  }
+
+  const { start, end } =
+    range?.address === address && range.value === text
+      ? range
+      : { start: text.length, end: text.length };
+
+  useLayoutEffect(() => {
+    const at = restore.current;
+
+    if (at !== undefined && input.current) {
+      restore.current = undefined;
+      input.current.focus({ preventScroll: true });
+      input.current.setSelectionRange(at, at);
+    }
+  });
+
+  function replace(from: number, to: number, withText: string) {
+    if (
+      !input.current ||
+      input.current.readOnly ||
+      input.current.value !== text
+    ) {
+      return;
+    }
+
+    const next = text.slice(0, from) + withText + text.slice(to);
+    const at = from + withText.length;
+    restore.current = at;
+    select({ address, value: next, start: at, end: at });
+    edit(next);
+  }
+
+  return {
+    input: useCallback((node: HTMLTextAreaElement | null) => {
+      input.current = node;
+    }, []),
+    read,
+    composer:
+      waiting || readOnly
+        ? undefined
+        : {
+            address,
+            text,
+            selection: { start, end, text: text.slice(start, end) },
+            insert: (more: string) => replace(end, end, more),
+            replaceSelection: (more: string) => replace(start, end, more),
+            attach: (title: string, body: string) =>
+              replace(
+                text.length,
+                text.length,
+                (text ? "\n\n" : "") + title + ":\n" + body,
+              ),
+          },
+  };
+}
+
 export function Reply(props: ReplyProps) {
   const { address, agent, waiting, hash } = props;
   const draft = useAnnotationDraft(address);
@@ -143,6 +229,14 @@ export function Reply(props: ReplyProps) {
     : !readOnly && (text.trim() || draft.annotations.length > 0);
 
   const id = `reply-${address}`;
+
+  const { composer, input, read } = useMessageControls(
+    address,
+    text,
+    box.editMessage,
+    waiting,
+    readOnly,
+  );
 
   const annotations = draft.annotations.length
     ? "Answers are sent without annotations. Annotations stay in your next-message draft."
@@ -188,6 +282,8 @@ export function Reply(props: ReplyProps) {
         {waiting ? `Answer ${agent.kind}` : `Message ${agent.kind}`}
       </label>
       <PromptInput
+        inputRef={input}
+        onRange={read}
         id={id}
         className={styles.input}
         rows={1}
@@ -196,9 +292,10 @@ export function Reply(props: ReplyProps) {
         value={text}
         onChange={waiting ? box.edit : box.editMessage}
         readOnly={readOnly}
-        target={waiting || readOnly ? undefined : { agent: address }}
+        target={composer ? { agent: address } : undefined}
         enterKeyHint="send"
       />
+      {composer ? <ComposerSuggestions {...composer} /> : null}
       <div className={styles.replyBar}>
         <p
           id={`${id}-helper`}
@@ -208,6 +305,7 @@ export function Reply(props: ReplyProps) {
         >
           {status ? `${address}: ${status}` : null}
         </p>
+        {composer ? <ComposerControls {...composer} /> : null}
         <SubmitButtons
           label={sendLabel(agent, waiting)}
           ready={Boolean(ready)}

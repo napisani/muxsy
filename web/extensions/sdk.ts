@@ -2,6 +2,8 @@ import { useAnnotationDrafts } from "../components/Annotations/draftContext.ts";
 
 export type * from "./contracts.ts";
 
+export { usePluginBackend } from "./backend.ts";
+
 // Plugins run with the page's authority (ADR 0041): they get its live state,
 // its daemon connection with every method and decoder, and its unsent messages.
 export {
@@ -51,6 +53,8 @@ export {
   type Gutters,
   type Markup,
 } from "../components/Source/CodeLines.tsx";
+
+export { DiffRows } from "../components/Source/DiffRows.tsx";
 
 export { default as sourceStyles } from "../components/Source/Source.module.css";
 
@@ -142,6 +146,12 @@ export {
   type Checkout as DiffCheckout,
   type LinePoint,
 } from "../model/source/diffAnchor.ts";
+
+export {
+  noteLines,
+  type DiffPlace,
+  type LineNotes,
+} from "../model/source/diffNotes.ts";
 
 export {
   contextGap,

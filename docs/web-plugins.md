@@ -1,7 +1,8 @@
 # Native web plugins
 
 A plugin has **all the authority of the paired page**, including access to
-the pairing. Keep the trusted source root separate from checkouts, shared
+the pairing. A Lua backend can **run commands as the daemon user**.
+Browser safe mode does not stop backend work. Keep the trusted source root separate from checkouts, shared
 folders, templates and generated HTML. Never put secrets in the source:
 like the web UI, compiled assets are served by the web listener. For
 untrusted content use [Session widgets](../README.md#session-widgets).
@@ -18,6 +19,13 @@ web = { default_web_ui = true, plugin_source = "~/.config/muxsy/plugins" }
 ```
 
 ## Make a plugin
+
+`muxsy plugins new example.demo Demo` starts a view and a Lua backend.
+Try `muxsy plugins call example.demo status`. An agent does the same with
+`plugin_new`. For a web-only plugin, use the files below instead. Agents read
+[their own guide](../internal/agentdocs/plugins.md) with `docs_read`. An
+agent may write and publish a plugin; rolling one back or disabling it stays
+with you ([ADR 0040](adr/0040-web-plugin-trust.md)).
 
 Create `example.demo/plugin.json` in that directory:
 
@@ -48,13 +56,38 @@ export function Demo({ session }: ViewProps) {
 ```
 
 Open the Session and choose **More → Demo**. It opens in the session's own
-frame, where **Session alongside** shows the agent's last reply beside any view
+frame, where **Text** or **Terminal** shows the chat beside any view
 on a wide screen. The `wide` prop says whether there is room for a list and two
 columns of code. Add a selection action, replace a part with access to its original,
 or use two readers together as in [review-tools](../web/examples/review-tools/).
+The `muxsy.changes/review` part is the whole of Changes under its heading; pass a
+`guide` to lead a reader through it with your own steps and notes.
 The [SDK](../web/extensions/sdk.ts) and [contracts](../web/extensions/contracts.ts)
 define the interfaces. Add an editor path alias for `@muxsy/sdk` to that
 SDK to typecheck locally. The daemon does not check types.
+
+## Verify a change
+
+In **Settings → Web plugins**, compare the selected and loaded digests.
+Open **Preview with sample data** to try that plugin with fixture Sessions,
+agents and files. This is the same application, not an unpublished staging
+area. Saves still update live tabs and the backend. A preview operation uses
+the plugin's `preview` map and fails if the operation is missing. The tab
+still uses the real pairing to load the build and report diagnostics.
+
+Navigate to the plugin surface and run `muxsy plugins` (agents: `plugin_list`).
+Compare `layouts` at phone and desktop widths. Look for a visible mount,
+reasonable dimensions and expected controls. Overflow can be intentional.
+Measurements expire after 15 seconds. A missing report or a loaded digest
+alone says nothing about appearance. The report contains geometry and counts,
+not screenshots or content. Error reports are separate: don't throw secrets.
+No Playwright, Chromium installation or source checkout is needed.
+
+Run `muxsy docs --section Recipes plugins` for two complete examples.
+Use `replace` with `Original` to wrap a row or header, not a new router.
+The host link still owns each row. Composer `complete` providers answer
+`@` tokens; selection edits and contextual attachments are visible plain
+text, not hidden instructions or automatic sends.
 
 ## Read and act
 
@@ -93,6 +126,24 @@ export function Peek({ session, target }: ViewProps) {
 These follow muxsy's own contracts, so typecheck your plugins after upgrading
 it. Only a new place in the page to put something needs a change to muxsy.
 
+## Extend the page or run a backend
+
+The [plugin guide](../internal/agentdocs/plugins.md) lists all contribution
+fields and shows a Lua operation, tool, event and schedule. Read it with
+`muxsy docs plugins`. Use `muxsy docs sdk` for this build's exports and
+`muxsy plugins types > muxsy.d.ts` outside the watched directory to get the
+complete declarations. Include the file in a TypeScript project with React
+and Effect types. The daemon compiles TypeScript; it does not typecheck it.
+
+Add `"backend":"backend.lua"` to the manifest to load Lua. For a backend
+only, omit `entry`. The two halves share a generation. Pass the plugin id
+to `usePluginBackend` to call operations on the serving daemon over the
+encrypted connection. If your page cannot load an update and keeps the
+previous view, its calls to a newer backend will fail. Check `muxsy plugins`
+for the active build, browser reports, configuration problems and backend
+logs. [ADR 0053](adr/0053-plugin-backends-run-in-the-daemon.md) explains
+the trust and lifecycle rules.
+
 ## Package rules
 
 Use a flat directory per namespaced ID. Import local .ts, .tsx and
@@ -108,9 +159,13 @@ re-export to choose the binding. The compiler substitutes `"production"` for
 `process.env.NODE_ENV`, `false` for `import.meta.env.DEV`, and `true` for
 `import.meta.env.PROD`. Other `import.meta` expressions are not supported.
 The daemon rejects imports the browser would still have to resolve and keeps
-the last good build selected on failure. No install hooks, nested directories,
+the last good build selected on failure. No install hooks, nested source directories,
 symlinks or package scripts. Use a separate Git repository rooted above the
-plugin directories. Hidden files, `*.test.*` and README.md are ignored. Keep
+plugin directories. Hidden files, `*.test.*`, README.md and the optional
+`docs/` directory are excluded from builds. For an enabled plugin,
+`muxsy docs ID` reads its current README, and `muxsy docs ID/topic` reads
+`docs/topic.md`. See [guide limits](../internal/agentdocs/plugins.md#plugin-documentation).
+Keep
 plugins under 128 files and 2 MiB each. Do not start work at import time. Scope
 effects to mounts and return cleanup functions; an error boundary cannot undo
 arbitrary script effects.
@@ -139,7 +194,11 @@ version in private sandboxes. It leaves the regular embedded build alone.
 ## Inspect and recover
 
 The daemon checks the directory every second and builds what changed. A
-failed build waits for the next edit. `muxsy plugins` prints JSON. Settings
+failed build waits for the next edit. If a selected backend times out
+loading, the watcher retries it once after two seconds. Earlier builds can
+keep serving only under unchanged configuration. `muxsy plugins` prints JSON, with
+what each running build hit in a paired browser under `errors`: a module
+that failed to load, a refused registration, a view that threw. Settings
 shows selected vs loaded builds, and the file and line of a build error.
 Build or validation failures keep the last artifact;
 a module that fails to import or register leaves the browser's last working

@@ -1,14 +1,18 @@
 import { expect, it, vi } from "bun:test";
 import type { JsonValue } from "../../api/rpc.ts";
-import { connectFrame } from "./bridge.ts";
+import { connectFrame, type MergeState } from "./bridge.ts";
 
 it("queues only bounded messages from the live, initialized document, and says whether each went", async () => {
   const queued = vi.fn((_text: string, done: (success: boolean) => void) =>
     done(true),
   );
 
-  const write = vi.fn();
+  const merge = vi.fn<MergeState>((_patch, done) => done(7));
   const report = vi.fn();
+  const ran = vi.fn();
+  const resized = vi.fn();
+
+  const download = vi.fn();
   const answer = vi.fn();
   const { port1, port2: port } = new MessageChannel();
 
@@ -25,7 +29,7 @@ it("queues only bounded messages from the live, initialized document, and says w
       state: {},
       data: {},
     },
-    { write, send: queued, report },
+    { merge, send: queued, report, ran, download, resized },
   );
 
   const post = (method: string, params?: JsonValue, id?: number) =>
@@ -45,23 +49,46 @@ it("queues only bounded messages from the live, initialized document, and says w
     },
     0,
   );
+  post("muxsy/size", { height: 140 });
   post("ui/notifications/initialized");
   post("agent.send", { agent: "a2" }, 2);
-  post("muxsy/state", { expected: 1, value: {} }, 3);
   port.postMessage("not JSON");
   message("x".repeat(30_000));
   message(" ", 4);
   message("live", 5);
+  bridge.run("c0", "return 1");
+  post("muxsy/merge", { patch: { done: { a: true } } }, 6);
   post("muxsy/error", { error: "boom" });
   await vi.waitFor(() => expect(report).toHaveBeenCalledWith("boom"));
   expect(queued.mock.calls.map(([text]) => text)).toEqual(["live"]);
+  post("muxsy/size", { height: 412 });
+  bridge.run("c1", "return document.title");
+  post("muxsy/ran", { call: "c1", ok: true, value: "Poll" });
+  await vi.waitFor(() => expect(ran).toHaveBeenCalledTimes(2));
+  expect(ran.mock.calls).toEqual([
+    [{ call: "c0", ok: false, error: "The frame has not loaded the widget." }],
+    [{ call: "c1", ok: true, value: "Poll" }],
+  ]);
+  expect(answer).toHaveBeenCalledWith({
+    jsonrpc: "2.0",
+    method: "muxsy/run",
+    params: { call: "c1", code: "return document.title" },
+  });
+  expect(resized.mock.calls).toEqual([[140], [412]]);
+  expect(merge.mock.calls.map(([patch]) => patch)).toEqual([
+    { done: { a: true } },
+  ]);
+  expect(answer).toHaveBeenCalledWith({
+    jsonrpc: "2.0",
+    id: 6,
+    result: { version: 7 },
+  });
   await vi.waitFor(() =>
     expect(answer).toHaveBeenCalledWith({ jsonrpc: "2.0", id: 5, result: {} }),
   );
   expect(answer).toHaveBeenCalledWith(
     expect.objectContaining({ id: 4, error: expect.anything() }),
   );
-  expect(write).not.toHaveBeenCalled();
 
   bridge.close();
   message("closed");

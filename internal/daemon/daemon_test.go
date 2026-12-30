@@ -171,8 +171,8 @@ func TestAnotherMajorProtocolIsRefusedNamingTheSideToUpgrade(t *testing.T) {
 	for _, test := range []struct {
 		path, protocol, side string
 	}{
-		{api.HelloPath, "6.0", "upgrade the daemon"},
-		{api.RPCPath, "6.0", "upgrade the daemon"},
+		{api.HelloPath, "7.0", "upgrade the daemon"},
+		{api.RPCPath, "7.0", "upgrade the daemon"},
 		{api.RPCPath, "2.9", "upgrade this muxsy"},
 	} {
 		request, _ := http.NewRequest(http.MethodGet, "http://muxsy"+test.path, nil)

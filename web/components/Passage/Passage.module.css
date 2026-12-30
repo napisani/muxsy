@@ -1,3 +1,4 @@
+.passage { color: var(--color-text-reading); }
 .passage > :not(:is(pre, table)) { max-width: 76ch; }
 
 .passage::highlight(muxsy-annotation) {

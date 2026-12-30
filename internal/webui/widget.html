@@ -10,17 +10,55 @@ addEventListener("message", function connect(event) {
   const post = port.postMessage.bind(port);
   const { apply, getOwnPropertyDescriptor } = Reflect;
   const dataOf = getOwnPropertyDescriptor(MessageEvent.prototype, "data").get;
-  const { stringify } = JSON;
+  const { stringify, parse } = JSON;
   const Pending = Promise;
   const now = performance.now.bind(performance);
   // While an event runs, window.event names it and its port. Widget code runs after.
   const later = setTimeout.bind(window);
-  const subscribers = new Set();
+  const AsyncFunction = Reflect.getPrototypeOf(async function () {}).constructor;
+  const BlobType = Blob;
   const waiting = new Map();
-  let snapshot;
-  let version;
-  let writing;
+  // server is the page's last word. What a widget is shown is that with the
+  // changes this document sent and the page has not shown back yet.
+  let server;
+  let shown;
   let id = 0;
+  const pending = [];
+  const stateWatchers = new Set();
+  const dataWatchers = new Set();
+  const loaded = [];
+  const isMap = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+  const merge = (target, patch) => {
+    if (!isMap(patch)) return patch;
+    const out = isMap(target) ? { ...target } : {};
+    for (const name in patch) {
+      if (patch[name] === null) delete out[name];
+      else out[name] = merge(out[name], patch[name]);
+    }
+    return out;
+  };
+  // The JSON merge patch that turns before into after, or nothing when they
+  // are the same. A key set to null is a key removed.
+  const difference = (before, after) => {
+    if (!isMap(before) || !isMap(after)) return stringify(before) === stringify(after) ? undefined : after;
+    let patch;
+    for (const name in before) if (!(name in after) || after[name] === null) (patch ??= {})[name] = null;
+    for (const name in after) {
+      if (after[name] === null) continue;
+      const change = name in before ? difference(before[name], after[name]) : after[name];
+      if (change !== undefined) (patch ??= {})[name] = change;
+    }
+    return patch;
+  };
+  const drawState = () => {
+    shown = server.state;
+    for (const change of pending) shown = merge(shown, change.patch);
+    for (const watcher of stateWatchers) watcher(shown, { pending: pending.length > 0 });
+  };
+  const settle = (change) => {
+    const at = pending.indexOf(change);
+    if (at >= 0) pending.splice(at, 1);
+  };
   const notify = (method, params) => post('{"jsonrpc":"2.0","method":"' + method + '"' + (params ? ',"params":' + params : "") + "}");
   const request = (method, params) => new Pending(resolve => {
     const next = ++id;
@@ -33,39 +71,110 @@ addEventListener("message", function connect(event) {
   let allowed = false;
   let pressed = false;
   let touched = 0;
+  let saving;
 
   window.muxsy = Object.freeze({
-    onSnapshot(listener) {
-      subscribers.add(listener);
-      if (snapshot) listener(snapshot);
-      return () => subscribers.delete(listener);
+    data: Object.freeze({
+      get value() { return server?.data; },
+      watch(watcher) {
+        dataWatchers.add(watcher);
+        if (server) watcher(server.data);
+        return () => dataWatchers.delete(watcher);
+      }
+    }),
+    state: Object.freeze({
+      get value() { return shown; },
+      get() { return server ? Pending.resolve(shown) : new Pending((resolve) => loaded.push(resolve)); },
+      watch(watcher) {
+        stateWatchers.add(watcher);
+        if (server) watcher(shown, { pending: pending.length > 0 });
+        return () => stateWatchers.delete(watcher);
+      },
+      // Runs mutate on a copy of the state and sends what it changed.
+      async change(mutate) {
+        if (!server) await window.muxsy.state.get();
+        // The difference is taken from what the draft was copied from: another
+        // change may land while mutate runs, and must not be undone by this one.
+        const base = shown;
+        const draft = parse(stringify(base));
+        await mutate(draft);
+        const patch = difference(base, parse(stringify(draft)));
+        if (patch === undefined) return;
+        const body = stringify(patch);
+        if (body.length > 1048576) throw new Error("The change is larger than 1 MiB.");
+        const change = { patch };
+        pending.push(change);
+        drawState();
+        const result = await request("muxsy/merge", '{"patch":' + body + "}");
+        if (result && typeof result.version === "number" && result.version > server.version) {
+          change.version = result.version;
+          return;
+        }
+        settle(change);
+        drawState();
+        if (!result) throw new Error("The change was refused.");
+      }
+    }),
+    // Offers the person a file to save. The page asks them, and only their
+    // answer saves it: resolves to whether they did.
+    download(file, name) {
+      if (!(file instanceof BlobType) || typeof name !== "string") return Pending.reject(new TypeError("download takes a Blob and a name."));
+      if (saving) return Pending.reject(new Error("Another file is waiting for an answer."));
+      return new Pending((resolve) => {
+        saving = resolve;
+        post({ download: name, file });
+      });
     },
-    setState(value) {
-      if (version === undefined || writing || !value || typeof value !== "object" || Array.isArray(value)) return Promise.resolve(false);
-      let body;
-      try { body = stringify(value); } catch {}
-      if (typeof body !== "string" || body.length > 19000) return Promise.resolve(false);
-      const written = request("muxsy/state", '{"expected":' + version + ',"value":' + body + "}");
-      writing = id;
-      return written;
-    },
-    send(text) {
+    send(value) {
       if (!allowed || now() - touched > 5000) return Promise.resolve(false);
+      let text;
+      try { text = typeof value === "string" ? value : stringify(value); } catch {}
+      if (typeof text !== "string") return Promise.resolve(false);
       allowed = false;
-      return request("ui/message", '{"role":"user","content":[{"type":"text","text":' + stringify(`${text}`) + "}]}");
+      return request("ui/message", '{"role":"user","content":[{"type":"text","text":' + stringify(text) + "}]}").then(Boolean);
     }
   });
 
+  // Runs code an agent sent to check its widget, and answers with what it
+  // returned or threw.
+  const run = async (call, code) => {
+    let answer;
+    try {
+      const value = await new AsyncFunction(code)();
+      const json = value === undefined ? "null" : stringify(value);
+      if (typeof json !== "string") throw new Error("The value is not JSON.");
+      if (new TextEncoder().encode(json).length > 1048576) throw new Error("The value is larger than 1 MiB.");
+      answer = '{"call":' + stringify(call) + ',"ok":true,"value":' + json + "}";
+    } catch (error) {
+      answer = stringify({ call, ok: false, error: `${(error && error.stack) || error}`.slice(0, 2000) });
+    }
+    notify("muxsy/ran", answer);
+  };
+
   function receive(data) {
     if (data.method === "ui/notifications/tool-result") {
-      snapshot = data.params.structuredContent;
-      version = snapshot.version;
-      for (const listener of subscribers) listener(snapshot);
+      const first = !server;
+      const before = server?.data;
+      server = data.params.structuredContent;
+      for (const change of [...pending]) if (change.version <= server.version) settle(change);
+      drawState();
+      if (first || stringify(before) !== stringify(server.data)) for (const watcher of dataWatchers) watcher(server.data);
+      for (const resolve of loaded.splice(0)) resolve(shown);
+      return;
+    }
+    if (data.method === "muxsy/run") {
+      run(data.params.call, data.params.code);
+      return;
+    }
+    if (data.method === "muxsy/saved") {
+      const answer = saving;
+      saving = undefined;
+      answer?.(data.params.saved === true);
       return;
     }
     const resolve = waiting.get(data.id);
     waiting.delete(data.id);
-    resolve?.(Boolean(data.result));
+    resolve?.(data.result);
   }
 
   port.onmessage = (message) => {
@@ -74,7 +183,6 @@ addEventListener("message", function connect(event) {
       if (data.result) notify("ui/notifications/initialized");
       return;
     }
-    if (data.id === writing) writing = undefined;
     later(() => receive(data));
   };
   post('{"jsonrpc":"2.0","id":0,"method":"ui/initialize","params":{"protocolVersion":"2026-01-26","appInfo":{"name":"muxsy-widget","version":"1"},"appCapabilities":{}}}');
@@ -108,6 +216,12 @@ addEventListener("message", function connect(event) {
     addEventListener("securitypolicyviolation", ({ violatedDirective, blockedURI }) => report("Blocked by the sandbox: " + violatedDirective + " " + blockedURI));
     document.write(html);
     document.close();
+    // An inline frame is as tall as its document, so the page is told its height.
+    let height = 0;
+    new ResizeObserver(() => {
+      const next = document.documentElement.scrollHeight;
+      if (next !== height) notify("muxsy/size", '{"height":' + (height = next) + "}");
+    }).observe(document.documentElement);
   });
 });
 </script>

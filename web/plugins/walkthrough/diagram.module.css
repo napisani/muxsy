@@ -1,4 +1,4 @@
-.figure { margin: 0; border: 1px solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-panel); overflow: hidden; font: var(--text-sm)/1.5 var(--font-sans); }
+.figure { max-width: 62rem; margin: 0; border: 1px solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-panel); overflow: hidden; font: var(--text-sm)/1.5 var(--font-sans); }
 .figure figcaption { display: flex; flex-wrap: wrap; gap: 0 var(--space-6); padding: 0 var(--space-6); border-bottom: 1px solid var(--color-rule); color: var(--color-text-muted); }
 .figure figcaption :is(button, span) { min-height: var(--control-height); padding: var(--space-2) 0; border: 0; border-bottom: 2px solid transparent; background: none; }
 .figure figcaption button[aria-pressed="true"] { color: var(--color-text-strong); border-color: var(--color-primary); }

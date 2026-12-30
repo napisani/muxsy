@@ -27,6 +27,12 @@ keeps the tab's draft owner. A render boundary resets with its contribution.
 If the source root becomes unreadable, the daemon retains its selections
 and logs the outage and recovery once each.
 
+Session and Home readers poll for a generation and compact index. An id's
+revision identifies its HTML and data; its version identifies the shared
+state. Fetch changed entries individually, reusing the document when only
+state changed. A vanished id restarts discovery. This bounds each transfer
+independently of the number of 1 MiB documents in the Session.
+
 The owning daemon caches each active widget under the OS temporary directory,
 keyed by daemon socket and user. It checks the multiplexer boot and Session
 identity before reuse. Widget writes fail until the cache is ready for a
@@ -40,7 +46,7 @@ Removing it from the Session deletes only that cached copy. Library removal
 checks both files against the listed digest, detaches live copies and deletes
 only the source and manifest, leaving any other files alone.
 
-`WidgetBeside` keeps the newest widget mounted beside the agent when switching
+`AgentPanel` holds one `Chat`, Text or Terminal. `WidgetBeside` keeps the newest widget mounted beside the agent when switching
 between Text and Terminal. Below desktop size it shows a link instead. Both
 hide when `widgets_hidden` holds that revision.
 The library never loads a native module or changes the widget's sandbox.
@@ -51,13 +57,34 @@ Each
 instance revision gets a fresh opaque sandbox and a private MessagePort.
 Only a fixed bootstrap is served over HTTP, with its own restrictive CSP;
 the document arrives on mount, never in a URL or a same-origin HTML asset.
-The parent enforces `frame-src 'self'` on frame navigation. The sandbox
-blocks subresource fetches. Don't put credentials in widget input or state.
+The parent enforces `frame-src 'self'` on frame navigation. The frame's
+policy lets it load and call any `https:` or `wss:` origin and names neither
+`'self'` nor `http:`, so it reaches the web but not this daemon
+([ADR 0052](../adr/0052-a-widget-may-use-the-network.md)). Don't put
+credentials in widget input or state.
 The injected helper handles the MCP Apps initialize, initialized, tool-result
-and message subset, plus muxsy/state with compare-and-set. This is not a
+and message subset, plus muxsy/merge: `muxsy.state.change` runs on a copy of
+the state and sends the difference as a JSON merge patch, which the frame
+shows at once and takes back if the daemon refuses it. The bootstrap writes the
+document as it was given: muxsy adds no styles and no doctype, as Pi Roam
+adds none, so a widget brings its own look.
+Agents learn all of this from the widget guide in `internal/agentdocs`, which
+the daemon embeds and serves as `docs.list` and `docs.read`, so the guide
+matches the frame the same binary serves. This is not a
 general MCP Apps host. `ui/message` queues a Send to the agent shown with the
 widget; the bootstrap allows one for each trusted click or key press ([ADR 0043](../adr/0043-a-click-in-a-widget-sends.md)).
 `muxsy/error` carries what the document hit to `widget.report`.
+Each mounted frame holds a `widget.attend` call, which is how the daemon
+knows the frame is open (`widget.frames`) and how it hands the frame an
+agent's code (`widget.run`). The page passes the code to the document as
+`muxsy/run` and its answer back as `widget.answer`.
+`WidgetBeside` polls once for both placements. It passes the remaining
+widgets to `widgetTurns`, which places each at the recorded opening tool
+call, falling back to the turn given by `opened`. Such a frame
+follows its document's height, which the bootstrap reports as `muxsy/size`.
+A document offers a file by posting a Blob, which the page saves only after
+the person says so. The Home page lists the host's pinned widgets
+(`widget.pinned`), which the daemon keeps in its database.
 See [Session widgets](../../README.md#session-widgets).
 
 The browser bundles Inter for menus, labels and prose and JetBrains Mono
@@ -216,15 +243,20 @@ through its exact `returned_at` on navigation, not on previews or subsequent
 list updates.
 
 An open session has one header, `SessionHeader`, whatever its list and
-whichever view shows: the list and **Session alongside** toggles, state, name
-and facts, the view tabs (Text and Terminal first) and menus. Long names stay on
+whichever view shows: the list toggle, state, name
+and facts, the chat's toggle (Text or Terminal), the view tabs and menus. The chat
+is no tab, since on a desktop screen it shows beside any of them: with a view open,
+the toggle shows the chat or hides it, and the open tab closes its view. Long names stay on
 one line, with the full name in the heading and its title.
 Guide, Annotated diff and what plugins add share **More**, so the row does not
-grow with them. **Session actions** is the one menu of an open session, in
-Inbox and Sessions alike: the agent's marks and fork, then the session's
+grow with them. **Session actions** is the one menu of a session, in the header and
+on its row (`ListRow`'s `actions`), in Inbox and Sessions alike: the agent's marks and fork, then the session's
 category and labels, then its removal. Settle, snooze for an hour and pin
 each undo themselves. Each is a row saying what it does; a phone keeps the
-three on one row of buttons. `WorkChip` holds the review and the work only the checkout has, and
+three on one row of buttons. A row shows its button over its end when it is pointed
+at or focused, or always where nothing hovers, and mounts the menu only while it is
+open. A row whose session runs several agents leaves out the agent's part, since it
+could not say which. `WorkChip` holds the review and the work only the checkout has, and
 has room of its own, since other facts are cut short on a narrow pane. It opens
 a popover, a sheet on a phone. Opening a session calls `session.enrich`, whose
 answers come back in the list. The header fits its pane, not the window: one row from 72rem, else
@@ -233,7 +265,7 @@ without displacing the active pane.
 
 `useSessionLayout` keeps how each session was left in browser storage, for the
 200 changed last. `SessionHeader` records an opened session's view, mode and
-**Session alongside** as it shows them, so a choice made in one session never
+the chat beside it as it shows them, so a choice made in one session never
 changes another. `useResume` turns the recorded view into the row's link on a
 desktop screen. Rows elsewhere, and links to a waiting agent, open the chat.
 
@@ -307,7 +339,7 @@ guidelines](responsive-web.md) through `Split`. At 50rem wide and 32rem tall it
 puts the list beside what is open, with a handle that drags or takes the arrow
 keys. The list's width and whether it is hidden are browser settings
 (`list_width`, `list_hidden`) that hold for every list. The same handle sets the
-chat's width beside a widget (`chat_width`). Changes, Files and
+chat's width beside a widget or another view (`chat_width`). Changes, Files and
 plugin views open inside the same frame, and take the list's space below 75rem.
 On smaller windows Inbox and the source views fill the page, with a way back,
 and a session rises as a `Sheet`. Focusing the default agent's composer selects
@@ -342,7 +374,10 @@ exclusive in both views. Text shows the conversation
 the output scroller. It reads the latest page every 2 s while the agent works and
 every 10 s at rest, joins it to what it holds by turn ID and redraws only turns
 that changed. Older pages load as they are scrolled to, and `useSteadyScroll`
-keeps the reading place. A conversation that cannot be read shows the last
+keeps the reading place. Turns stay shown while the agent works on the next, and
+`WorkingNote` says that it does until its record has that turn. The latest steps of a
+turn under way stay open until the agent says something after them; `agent.history`
+sends recent steps whole, with their line breaks. A conversation that cannot be read shows the last
 reply (`agent.read` with `last_reply`) under the reason. Submit focuses the input within the gesture, not on a
 later receipt. The same textarea edits separate answer and message drafts.
 While the agent waits, the full visible pane appears
@@ -404,6 +439,34 @@ Selection accepts line points directly. Only the default rows use `rowEvents.ts`
 to map gutter markup to those points. The active panel handles Find file
 and supplies its list width when a feedback report opens.
 
+## Plugin surfaces
+
+The registry also collects tool cards, fence renderers, answer actions,
+pages, navigation, Home tiles, badges and actions for list rows, composer
+controls, menus and suggestions, and palette commands with optional keys.
+`extensions/Mount.tsx` isolates contributions. `usePluginBackend` binds
+operations to the browser's loaded generation. A `plugin.signal` event
+prompts a fresh read rather than transporting state. The web build emits
+the SDK guide and declarations along with the runtime export list.
+See [backend lifecycle](../adr/0053-plugin-backends-run-in-the-daemon.md).
+
+The five host-owned parts are Session and Inbox row contents, the Session
+header's identity, a conversation turn's heading and Home's heading.
+`HostPart` passes the model and original renderer to one replacement.
+The host still owns the enclosing link, actions, delivery and lifecycle.
+`PromptInput` shares keyboard navigation between slash skills and synchronous
+plugin completions for @ tokens. Only the ordinary editable message draft
+carries attached context.
+
+`extensions/inspection.ts` measures contribution boundaries every three
+seconds. Only paired browsers submit samples over the existing RPC; the
+daemon returns them to agents and local people, not other tabs. Settings
+shows backend configuration guidance, never a settings writer. For a
+preview, `App` loads the selected user plugin with the bundled registry.
+`PluginPreview` supplies a `MockDaemon` to the workspace, below the live
+loader and reporter. Missing operation fixtures fail locally. See
+[ADR 0054](../adr/0054-plugin-authoring-feedback.md).
+
 ## Registered source views
 
 The regular build includes Files, Changes and the two walkthrough views via
@@ -414,9 +477,11 @@ Both use the same SDK and registry as [native additions](../web-plugins.md)
 definition. Namespaced IDs identify views; `muxsy.files`
 and `muxsy.changes` retain their short fragments. Other views use
 `#/extension/<session>/<pane>/<run-or-empty>/<id>[/<comparison>]`. The workspace supplies
-a bound target and a composer. **Session alongside**, in the header, shows the
-agent's last reply beside any of them on a desktop screen. The
-`session_alongside` setting is the last choice, for sessions not opened before.
+a bound target and a composer. **Text** or **Terminal**, in the header, shows the
+chat beside any of them on a desktop screen: the same `Chat` as the agent's own
+page, in the session's choice of Text or Terminal (`ChatAlongside`). There is one
+message box: Text has its own, and the workspace shows one below the view
+otherwise. The `session_alongside` setting is the last choice, for sessions not opened before.
 `wide` tells a view whether it has room for a list and two columns of code.
 
 `extensions/contracts.ts` defines the public props. A plugin imports only
@@ -442,8 +507,11 @@ an unsent draft and annotation in the same tab.
 
 `plugins/walkthrough/` holds two views, Guide (`muxsy.guide`) and Annotated diff
 (`muxsy.annotated-diff`), over one `Shell`. It finds the Session's widgets whose
-data is a walkthrough, opens the comparison each names and lays out the steps,
-file filters and toolbar. Unlike Files and Changes, they share a directory, so
+data is a walkthrough and opens the comparison each names. Annotated diff mounts
+Changes' own review, the `muxsy.changes/review` part, with a `guide`: the steps
+above its files, notes under their lines, the overview ahead of the first file
+and a bar that moves between notes. So it has every control Changes has, and
+shares its modes, open file and Viewed marks. Unlike Files and Changes, they share a directory, so
 neither can be installed on its own.
 
 ```text
@@ -462,11 +530,14 @@ widget is (`useChosenWidget`).
 
 **Ask for walkthrough** queues a Send with the pane's agent and reports what the
 queue does with it. The Send holds the whole format (`request.ts`), so an agent
-needs no skill. A test decodes the examples in it and in the
-[`muxsy-walkthrough`](../../skills/muxsy-walkthrough/SKILL.md) skill.
+needs no skill. The [`muxsy-walkthrough`](../../skills/muxsy-walkthrough/SKILL.md)
+skill works alone too, so both carry the writing rules. A test decodes the examples in
+each and holds the rules to the same words.
 
 The step being read and the steps reviewed are kept in browser storage by widget
-revision and shared by both views.
+revision and shared by both views. A review goes to a note when `guide.spot` is a
+new object, and in continuous review holds it in place while files above it load,
+until the reader scrolls.
 
 ## Changes
 
@@ -492,7 +563,7 @@ doesn't change the sidebar choice when resizing.
 The pane width sets the default (split with room, unified otherwise), not
 which modes are available. Narrow panes put the split and continuous controls
 in **More**; compact windows also put **Find file** there. Explicit mode choices
-stay with the session when the window resizes or **Session alongside** opens.
+stay with the session when the window resizes or the chat opens beside it.
 
 Each file gets one row with a change mark, a file-kind icon, and a checkmark
 if viewed. The row names those states for screen readers and keeps a full-size
@@ -601,7 +672,10 @@ including automation definitions and run history. The Checkout accessibility
 session also has sample Changes. The preview simulates marks and
 messages, and uses terminal snapshots rather than streams. Automation
 controls do not run or change anything in the preview. Reload to reset.
-The production bundle does not import the mock store.
+The production page loads the same store lazily for a paired plugin preview
+only. Unlike `make web-mock`, that tab gets its plugin build and reports
+diagnostics through a live daemon connection. Its sample data and draft
+queue reset when the selected build changes.
 
 ## Toolchain
 

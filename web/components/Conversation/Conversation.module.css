@@ -73,7 +73,7 @@
 
 .work,
 .steps summary,
-.current,
+.earlier,
 .note {
   color: var(--color-text-muted);
   font-size: var(--text-sm);
@@ -125,31 +125,37 @@
   min-width: 0;
 }
 
-.steps li b,
-.current b {
+.steps li b {
   flex: none;
   color: var(--color-text);
   font-weight: 500;
 }
 
-.steps li:not([data-said="true"]) span {
-  overflow: hidden;
-  font: 0.75rem/1.6 var(--font-mono);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.steps li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
+
+.steps li:not([data-said="true"]) > span { font: 0.75rem/1.6 var(--font-mono); }
 
 .steps li[data-said="true"] { color: var(--color-text); }
 
-.current {
-  overflow: hidden;
-  padding-inline-start: var(--space-8);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.steps li[aria-current="step"] { color: var(--color-text-strong); }
+.steps li[aria-current="step"] b { color: var(--color-primary); }
 
 .note { margin-top: var(--space-4); }
 
+.working {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-top: var(--space-7);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.earlier,
 .older {
   min-height: var(--control-height);
   border: 0;
@@ -158,9 +164,15 @@
   font-size: var(--text-sm);
 }
 
-.older:hover:not(:disabled) { color: var(--color-text-strong); }
+.earlier {
+  display: block;
+  padding: 0 var(--space-1);
+}
+
+:is(.earlier, .older):hover:not(:disabled) { color: var(--color-text-strong); }
 
 @media (pointer: coarse) {
   .steps summary,
+  .earlier,
   .older { min-height: var(--touch); }
 }

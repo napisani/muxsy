@@ -1,3 +1,4 @@
+import type { Plugin } from "../extensions/contracts.ts";
 import { previewHistory } from "./conversation.ts";
 import { Clock, Effect, Schema } from "effect";
 import { AtomRef } from "effect/reactivity";
@@ -263,7 +264,9 @@ export class MockDaemon implements WebDaemon {
   ]);
   readonly snapshotRef: AtomRef.ReadonlyRef<DaemonSnapshot>;
 
-  constructor(now: number, list = previewList(now)) {
+  readonly #plugin?: Plugin;
+  constructor(now: number, list = previewList(now), plugin?: Plugin) {
+    this.#plugin = plugin;
     this.#state = AtomRef.make<DaemonSnapshot & { list: SessionList }>({
       connection: { state: "live" },
       list,
@@ -309,6 +312,13 @@ export class MockDaemon implements WebDaemon {
     params: JsonValue,
     schema: Schema.ConstraintDecoder<T>,
   ): Effect.Effect<T, CallProblem> {
+    if (method === Method.widgetList || method === Method.widgetPinned) {
+      return Schema.decodeUnknownEffect(schema)({
+        generation: "preview",
+        widgets: [],
+      }).pipe(Effect.orDie);
+    }
+
     if (method === Method.queue) {
       return Schema.decodeUnknownEffect(schema)({ sends: [] }).pipe(
         Effect.orDie,
@@ -405,12 +415,37 @@ export class MockDaemon implements WebDaemon {
     };
   });
 
+  #sample = Effect.fnUntraced(function* (this: MockDaemon, params: JsonValue) {
+    const { plugin, operation } = yield* Schema.decodeUnknownEffect(
+      Schema.Struct({ plugin: Schema.String, operation: Schema.String }),
+    )(params);
+
+    const samples = this.#plugin?.preview;
+
+    if (
+      !samples ||
+      this.#plugin?.id !== plugin ||
+      !Object.hasOwn(samples, operation)
+    ) {
+      return yield* new ConnectionProblem({
+        message:
+          "Add preview." +
+          operation +
+          " to the plugin's definition to simulate this call.",
+      });
+    }
+
+    return { result: samples[operation] };
+  });
+
   #result = Effect.fnUntraced(function* (
     this: MockDaemon,
     method: string,
     params: JsonValue,
   ) {
     switch (method) {
+      case Method.pluginCall:
+        return yield* this.#sample(params);
       case Method.history:
         return yield* this.#history(params);
       case Method.read: {

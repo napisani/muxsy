@@ -1,6 +1,7 @@
 .shell { height: 100%; }
 .count { flex: 1; color: var(--color-text-muted); font-size: var(--text-sm); }
-.shell select {
+.heading { display: contents; }
+.heading select {
   max-width: 100%;
   min-height: var(--control-height);
   padding: var(--space-1) var(--space-3);
@@ -35,9 +36,9 @@
   color: var(--color-text);
 }
 
-.shell nav { padding-block: var(--space-4); }
-.shell :is(nav, .filesHead) h3 { color: var(--color-text-muted); font-size: var(--text-xs); font-weight: 500; }
-.shell nav h3 { padding: var(--space-5) var(--gutter) var(--space-1); }
+.steps { padding-block: var(--space-4); }
+:is(.steps, .filesHead) h3 { color: var(--color-text-muted); font-size: var(--text-xs); font-weight: 500; }
+.steps h3 { padding: var(--space-5) var(--gutter) var(--space-1); }
 .filesHead { display: flex; justify-content: space-between; padding: var(--space-4) var(--gutter) var(--space-1); border-top: 1px solid var(--color-rule); color: var(--color-text-muted); font-size: var(--text-xs); }
 .step {
   display: grid;
@@ -70,15 +71,10 @@
 .step[aria-current="step"] .number { border-color: var(--color-primary); color: var(--color-primary); }
 .number[data-done="true"] { border-color: var(--color-lamp-done); color: var(--color-lamp-done); }
 .folder { padding: var(--space-3) var(--space-3) 1px; color: var(--color-text-muted); font: var(--text-xs) var(--font-mono); overflow-wrap: anywhere; }
-.file { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
-.fileSteps { padding-inline: var(--space-2); color: var(--color-primary); font-size: var(--text-xs); }
 
 .lines { min-width: 0; background: var(--color-well); }
-.noted { position: relative; }
-.noted::before { content: ""; position: absolute; z-index: 1; inset: 0 auto 0 0; width: 3px; background: var(--color-primary); }
-.noted[data-side="after"]::before { inset-inline-start: 50%; }
 
-.head { display: flex; align-items: flex-start; gap: var(--space-5); }
+.head { display: flex; align-items: flex-start; gap: var(--space-5); max-width: 62rem; }
 .head :is(h1, h2) { flex: 1; min-width: 0; color: var(--color-text-strong); font-weight: 600; line-height: 1.35; }
 .head h1 { font-size: 1.25rem; }
 .head h2 { font-size: 1rem; }

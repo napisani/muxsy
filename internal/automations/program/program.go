@@ -6,6 +6,7 @@ package program
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -36,6 +37,7 @@ type Functions interface {
 	Agents(ctx context.Context, on host.Name) ([]hook.Value, error)
 	// LastReply is the latest answer of an agent, "a3" or "mac/a3".
 	LastReply(ctx context.Context, agent string) (string, error)
+	Plugin(ctx context.Context, id, operation string, params json.RawMessage) (json.RawMessage, error)
 }
 
 // Config calls the functions init.lua defines.

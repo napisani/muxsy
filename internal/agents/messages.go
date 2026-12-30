@@ -27,6 +27,9 @@ func (m Message) Record(at time.Time) (Record, bool) {
 		Name      string          `json:"name"`
 		Input     json.RawMessage `json:"input"`
 		Arguments json.RawMessage `json:"arguments"`
+		ID        string          `json:"id"`
+		Answers   string          `json:"tool_use_id"`
+		Content   json.RawMessage `json:"content"`
 	}
 	var text string
 	if bytes.HasPrefix(m.Content, []byte(`"`)) {
@@ -41,12 +44,18 @@ func (m Message) Record(at time.Time) (Record, bool) {
 		for _, block := range blocks {
 			switch block.Type {
 			case toolResult:
-				return record, true
+				if record.Results == nil {
+					record.Results = make(map[string]string)
+				}
+				record.Results[block.Answers] = resultText(block.Content)
 			case "text":
 				said = append(said, block.Text)
 			case "image":
 				said = append(said, "[image]")
 			}
+		}
+		if record.Results != nil {
+			return record, true
 		}
 		record.IsPrompt, record.Prompt = true, strings.TrimSpace(strings.Join(said, "\n\n"))
 		return record, record.Prompt != ""
@@ -59,12 +68,44 @@ func (m Message) Record(at time.Time) (Record, bool) {
 			case "text":
 				record.Steps = append(record.Steps, Said(block.Text))
 			case "tool_use":
-				record.Steps = append(record.Steps, ToolStep(block.Name, block.Input))
+				step := ToolStep(block.Name, block.Input)
+				step.Call = block.ID
+				record.Steps = append(record.Steps, step)
 			case "toolCall":
-				record.Steps = append(record.Steps, ToolStep(block.Name, block.Arguments))
+				step := ToolStep(block.Name, block.Arguments)
+				step.Call = block.ID
+				record.Steps = append(record.Steps, step)
 			}
 		}
 		return record, true
 	}
 	return Record{}, false
+}
+
+// ResultOf is what a message that answers a tool call says, as a step keeps it.
+func (m Message) ResultOf() string { return resultText(m.Content) }
+
+// resultText is a tool's answer: text, or blocks whose text is joined.
+func resultText(content json.RawMessage) string {
+	var text string
+	if json.Unmarshal(content, &text) == nil {
+		return CutOutput(text, stepOutput)
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(content, &blocks) != nil {
+		return ""
+	}
+	parts := make([]string, 0, len(blocks))
+	for _, block := range blocks {
+		switch {
+		case block.Type == "image":
+			parts = append(parts, "[image]")
+		case block.Text != "":
+			parts = append(parts, block.Text)
+		}
+	}
+	return CutOutput(strings.Join(parts, "\n"), stepOutput)
 }

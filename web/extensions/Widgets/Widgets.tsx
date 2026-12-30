@@ -3,9 +3,11 @@ import { useId, useState } from "react";
 import {
   LOCAL_HOST,
   Method,
+  widgetRefSchema,
   widgetTemplateSchema,
   type Widget,
 } from "../../api/contracts.ts";
+import { href } from "../../app/route.ts";
 import { Icon } from "../../components/Icon/Icon.tsx";
 import { useDaemon, useDaemonStore } from "../../hooks/useDaemon.ts";
 import { qualified, sessionKey } from "../../model/present.ts";
@@ -123,6 +125,7 @@ function WidgetActions({
   const chat = useChatWidget(newest ? item : undefined);
   const { busy, problem, perform } = useWidgetAction();
   const [removing, confirm] = useState<number>();
+  const [pinned, setPinned] = useState(false);
   const { id, revision } = item;
 
   function add() {
@@ -134,6 +137,13 @@ function WidgetActions({
         10_000,
       ),
       refresh,
+    );
+  }
+
+  function pin() {
+    perform(
+      store.call(Method.widgetPin, { id, revision }, widgetRefSchema, 10_000),
+      () => setPinned(true),
     );
   }
 
@@ -181,6 +191,19 @@ function WidgetActions({
           </>
         ) : null}
         {item.template ? <p role="status">In widget library</p> : null}
+        {session && pinned ? (
+          <p role="status">
+            Pinned. <a href={href("home")}>Open Home</a>
+          </p>
+        ) : null}
+        {session && !pinned ? (
+          <>
+            <button type="button" disabled={busy} onClick={pin}>
+              Pin to Home
+            </button>
+            <p>Keep a copy on Home after this session closes.</p>
+          </>
+        ) : null}
         {chat ? (
           <button
             type="button"

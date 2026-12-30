@@ -7,6 +7,7 @@ import (
 
 	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/host"
+	"github.com/napisani/muxsy/internal/plugins"
 )
 
 // routed is the protocol a peer needs to take a forwarded repo, worktree or
@@ -42,6 +43,12 @@ var routes = routeTable(
 		Local: func(s *Server, _ context.Context, _ struct{}) (api.ConfigTypes, error) {
 			return api.ConfigTypes{Lua: s.deps.ConfigTypes()}, nil
 		},
+	}.route(),
+	Method[struct{}, api.Docs]{
+		Name: api.MethodDocsList, Optional: true, Local: (*Server).listDocs,
+	}.route(),
+	Method[api.DocsReadParams, api.Doc]{
+		Name: api.MethodDocsRead, Local: (*Server).readDoc,
 	}.route(),
 	Method[struct{}, api.SessionList]{
 		Name: api.MethodSessionList, Optional: true,
@@ -174,6 +181,24 @@ var routes = routeTable(
 	Method[api.PluginParams, api.PluginStatus]{
 		Name: api.MethodWebPlugins, Local: (*Server).managePlugins, Optional: true,
 	}.route(),
+	Method[api.PluginCallParams, api.PluginAnswer]{
+		Name: api.MethodPluginCall, Local: (*Server).callPlugin, Timeout: plugins.MaxTimeout + callTimeout,
+		Audited: true, AuditPeople: true, Detail: func(p api.PluginCallParams, _ api.PluginAnswer) string { return p.Plugin + "." + p.Operation },
+	}.route(),
+	Method[struct{}, api.PluginTools]{
+		Name: api.MethodPluginTools, Local: (*Server).pluginTools, Optional: true,
+	}.route(),
+	Method[api.PluginToolParams, api.PluginAnswer]{
+		Name: api.MethodPluginTool, Local: (*Server).callPluginTool, Timeout: plugins.MaxTimeout + callTimeout,
+		Audited: true, Detail: func(p api.PluginToolParams, _ api.PluginAnswer) string { return p.Tool },
+	}.route(),
+	Method[api.PluginReportParams, struct{}]{
+		Name: api.MethodPluginReport, Local: done((*Server).reportPlugin),
+	}.route(),
+	Method[api.PluginNewParams, api.PluginNew]{
+		Name: api.MethodPluginNew, Local: (*Server).newPlugin, Audited: true, AuditPeople: true,
+		Detail: func(_ api.PluginNewParams, made api.PluginNew) string { return made.Dir },
+	}.route(),
 	Method[api.WidgetOpenParams, api.WidgetRef]{
 		Name: api.MethodWidgetOpen, Local: (*Server).openWidget, Audited: true, AuditPeople: true,
 		Detail: func(_ api.WidgetOpenParams, ref api.WidgetRef) string { return widgetDetail(ref) },
@@ -187,9 +212,40 @@ var routes = routeTable(
 		Target:   onHost(func(p *api.WidgetListParams) *string { return &p.Host }),
 		Requires: func(api.WidgetListParams) api.Protocol { return api.Protocol{Major: 3, Minor: 41} },
 	}.route(),
-	Method[api.WidgetStateParams, struct{}]{
-		Name: api.MethodWidgetState, Local: done((*Server).setWidgetState), Audited: true, AuditPeople: true,
-		Detail:   func(p api.WidgetStateParams, _ struct{}) string { return widgetDetail(p.WidgetRef) },
+	Method[api.WidgetMergeParams, api.WidgetState]{
+		Name: api.MethodWidgetMerge, Local: (*Server).mergeWidgetState, Audited: true,
+		Detail: func(p api.WidgetMergeParams, _ api.WidgetState) string { return widgetDetail(api.WidgetRef{ID: p.ID}) },
+	}.route(),
+	Method[api.WidgetRef, api.WidgetRef]{
+		Name: api.MethodWidgetPin, Local: (*Server).pinWidget, Audited: true, AuditPeople: true,
+		Detail: func(p api.WidgetRef, _ api.WidgetRef) string { return widgetDetail(p) },
+	}.route(),
+	Method[api.WidgetPinnedParams, api.WidgetList]{
+		Name: api.MethodWidgetPinned, Optional: true, Local: (*Server).pinnedWidgets,
+		Target: onHost(func(p *api.WidgetPinnedParams) *string { return &p.Host }),
+	}.route(),
+	Method[api.WidgetRef, struct{}]{
+		Name: api.MethodWidgetUnpin, Local: done((*Server).unpinWidget), Audited: true, AuditPeople: true,
+		Detail: func(p api.WidgetRef, _ struct{}) string { return widgetDetail(p) },
+	}.route(),
+	Method[api.WidgetFramesParams, api.WidgetFrames]{
+		Name: api.MethodWidgetFrames, Local: (*Server).widgetFrames,
+	}.route(),
+	Method[api.WidgetRunParams, api.WidgetRan]{
+		Name: api.MethodWidgetRun, Local: (*Server).runInWidget, Timeout: runWaitLimit + callTimeout, Audited: true,
+		Detail: func(p api.WidgetRunParams, _ api.WidgetRan) string { return widgetDetail(api.WidgetRef{ID: p.ID}) },
+	}.route(),
+	Method[api.WidgetAttendParams, api.WidgetAttention]{
+		Name: api.MethodWidgetAttend, Local: (*Server).attendWidget, Timeout: frameHold + callTimeout,
+		Target: onHost(func(p *api.WidgetAttendParams) *string { return &p.Host }),
+	}.route(),
+	Method[api.WidgetAnswerParams, struct{}]{
+		Name: api.MethodWidgetAnswer, Local: done((*Server).answerWidget),
+		Target: onHost(func(p *api.WidgetAnswerParams) *string { return &p.Host }),
+	}.route(),
+	Method[api.WidgetStateParams, api.WidgetState]{
+		Name: api.MethodWidgetState, Local: (*Server).setWidgetState, Audited: true, AuditPeople: true,
+		Detail:   func(p api.WidgetStateParams, _ api.WidgetState) string { return widgetDetail(p.WidgetRef) },
 		Target:   onHost(func(p *api.WidgetStateParams) *string { return &p.Host }),
 		Requires: func(api.WidgetStateParams) api.Protocol { return api.Protocol{Major: 3, Minor: 41} },
 	}.route(),

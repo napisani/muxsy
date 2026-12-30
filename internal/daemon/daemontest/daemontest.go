@@ -79,7 +79,7 @@ func DepsFrom(backend *muxtest.Backend, hooks hook.Runner, db *sqlite.DB) daemon
 		Sessions: sessions, Self: "testhost", Problem: func() string { return "" }, Logger: logger, Version: "test",
 		Pairings: auth.New(db.Pairings(), time.Now), Agents: tracked,
 		AgentStore: db.Agents(), AgentEntries: db.AgentEntries(), AgentPrograms: programs,
-		AutomationStore: db.Automations(), UIStore: db.UISettings(), WaitStore: db.Waits(), Audit: db.AuditLog(),
+		AutomationStore: db.Automations(), UIStore: db.UISettings(), Pinned: db.PinnedWidgets(), WaitStore: db.Waits(), Audit: db.AuditLog(),
 		Viewers: viewers, Windows: daemon.NewWindows(backend, "testhost", Attach), CheckoutState: local.CheckoutState, Standing: local.Standing,
 	}
 }

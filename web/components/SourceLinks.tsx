@@ -6,13 +6,16 @@ import styles from "./SessionHeader/SessionHeader.module.css";
 
 const tabs = new Set(["muxsy.changes", "muxsy.files", "muxsy.widgets"]);
 
-/** A tab for each of the main views, and one menu for the rest and what plugins add, so the row stays the same length. */
+/** A tab for each of the main views, which closes the one that is open, and one menu for the rest and what plugins add, so the row stays the same length. */
 export function SourceLinks({
   source,
   current,
+  chat,
 }: {
   source?: SourceTarget;
   current?: string;
+  /** Where the open view closes to. */
+  chat?: string;
 }) {
   const { views, plugins } = useRegistry();
   const id = useId();
@@ -28,15 +31,20 @@ export function SourceLinks({
   const open = more.find(([view]) => view === current)?.[1].title;
 
   const links = (entries: typeof main) =>
-    entries.map(([view, { title }]) => (
-      <a
-        key={view}
-        href={viewHref(view, source)}
-        aria-current={view === current ? "page" : undefined}
-      >
-        {title}
-      </a>
-    ));
+    entries.map(([view, { title }]) => {
+      const closes = view === current && chat !== undefined;
+
+      return (
+        <a
+          key={view}
+          href={closes ? chat : viewHref(view, source)}
+          title={closes ? `Close ${title}` : undefined}
+          aria-current={view === current ? "page" : undefined}
+        >
+          {title}
+        </a>
+      );
+    });
 
   return (
     <>

@@ -93,7 +93,7 @@ func runWith(args []string, env environment) int {
 		return runDaemon(rest, env)
 	case "config":
 		return runConfig(env, rest)
-	case "doctor", "feedback", "restore", "web", "widget", "plugins":
+	case "doctor", "feedback", "restore", "web", "widget", "docs", "plugins":
 		return runCLI(env, "", args)
 	case "session", "host", "repo", "automation":
 		return runCLI(env, args[0], rest)
