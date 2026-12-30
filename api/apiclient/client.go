@@ -452,6 +452,13 @@ func (c *Client) Read(ctx context.Context, params api.ReadParams) (api.ReadResul
 	return result, err
 }
 
+// History is agent.history.
+func (c *Client) History(ctx context.Context, params api.HistoryParams) (api.History, error) {
+	var result api.History
+	err := c.Call(ctx, api.MethodHistory, params, &result)
+	return result, err
+}
+
 // Input is agent.input.
 func (c *Client) Input(ctx context.Context, params api.InputParams) (api.InputResult, error) {
 	var result api.InputResult

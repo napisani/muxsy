@@ -1,4 +1,4 @@
-import { useEffect, useId, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import type { Agent, Session } from "../../api/contracts.ts";
 import { FeedbackButton } from "../../app/Feedback/Feedback.tsx";
 import { useRoute, type SourceTarget } from "../../app/route.ts";
@@ -6,7 +6,6 @@ import { rememberLayout } from "../../hooks/useSessionLayout.ts";
 import { DESKTOP, TABLET, useMediaQuery } from "../../hooks/useWide.ts";
 import type { useAgentView } from "../AgentPanel/useAgentView.ts";
 import { Icon } from "../Icon/Icon.tsx";
-import { Marks } from "../Marks/Marks.tsx";
 import { SourceLinks } from "../SourceLinks.tsx";
 import { LIST_ID } from "../Split/Split.tsx";
 import { useListPane } from "../Split/useListPane.ts";
@@ -37,7 +36,7 @@ type Props = {
   source?: SourceTarget;
   /** Whether the person opened it, rather than the list showing its first. */
   opened: boolean;
-  /** Inbox: its list, and its own controls for the agent. */
+  /** Inbox: the way back to its list, and the next agent waiting. */
   inbox?: { back?: string; next?: Next };
   /** The session's menu. */
   actions?: ReactNode;
@@ -159,9 +158,7 @@ export function SessionHeader({
         <SourceLinks source={source} current={section} />
       </nav>
       <div className={styles.actions}>
-        {inbox ? (
-          <InboxControls next={inbox.next} agent={agent} address={address} />
-        ) : null}
+        {inbox?.next ? <NextWaiting next={inbox.next} /> : null}
         {actions}
         {!roomy && inbox ? <FeedbackButton /> : null}
       </div>
@@ -202,30 +199,19 @@ function Title({
   );
 }
 
-/** What Inbox adds to a session: the next agent waiting, and the marks that sort its list. */
-function InboxControls({
-  next,
-  agent,
-  address,
-}: {
-  next?: Next;
-  agent?: Agent;
-  address?: string;
-}) {
+function NextWaiting({ next }: { next: Next }) {
   return (
-    <>
-      {next ? (
-        <a
-          className={styles.action}
-          href={next.href}
-          title={`Next waiting: ${next.name} · ${next.kind}`}
-          aria-label={`Next waiting: ${next.name} · ${next.kind}`}
-        >
-          <span>Next waiting</span> <Icon name="chevron" size="sm" />
-        </a>
-      ) : null}
-      {agent && address ? <AgentMenu agent={agent} address={address} /> : null}
-    </>
+    <a
+      className={styles.action}
+      href={next.href}
+      title={`Next waiting: ${next.name} · ${next.kind}`}
+      aria-label={`Next waiting: ${next.name} · ${next.kind}`}
+    >
+      <span>
+        Next<span className={styles.long}> waiting</span>
+      </span>{" "}
+      <Icon name="chevron" size="sm" />
+    </a>
   );
 }
 
@@ -262,25 +248,5 @@ function AlongsideToggle({ session }: { session: string }) {
     >
       <Icon name="alongside" />
     </button>
-  );
-}
-
-function AgentMenu({ agent, address }: { agent: Agent; address: string }) {
-  const id = useId();
-
-  return (
-    <>
-      <button
-        type="button"
-        className={styles.action}
-        popoverTarget={id}
-        aria-label="Agent actions"
-      >
-        Agent
-      </button>
-      <div id={id} popover="auto" className={styles.menu}>
-        <Marks agent={agent} address={address} />
-      </div>
-    </>
   );
 }

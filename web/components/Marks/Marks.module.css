@@ -1,13 +1,15 @@
+/* A phone keeps the marks on one row of buttons, explained once beneath. */
 .marks {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 .marks button {
+  min-width: var(--touch);
   min-height: var(--control-height);
-  padding: 0 8px;
+  padding: 0 var(--space-4);
   border: 1px solid var(--color-rule-strong);
   border-radius: var(--radius-md);
   background: none;
@@ -25,6 +27,13 @@
   opacity: 0.6;
 }
 
+.marks small {
+  display: none;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 400;
+}
+
 .problem {
   flex-basis: 100%;
   color: var(--color-danger);
@@ -38,12 +47,33 @@
   font-size: var(--text-xs);
 }
 
-@media (pointer: coarse) and (width >= 48rem) {
-  .marks { gap: 10px 12px; }
+/* With room, each mark is a menu row that says what it does. */
+@media (width >= 48rem) {
+  .marks {
+    display: grid;
+    gap: 0;
+  }
+
+  .marks button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-7);
+    width: 100%;
+    border: 0;
+    border-radius: var(--radius-sm);
+    color: var(--color-text);
+    font-size: var(--text-sm);
+    font-weight: 400;
+    text-align: start;
+  }
+
+  .marks button:hover:not(:disabled) { background: var(--color-well); }
+  .marks small { display: inline; }
+  .help { display: none; }
+  .problem { padding: 0 var(--space-4); }
 }
 
-@media (width < 48rem) {
-  .marks button {
-    min-width: var(--touch);
-  }
+@media (pointer: coarse) and (width >= 48rem) {
+  .marks { gap: var(--space-4); }
 }

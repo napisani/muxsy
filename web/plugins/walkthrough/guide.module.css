@@ -1,8 +1,8 @@
 .pane { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .pane:focus-visible { outline-offset: -2px; }
-.document { display: grid; grid-template-columns: minmax(0, 1fr); gap: 36px; max-width: 62rem; padding: 20px var(--gutter) 48px; }
-.document > section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; scroll-margin-top: 16px; }
-.noteBlock { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 8px; scroll-margin-top: 16px; }
+.document { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-9); max-width: 62rem; padding: var(--space-8) var(--gutter) var(--space-10); }
+.document > section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); scroll-margin-top: 16px; }
+.noteBlock { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); margin-top: var(--space-4); scroll-margin-top: 16px; }
 .excerpt { min-width: 0; border: 1px solid var(--color-rule); border-radius: var(--radius-md); overflow: hidden; }
 .excerpt h3 { font-size: var(--text-sm); }
-.missed { display: grid; gap: 4px; font: var(--text-xs) var(--font-mono); overflow-wrap: anywhere; }
+.missed { display: grid; gap: var(--space-2); font: var(--text-xs) var(--font-mono); overflow-wrap: anywhere; }

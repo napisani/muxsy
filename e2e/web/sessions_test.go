@@ -43,7 +43,7 @@ func TestTheFilterNarrowsTheSessionsAndOneOpens(t *testing.T) {
 	s := world(t, "")
 	page := browser.Open(t, s, browser.Desktop, "#/sessions")
 	page.Expect("beta")
-	page.Fill("Filter sessions", "GMA")
+	page.Fill("Search sessions", "GMA")
 	page.ExpectGone("beta")
 	if err := page.Link("gamma").Click(); err != nil {
 		t.Fatal(err)
@@ -94,7 +94,7 @@ func TestRefreshingAndOpeningTheSelectedReview(t *testing.T) {
 	page.Click(playwright.AriaRoleButton, "Refresh all session metadata")
 	page.Expect("Refreshed metadata for all sessions.")
 	page.Goto("#/inbox")
-	page.Click(playwright.AriaRoleButton, "Inbox view options")
+	page.Click(playwright.AriaRoleButton, "Inbox actions")
 	page.Click(playwright.AriaRoleButton, "Refresh all session metadata")
 	page.Expect("Refreshed metadata for all sessions.")
 	page.Goto(sessionRoute(t, s, "review"))
@@ -121,7 +121,7 @@ func TestRefreshingAndOpeningTheSelectedReview(t *testing.T) {
 		t.Fatalf("the name is cut before the facts beside it: %v %v", whole, err)
 	}
 	page.Goto("#/sessions")
-	page.Fill("Filter sessions", "#17")
+	page.Fill("Search sessions", "#17")
 	page.ExpectVisible(page.Link("review"), "the session of pull request 17")
 	page.ExpectGone("gamma")
 }
@@ -437,4 +437,39 @@ func TestTheLiveTerminalTypesIntoAPaneAndFitsIt(t *testing.T) {
 		pinned := s.Tmux("show-options", "-w", "-v", "-t", "=alpha:", "window-size")
 		return pinned == "", "after typing, alpha's window-size is " + pinned
 	})
+}
+
+// A phone put away keeps its connection open, so the page itself must give the
+// pane back to the desk.
+func TestAHiddenPageGivesThePaneItsSizeBackUntilItShows(t *testing.T) {
+	t.Parallel()
+	s := world(t, "")
+	page := browser.Open(t, s, browser.Phone, sessionRoute(t, s, "alpha"))
+	page.Expect("Live · select Type to use the pane")
+	page.Click(playwright.AriaRoleButton, "Type")
+	page.Expect("Typing into the pane")
+	for _, step := range []struct {
+		hidden bool
+		size   string
+	}{{false, "manual"}, {true, ""}, {false, "manual"}} {
+		page.Eval(`(hidden) => {
+			Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
+			document.dispatchEvent(new Event("visibilitychange"));
+		}`, step.hidden)
+		s.Eventually(5*time.Second, func() (bool, string) {
+			size := s.Tmux("show-options", "-w", "-v", "-t", "=alpha:", "window-size")
+			return size == step.size, fmt.Sprintf("hidden=%v: alpha's window-size is %q", step.hidden, size)
+		})
+	}
+	// A keyboard that closes resizes the page just before it hides.
+	page.Eval(`async () => {
+		document.querySelector(".xterm").closest("[role=region]").style.height = "200px";
+		await new Promise((done) => setTimeout(done, 100));
+		Object.defineProperty(document, "hidden", { configurable: true, value: true });
+		document.dispatchEvent(new Event("visibilitychange"));
+		await new Promise((done) => setTimeout(done, 1000));
+	}`, nil)
+	if size := s.Tmux("show-options", "-w", "-v", "-t", "=alpha:", "window-size"); size != "" {
+		t.Fatalf("a hidden page took the pane's size back: %q", size)
+	}
 }

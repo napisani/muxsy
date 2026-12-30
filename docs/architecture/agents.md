@@ -37,6 +37,7 @@ reading.
 | `Reporter` | yes | folds one report from its adapter into the agent's state |
 | `Prompt` | yes | reads from the screen whether a message can be typed: idle, a draft, a dialog |
 | `Replies` | yes | the latest answer, from its session file |
+| `Historian` | optional | the conversation as turns, a page at a time, from the record the program keeps ([ADR 0051](../adr/0051-a-conversation-is-read-from-the-agents-own-record.md)); every program but Devin Cloud |
 | `Adapter` | yes | the hooks or extension `muxsy agent adapter <kind>` prints |
 | `Hooks` | optional | turns a command hook's stdin into a report |
 | `ScreenWatcher` | optional | what hooks miss: Claude's interrupted turn or denied action |
@@ -480,6 +481,21 @@ send cannot be waited on, since no turn is known to be its.
 answer its latest turn ended with: the reply a Claude or Codex hook reported,
 else a reply saved in its observation (OpenCode) or the program's session
 file, read through the daemon's reply cache.
+
+`agent.history` returns the conversation as turns (`internal/daemon/history.go`).
+`agents.ReadTurns` scans a session file backward to the prompt a page begins at
+and, when records name their parent, follows them. Pi, Claude, Codex and
+Antigravity share it and each supplies a `ReadRecord` for one line. Devin's
+transcript is one document, read whole. OpenCode is asked through its `api`
+command. The daemon names a prompt's sender from the send that typed it, while
+the ledger keeps it, or else from the wrapping muxsy put around the text
+(`delivery.OriginOf`), which must be whole. It keeps the last pages read, cut to
+what it sends, until the file changes or, for a program it asks, a moment has
+passed. Clients that ask together share one reading. A program without a
+`Historian`, a record that cannot be read, or an answer with no conversation
+around it comes back as a `problem`; a file not written yet is an empty
+conversation. Clients show the last reply with the problem, except that a page
+already showing the conversation keeps it and says that it is behind.
 
 ## Answering a waiting agent
 

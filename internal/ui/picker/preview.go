@@ -181,7 +181,7 @@ func (m Model) previewTitle(entry core.Entry) string {
 		}
 	}
 	if m.core.PreviewReply() {
-		return title + " · reply"
+		return title + " · conversation"
 	}
 	return title + " · terminal"
 }
@@ -209,7 +209,12 @@ func (m Model) previewLines(entry core.Entry, width int) []string {
 	case preview.Agent != "" && strings.TrimSpace(preview.Reply) == "":
 		return []string{styles.Stale.Render("No reply yet from " + present.Printable(preview.Agent))}
 	case preview.Agent != "":
-		return m.markdown.lines(preview.Reply, width, styles.Text)
+		lines := m.markdown.lines(preview.Reply, width, styles.Text)
+		if preview.Problem != "" {
+			// The box opens at the end of what it shows.
+			lines = append(append(lines, ""), wrapText("Only the last reply: "+present.Printable(preview.Problem), width, styles.Stale.Render)...)
+		}
+		return lines
 	}
 	var notice []string
 	if preview.NoAgent != nil {
@@ -295,4 +300,18 @@ func lastCells(text string, width int) string {
 		}
 	}
 	return ""
+}
+
+// copyReply copies the last reply of the selected row's agent.
+func (m Model) copyReply() (Model, tea.Cmd) {
+	entry, ok := m.selectedEntry()
+	if !ok {
+		return m, nil
+	}
+	task, err := m.core.ReadReply(entry)
+	if err != nil {
+		m.say(sentence(err.Error()), footerWarning)
+		return m, nil
+	}
+	return m, run(task)
 }

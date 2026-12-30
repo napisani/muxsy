@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 func writeTranscript(t *testing.T, lines ...string) string {
@@ -56,5 +58,24 @@ func TestMessageReplyIsTheTextAfterTheLastToolCallOrPrompt(t *testing.T) {
 	)
 	if reply, err := MessageReply(path, isMessage); err != nil || reply != "Done." {
 		t.Fatalf("reply=%q err=%v", reply, err)
+	}
+}
+
+// An agent's report names the file, and could name anything.
+func TestOnlyARegularFileIsReadAsARecord(t *testing.T) {
+	dir := t.TempDir()
+	pipe := filepath.Join(dir, "pipe")
+	if err := unix.Mkfifo(pipe, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{pipe, dir} {
+		if _, _, err := OpenRecord(path); err == nil || errors.Is(err, ErrNoTranscript) {
+			t.Errorf("%s: %v", path, err)
+		}
+	}
+	for _, path := range []string{"", filepath.Join(dir, "not written yet")} {
+		if _, _, err := OpenRecord(path); !errors.Is(err, ErrNoTranscript) {
+			t.Errorf("%q: %v", path, err)
+		}
 	}
 }

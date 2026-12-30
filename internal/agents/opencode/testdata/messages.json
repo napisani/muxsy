@@ -1,0 +1,111 @@
+{
+ "data": [
+  {
+   "id": "msg_2c468303d001e0a8z94thnV3Z7",
+   "time": {
+    "created": 1798591492157
+   },
+   "type": "idle",
+   "outcome": "succeeded"
+  },
+  {
+   "id": "msg_2c468301a001JZ8m3yP1gtmg73",
+   "time": {
+    "created": 1798591492123,
+    "firstToken": 1798591492139,
+    "streamed": 1798591492141,
+    "completed": 1798591492156
+   },
+   "type": "assistant",
+   "agent": "build",
+   "model": {
+    "id": "test-model",
+    "providerID": "test"
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "pong **done**"
+    }
+   ],
+   "finish": "stop",
+   "rawFinish": "stop",
+   "cost": 0,
+   "tokens": {
+    "input": 1,
+    "output": 1,
+    "reasoning": 0,
+    "cache": {
+     "read": 0,
+     "write": 0
+    }
+   }
+  },
+  {
+   "id": "msg_2c4682fa8001KCj49t5Z9bn4bz",
+   "time": {
+    "created": 1798591492009,
+    "firstToken": 1798591492027,
+    "streamed": 1798591492029,
+    "completed": 1798591492118
+   },
+   "type": "assistant",
+   "agent": "build",
+   "model": {
+    "id": "test-model",
+    "providerID": "test"
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "Let me look."
+    },
+    {
+     "type": "tool",
+     "id": "call_1",
+     "name": "shell",
+     "executed": false,
+     "state": {
+      "status": "completed",
+      "input": {
+       "command": "echo hi",
+       "description": "Say hi"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "hi\n"
+       }
+      ],
+      "metadata": {
+       "status": "completed",
+       "truncated": false,
+       "exit": 0
+      }
+     },
+     "time": {
+      "created": 1798591492028,
+      "ran": 1798591492029,
+      "completed": 1798591492103
+     }
+    }
+   ],
+   "finish": "tool-calls",
+   "rawFinish": "tool_calls",
+   "cost": 0,
+   "tokens": {
+    "input": 1,
+    "output": 1,
+    "reasoning": 0,
+    "cache": {
+     "read": 0,
+     "write": 0
+    }
+   }
+  }
+ ],
+ "cursor": {
+  "previous": "eyJpZCI6Im1zZ18yYzQ2ODMwM2QwMDFlMGE4ejk0dGhuVjNaNyIsIm9yZGVyIjoiZGVzYyIsImRpcmVjdGlvbiI6InByZXZpb3VzIn0",
+  "next": "eyJpZCI6Im1zZ18yYzQ2ODJmYTgwMDFLQ2o0OXQ1WjlibjRieiIsIm9yZGVyIjoiZGVzYyIsImRpcmVjdGlvbiI6Im5leHQifQ"
+ }
+}

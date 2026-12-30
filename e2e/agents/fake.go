@@ -125,7 +125,8 @@ type Program struct {
 	Draw func(s *Session) (rows []string, x, y int)
 	// Report tells muxsy of an event as the real program does.
 	Report func(s *Session, event Event)
-	// Record appends a message to the session file.
+	// Record appends to the session file what role, "user" or "assistant",
+	// said, or for "tool" the shell command the turn ran.
 	Record func(s *Session, role, text string)
 	// Interrupted changes the session as the real program does when Escape
 	// interrupts a turn; the engine reports the interrupt first.
@@ -469,6 +470,7 @@ func (s *Session) turn(turn, prompt string) {
 				chose = PluginDialog.Options[picked]
 			}
 		case strings.HasPrefix(found[1], "shell "):
+			s.program.Record(s, "tool", strings.TrimPrefix(found[1], "shell "))
 			printed, _ := exec.Command("sh", "-c", strings.TrimPrefix(found[1], "shell ")).CombinedOutput()
 			ran = strings.Join(strings.Fields(string(printed)), " ")
 		}
@@ -669,4 +671,33 @@ func (s *Session) Layout(header, conversation, bottom []string) []string {
 		rows = append(rows, "")
 	}
 	return append(rows, bottom...)
+}
+
+// AppendRecord appends to the session file at path the line that record gives
+// for its place in the file, counted from 1.
+func AppendRecord(path string, record func(place int) []byte) {
+	_ = os.MkdirAll(filepath.Dir(path), 0o700)
+	written, _ := os.ReadFile(path)
+	line := record(bytes.Count(written, []byte("\n")) + 1)
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer file.Close()
+	_, _ = file.Write(append(line, '\n'))
+}
+
+// RecordLine is a record as its line of a session file.
+func RecordLine[T any](record T) []byte {
+	line, _ := json.Marshal(record)
+	return line
+}
+
+// Before is the ID of the record before place, or nil for the first.
+func Before(place int) *string {
+	if place == 1 {
+		return nil
+	}
+	id := strconv.Itoa(place - 1)
+	return &id
 }

@@ -439,6 +439,19 @@ func (m Model) handleEvent(event core.Event) (Model, tea.Cmd) {
 		}
 		m.say(msg.Summary(), tone)
 		return m, nil
+	case core.ReplyRead:
+		switch {
+		case msg.Err != nil:
+			m.say(failure("read the last reply", msg.Err), footerError)
+		case msg.Reply == "":
+			m.say("The agent has no reply yet", footerNormal)
+		default:
+			// The terminal in front of the person has their clipboard, on
+			// whichever host the picker runs.
+			m.say("Copied the last reply", footerSuccess)
+			return m, tea.SetClipboard(msg.Reply)
+		}
+		return m, nil
 	case core.ReviewOpened:
 		if msg.Err != nil {
 			m.say(failure("open the review", msg.Err), footerError)
@@ -633,6 +646,8 @@ func (m Model) updateKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m.togglePreview()
 	case core.PreviewText:
 		return m.togglePreviewText()
+	case core.AgentCopyReply:
+		return m.copyReply()
 	case core.AgentReply:
 		return m.openReply()
 	case core.AgentFork:

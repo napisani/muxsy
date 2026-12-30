@@ -4,7 +4,7 @@
   overflow: auto;
   overflow-wrap: anywhere;
   margin: 0 auto;
-  padding: 20px var(--gutter) 40px;
+  padding: var(--space-8) var(--gutter) var(--space-10);
 }
 
 .page h1 {
@@ -14,7 +14,7 @@
 }
 
 .lead {
-  margin-top: 4px;
+  margin-top: var(--space-2);
   color: var(--color-text-muted);
   font-size: var(--text-sm);
 }
@@ -22,8 +22,8 @@
 .form {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin-top: 14px;
+  gap: var(--space-6);
+  margin-top: var(--space-6);
 }
 
 .field {
@@ -33,7 +33,7 @@
   padding: 0;
   border: 0;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 .field > span,
@@ -53,7 +53,7 @@
 .field select,
 .field textarea {
   min-height: var(--field-height);
-  padding: 4px 8px;
+  padding: var(--space-2) var(--space-4);
   border: 1px solid var(--color-rule-strong);
   border-radius: var(--radius-md);
   background: var(--color-well);
@@ -77,15 +77,15 @@
 .choice {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 .choice label {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   min-height: var(--control-height);
-  padding: 0 8px;
+  padding: 0 var(--space-4);
   border: 1px solid var(--color-rule-strong);
   border-radius: var(--radius-md);
   color: var(--color-text);
@@ -102,12 +102,12 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-5);
 }
 
 .submit {
   min-height: var(--control-height);
-  padding: 0 12px;
+  padding: 0 var(--space-6);
   border: 0;
   border-radius: var(--radius-md);
   background: var(--color-primary);

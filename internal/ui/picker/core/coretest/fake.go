@@ -86,9 +86,11 @@ type Fake struct {
 	// Screens are what Preview returns for a session's address, followed by
 	// the window's id ("s1@2") when the read names one; Replies are each
 	// agent's last reply by its address. PreviewErr fails both.
-	Screens    map[string]string
-	Replies    map[string]string
-	PreviewErr error
+	Screens map[string]string
+	Replies map[string]string
+	// Conversations are the turns History answers with, by agent.
+	Conversations map[string][]api.Turn
+	PreviewErr    error
 	// Previews and Reads are the reads asked for, whole.
 	Previews []api.SessionPreviewParams
 	Reads    []api.ReadParams
@@ -216,6 +218,16 @@ func (f *Fake) Read(_ context.Context, params api.ReadParams) (api.ReadResult, e
 	defer f.mu.Unlock()
 	f.Reads = append(f.Reads, params)
 	return api.ReadResult{Agent: params.Agent, Reply: f.Replies[params.Agent], Screen: f.AgentScreens[params.Agent], ScreenHash: "h0"}, f.PreviewErr
+}
+
+func (f *Fake) History(_ context.Context, params api.HistoryParams) (api.History, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	page := api.History{Agent: params.Agent, Turns: f.Conversations[params.Agent]}
+	if len(page.Turns) == 0 && f.Replies[params.Agent] != "" {
+		page.Problem = "the fake has no conversation"
+	}
+	return page, f.PreviewErr
 }
 
 func (f *Fake) Input(_ context.Context, params api.InputParams) (api.InputResult, error) {

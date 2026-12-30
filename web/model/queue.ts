@@ -14,16 +14,22 @@ export type Queued = {
   dismissible?: boolean;
 };
 
-export function describeQueued({
-  state,
-  reason,
+/** Who sent a message, or nothing for one a person typed. */
+export function senderName({
   from,
   via,
   automation,
-  dismissible,
-}: Send): Queued {
-  const agent = from ? `Agent ${from}` : undefined;
-  const source = agent ?? (automation ? `Automation ${automation}` : via);
+}: Pick<Send, "from" | "via" | "automation">): string | undefined {
+  if (from) {
+    return `Agent ${from}`;
+  }
+
+  return automation ? `Automation ${automation}` : via;
+}
+
+export function describeQueued(send: Send): Queued {
+  const { state, reason, from, automation, dismissible } = send;
+  const source = senderName(send);
   const editable = !from && !automation;
 
   switch (state) {

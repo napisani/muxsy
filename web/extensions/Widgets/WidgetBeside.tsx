@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import type { Agent, Session } from "../../api/contracts.ts";
 import { viewHref, type SourceTarget } from "../../app/route-fragment.ts";
 import { Icon } from "../../components/Icon/Icon.tsx";
@@ -8,6 +8,8 @@ import { useDaemon } from "../../hooks/useDaemon.ts";
 import { DESKTOP, useMediaQuery } from "../../hooks/useWide.ts";
 import { hostOf } from "../../model/present.ts";
 import { newestWidget } from "./newest.ts";
+import { ResizeHandle } from "../../components/ResizeHandle/ResizeHandle.tsx";
+import { useChatWidth } from "./useChatWidth.ts";
 import { useChatWidget } from "./useChatWidget.ts";
 import { useWidgets } from "./useWidgets.ts";
 import { WidgetFrame } from "./WidgetFrame.tsx";
@@ -27,6 +29,9 @@ export function WidgetBeside({
 }: Props & { children: ReactNode }) {
   const { list } = useDaemon();
   const host = hostOf(agent.host);
+  const chat = useId();
+  const wide = useMediaQuery(DESKTOP);
+  const { container, width, handle } = useChatWidth(wide);
 
   const session = list?.all.find(
     (item) =>
@@ -38,12 +43,28 @@ export function WidgetBeside({
   );
 
   return (
-    <div className={styles.beside}>
-      <div className={styles.main}>{children}</div>
+    <div
+      ref={container}
+      className={styles.beside}
+      style={{ gridTemplateColumns: `${width}px auto minmax(0, 1fr)` }}
+    >
+      <div id={chat} className={styles.main}>
+        {children}
+      </div>
       {session ? (
         <Newest
           key={session.host + ":" + session.id}
           session={session}
+          handle={
+            wide ? (
+              <ResizeHandle
+                label="Chat"
+                controls={chat}
+                width={width}
+                handle={handle}
+              />
+            ) : undefined
+          }
           {...props}
         />
       ) : null}
@@ -55,9 +76,13 @@ function Newest({
   session,
   address,
   source,
-}: Omit<Props, "agent"> & { session: Session }) {
+  handle,
+}: Omit<Props, "agent"> & {
+  session: Session;
+  /** Sets the chat's width beside the widget, where both fit. */
+  handle?: ReactNode;
+}) {
   const run = useRunEffect();
-  const wide = useMediaQuery(DESKTOP);
   const { items, refresh } = useWidgets(session);
   const item = newestWidget(items ?? []);
   const chat = useChatWidget(item);
@@ -81,7 +106,7 @@ function Newest({
     </button>
   );
 
-  if (!wide) {
+  if (!handle) {
     return (
       <div className={styles.card}>
         {link ? (
@@ -98,19 +123,22 @@ function Newest({
   }
 
   return (
-    <aside className={styles.aside} aria-label={item.title}>
-      <header>
-        <h3>{item.title}</h3>
-        {link ? <a href={link}>Open</a> : null}
-        {close}
-      </header>
-      <WidgetFrame
-        key={item.id + ":" + item.revision}
-        item={item}
-        host={session.host}
-        address={address}
-        refresh={refresh}
-      />
-    </aside>
+    <>
+      {handle}
+      <aside className={styles.aside} aria-label={item.title}>
+        <header>
+          <h3>{item.title}</h3>
+          {link ? <a href={link}>Open</a> : null}
+          {close}
+        </header>
+        <WidgetFrame
+          key={item.id + ":" + item.revision}
+          item={item}
+          host={session.host}
+          address={address}
+          refresh={refresh}
+        />
+      </aside>
+    </>
   );
 }

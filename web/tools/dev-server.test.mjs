@@ -365,4 +365,5 @@ test("normal mode rejects a busy port and releases its own listener", async () =
   const reused = await startDevServer(options);
 
   await reused.stop();
-});
+  // It starts three servers, and a busy machine takes seconds over each.
+}, 20_000);

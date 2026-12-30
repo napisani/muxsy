@@ -15,7 +15,7 @@
 
 .popover {
   width: min(19rem, 100% - 16px);
-  padding: 10px;
+  padding: var(--space-3);
   border: 1px solid var(--color-rule-strong);
   border-radius: var(--radius-md);
   background: var(--color-raised);
@@ -24,53 +24,63 @@
   overflow-wrap: anywhere;
 }
 
-.popover h3 {
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--color-text-strong);
-}
-
-.popover h3 { margin-bottom: 6px; }
-
-.agent {
-  padding-bottom: 8px;
-  margin-bottom: 8px;
+.agent:not(:last-child) {
+  padding-bottom: var(--space-3);
+  margin-bottom: var(--space-3);
   border-bottom: 1px solid var(--color-rule-strong);
 }
 
 .agent > a {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   min-height: var(--control-height);
-  margin-top: 6px;
-  padding: 0 8px;
-  border: 1px solid var(--color-rule-strong);
-  border-radius: var(--radius-md);
-  color: var(--color-text-muted);
-  font-size: var(--text-xs);
-  font-weight: 600;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
   text-decoration: none;
 }
 
-.agent > a:hover { color: var(--color-text-strong); }
+.agent > a:hover { background: var(--color-well); color: var(--color-text-strong); }
 
-.popover :is(.row, .agent) :is(button, a, select) { border-color: var(--color-rule-strong); }
-.popover .category { width: 100%; color: var(--color-text-muted); }
-.popover select { flex: 1; }
-.popover .remove { color: var(--color-danger); }
+.session {
+  display: grid;
+  gap: var(--space-3);
+}
 
+.category {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  min-height: var(--control-height);
+  padding: 0 var(--space-4);
+}
+
+.category select {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--control-height);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-panel);
+  color: var(--color-text);
+}
+
+/* Removal is last and apart: every other choice here can be made again. */
 .row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-rule-strong);
 }
 
-.row button,
-.category select {
+.row button {
   min-height: var(--control-height);
-  padding: 0 8px;
-  border: 1px solid var(--color-rule);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-rule-strong);
   border-radius: var(--radius-md);
   background: none;
   color: var(--color-text-muted);
@@ -78,35 +88,30 @@
   font-weight: 600;
 }
 
-.row button:hover:not(:disabled) {
-  border-color: var(--color-rule-strong);
-  color: var(--color-text-strong);
-}
+.row button:hover:not(:disabled) { color: var(--color-text-strong); }
 
 .row button:disabled {
   opacity: 0.6;
 }
 
-.category {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  color: var(--color-text-faint);
-  font-size: var(--text-xs);
+.row .remove {
+  flex: 1;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--color-danger);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  text-align: start;
 }
 
-.category select {
-  min-width: 0;
-  background: var(--color-panel);
-  color: var(--color-text);
-}
+.row .remove:hover:not(:disabled) { background: var(--color-well); color: var(--color-danger); }
 
 .confirm {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
+  padding-inline-start: var(--space-4);
   color: var(--color-text);
   font-size: var(--text-xs);
 }
@@ -131,16 +136,16 @@
 }
 
 @media (pointer: coarse) and (width >= 48rem) {
-  .row, .confirm { gap: 12px; }
+  .row, .confirm { gap: var(--space-6); }
 }
 
-.labels { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
-.labels form { display: flex; gap: 4px; width: 100%; }
+.labels { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: 0 var(--space-4); }
+.labels form { display: flex; gap: var(--space-2); width: 100%; }
 .labels input {
   flex: 1;
   min-width: 0;
   min-height: var(--control-height);
-  padding: 0 8px;
+  padding: 0 var(--space-4);
   border: 1px solid var(--color-rule-strong);
   border-radius: var(--radius-sm);
   background: var(--color-well);
@@ -149,9 +154,9 @@
 .labels button {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-2);
   min-height: var(--control-height);
-  padding: 0 8px;
+  padding: 0 var(--space-4);
   border: 1px solid var(--color-rule-strong);
   border-radius: var(--radius-md);
   background: none;

@@ -1,11 +1,20 @@
-import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  type ReactNode,
+} from "react";
 import { FeedbackButton } from "./Feedback/Feedback.tsx";
 import { HelpButton, HelpDialog } from "./HelpButton.tsx";
 import { Icon } from "../components/Icon/Icon.tsx";
 import { useDaemon } from "../hooks/useDaemon.ts";
+import { useNow } from "../hooks/useNow.ts";
 import { anyHostAllows } from "../model/capabilities.ts";
+import { ago } from "../model/present.ts";
 import styles from "./AppShell.module.css";
 import { href, type View } from "./route.ts";
+import { inNativeApp, tellNativeApp } from "./native.ts";
 import { summarize, type Summary } from "./summary.ts";
 
 const tabs: {
@@ -18,8 +27,31 @@ const tabs: {
   { view: "automations", label: "Automations", icon: "automations" },
 ];
 
+function lastAnswered(at: string | undefined, now: number) {
+  const age = at && now ? ago(at, now) : "";
+
+  if (age === "") {
+    return undefined;
+  }
+
+  return age === "now" ? "last answered just now" : `last answered ${age} ago`;
+}
+
+function HostProblem({
+  problem,
+  answered,
+}: {
+  problem?: string;
+  answered?: string;
+}) {
+  const facts = [problem, answered].filter(Boolean);
+
+  return facts.length ? <small>{facts.join(" · ")}</small> : null;
+}
+
 function HostStatus({ hosts }: { hosts: Summary["hosts"] }) {
   const id = useId();
+  const now = useNow();
   const online = hosts.filter((host) => host.status === "online").length;
   const count = `${online} of ${hosts.length} online`;
 
@@ -60,9 +92,23 @@ function HostStatus({ hosts }: { hosts: Summary["hosts"] }) {
               {host.serving && <strong>Serving this page</strong>}
             </span>
             <span>{host.status}</span>
-            {host.problem && <small>{host.problem}</small>}
+            <HostProblem
+              problem={host.problem}
+              answered={lastAnswered(host.answered, now)}
+            />
           </li>
         ))}
+        {inNativeApp() ? (
+          <li>
+            <button
+              type="button"
+              className={styles.switchHost}
+              onClick={() => tellNativeApp({ type: "home" })}
+            >
+              Switch host
+            </button>
+          </li>
+        ) : null}
       </ul>
     </>
   );
@@ -116,6 +162,10 @@ export function AppShell({
       window.removeEventListener("resize", fitViewport);
     };
   }, []);
+
+  useEffect(() => {
+    tellNativeApp({ type: "badge", count: summary.needsYou });
+  }, [summary.needsYou]);
 
   const visibleTabs = tabs.filter((tab) => {
     switch (tab.view) {

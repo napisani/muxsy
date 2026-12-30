@@ -1,10 +1,10 @@
 .queue {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-2);
   max-height: 26dvh;
   margin: 0;
-  padding: 6px 0;
+  padding: var(--space-3) 0;
   overflow: auto;
   overscroll-behavior: contain;
   list-style: none;
@@ -14,8 +14,8 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 4px;
-  padding: 4px 4px 4px 10px;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-5);
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-md);
   background: var(--color-raised);
@@ -43,7 +43,7 @@
   min-width: var(--control-height);
   min-height: var(--control-height);
   place-items: center;
-  padding-inline: 8px;
+  padding-inline: var(--space-4);
   border: 0;
   border-radius: var(--radius-sm);
   background: none;

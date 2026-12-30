@@ -53,6 +53,7 @@ refused the same way wherever it was written:
   run, plus a recipe of `dir`, `kind`, `worktree` and `profile`).
 - `missed` (`skip` or `once`), `cap` (runs per hour, 20) and `timeout` (1 s to
   10 min, 60 s by default).
+- `close_after`, a duration, refused with `target.session`.
 
 On a running host a daily clock that does not exist on a spring-forward day
 is skipped. When the clock repeats in autumn the automation runs once, at the
@@ -117,6 +118,18 @@ the background.
 
 A run cut off by the daemon stopping is left unfinished, and the next start
 marks it `interrupted`. Calls a failed run made stand.
+
+### Closing finished sessions
+
+`closeFinishedSessions` (`automation_sessions.go`) looks at the tracked agents
+once a minute. `closeDue` decides from the agent's record alone: its
+initiator names the automation, its launch plan says it was not resumed, and
+`Outcome` and `Since` say how and when it came to rest. The run history plays
+no part. `closeSessionOf` then checks the session: its only agent, no attached
+client, no removal block. It removes the session through `removeSession`
+inside `Deliverer.WhileIdle`, which refuses while a send waits and holds new
+ones until the session is gone. It is off on a multiplexer without
+`ClientSwitcher`, which cannot say who is attached.
 
 ### The allow-list
 

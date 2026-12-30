@@ -145,6 +145,16 @@ using its own client ID. Muxsy serves only files in each build's directory,
 not files outside it reached through a symlink. The [client quickstart](../client-quickstart.md)
 walks through mounting and pairing a runnable example that uses no bundled UI code.
 
+## In a native app
+
+The apps in `native/` open this page in a web view
+([ADR 0050](../adr/0050-native-apps-open-the-daemons-page.md)).
+`app/native.ts` takes the app's name and token out of the fragment before the
+pairing code is read, sets `data-native` on the document for styles, and sends the
+app its messages: the count of waiting agents, a link to open outside, and a
+return to the app's start page. In a browser it does nothing. The token stays in
+`sessionStorage`, so a reload after an upgrade keeps it.
+
 ## Live terminals
 
 Where a host says `terminals`, in the hello for this one and in its link state
@@ -168,7 +178,8 @@ of the grid before scrolling xterm history. A program tracking the mouse
 while typing retains its own wheel handling. Keys go to the pane only once the person clicks or taps the terminal, or
 presses Type, which focuses it within the tap so a phone opens its keyboard.
 While they type, the pane is fitted to the panel at 13px (12px on a phone) and
-fitted again when the panel resizes; stopping, or leaving, gives the size back.
+fitted again when the panel resizes; stopping, leaving, or hiding the page gives
+the size back, since a suspended phone keeps its connection.
 A phone then gets Esc, Tab, a sticky Ctrl and arrows that follow the program's cursor
 key mode. The terminal swallows the queries a program asks its terminal, whose
 answers the pane's own terminal gives. Its styles are inline elements, so the
@@ -206,13 +217,14 @@ list updates.
 
 An open session has one header, `SessionHeader`, whatever its list and
 whichever view shows: the list and **Session alongside** toggles, state, name
-and facts, the Text/Terminal switch, view tabs and menus. Long names stay on
+and facts, the view tabs (Text and Terminal first) and menus. Long names stay on
 one line, with the full name in the heading and its title.
 Guide, Annotated diff and what plugins add share **More**, so the row does not
-grow with them. **Session actions** holds the agent's fork, the session's category
-and its removal. Settle, snooze for an hour and pin each undo themselves; they
-are under **Agent** in Inbox, whose list they sort, and in Session actions
-elsewhere. `WorkChip` holds the review and the work only the checkout has, and
+grow with them. **Session actions** is the one menu of an open session, in
+Inbox and Sessions alike: the agent's marks and fork, then the session's
+category and labels, then its removal. Settle, snooze for an hour and pin
+each undo themselves. Each is a row saying what it does; a phone keeps the
+three on one row of buttons. `WorkChip` holds the review and the work only the checkout has, and
 has room of its own, since other facts are cut short on a narrow pane. It opens
 a popover, a sheet on a phone. Opening a session calls `session.enrich`, whose
 answers come back in the list. The header fits its pane, not the window: one row from 72rem, else
@@ -225,7 +237,7 @@ without displacing the active pane.
 changes another. `useResume` turns the recorded view into the row's link on a
 desktop screen. Rows elsewhere, and links to a waiting agent, open the chat.
 
-`ListToolbar` and `ListRow` draw both lists: a filter, **New session** and an
+`ListToolbar` and `ListRow` draw both lists: a search box, **New session** and an
 options menu above rows of the same shape. Sessions adds category tabs, and
 its options hold the sort order, every session's windows and a metadata
 refresh for all sessions.
@@ -233,7 +245,7 @@ The Inbox’s **+** link opens the shared New session form. Its route carries
 an explicit selection’s host and a return address for Cancel. While the form is
 open, each host has its own in-memory answers. Switching hosts reloads the
 choices; a missing checkout never falls back to the home directory.
-Inbox view options holds grouping, **Mark all seen** and **Settle all**.
+Inbox actions holds **Mark all seen** and **Settle all**.
 Both snapshot the filtered rows and issue up to four `agent.mark` calls at a
 time, with the same eligibility fixture as the picker. A failed mark does
 not cancel the others.
@@ -279,8 +291,11 @@ unknown category references under Uncategorized after declared categories.
 Session actions show the original value but offer only configured destinations.
 Names are drawn without the
 private-use characters only a Nerd Font has (`displayName`). Inbox and Sessions share labelled program glyphs,
-project and branch text, and review, check and verdict marks. Only rows
-with extra information need a second line. Inbox links and actions use the
+project and branch text, and review, check and verdict marks. A row's first
+line is its name and age alone, so no mark shortens the name; the project,
+branch and marks share a second line, which only rows with extra information
+need. An Inbox row leaves out the state its section and lamp already give,
+unless the turn failed. Inbox links and actions use the
 same visible Session as the row, even when a hidden Session shares its pane.
 A session whose host is
 offline says when it was last seen. The header keeps agent counts beside the navigation
@@ -291,7 +306,8 @@ Inbox, Sessions and Automations follow the [responsive web
 guidelines](responsive-web.md) through `Split`. At 50rem wide and 32rem tall it
 puts the list beside what is open, with a handle that drags or takes the arrow
 keys. The list's width and whether it is hidden are browser settings
-(`list_width`, `list_hidden`) that hold for every list. Changes, Files and
+(`list_width`, `list_hidden`) that hold for every list. The same handle sets the
+chat's width beside a widget (`chat_width`). Changes, Files and
 plugin views open inside the same frame, and take the list's space below 75rem.
 On smaller windows Inbox and the source views fill the page, with a way back,
 and a session rises as a `Sheet`. Focusing the default agent's composer selects
@@ -321,12 +337,16 @@ clock. Opening them doesn't change the route or remount the conversation.
 Each session keeps its Text/Terminal choice. A session not opened before starts
 with the last one made: `inbox_view` in Inbox (Text by default), separate from
 `view` in Sessions (Terminal by default). The modes are mutually
-exclusive in both views. Text renders the last reply as markdown
-(`agent.read` with `last_reply`, every 2 s) and keeps the composer below
-the output scroller. Submit focuses the input within the gesture, not on a
+exclusive in both views. Text shows the conversation
+(`Conversation`, from `agent.history`) and keeps the composer below
+the output scroller. It reads the latest page every 2 s while the agent works and
+every 10 s at rest, joins it to what it holds by turn ID and redraws only turns
+that changed. Older pages load as they are scrolled to, and `useSteadyScroll`
+keeps the reading place. A conversation that cannot be read shows the last
+reply (`agent.read` with `last_reply`) under the reason. Submit focuses the input within the gesture, not on a
 later receipt. The same textarea edits separate answer and message drafts.
 While the agent waits, the full visible pane appears
-as plain text below the last reply, without interpreting prompts or menus.
+as plain text below the conversation, without interpreting prompts or menus.
 Terminal streams the pane when the host supports it or polls a colored
 screen; it mounts neither the text output nor the composer.
 

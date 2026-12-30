@@ -232,17 +232,20 @@ func transcript(s *agents.Session) string {
 }
 
 func record(s *agents.Session, role, text string) {
-	event := map[string]any{"type": "user_message", "message": text}
+	item := map[string]any{"type": "UserMessage", "id": s.TurnID(), "content": []map[string]string{{"type": "text", "text": text}}}
+	switch role {
+	case "assistant":
+		item = map[string]any{"type": "AgentMessage", "phase": "final_answer", "content": []map[string]string{{"type": "Text", "text": text}}}
+	case "tool":
+		item = map[string]any{"type": "CommandExecution", "command": []string{"/bin/sh", "-lc", text}, "status": "completed"}
+	}
+	payloads := []map[string]any{{"type": "item_completed", "item": item}}
 	if role == "assistant" {
-		event = map[string]any{"type": "task_complete", "last_agent_message": text}
+		payloads = append(payloads, map[string]any{"type": "task_complete", "last_agent_message": text})
 	}
-	line, _ := json.Marshal(map[string]any{"timestamp": time.Now().UTC().Format(time.RFC3339Nano), "type": "event_msg", "payload": event})
-	path := transcript(s)
-	_ = os.MkdirAll(filepath.Dir(path), 0o700)
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		return
+	for _, payload := range payloads {
+		agents.AppendRecord(transcript(s), func(int) []byte {
+			return agents.RecordLine(map[string]any{"timestamp": time.Now().UTC().Format(time.RFC3339Nano), "type": "event_msg", "payload": payload})
+		})
 	}
-	defer file.Close()
-	_, _ = file.Write(append(line, '\n'))
 }

@@ -1,0 +1,166 @@
+.conversation {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.messages {
+  /* What data-turn's offsetTop is measured from. */
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  /* useSteadyScroll holds the place in every browser, so none does it twice. */
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  padding: var(--space-2) var(--space-6) var(--space-6);
+  color: var(--color-text);
+  font-size: 0.84375rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.messages > * {
+  flex: none;
+  width: 100%;
+  max-width: 42rem;
+  margin-inline: auto;
+}
+
+/* An auto margin, unlike justify-content, still lets a long conversation scroll to its start. */
+.messages > :first-child { margin-top: auto; }
+
+.turn { padding-top: var(--space-7); }
+
+.prompt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.bubble {
+  max-width: min(85%, 34rem);
+  padding: var(--space-4) var(--space-6);
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-raised);
+  color: var(--color-text-strong);
+}
+
+.bubble p { white-space: pre-wrap; }
+
+.bubble button {
+  min-height: var(--control-height);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-primary);
+  font-size: var(--text-sm);
+}
+
+.meta {
+  margin: var(--space-2) var(--space-2) 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.meta:empty { display: none; }
+
+.work,
+.steps summary,
+.current,
+.note {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.work,
+.steps { margin-top: var(--space-4); }
+
+.steps summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: var(--control-height);
+  padding-inline: var(--space-1) var(--space-4);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  list-style: none;
+}
+
+.steps summary::-webkit-details-marker { display: none; }
+
+.steps summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-inline-end: var(--space-1);
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+
+.steps[open] summary::before { transform: rotate(45deg); }
+.steps summary:hover { color: var(--color-text-strong); }
+
+.steps ol {
+  display: grid;
+  gap: var(--space-1);
+  margin-inline-start: var(--space-2);
+  padding: var(--space-1) 0 var(--space-2) var(--space-7);
+  border-inline-start: 1px solid var(--color-rule-strong);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  list-style: none;
+}
+
+.steps li {
+  display: flex;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.steps li b,
+.current b {
+  flex: none;
+  color: var(--color-text);
+  font-weight: 500;
+}
+
+.steps li:not([data-said="true"]) span {
+  overflow: hidden;
+  font: 0.75rem/1.6 var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.steps li[data-said="true"] { color: var(--color-text); }
+
+.current {
+  overflow: hidden;
+  padding-inline-start: var(--space-8);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note { margin-top: var(--space-4); }
+
+.older {
+  min-height: var(--control-height);
+  border: 0;
+  background: none;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.older:hover:not(:disabled) { color: var(--color-text-strong); }
+
+@media (pointer: coarse) {
+  .steps summary,
+  .older { min-height: var(--touch); }
+}

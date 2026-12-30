@@ -1,0 +1,156 @@
+/* The colors are those of web/styles/theme.css, which this page opens. */
+:root {
+  color-scheme: dark;
+  --ground: #12120f;
+  --well: #0d0c0b;
+  --rule: #3a3933;
+  --text: #c8c9c2;
+  --strong: #e6e4da;
+  --muted: #a3a197;
+  --primary: #e6c384;
+  --on-primary: #17140d;
+  --danger: #e46876;
+}
+
+*,
+*::before {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--ground);
+  color: var(--text);
+  font: 15px / 1.45 system-ui, sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+main,
+form,
+#code-row,
+ul {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* An author display would win over the attribute. */
+[hidden] {
+  display: none !important;
+}
+
+main {
+  max-width: 26rem;
+  margin: 0 auto;
+  padding: calc(env(safe-area-inset-top) + 14vh) 20px calc(env(safe-area-inset-bottom) + 24px);
+}
+
+h1,
+p,
+ul {
+  margin: 0;
+  padding: 0;
+}
+
+h1 {
+  color: var(--strong);
+  font-size: 1.75rem;
+  letter-spacing: -0.02em;
+}
+
+#problem {
+  color: var(--danger);
+}
+
+#problem:empty {
+  display: none;
+}
+
+#opening {
+  padding-top: 40vh;
+  color: var(--muted);
+  text-align: center;
+}
+
+form {
+  margin-top: 8px;
+}
+
+label,
+.hint,
+small {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+code {
+  color: var(--strong);
+  font-family: ui-monospace, monospace;
+}
+
+button,
+input {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--well);
+  color: var(--strong);
+  font: inherit;
+}
+
+input {
+  font-size: 16px;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+}
+
+form button,
+#local {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 600;
+}
+
+#scan:not([hidden]) ~ [type="submit"] {
+  border-color: var(--rule);
+  background: var(--well);
+  color: var(--strong);
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+li {
+  display: flex;
+  gap: 8px;
+  list-style: none;
+}
+
+li button:first-child {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-height: 56px;
+  min-width: 0;
+}
+
+li small {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

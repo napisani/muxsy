@@ -47,6 +47,7 @@
 //	windows.toggle, windows.toggle_all list or fold Sessions' windows
 //	preview.toggle, preview.text       show the preview or detail box; terminal or agent reply
 //	agent.reply                        type a message to a row's agent
+//	agent.copy_reply                   copy a row's agent's last reply
 //	agent.fork                         copy a row's agent's conversation into a new agent
 //	chooser.*, form.*, reply.*         finish a reassignment, a new Session or a reply
 //	confirm.remove, confirm.keep       answer a removal's confirmation

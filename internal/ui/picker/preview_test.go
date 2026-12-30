@@ -121,7 +121,7 @@ func TestThePreviewShowsTheSelectedRowsScreenWithOnlyItsColors(t *testing.T) {
 
 	model, cmd = keys(t, model, special(tea.KeyUp), key("t"))
 	model = settle(t, model, cmd)
-	if content := plain(model.View().Content); !strings.Contains(content, "web › claude finished") || !strings.Contains(content, "· reply") || !strings.Contains(content, "All tests pass.") {
+	if content := plain(model.View().Content); !strings.Contains(content, "web › claude finished") || !strings.Contains(content, "· conversation") || !strings.Contains(content, "All tests pass.") {
 		t.Fatalf("agent preview:\n%s", content)
 	}
 	model, cmd = keys(t, model, special(tea.KeyTab), special(tea.KeyDown))
@@ -274,5 +274,36 @@ func TestAWindowNamedAfterItsAgentsRuntimeShowsTheAgent(t *testing.T) {
 	content := plain(model.View().Content)
 	if !strings.Contains(content, "1:pi") || strings.Contains(content, "1:node") {
 		t.Fatalf("the window is not named for its agent:\n%s", content)
+	}
+}
+
+func TestThePreviewShowsTheConversation(t *testing.T) {
+	agent := api.Agent{ID: "a2", Kind: "claude", Pane: "%2", State: api.AgentSettled}
+	fake := &fakeActions{
+		Remembered:    map[string]string{core.SettingPreview: "on", core.SettingPreviewText: "agent"},
+		Conversations: map[string][]api.Turn{"a2": {{Prompt: "Is it fixed?", Answer: "It is.", StepCount: 3}, {Prompt: "And the docs?", Answer: "Those too."}}},
+	}
+	model := newModelFromSnapshot(api.SessionList{All: []Row{webSession()}, Agents: []api.Agent{agent}}, fake)
+	model.width, model.height = 80, 30
+	model = settle(t, model, model.loadPreview())
+	content := plain(model.View().Content)
+	for _, want := range []string{"Is it fixed?", "Worked · 3 steps", "It is.", "And the docs?", "Those too."} {
+		if !strings.Contains(content, want) {
+			t.Errorf("%q is not in the preview:\n%s", want, content)
+		}
+	}
+}
+
+func TestAPreviewWithNoConversationSaysWhy(t *testing.T) {
+	agent := api.Agent{ID: "a2", Kind: "claude", Pane: "%2", State: api.AgentSettled}
+	fake := &fakeActions{
+		Remembered: map[string]string{core.SettingPreview: "on", core.SettingPreviewText: "agent"},
+		Replies:    map[string]string{"a2": "It is."},
+	}
+	model := newModelFromSnapshot(api.SessionList{All: []Row{webSession()}, Agents: []api.Agent{agent}}, fake)
+	model.width, model.height = 80, 30
+	model = settle(t, model, model.loadPreview())
+	if content := plain(model.View().Content); !strings.Contains(content, "It is.") || !strings.Contains(content, "Only the last reply: the fake has no conversation") {
+		t.Fatalf("preview:\n%s", content)
 	}
 }

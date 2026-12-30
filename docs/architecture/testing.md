@@ -226,7 +226,8 @@ bracketed paste, and turns. Each fake reproduces only what muxsy observes:
    configure, with the payloads the real programs pass. The Pi fake runs the
    installed extension itself, in Node, as Pi does.
 3. **Session files** in each program's format, from which muxsy reads an
-   agent's last reply after a restart.
+   agent's conversation, and its last reply after a restart. The OpenCode fake
+   answers `opencode api` instead.
 4. **Arguments:** each writes the arguments it ran with to
    `$MUXSY_E2E_AGENTS`, such as Claude's `--mcp-config`.
 

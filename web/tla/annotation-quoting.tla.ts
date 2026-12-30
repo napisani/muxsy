@@ -29,7 +29,7 @@ export function everyExcerptLineRemainsQuoted(): boolean {
 
   return (
     message ===
-    `Please read\n\nAnnotations\n\n1. Last reply\n\n> first\n> second${
+    `Please read\n\nAnnotations\n\n1. Reply\n\n> first\n> second${
       trailing ? "\n> " : ""
     }\n\nAnnotation: Look here`
   );

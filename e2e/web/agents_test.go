@@ -63,13 +63,12 @@ func TestOpeningASessionAcknowledgesOnlyItsDisplayedResult(t *testing.T) {
 	}
 	wait(api.AttentionIdle, api.AttentionUnread)
 	page.Expect("claude-fake · effort medium")
-	page.Click(playwright.AriaRoleButton, "Session actions")
-	page.Click(playwright.AriaRoleButton, "Show run details")
+	if err := page.Locator("button[title='Show agent details']").Click(); err != nil {
+		t.Fatal(err)
+	}
 	details := page.Role(playwright.AriaRoleDialog, "Agent details")
 	page.ExpectIn(details, "Last turn", "the selected agent's last turn")
-	page.Click(playwright.AriaRoleButton, "Back")
-	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Show run details"), "returned to session actions")
-	page.Press("Escape")
+	page.Click(playwright.AriaRoleButton, "Close agent details")
 	page.ExpectVisible(page.Role(playwright.AriaRoleRegion, "claude in agent's terminal"), "the same agent after marking it seen")
 	if _, err := s.Client().Send(t.Context(), api.SendParams{Agent: first, Text: "reply again"}); err != nil {
 		t.Fatal(err)
@@ -107,7 +106,7 @@ func TestWideSessionKeepsTheAgentHeaderCompact(t *testing.T) {
 	}
 	page := browser.Open(t, s, browser.Size{Width: 1882, Height: 868}, sessionRoute(t, s, name))
 	page.Click(playwright.AriaRoleButton, "Text")
-	page.ExpectIn(page.Role(playwright.AriaRoleRegion, "Last reply"), "ok: review the header", "agent output")
+	page.ExpectIn(page.Role(playwright.AriaRoleRegion, "Conversation"), "ok: review the header", "agent output")
 	header := page.Playwright().Locator("header").Filter(playwright.LocatorFilterOptions{Has: page.Role(playwright.AriaRoleHeading, name)})
 	page.ExpectIn(header, "#17", "session metadata")
 	box, err := header.BoundingBox()
@@ -151,7 +150,7 @@ func TestTheTerminalAndTextViewsShowTheAgent(t *testing.T) {
 	}
 	page.Click(playwright.AriaRoleButton, "Text")
 	page.ExpectGone("-- INSERT --")
-	reply := page.Role(playwright.AriaRoleRegion, "Last reply")
+	reply := page.Role(playwright.AriaRoleRegion, "Conversation")
 	page.ExpectIn(reply, "ok: say hello", "the last reply only")
 	page.ExpectVisible(page.Role(playwright.AriaRoleTextbox, "Message claude"), "the Text reply field")
 	page.Click(playwright.AriaRoleButton, "Terminal")
@@ -304,11 +303,11 @@ func TestTextViewKeepsTheFullPaneForLongQuestions(t *testing.T) {
 	page.ExpectIn(pane, prompt, "the question prompt")
 	page.ExpectIn(pane, "Old terminal output", "the start of the pane")
 	page.ExpectIn(pane, "Terminal footer", "the end of the pane")
-	if err := page.Role(playwright.AriaRoleRegion, "Reply text").Press("Home"); err != nil {
+	if err := page.Role(playwright.AriaRoleRegion, "Messages").Press("Home"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := page.Playwright().WaitForFunction(`prompt => {
-		const region = document.querySelector('[aria-label="Reply text"]');
+		const region = document.querySelector('[aria-label="Messages"]');
 		const text = region?.querySelector('[aria-label="Waiting pane"] p')?.firstChild;
 		const start = text?.textContent?.indexOf(prompt) ?? -1;
 		if (!region || !text || start < 0 || region.scrollHeight <= region.clientHeight) return false;
@@ -377,16 +376,16 @@ func TestTheInboxListsWhatNeedsYouAndOpensIt(t *testing.T) {
 	sections := page.Playwright().Locator("main h2")
 	page.ExpectIn(sections.Nth(0), "Needs you", "the first section")
 	page.ExpectIn(sections.Nth(1), "Unread", "the second section")
-	page.Expect("waiting for approval")
-	page.Fill("Filter agents", "zz")
-	page.Expect("No agents match the filter.")
-	page.Fill("Filter agents", "NDS")
+	page.ExpectVisible(page.Role(playwright.AriaRoleImg, "waiting for approval"), "the approval lamp on its row")
+	page.Fill("Search agents", "zz")
+	page.Expect("No agents match the search.")
+	page.Fill("Search agents", "NDS")
 	expect := playwright.NewPlaywrightAssertions(10_000)
 	if err := expect.Locator(page.Role(playwright.AriaRoleHeading, "Unread")).ToHaveCount(0); err != nil {
 		t.Fatal(err)
 	}
 	page.ExpectVisible(page.Link("needs"), "the fuzzy session match")
-	page.Fill("Filter agents", "")
+	page.Fill("Search agents", "")
 	page.ExpectIn(sections.Nth(1), "Unread", "the second section after clearing the filter")
 	if err := page.Link("done").Click(); err != nil {
 		t.Fatal(err)
@@ -415,9 +414,9 @@ func TestInboxBulkMarksOnlyMatchingResults(t *testing.T) {
 	spawnWaiting(t, s, "batch-failed", "check [fail]", api.AgentSettled)
 	spawnWaiting(t, s, "outside", "later", api.AgentSettled)
 	page := browser.Open(t, s, browser.Phone, "#/inbox")
-	page.Fill("Filter agents", "batch")
+	page.Fill("Search agents", "batch")
 	page.Expect("its turn failed")
-	menu := page.Role(playwright.AriaRoleButton, "Inbox view options")
+	menu := page.Role(playwright.AriaRoleButton, "Inbox actions")
 	tap(t, menu)
 	tap(t, page.Role(playwright.AriaRoleButton, "Mark all seen 2"))
 	page.Expect("Marked seen: 2")
@@ -428,7 +427,7 @@ func TestInboxBulkMarksOnlyMatchingResults(t *testing.T) {
 	tap(t, page.Role(playwright.AriaRoleButton, "Settle all 2"))
 	page.Expect("Settled: 2")
 	page.Expect("Show 2 snoozed or settled")
-	page.Fill("Filter agents", "")
+	page.Fill("Search agents", "")
 	page.ExpectVisible(page.Link("batch-ask"), "the unanswered approval")
 	page.ExpectVisible(page.Link("outside"), "the excluded result")
 	if got := status(t, s, "outside"); got != api.AttentionUnread {
@@ -487,7 +486,7 @@ func TestAnAgentIsPinnedSnoozedAndSettledFromThePage(t *testing.T) {
 
 	mark := func(name string) {
 		t.Helper()
-		page.Click(playwright.AriaRoleButton, "Agent actions")
+		page.Click(playwright.AriaRoleButton, "Session actions")
 		page.Click(playwright.AriaRoleButton, name)
 		page.Press("Escape")
 	}
@@ -530,7 +529,7 @@ func TestAPhoneOpensAnAgentFromTheInbox(t *testing.T) {
 	s := world(t, "")
 	id := spawnWaiting(t, s, "needs", "write the file [ask]", api.AgentAwaitingApproval)
 	page := browser.Open(t, s, browser.Phone, "#/inbox")
-	page.Fill("Filter agents", "nds")
+	page.Fill("Search agents", "nds")
 	tap(t, page.Link("needs"))
 	page.ExpectRoute("#/inbox/" + id)
 	page.ExpectVisible(page.Role(playwright.AriaRoleHeading, "needs"), "needs' panel")
@@ -569,6 +568,7 @@ func TestTheAutomationsShowSourcesAndLaunchSettings(t *testing.T) {
 			host = muxsy_host, schedule = { every = "1h" }, prompt = "check in",
 			target = { new = "review-{date}", kind = "claude", model = "sonnet", effort = "high",
 				dir = "~/code/app", worktree = "review-{date}", profile = "review" },
+			close_after = "10m",
 		},
 	}`)
 	if result := s.Muxsy("automation", "add", "--name", "runtime-rule", "--every", "1h", "--session", "alpha", "check in"); result.Code != 0 {
@@ -604,6 +604,7 @@ func TestTheAutomationsShowSourcesAndLaunchSettings(t *testing.T) {
 		{name: "Directory", value: "~/code/app"},
 		{name: "Worktree", value: "review-{date}"},
 		{name: "Profile", value: "review"},
+		{name: "Closes", value: "10m0s after its agent finishes"},
 	} {
 		expectField(field.name, field.value)
 	}

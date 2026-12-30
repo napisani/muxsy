@@ -157,9 +157,16 @@ func transcript(id string) string {
 
 // step is one step of Devin's transcript, an ATIF document it writes whole.
 type step struct {
-	ID      int    `json:"step_id"`
-	Source  string `json:"source"`
-	Message string `json:"message"`
+	ID      int        `json:"step_id"`
+	At      time.Time  `json:"timestamp"`
+	Source  string     `json:"source"`
+	Message string     `json:"message"`
+	Tools   []toolCall `json:"tool_calls,omitempty"`
+}
+
+type toolCall struct {
+	Name      string            `json:"function_name"`
+	Arguments map[string]string `json:"arguments"`
 }
 
 func record(s *agents.Session, role, text string) {
@@ -172,12 +179,15 @@ func record(s *agents.Session, role, text string) {
 	if data, err := os.ReadFile(path); err == nil {
 		_ = json.Unmarshal(data, &file)
 	}
-	source := "user"
-	if role == "assistant" {
-		source = "agent"
+	next := step{ID: len(file.Steps) + 1, At: time.Now().UTC(), Source: "agent", Message: text}
+	switch role {
+	case "user":
+		next.Source = "user"
+	case "tool":
+		next.Message, next.Tools = "", []toolCall{{Name: "exec", Arguments: map[string]string{"command": text}}}
 	}
 	file.Schema, file.Session = "ATIF-v1.7", s.ID
-	file.Steps = append(file.Steps, step{ID: len(file.Steps) + 1, Source: source, Message: text})
+	file.Steps = append(file.Steps, next)
 	data, _ := json.Marshal(file)
 	_ = os.MkdirAll(filepath.Dir(path), 0o700)
 	_ = os.WriteFile(path, data, 0o600)

@@ -59,6 +59,7 @@ web-lint: $(WEB_INSTALL_STAMP)
 
 test:
 	go test $(GO_PACKAGES)
+	cd native && $(MAKE) test
 
 update-vendor-hash:
 	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
@@ -88,6 +89,7 @@ ANTISLOP_FLAGS := -noreflect.allow=github.com/napisani/muxsy/internal/hook,githu
 lint: web-lint
 	$(ANTISLOP) $(ANTISLOP_FLAGS) $(GO_PACKAGES)
 	cd e2e && go vet ./... && $(ANTISLOP) ./...
+	cd native && $(ANTISLOP) ./start
 
 # In the monorepo, the end-to-end suites wait for one of the machine's test slots.
 GATE ?= $(if $(wildcard $(CURDIR)/../../scripts/node_modules/effect),$(CURDIR)/../../scripts/gate.ts --)

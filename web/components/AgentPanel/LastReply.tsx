@@ -1,9 +1,10 @@
-import { useRef, type ReactNode } from "react";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { useMemo, type ReactNode } from "react";
 import { usePinnedScroll } from "../../hooks/usePinnedScroll.ts";
+import { Passage } from "../Passage/Passage.tsx";
 import { JumpToLatest } from "../Screen/JumpToLatest.tsx";
 import styles from "./AgentPanel.module.css";
+import { CopyReply } from "./CopyReply.tsx";
+import { WaitingPane } from "./WaitingPane.tsx";
 import { TextAnnotation } from "./TextAnnotation.tsx";
 
 export function LastReply({
@@ -22,7 +23,7 @@ export function LastReply({
     string
   >(`${text}\n${waitingPane ?? ""}`);
 
-  const content = useRef<HTMLDivElement>(null);
+  const passages = useMemo(() => new Map([["last", text]]), [text]);
 
   return (
     <section className={styles.lastReply} aria-label="Last reply">
@@ -34,26 +35,15 @@ export function LastReply({
         aria-label="Reply text"
         tabIndex={0}
       >
-        {text ? (
-          <div ref={content} className={styles.passage}>
-            <Markdown remarkPlugins={[remarkGfm]}>{text}</Markdown>
-          </div>
-        ) : (
-          empty
-        )}
-        {waitingPane ? (
-          <section className={styles.waitingPane} aria-label="Waiting pane">
-            <h3>Waiting for your answer</h3>
-            <p>{waitingPane}</p>
-          </section>
-        ) : null}
+        {text ? <Passage id="last" text={text} /> : empty}
+        {text ? <CopyReply key={text} text={text} /> : null}
+        <WaitingPane text={waitingPane} />
       </div>
       {away ? <JumpToLatest onJump={toEnd} /> : null}
       {address ? (
         <TextAnnotation
           address={address}
-          text={text}
-          content={content}
+          passages={passages}
           region={ref}
           onJump={jumpTo}
         />

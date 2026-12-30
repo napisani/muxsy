@@ -9,8 +9,8 @@
 .head {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 8px var(--gutter) 6px;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--gutter) var(--space-3);
   border-bottom: 1px solid var(--color-rule);
 }
 
@@ -45,13 +45,13 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 .actions button,
 .views button {
   min-height: var(--control-height);
-  padding: 0 8px;
+  padding: 0 var(--space-4);
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-md);
   background: none;
@@ -80,7 +80,7 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   color: var(--color-text);
   font-size: var(--text-xs);
 }
@@ -92,13 +92,13 @@
 
 .body {
   flex: none;
-  padding: 8px var(--gutter) 20px;
+  padding: var(--space-4) var(--gutter) var(--space-8);
 }
 
 .history {
   display: grid;
-  gap: 4px;
-  margin: 4px 0;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
   max-width: 42rem;
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
@@ -111,13 +111,13 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 12px;
+  gap: var(--space-1) var(--space-6);
 }
 
 .metric { justify-content: space-between; }
 .history figcaption { overflow-wrap: anywhere; }
 .history strong { font-size: var(--text-sm); color: var(--color-text); }
-.legend span { gap: 5px; color: var(--color-text); }
+.legend span { gap: var(--space-2); color: var(--color-text); }
 .legend b { font-size: var(--text-sm); }
 .legend i { width: 8px; height: 8px; border-radius: 2px; }
 
@@ -168,13 +168,13 @@
 .definition {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: var(--space-2);
 }
 
 .definition div {
   display: grid;
   grid-template-columns: 5.5rem minmax(0, 1fr);
-  gap: 10px;
+  gap: var(--space-5);
 }
 
 .definition dt {
@@ -190,14 +190,14 @@
 }
 
 .heading {
-  margin-top: 16px;
+  margin-top: var(--space-7);
   color: var(--color-text-faint);
   font-size: var(--text-sm);
 }
 
 .program {
-  margin-top: 6px;
-  padding: 10px;
+  margin-top: var(--space-3);
+  padding: var(--space-5);
   overflow-x: auto;
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-md);
@@ -209,7 +209,7 @@
 .runs {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-3);
   padding: 0;
   list-style: none;
   color: var(--color-text);
@@ -221,7 +221,7 @@
 }
 
 .call {
-  padding-left: 16px;
+  padding-left: var(--space-7);
   color: var(--color-text-muted);
   font: var(--text-xs) / 1.5 var(--font-mono);
 }

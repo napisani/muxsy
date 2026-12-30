@@ -17,6 +17,10 @@ const (
 // AutomationProtocol is the protocol a peer needs to take automation calls.
 var AutomationProtocol = Protocol{Major: 3, Minor: 5}
 
+// CloseAfterProtocol is the protocol a peer needs to take CloseAfter, which
+// an older one would drop unsaid.
+var CloseAfterProtocol = Protocol{Major: 5, Minor: 2}
+
 // AutomationSpec is an automation as init.lua writes one, with its program
 // as Lua source: the body of function(occ, muxsy). Times are read in the
 // owning host's zone.
@@ -32,6 +36,10 @@ type AutomationSpec struct {
 	Missed  string `json:"missed,omitempty"`
 	Cap     int    `json:"cap,omitempty"`
 	Timeout string `json:"timeout,omitempty"`
+	// CloseAfter closes each session a run creates once its agent has
+	// finished successfully and stayed idle that long, such as "10m"; empty
+	// keeps it (5.2).
+	CloseAfter string `json:"close_after,omitempty"`
 }
 
 // ScheduleSpec is one of every ("30m"), daily ("09:00") with weekdays
@@ -118,7 +126,9 @@ type Automation struct {
 	Missed  string            `json:"missed"`
 	Cap     int               `json:"cap"`
 	Timeout string            `json:"timeout"`
-	NextDue time.Time         `json:"next_due,omitzero"`
+	// CloseAfter is empty when its sessions stay open.
+	CloseAfter string    `json:"close_after,omitempty"`
+	NextDue    time.Time `json:"next_due,omitzero"`
 	// Pause is why it is paused; empty runs.
 	Pause    AutomationPause `json:"pause,omitempty"`
 	Failures int             `json:"failures,omitempty"`

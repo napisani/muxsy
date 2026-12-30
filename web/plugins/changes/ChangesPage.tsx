@@ -1155,8 +1155,8 @@ function ReviewMode({
 }) {
   return (
     <>
-      <button type="button" onClick={onSplit}>
-        {split ? "Use unified" : "Use split"}
+      <button type="button" aria-pressed={split} onClick={onSplit}>
+        Side by side
       </button>
       <button type="button" aria-pressed={continuous} onClick={onContinuous}>
         Continuous review
@@ -1266,8 +1266,8 @@ function ReviewToolbar({
       </button>
       {compact ? null : find}
       {roomy ? modes : null}
-      <button type="button" popoverTarget={id} aria-label="More review options">
-        More
+      <button type="button" popoverTarget={id} aria-label="Review options">
+        Options
       </button>
       <div id={id} popover="auto" className={styles.options}>
         <ReviewStatus {...review} />

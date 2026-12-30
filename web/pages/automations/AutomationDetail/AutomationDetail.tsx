@@ -71,6 +71,12 @@ function definitionOf(automation: Automation, now: number): [string, string][] {
     ],
     ["Does", does(automation)],
     ...targetFields(automation),
+    [
+      "Closes",
+      automation.close_after
+        ? `${automation.close_after} after its agent finishes`
+        : "",
+    ],
     ["Prompt", automation.prompt ?? ""],
     [
       "Policy",

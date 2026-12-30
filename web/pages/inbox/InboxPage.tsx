@@ -15,6 +15,7 @@ import {
 import { close, href } from "../../app/route.ts";
 import { AgentPanel } from "../../components/AgentPanel/AgentPanel.tsx";
 import { ForkLink } from "../../components/AgentPanel/ForkLink.tsx";
+import { Marks } from "../../components/Marks/Marks.tsx";
 import { useAgentView } from "../../components/AgentPanel/useAgentView.ts";
 import {
   FacetChips,
@@ -58,13 +59,16 @@ import {
   inboxRowName,
   type InboxRow as Row,
 } from "./inbox.ts";
-import { SessionActions } from "../sessions/SessionPanel/SessionActions.tsx";
+import {
+  AgentActions,
+  SessionActions,
+} from "../sessions/SessionPanel/SessionActions.tsx";
 import { SessionFacts } from "../sessions/SessionPanel/SessionPanel.tsx";
 import { InboxRow } from "./InboxRow.tsx";
 import { InboxStopped } from "./InboxStopped.tsx";
 import styles from "./InboxPage.module.css";
 
-function InboxViewOptions({
+function InboxActions({
   rows,
   filtered,
   filtering,
@@ -116,7 +120,7 @@ function InboxViewOptions({
 
   return (
     <>
-      <ListOptions label="Inbox view options" active={false}>
+      <ListOptions label="Inbox actions" icon="more" active={false}>
         <div
           className={styles.bulk}
           role="group"
@@ -169,7 +173,7 @@ function InboxSections({
   rows,
   rules,
   group,
-  filtered,
+  narrowedBy,
   now,
   active,
   onOpen,
@@ -177,7 +181,8 @@ function InboxSections({
   rows: readonly Row[];
   rules: Facets;
   group: string;
-  filtered: boolean;
+  /** What left the list empty, when something did. */
+  narrowedBy?: "search" | "filter";
   now: number;
   active?: string;
   onOpen: (address: string) => void;
@@ -187,8 +192,8 @@ function InboxSections({
   if (rows.length === 0) {
     return (
       <p className={styles.empty} role="status">
-        {filtered ? (
-          "No agents match the filter."
+        {narrowedBy ? (
+          `No agents match the ${narrowedBy}.`
         ) : (
           <>
             Nothing needs you. <a href={href("sessions")}>See every session</a>
@@ -315,10 +320,14 @@ function InboxHeader({
             agent={agent}
             onRemoved={() => close("inbox")}
           >
+            <Marks agent={agent} address={address} />
             <ForkLink agent={agent} />
           </SessionActions>
         ) : (
-          <ForkLink agent={agent} />
+          <AgentActions>
+            <Marks agent={agent} address={address} />
+            <ForkLink agent={agent} />
+          </AgentActions>
         )
       }
       session={session}
@@ -460,7 +469,9 @@ function Listing({
   const now = useNow();
   const { rules, view } = facetMenu;
 
-  const filtered = query.trim() !== "" || Object.keys(view.selected).length > 0;
+  const searching = query.trim() !== "";
+  const filtered = searching || Object.keys(view.selected).length > 0;
+  const narrowedBy = searching ? "search" : "filter";
 
   const hidden = matches.filter((row) => folded(row.section)).length;
 
@@ -474,14 +485,14 @@ function Listing({
       />
       <h1 className="visually-hidden">Inbox</h1>
       <ListToolbar
-        filter="Filter agents"
+        search="Search agents"
         query={query}
         onQuery={onQuery}
         newHref={href("new", hostOf(asked?.agent.host), "inbox", selected)}
         options={
           <>
             <FacetMenu {...facetMenu} />
-            <InboxViewOptions
+            <InboxActions
               rows={matches}
               filtered={filtered}
               filtering={filtering}
@@ -499,13 +510,18 @@ function Listing({
         rows={rows}
         rules={rules}
         group={group}
-        filtered={filtered}
+        narrowedBy={filtered ? narrowedBy : undefined}
         now={now}
         active={active}
         onOpen={onOpen}
       />
       {hidden > 0 ? (
-        <button type="button" className={styles.fold} onClick={onFolded}>
+        <button
+          type="button"
+          className={styles.fold}
+          aria-expanded={showFolded}
+          onClick={onFolded}
+        >
           {showFolded
             ? "Hide snoozed and settled"
             : `Show ${hidden} snoozed or settled`}

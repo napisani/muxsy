@@ -3,7 +3,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: var(--space-1);
   color: var(--color-text-muted);
   min-width: 1.25em;
   font-size: var(--text-md);

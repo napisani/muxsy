@@ -10,6 +10,7 @@ import {
   restoreReportSchema,
   type SessionList,
 } from "../../api/contracts.ts";
+import { inNativeApp, tellNativeApp } from "../../app/native.ts";
 import { HostField } from "../../components/Form/HostField.tsx";
 import { useRunEffect } from "../../hooks/effectTasks.ts";
 import { useDaemon, useDaemonStore } from "../../hooks/useDaemon.ts";
@@ -17,12 +18,29 @@ import { hostCapabilities, hostOffline } from "../../model/capabilities.ts";
 import styles from "./SettingsPage.module.css";
 
 export function SettingsPage() {
-  const { list } = useDaemon();
+  const { list, self } = useDaemon();
   const plugins = use(PluginReports);
 
   return (
     <div className={styles.page}>
       <h1>Settings</h1>
+      {inNativeApp() ? (
+        <section className={styles.restore} aria-labelledby="home-heading">
+          <h2 id="home-heading">Host</h2>
+          <p>
+            This app opens {self ?? "one host"}, which shows the hosts it can
+            reach. If one is missing, open that host itself.
+          </p>
+          <div className={styles.controls}>
+            <button
+              type="button"
+              onClick={() => tellNativeApp({ type: "home" })}
+            >
+              Switch host
+            </button>
+          </div>
+        </section>
+      ) : null}
       {plugins.length ? (
         <section className={styles.restore} aria-label="Web plugins">
           <h2>Web plugins</h2>

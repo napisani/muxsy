@@ -199,8 +199,12 @@ function Reading({
           {progress.done.length} of {tour.steps.length} reviewed
         </span>
         {canSplit ? (
-          <button type="button" onClick={() => setSplit(!split)}>
-            {split ? "Use unified" : "Use split"}
+          <button
+            type="button"
+            aria-pressed={split}
+            onClick={() => setSplit(!split)}
+          >
+            Side by side
           </button>
         ) : null}
         {refresh}

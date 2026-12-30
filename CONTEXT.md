@@ -381,6 +381,15 @@ remove one until muxsy begins typing it. Never typed twice. An indeterminate Sen
 later Sends to the same Agent until it has begun and ended a turn since.
 _Avoid_: delivery, message (for the record)
 
+**Turn**:
+A prompt and what came of it: the Steps the Agent took and its answer. Turns make
+up a Conversation, which the Agent's program keeps and muxsy only reads.
+_Avoid_: exchange, message (for the whole)
+
+**Step**:
+One tool the Agent called in a Turn, or something it said on the way.
+_Avoid_: action, tool call (for what it said)
+
 **Queue**:
 An Agent's Sends that have yet to reach it, oldest first, whoever sent them: a
 person typing, a Widget, a plugin, another Agent or an Automation.

@@ -141,6 +141,10 @@ func (d *daemonAPI) SendStatus(ctx context.Context, send string) (api.Send, erro
 	return d.client.SendStatus(ctx, api.SendStatusParams{Send: send})
 }
 
+func (d *daemonAPI) History(ctx context.Context, params api.HistoryParams) (api.History, error) {
+	return d.client.History(ctx, params)
+}
+
 func (d *daemonAPI) Read(ctx context.Context, params api.ReadParams) (api.ReadResult, error) {
 	return d.client.Read(ctx, params)
 }

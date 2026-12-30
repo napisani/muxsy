@@ -25,7 +25,7 @@ function defaultWhenNull<S extends Schema.Constraint>(
 }
 
 // The protocol this page speaks; the daemon refuses another major version.
-export const PROTOCOL = "5.0";
+export const PROTOCOL = "5.2";
 
 export const pluginStatusSchema = Schema.Struct({
   plugins: Schema.Array(
@@ -344,6 +344,40 @@ export const readResultSchema = Schema.Struct({
   reply: Schema.optional(Schema.String),
 });
 
+/** A prompt and what came of it, as the agent's own record has it. */
+const turnSchema = Schema.Struct({
+  id: Schema.String,
+  prompt: Schema.String,
+  from: Schema.optional(Schema.String),
+  via: Schema.optional(Schema.String),
+  widget: Schema.optional(Schema.String),
+  automation: Schema.optional(Schema.String),
+  /** The latest of step_count steps. One without a tool is something said on the way. */
+  steps: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        tool: Schema.optional(Schema.String),
+        text: Schema.optional(Schema.String),
+      }),
+    ),
+  ),
+  step_count: Schema.optional(Schema.Finite),
+  answer: Schema.optional(Schema.String),
+  cut: Schema.optional(Schema.Boolean),
+  running: Schema.optional(Schema.Boolean),
+  outcome: Schema.optional(Schema.String),
+  began: Schema.optional(Schema.String),
+  ended: Schema.optional(Schema.String),
+});
+
+export const historySchema = Schema.Struct({
+  agent: Schema.String,
+  turns: Schema.Array(turnSchema),
+  older: Schema.optional(Schema.String),
+  /** Why there is no conversation to show. */
+  problem: Schema.optional(Schema.String),
+});
+
 export const sendSchema = Schema.Struct({
   created: Schema.optional(Schema.String),
   id: Schema.String,
@@ -559,6 +593,7 @@ export const automationSchema = Schema.Struct({
   missed: Schema.String,
   cap: Schema.Finite,
   timeout: Schema.String,
+  close_after: Schema.optional(Schema.String),
   next_due: Schema.optional(Schema.String),
   pause: Schema.optional(Schema.String),
   failures: Schema.optional(Schema.Finite),
@@ -735,6 +770,10 @@ export type Hello = typeof helloSchema.Type;
 export type ReadResult = typeof readResultSchema.Type;
 
 export type Send = typeof sendSchema.Type;
+
+export type Turn = typeof turnSchema.Type;
+
+export type History = typeof historySchema.Type;
 
 export type Repo = (typeof reposSchema.Type)["repos"][number];
 

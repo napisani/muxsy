@@ -82,8 +82,8 @@ export function AutomationsPage({ selected }: { selected?: string }) {
       <h1 className="visually-hidden">Automations</h1>
       <div className={styles.toolbar}>
         <ListFilter
-          label="Filter automations"
-          placeholder="Filter by name, host or trigger"
+          label="Search automations"
+          placeholder="Search by name, host or trigger"
           query={query}
           onChange={setQuery}
         />

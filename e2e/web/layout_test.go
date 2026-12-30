@@ -121,7 +121,7 @@ func TestASessionReopensTheWayItWasLeft(t *testing.T) {
 	page.Click(playwright.AriaRoleLink, "Changes")
 	page.Click(playwright.AriaRoleButton, "Session alongside")
 	page.ExpectIn(aside, "ok: hello reviewed", "the reply beside its changes")
-	page.Click(playwright.AriaRoleButton, "Use unified")
+	page.Click(playwright.AriaRoleButton, "Side by side")
 
 	row("Sessions list", "chatted")
 	pressed("Terminal", "true")
@@ -136,7 +136,7 @@ func TestASessionReopensTheWayItWasLeft(t *testing.T) {
 
 	row("Sessions list", "reviewed")
 	page.ExpectIn(aside, "ok: hello reviewed", "the reply, still beside its changes")
-	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Use split"), "the unified diff it was left with")
+	pressed("Side by side", "false")
 	page.Reload()
 	page.ExpectIn(aside, "ok: hello reviewed", "the layout after a reload")
 

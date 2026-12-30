@@ -1,6 +1,6 @@
 .tabs {
   display: flex;
-  gap: 20px;
+  gap: var(--space-8);
   padding: 0 var(--gutter);
   overflow-x: auto;
   scrollbar-width: none;
@@ -9,7 +9,7 @@
 .tab {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-2);
   min-height: var(--control-height);
   padding: 0;
   border: 0;
@@ -37,7 +37,7 @@
 }
 
 .empty {
-  padding: 32px var(--gutter);
+  padding: var(--space-9) var(--gutter);
   color: var(--color-text-muted);
 }
 
@@ -50,7 +50,7 @@
 .heading {
   display: flex;
   justify-content: space-between;
-  padding: 6px var(--gutter) 2px;
+  padding: var(--space-3) var(--gutter) var(--space-1);
   color: var(--color-text-muted);
   font-size: var(--text-sm);
   font-weight: 600;

@@ -16,7 +16,7 @@
   inset-inline-end: 10px;
   inset-block-end: 8px;
   min-height: var(--control-height);
-  padding: 0 8px;
+  padding: 0 var(--space-4);
   border: 1px solid var(--color-rule-strong);
   border-radius: var(--radius-md);
   background: var(--color-raised);
@@ -30,7 +30,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 7px 10px;
+  padding: var(--space-3) var(--space-5);
   color: var(--color-screen-text);
   font: 0.71875rem / 1.45 var(--font-mono);
   white-space: pre-wrap;
@@ -53,5 +53,5 @@
   text-decoration: underline;
 }
 
-.readOnly { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding-bottom: 8px; color: var(--color-text-muted); font-size: var(--text-sm); }
-.readOnly button { min-height: var(--control-height); padding-inline: 10px; border: 1px solid var(--color-rule-strong); border-radius: var(--radius-md); background: var(--color-panel); color: var(--color-primary); }
+.readOnly { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-6); padding-bottom: var(--space-4); color: var(--color-text-muted); font-size: var(--text-sm); }
+.readOnly button { min-height: var(--control-height); padding-inline: var(--space-5); border: 1px solid var(--color-rule-strong); border-radius: var(--radius-md); background: var(--color-panel); color: var(--color-primary); }

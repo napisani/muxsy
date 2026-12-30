@@ -89,7 +89,7 @@ func TestDevFeedbackFromSessionSheetAndChanges(t *testing.T) {
 	if err := page.Playwright().SetViewportSize(1280, 800); err != nil {
 		t.Fatal(err)
 	}
-	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Use unified"), "desktop review")
+	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Side by side"), "desktop review")
 	page.Click(playwright.AriaRoleButton, "Files (1)")
 	page.Click(playwright.AriaRoleButton, "Give feedback")
 	page.ExpectIn(dialog, "changes · desktop", "desktop feedback")

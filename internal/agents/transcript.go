@@ -6,8 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"strings"
+
+	"golang.org/x/sys/unix"
 )
 
 // ErrNoTranscript reports an agent whose session file muxsy does not know or
@@ -16,15 +19,37 @@ var ErrNoTranscript = errors.New("the agent's session file is unknown")
 
 // ReadTranscript calls line with each line of the session file at path.
 func ReadTranscript(path string, line func([]byte)) error {
-	if path == "" {
-		return ErrNoTranscript
-	}
-	file, err := os.Open(path)
+	file, _, err := OpenRecord(path)
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrNoTranscript, err)
 	}
 	defer file.Close()
 	return ScanTranscript(file, line)
+}
+
+// OpenRecord opens the session file at path and gives its size. An agent's
+// report names it, so it can be a pipe that would hold its reader for good.
+// ErrNoTranscript is a file not written yet.
+func OpenRecord(path string) (*os.File, int64, error) {
+	if path == "" {
+		return nil, 0, ErrNoTranscript
+	}
+	file, err := os.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, 0, ErrNoTranscript
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	info, err := file.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = fmt.Errorf("%s is no regular file", path)
+	}
+	if err != nil {
+		_ = file.Close()
+		return nil, 0, err
+	}
+	return file, info.Size(), nil
 }
 
 // ScanTranscript calls line for each record in an already opened transcript.

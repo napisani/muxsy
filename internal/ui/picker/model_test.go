@@ -581,8 +581,8 @@ func TestTheKeyLineFitsTheWidthInPriorityOrder(t *testing.T) {
 		width int
 		want  string
 	}{
-		{120, "⏎ switch  / filter  c new  v preview  x remove"},
-		{40, "⏎ switch  / filter  c new"},
+		{120, "⏎ switch  / search  c new  v preview  x remove"},
+		{40, "⏎ switch  / search  c new"},
 	} {
 		model.width = test.width
 		lines := strings.Split(plain(model.View().Content), "\n")

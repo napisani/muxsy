@@ -4,26 +4,41 @@
   flex: none;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  column-gap: 12px;
-  padding-inline: 8px;
+  column-gap: var(--space-6);
+  padding-inline: var(--space-4);
   border-bottom: 1px solid var(--color-rule);
 }
 
 .identity {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   min-width: 0;
   min-height: 40px;
 }
 
 .identity > * { flex: none; }
 
+/* The pane toggles are controls; what follows them is the session's state. */
+.identity > button.icon:has(+ :not(button)) {
+  position: relative;
+  margin-inline-end: var(--space-3);
+}
+
+.identity > button.icon:has(+ :not(button))::after {
+  content: "";
+  position: absolute;
+  inset-block: 6px;
+  inset-inline-end: -6px;
+  width: 1px;
+  background: var(--color-rule-strong);
+}
+
 .identity > .title {
   display: flex;
   flex: 1;
   align-items: baseline;
-  gap: 2px 10px;
+  gap: var(--space-1) var(--space-5);
   min-width: 0;
 }
 
@@ -53,7 +68,7 @@
   grid-area: 1 / 2;
   align-items: center;
   justify-content: end;
-  gap: 4px;
+  gap: var(--space-2);
   /* A sheet's own buttons sit in this corner. */
   margin-inline-end: calc(var(--sheet-close, 0px) + var(--feedback-space, 0px));
 }
@@ -61,49 +76,26 @@
 .tabs {
   display: flex;
   grid-area: 2 / 1 / auto / -1;
-  gap: 2px;
+  gap: var(--space-1);
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
 }
 
+/* The agent's two views are tabs like the rest; the group only names them. */
 .mode {
   display: flex;
   flex: none;
-  align-self: center;
-  border-radius: var(--radius-sm);
-  background: var(--color-well);
-  box-shadow: inset 0 0 0 1px var(--color-rule-strong);
+  gap: var(--space-1);
 }
 
-.mode button {
-  min-width: var(--touch);
-  min-height: var(--control-height);
-  padding-inline: 8px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-.mode button:hover { color: var(--color-text-strong); }
-.mode button:focus-visible { outline-offset: -3px; }
-
-.mode button[aria-pressed="true"] {
-  background: var(--color-primary);
-  color: var(--color-on-primary);
-  outline-color: currentColor;
-}
-
-.tabs > :is(a, button) {
+:is(.tabs, .mode) > :is(a, button) {
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-2);
   min-height: 32px;
-  padding: 0 8px;
+  padding: 0 var(--space-4);
   border: 0;
   border-bottom: 2px solid transparent;
   background: none;
@@ -114,10 +106,10 @@
   white-space: nowrap;
 }
 
-.tabs > :is(a, button):hover { color: var(--color-text-strong); }
-.tabs > :is(a, button):focus-visible { outline-offset: -2px; }
+:is(.tabs, .mode) > :is(a, button):hover { color: var(--color-text-strong); }
+:is(.tabs, .mode) > :is(a, button):focus-visible { outline-offset: -2px; }
 
-.tabs > :is([aria-pressed="true"], [aria-current="page"]) {
+:is(.tabs, .mode) > :is([aria-pressed="true"], [aria-current="page"]) {
   border-bottom-color: var(--color-primary);
   color: var(--color-text-strong);
   font-weight: 600;
@@ -127,7 +119,7 @@
   content: "";
   width: 6px;
   height: 6px;
-  margin: -3px 2px 0;
+  margin: -3px var(--space-1) 0;
   border: solid currentColor;
   border-width: 0 1.5px 1.5px 0;
   transform: rotate(45deg);
@@ -138,10 +130,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: var(--space-2);
   min-width: var(--control-height);
   min-height: var(--control-height);
-  padding: 0 8px;
+  padding: 0 var(--space-4);
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
@@ -167,7 +159,7 @@
   width: max-content;
   min-width: 11rem;
   max-width: min(19rem, 100% - 16px);
-  padding: 6px;
+  padding: var(--space-3);
   border: 1px solid var(--color-rule-strong);
   border-radius: var(--radius-md);
   background: var(--color-raised);
@@ -180,7 +172,7 @@
   align-items: center;
   width: 100%;
   min-height: var(--control-height);
-  padding: 0 8px;
+  padding: 0 var(--space-4);
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
@@ -195,7 +187,7 @@
 .menu > [aria-current="page"] { color: var(--color-primary); }
 
 @container (width < 40rem) {
-  .identity { padding-block: 6px 2px; }
+  .identity { padding-block: var(--space-3) var(--space-1); }
   .identity > .title {
     display: grid;
     /* A name spans both, and only a flexible track keeps it from widening them. */
@@ -205,15 +197,20 @@
   }
 
   .title h2 { grid-column: 1 / -1; }
-  a.action span { display: none; }
-  a.action { min-width: var(--touch); padding: 0; }
+  a.action .long { display: none; }
+  a.action { min-width: var(--touch); }
 }
 
 @container (width < 30rem) {
-  .header { column-gap: 4px; padding-inline: 4px; }
-  .identity { gap: 2px; }
+  .header { column-gap: var(--space-2); padding-inline: var(--space-2); }
+  .identity { gap: var(--space-1); }
   .actions { gap: 0; }
-  .action { padding-inline: 4px; }
+  .action { padding-inline: var(--space-2); }
+}
+
+@container (width >= 40rem) {
+  /* The status opens the agent's details, so a long name leaves it room. */
+  .facts { min-width: 6ch; }
 }
 
 @container (width >= 72rem) {
@@ -224,10 +221,9 @@
 }
 
 @media (width < 48rem) {
-  .tabs > :is(a, button) { min-width: var(--touch); min-height: var(--touch); justify-content: center; }
+  :is(.tabs, .mode) > :is(a, button) { min-width: var(--touch); min-height: var(--touch); justify-content: center; }
 }
 
 @media (pointer: coarse) and (width >= 48rem) {
-  .actions, .tabs { gap: 12px; }
-  .mode button { min-height: var(--field-height); }
+  .actions, .tabs, .mode { gap: var(--space-6); }
 }

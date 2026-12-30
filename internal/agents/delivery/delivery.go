@@ -319,6 +319,18 @@ func (d *Deliverer) Queue(id string) []Send {
 	return queue
 }
 
+// Delivered are the sends kept that agent id took, latest first.
+func (d *Deliverer) Delivered(id string) []Send {
+	var taken []Send
+	for _, send := range d.book.Ledger().Sends {
+		if send.Agent == id && send.State == Submitted {
+			taken = append(taken, send)
+		}
+	}
+	slices.SortFunc(taken, func(a, b Send) int { return compareIDs(b.ID, a.ID) })
+	return taken
+}
+
 // Remove takes a send off the queue. One already being typed stays: removing
 // its record would not take back its text. One that may have landed is only
 // dismissed, so it still reads as indeterminate to whoever would resend it.

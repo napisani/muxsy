@@ -1,0 +1,100 @@
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -11,8 +11,8 @@
+     }
+ 
+     defaultConfig {
+-        applicationId = "com.wails.app"
+-        minSdk = 21
++        applicationId = "com.napisani.muxsy"
++        minSdk = 26
+         targetSdk = 36
+         versionCode = 1
+         versionName = "1.0"
+@@ -80,4 +80,5 @@
+     implementation 'com.google.android.material:material:1.11.0'
+     implementation 'androidx.biometric:biometric:1.1.0'
+     implementation 'androidx.security:security-crypto:1.1.0-alpha06'
++    implementation 'com.google.android.gms:play-services-code-scanner:16.1.0'
+ }
+--- a/app/src/main/java/com/wails/app/MainActivity.java
++++ b/app/src/main/java/com/wails/app/MainActivity.java
+@@ -162,6 +162,15 @@
+                          (devServer != null && request.getUrl().getScheme().equals(devServer.getScheme()) &&
+                           request.getUrl().getAuthority().equals(devServer.getAuthority())))) {
+ 
++                    // Any page shown after the start page could read these answers.
++                    // The start page asks for its own, and for none of Wails' runtime.
++                    String origin = request.getRequestHeaders().get("Origin");
++                    if (String.valueOf(request.getUrl().getPath()).startsWith("/wails/") ||
++                            (origin != null && !origin.equals(WAILS_SCHEME + "://" + WAILS_HOST))) {
++                        return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden",
++                                new java.util.HashMap<>(), new java.io.ByteArrayInputStream(new byte[0]));
++                    }
++
+                     // For wails API calls (runtime, capabilities, etc.) pass the
+                     // full URL including the query string, because
+                     // WebViewAssetLoader.PathHandler strips query params
+@@ -234,6 +243,15 @@
+                 return super.shouldInterceptRequest(view, request);
+             }
+ 
++            // A host's page that does not load has no button to leave it by.
++            @Override
++            public void onReceivedError(WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
++                super.onReceivedError(view, request, error);
++                if (request.isForMainFrame()) {
++                    view.loadUrl(WAILS_SCHEME + "://" + WAILS_HOST + "/#failed");
++                }
++            }
++
+             @Override
+             public void onPageFinished(WebView view, String url) {
+                 super.onPageFinished(view, url);
+@@ -248,8 +266,24 @@
+             }
+         });
+ 
+-        // Add JavaScript interface for Go communication
+-        webView.addJavascriptInterface(new WailsJSBridge(bridge, webView), "wails");
++        // Only the page itself may reach the app. A widget's sandboxed frame holds
++        // HTML an agent wrote, and WailsJSBridge gives every frame Wails' runtime.
++        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
++            WebViewCompat.addWebMessageListener(webView, "muxsyNative",
++                    java.util.Collections.singleton("*"),
++                    (view, message, origin, isMainFrame, reply) -> {
++                        if (!isMainFrame) return;
++                        // Only the start page adds a host, so no other page may scan.
++                        if ("muxsy:scan".equals(message.getData())) {
++                            if ((WAILS_SCHEME + "://" + WAILS_HOST).equals(origin.toString())) scan(reply);
++                            return;
++                        }
++                        bridge.handleMessage(message.getData());
++                    });
++        } else {
++            android.widget.Toast.makeText(this, "Update Android System WebView to use all of muxsy",
++                    android.widget.Toast.LENGTH_LONG).show();
++        }
+ 
+         // A WebChromeClient is required for HTML <input type="file"> elements to
+         // work; without onShowFileChooser the WebView silently ignores clicks on
+@@ -291,6 +325,19 @@
+         });
+     }
+ 
++    // Google Play services scans, so the app needs no leave to use the camera.
++    // The code can pair a host: never log it.
++    private void scan(androidx.webkit.JavaScriptReplyProxy reply) {
++        com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(this,
++                        new com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions.Builder()
++                                .setBarcodeFormats(com.google.mlkit.vision.barcode.common.Barcode.FORMAT_QR_CODE)
++                                .enableAutoZoom()
++                                .build())
++                .startScan()
++                .addOnSuccessListener(code -> reply.postMessage(String.valueOf(code.getRawValue())))
++                .addOnFailureListener(error -> reply.postMessage(""));
++    }
++
+     private void loadApplication() {
+         String url = devServer != null ? devServer.toString() + "/" : WAILS_SCHEME + "://" + WAILS_HOST + "/";
+         if (DEBUG) Log.d(TAG, "Loading URL: " + url);

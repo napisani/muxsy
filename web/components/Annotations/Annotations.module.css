@@ -22,17 +22,17 @@
 .trayTitle { display: none; }
 .trayTitle small { font-weight: 400; color: var(--color-text-muted); }
 .toggle { width: 100%; text-align: start; }
-.list { overflow: auto; overscroll-behavior: contain; max-height: 26dvh; padding: 0 8px 8px; }
+.list { overflow: auto; overscroll-behavior: contain; max-height: 26dvh; padding: 0 var(--space-4) var(--space-4); }
 .list[data-expanded="false"] { display: none; }
-.card { padding: 8px; background: var(--color-well); border: 1px solid var(--color-rule); border-radius: var(--radius-sm); }
-.card + .card { margin-top: 6px; }
+.card { padding: var(--space-4); background: var(--color-well); border: 1px solid var(--color-rule); border-radius: var(--radius-sm); }
+.card + .card { margin-top: var(--space-3); }
 .card a { display: block; color: var(--color-primary); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.card p { margin-block: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.card p { margin-block: var(--space-3); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 @container (min-width: 54rem) {
-  .workspace[data-draft="true"] { grid-template-columns: minmax(0, 1fr) 15rem; grid-template-rows: minmax(0, 1fr) auto; gap: 0 8px; }
+  .workspace[data-draft="true"] { grid-template-columns: minmax(0, 1fr) 15rem; grid-template-rows: minmax(0, 1fr) auto; gap: 0 var(--space-4); }
   .composer { grid-column: 1 / -1; }
-  .trayTitle { display: flex; justify-content: space-between; gap: 4px; padding: 8px; font-size: var(--text-sm); }
+  .trayTitle { display: flex; justify-content: space-between; gap: var(--space-2); padding: var(--space-4); font-size: var(--text-sm); }
   .tray { display: flex; flex-direction: column; }
   .tray .toggle { display: none; }
   .tray .list { display: block; max-height: none; }
@@ -51,20 +51,20 @@
 }
 
 .dialog::backdrop { background: var(--color-scrim); }
-.editor { display: grid; gap: 10px; padding: 14px; }
+.editor { display: grid; gap: var(--space-5); padding: var(--space-6); }
 .editor h2 { color: var(--color-text-strong); font-size: var(--text-lg); }
-.preview { border-inline-start: 2px solid var(--color-primary); padding: 8px 10px; background: var(--color-well); min-width: 0; }
+.preview { border-inline-start: 2px solid var(--color-primary); padding: var(--space-4) var(--space-5); background: var(--color-well); min-width: 0; }
 .preview p { color: var(--color-primary); overflow-wrap: anywhere; font-size: var(--text-xs); }
-.preview :is(pre,blockquote) { margin: 6px 0 0; max-height: min(8rem, 20dvh); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.preview :is(pre,blockquote) { margin: var(--space-3) 0 0; max-height: min(8rem, 20dvh); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .preview pre { font: var(--text-xs) var(--font-mono); }
-.label { display: grid; gap: 4px; font-size: var(--text-sm); }
-.label textarea { min-width: 0; padding: 8px; resize: vertical; border: 1px solid var(--color-rule-strong); border-radius: var(--radius-sm); background: var(--color-well); font-size: 1rem; }
-.actions { display: flex; justify-content: end; flex-wrap: wrap; gap: 6px; }
+.label { display: grid; gap: var(--space-2); font-size: var(--text-sm); }
+.label textarea { min-width: 0; padding: var(--space-4); resize: vertical; border: 1px solid var(--color-rule-strong); border-radius: var(--radius-sm); background: var(--color-well); font-size: 1rem; }
+.actions { display: flex; justify-content: end; flex-wrap: wrap; gap: var(--space-3); }
 .range { justify-self: start; }
 
 .tray button, .editor button {
   min-height: var(--control-height);
-  padding: 2px 8px;
+  padding: var(--space-1) var(--space-4);
   border: 1px solid var(--color-rule-strong);
   border-radius: var(--radius-sm);
   background: var(--color-well);
@@ -80,5 +80,5 @@
     max-width: none;
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   }
-  .editor { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+  .editor { padding-bottom: max(var(--space-6), env(safe-area-inset-bottom)); }
 }

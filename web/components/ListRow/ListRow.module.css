@@ -8,9 +8,9 @@
   grid-template-columns: minmax(1.5rem, auto) minmax(0, 1fr) auto;
   align-items: center;
   align-content: center;
-  column-gap: 8px;
+  column-gap: var(--space-4);
   min-height: var(--control-height);
-  padding: 3px var(--gutter);
+  padding: var(--space-1) var(--gutter);
   color: inherit;
   line-height: 1.25;
   text-decoration: none;
@@ -29,7 +29,7 @@
 .name {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   min-width: 0;
   color: var(--color-text-strong);
   font-size: var(--text-md);
@@ -39,18 +39,24 @@
 .name > span:not([role]) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .name svg { flex: none; color: var(--color-text-muted); }
 
-.trailing {
-  display: flex;
-  align-items: center;
-  justify-content: end;
-  gap: 6px;
+.age {
   color: var(--color-text-muted);
   font-size: var(--text-xs);
   white-space: nowrap;
 }
 
-.detail {
+/* Under the name, where the marks cannot shorten it. */
+.under {
+  display: flex;
   grid-column: 2 / -1;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.detail {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   color: var(--color-text-muted);
   font-size: var(--text-sm);

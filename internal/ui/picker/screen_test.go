@@ -64,7 +64,7 @@ func TestTheHelpListsEveryKeyAndWhatTheMarksMean(t *testing.T) {
 	model, _ = keys(t, model, key("?"))
 	content := plain(model.View().Content)
 	for _, want := range []string{"Move", "Session", "Agent", "Preview and picker", "r", "reply", "w", "every session's windows",
-		"In the filter", "esc", "normal mode", "While replying", "⌥⏎", "While answering", "^]", "stop answering",
+		"In the search", "esc", "normal mode", "While replying", "⌥⏎", "While answering", "^]", "stop answering",
 		"Marks", "💬", "an agent asking a question", "⏸", "an agent waiting on something on its screen", "its checks passed, failed, still running", "No warnings or errors this launch"} {
 		if !strings.Contains(content, want) {
 			t.Fatalf("help misses %q:\n%s", want, content)
@@ -128,7 +128,7 @@ func TestTheKeyLineOffersOnlyWhatTheRowCanDo(t *testing.T) {
 		has  []string
 		lack []string
 	}{
-		{nil, []string{"r reply", "tab windows", "x remove", "o review"}, []string{"t reply/terminal"}},
+		{nil, []string{"r reply", "tab windows", "x remove", "o review"}, []string{"t conversation/terminal"}},
 		{[]tea.KeyPressMsg{special(tea.KeyTab), special(tea.KeyDown)}, []string{"r reply", "tab windows", "o review"}, []string{"x remove"}},
 		{[]tea.KeyPressMsg{special(tea.KeyDown), special(tea.KeyDown)}, []string{"x remove"}, []string{"r reply", "tab", "o review"}},
 	} {

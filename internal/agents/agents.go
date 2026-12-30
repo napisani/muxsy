@@ -340,8 +340,9 @@ func (a *Agent) Apply(reporter Reporter, event Event, now time.Time) bool {
 	if event.PID != 0 {
 		a.PID = event.PID
 	}
-	if event.Transcript != "" {
-		a.Transcript = event.Transcript
+	if event.Transcript != "" && event.Transcript != a.Transcript {
+		// Another conversation, as after /clear, has not been answered in.
+		a.Transcript, a.Reply = event.Transcript, ""
 	}
 	starts, ended, activity := a.Starts, a.TurnsEnded, a.Activity
 	reporter.Report(a, event)

@@ -91,7 +91,7 @@ printf '%s\n' '[{"number":17,"state":"open","base":{"ref":"stack-base","sha":"` 
 	page.ExpectIn(patch, "published context", "additional unchanged lines after a push")
 	page.ExpectIn(patch, "parent version", "the diff still includes the base")
 	page.ExpectIn(patch, "pushed version", "the opening head after a newer push")
-	page.Click(playwright.AriaRoleButton, "More review options")
+	page.Click(playwright.AriaRoleButton, "Review options")
 	page.Click(playwright.AriaRoleButton, "Refresh")
 	page.ExpectIn(patch, "unpublished version", "the newly published head")
 	page.Click(playwright.AriaRoleLink, "Go to source: feature.txt:1 · published head · pull request #17")
@@ -109,7 +109,7 @@ printf '%s\n' '[{"number":17,"state":"open","base":{"ref":"stack-base","sha":"` 
 	}
 	git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-qm", "same patch, new local tip")
 	local = gitHead(t, s, root)
-	page.Click(playwright.AriaRoleButton, "More review options")
+	page.Click(playwright.AriaRoleButton, "Review options")
 	page.Click(playwright.AriaRoleButton, "Refresh")
 	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Mark viewed"), "a new review for the new tip")
 	const localNote = "feature.txt:1 · worktree · pull request #17 + local"
@@ -214,7 +214,7 @@ func TestWebExpandsUnchangedLinesInline(t *testing.T) {
 	page.ExpectIn(patch, "different file", "hunk navigation crosses the file boundary")
 	page.Click(playwright.AriaRoleButton, "Previous hunk")
 	page.ExpectIn(patch, "value after", "hunk navigation returns to the prior file")
-	page.Click(playwright.AriaRoleButton, "More review options")
+	page.Click(playwright.AriaRoleButton, "Review options")
 	page.Click(playwright.AriaRoleButton, "High contrast")
 	page.Press("Escape")
 	page.Click(playwright.AriaRoleButton, "Continuous review")
@@ -224,7 +224,7 @@ func TestWebExpandsUnchangedLinesInline(t *testing.T) {
 	page.ExpectGone("value after")
 	page.Click(playwright.AriaRoleButton, "Expand all")
 	page.ExpectIn(page.Role(playwright.AriaRoleArticle, "a-new.txt"), "value after", "the expanded section")
-	page.Click(playwright.AriaRoleButton, "More review options")
+	page.Click(playwright.AriaRoleButton, "Review options")
 	page.Click(playwright.AriaRoleButton, "Refresh")
 	page.ExpectGone("value after")
 	if err := playwright.NewPlaywrightAssertions(5000).Locator(page.Playwright().GetByTitle("a-new.txt")).ToHaveCount(0); err != nil {
@@ -263,7 +263,7 @@ func TestWebReviewRequiresRefreshAfterDaemonRestart(t *testing.T) {
 	}
 	page.Fill("Contains (regex, smart case)", "return")
 	page.Expect("Refresh to open a new comparison")
-	page.Click(playwright.AriaRoleButton, "More review options")
+	page.Click(playwright.AriaRoleButton, "Review options")
 	page.Click(playwright.AriaRoleButton, "Refresh")
 	page.ExpectIn(patch, "return {}", "the refreshed comparison")
 	page.ExpectGone("Refresh to open a new comparison")
@@ -388,7 +388,7 @@ func TestReviewOptionsFollowTheAvailablePaneWidth(t *testing.T) {
 	page.Click(playwright.AriaRoleButton, "Session alongside")
 	page.ExpectVisible(page.Role(playwright.AriaRoleComplementary, "Session alongside"), "the session")
 	button := func(name string) playwright.Locator { return page.Role(playwright.AriaRoleButton, name) }
-	more := button("More review options")
+	more := button("Review options")
 	need := playwright.NewPlaywrightAssertions(5000)
 	continuous := button("Continuous review")
 	tap(t, more)
@@ -396,7 +396,7 @@ func TestReviewOptionsFollowTheAvailablePaneWidth(t *testing.T) {
 		t.Fatal(err)
 	}
 	tap(t, continuous)
-	tap(t, button("Use split"))
+	tap(t, button("Side by side"))
 	page.Press("Escape")
 	guide := page.Role(playwright.AriaRoleArticle, "guide.md")
 	page.ExpectIn(guide, "Before · HEAD", "a split diff beside the session")
@@ -414,7 +414,7 @@ func TestReviewOptionsFollowTheAvailablePaneWidth(t *testing.T) {
 	}
 	tap(t, button("Back to diff"))
 	tap(t, more)
-	tap(t, button("Use unified"))
+	tap(t, button("Side by side"))
 	tap(t, button("Collapse all"))
 	page.ExpectGone("Review the guide.")
 	tap(t, button("Expand all"))
@@ -677,7 +677,7 @@ func TestWebChangesReviewThePanesWorktree(t *testing.T) {
 	page.ExpectIn(patch, "Before · HEAD", "the desktop split diff")
 	page.Click(playwright.AriaRoleButton, "Mark viewed")
 	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "guide.md, Untracked, Docs, Viewed, 1 added, 0 removed"), "the viewed file row")
-	page.Click(playwright.AriaRoleButton, "Use unified")
+	page.Click(playwright.AriaRoleButton, "Side by side")
 	page.ExpectGone("Before · HEAD")
 
 	var refused api.SessionChanges

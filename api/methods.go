@@ -63,6 +63,8 @@ const (
 	MethodUnsend     = "agent.unsend"
 	MethodWait       = "agent.wait"
 	MethodRead       = "agent.read"
+	// MethodHistory reads an agent's conversation (5.1).
+	MethodHistory = "agent.history"
 	MethodSpawn      = "agent.spawn"
 	// MethodFork starts a new agent on a copy of an agent's conversation
 	// (3.12).
@@ -97,7 +99,7 @@ var Methods = []string{
 	MethodWebPlugins, MethodWidgetOpen, MethodWidgetUse, MethodWidgetList, MethodWidgetState, MethodWidgetSave, MethodWidgetRemove, MethodWidgetLibraryRemove, MethodWidgetTemplates, MethodWidgetRead, MethodWidgetReport,
 	MethodPairCreate, MethodPairList, MethodPairRevoke,
 	MethodSessionCheckout, MethodSessionCache, MethodClientRegister, MethodClientSwitch,
-	MethodSend, MethodSendStatus, MethodQueue, MethodUnsend, MethodWait, MethodRead, MethodInput, MethodMark, MethodSpawn, MethodFork, MethodRestart, MethodStopped, MethodResume, MethodAgentKinds, MethodAgentModels, MethodAgentSkills, MethodAuditQuery, MethodFeedbackSubmit, MethodFeedbackIntent,
+	MethodSend, MethodSendStatus, MethodQueue, MethodUnsend, MethodWait, MethodRead, MethodHistory, MethodInput, MethodMark, MethodSpawn, MethodFork, MethodRestart, MethodStopped, MethodResume, MethodAgentKinds, MethodAgentModels, MethodAgentSkills, MethodAuditQuery, MethodFeedbackSubmit, MethodFeedbackIntent,
 	MethodRepoList, MethodRepoStatus, MethodRepoTrust, MethodRepoOpen,
 	MethodWorktreeList, MethodWorktreeCreate, MethodWorktreeRemove, MethodWorktreeMerge,
 	MethodWorktreeAdopt, MethodWorktreePrune, MethodWorktreeSetup, MethodWorktreeSetupDone,
@@ -441,6 +443,61 @@ type ReadResult struct {
 	Screen     string `json:"screen,omitempty"`
 	ScreenHash string `json:"screen_hash,omitempty"`
 	Reply      string `json:"reply,omitempty"`
+}
+
+// HistoryParams reads a page of an agent's conversation: its latest Limit
+// turns, 10 for none given and at most 50, or those before a History's Older.
+type HistoryParams struct {
+	Agent  string `json:"agent"`
+	Before string `json:"before,omitempty"`
+	Limit  int    `json:"limit,omitempty"`
+}
+
+// History is a page of a conversation, oldest first, from the agent's own
+// record of it. A page can hold fewer turns than asked for.
+type History struct {
+	Agent string `json:"agent"`
+	Turns []Turn `json:"turns"`
+	// Older is Before for the turns before these, empty at the first.
+	Older string `json:"older,omitempty"`
+	// Problem is why there is no conversation to read, though the agent may
+	// have a last reply.
+	Problem string `json:"problem,omitempty"`
+}
+
+// Turn is a prompt and what came of it.
+type Turn struct {
+	// ID stays the same between reads.
+	ID string `json:"id"`
+	// Prompt is as its sender wrote it. The fields after it say who that was
+	// when it is known not to be a person typing: an agent, what a person sent
+	// it through, a widget or an automation, as a Send has them.
+	Prompt     string `json:"prompt"`
+	From       string `json:"from,omitempty"`
+	Via        string `json:"via,omitempty"`
+	Widget     string `json:"widget,omitempty"`
+	Automation string `json:"automation,omitempty"`
+	// Steps are the latest steps the agent took before its answer, and
+	// StepCount all of them.
+	Steps     []TurnStep `json:"steps,omitempty"`
+	StepCount int        `json:"step_count,omitempty"`
+	// Answer is what the agent said after its last step, in Markdown.
+	Answer string `json:"answer,omitempty"`
+	// Cut is set when the prompt or the answer was too long to send whole.
+	Cut bool `json:"cut,omitempty"`
+	// Running is the agent still at work on it, and Outcome how it ended, when
+	// the record says.
+	Running bool         `json:"running,omitempty"`
+	Outcome AgentOutcome `json:"outcome,omitempty"`
+	Began   time.Time    `json:"began,omitzero"`
+	Ended   time.Time    `json:"ended,omitzero"`
+}
+
+// TurnStep is a tool called and what it was called on, or, without a Tool,
+// something the agent said on the way.
+type TurnStep struct {
+	Tool string `json:"tool,omitempty"`
+	Text string `json:"text,omitempty"`
 }
 
 // InputParams answers what Agent waits on, an approval, a question or a

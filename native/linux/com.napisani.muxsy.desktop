@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=muxsy
+Comment=Sessions and agents on every linked host
+Exec=muxsy-app
+Icon=com.napisani.muxsy
+StartupWMClass=com.napisani.muxsy
+Categories=Development;

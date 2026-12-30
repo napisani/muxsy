@@ -27,15 +27,8 @@ function checkMark(checks: string | undefined): CheckMark | undefined {
   return undefined;
 }
 
-/** A review at a glance: its label in its state's color, one mark for its checks, and its verdict only when that needs action. */
-export function ReviewMarks({
-  review,
-  stacked = true,
-}: {
-  review: LineReview;
-  /** Whether to say its place in its stack. */
-  stacked?: boolean;
-}) {
+/** A review at a glance: its label in its state's color, one mark for its checks, and its verdict as a word only when that needs action. */
+export function ReviewMarks({ review }: { review: LineReview }) {
   const state = stateOf(review);
   const check = checkMark(review.checks);
 
@@ -55,19 +48,14 @@ export function ReviewMarks({
           <Icon name={check.icon} size="sm" label={check.label} />
         </span>
       ) : null}
-      {stacked && review.stack ? (
-        <span className={styles.stack} title="position in its stack">
-          {review.stack.position}/{review.stack.total}
-        </span>
-      ) : null}
       {review.verdict === "changes-requested" ? (
         <span className={styles.changes} title="changes requested">
-          <Icon name="changesRequested" size="sm" label="changes requested" />
+          changes<span className="visually-hidden"> requested</span>
         </span>
       ) : null}
       {review.verdict === "needed" ? (
         <span className={styles.review} title="review required">
-          <Icon name="reviewRequired" size="sm" label="review required" />
+          review<span className="visually-hidden"> required</span>
         </span>
       ) : null}
     </span>

@@ -1,0 +1,64 @@
+.passage > :not(:is(pre, table)) { max-width: 76ch; }
+
+.passage::highlight(muxsy-annotation) {
+  background: var(--color-ask-edge);
+  color: var(--color-text-strong);
+}
+
+.passage :is(p, ul, ol, pre, table, blockquote) {
+  margin-top: var(--space-4);
+}
+
+.passage :is(h1, h2, h3, h4) {
+  margin-top: var(--space-6);
+  color: var(--color-text-strong);
+  font-size: var(--text-md);
+}
+
+.passage ul {
+  padding-left: var(--space-8);
+  list-style: disc;
+}
+
+.passage ol {
+  padding-left: var(--space-8);
+  list-style: decimal;
+}
+
+.passage code {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-rule);
+  border-radius: 4px;
+  background: var(--color-well);
+  font: 0.78rem var(--font-mono);
+}
+
+.passage pre {
+  overflow-x: auto;
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-sm);
+  background: var(--color-well);
+}
+
+.passage pre code {
+  padding: 0;
+  border: 0;
+}
+
+.passage table {
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.passage :is(th, td) {
+  padding: var(--space-2) var(--space-4) var(--space-2) 0;
+  border-bottom: 1px solid var(--color-rule);
+  text-align: left;
+}
+
+.passage blockquote {
+  padding-left: var(--space-5);
+  border-left: 2px solid var(--color-rule-strong);
+  color: var(--color-text-muted);
+}

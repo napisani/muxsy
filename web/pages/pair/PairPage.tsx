@@ -1,5 +1,6 @@
 import { Effect } from "effect";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { inNativeApp, tellNativeApp } from "../../app/native.ts";
 import { useRunEffect } from "../../hooks/effectTasks.ts";
 import { useDaemon, useDaemonStore } from "../../hooks/useDaemon.ts";
 import styles from "./PairPage.module.css";
@@ -12,6 +13,15 @@ export function PairPage() {
 
   const problem =
     connection.state === "unpaired" ? connection.problem : undefined;
+
+  // The app can pair with its own computer, so it is not asked for a code.
+  const neverPaired = connection.state === "unpaired" && !problem;
+
+  useEffect(() => {
+    if (neverPaired) {
+      tellNativeApp({ type: "home", reason: "unpaired" });
+    }
+  }, [neverPaired]);
 
   const run = useRunEffect();
 
@@ -65,6 +75,15 @@ export function PairPage() {
         >
           {pairing ? "Pairing…" : "Pair this browser"}
         </button>
+        {inNativeApp() ? (
+          <button
+            className={styles.other}
+            type="button"
+            onClick={() => tellNativeApp({ type: "home", reason: "revoked" })}
+          >
+            Choose a host
+          </button>
+        ) : null}
       </form>
     </main>
   );

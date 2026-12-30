@@ -159,7 +159,7 @@ func (m Model) inboxLines(rows []present.InboxRow) []inboxLine {
 	if len(rows) == 0 {
 		text := "Nothing needs you"
 		if strings.TrimSpace(m.inbox.query) != "" {
-			text = "No agents match the filter"
+			text = "No agents match the search"
 		}
 		lines = append(lines, inboxLine{text: text, row: -1})
 	}
@@ -252,6 +252,8 @@ func (m Model) updateInbox(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 			return m, nil
 		}
 		return m, run(task)
+	case core.AgentCopyReply:
+		return m.copyReply()
 	case core.AgentReply:
 		return m.openReply()
 	case core.InboxSeenAll, core.InboxSettleAll:

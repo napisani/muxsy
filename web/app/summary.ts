@@ -13,6 +13,8 @@ export type Summary = {
     serving?: boolean;
     status: "online" | "offline" | "unknown";
     problem?: string;
+    /** When a host that is down last answered, if it ever did. */
+    answered?: string;
   }[];
 };
 
@@ -51,6 +53,7 @@ export function summarize({ list, self, connection }: DaemonSnapshot): Summary {
       name: peer.name,
       status: live ? status : "unknown",
       problem: live ? peer.error : undefined,
+      answered: live && status === "offline" ? peer.scanned_at : undefined,
     });
   }
 

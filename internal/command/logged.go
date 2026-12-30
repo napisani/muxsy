@@ -30,6 +30,10 @@ func (l logged) Run(ctx context.Context, name string, args ...string) ([]byte, e
 	return l.log(ctx, -1, name, args, func() ([]byte, error) { return l.inner.Run(ctx, name, args...) })
 }
 
+func (l logged) RunBounded(ctx context.Context, limit int, name string, args ...string) ([]byte, error) {
+	return l.log(ctx, -1, name, args, func() ([]byte, error) { return RunBounded(ctx, l.inner, limit, name, args...) })
+}
+
 // RunInput logs the size of input, never its content.
 func (l logged) RunInput(ctx context.Context, input []byte, name string, args ...string) ([]byte, error) {
 	return l.log(ctx, len(input), name, args, func() ([]byte, error) { return RunInput(ctx, l.inner, input, name, args...) })

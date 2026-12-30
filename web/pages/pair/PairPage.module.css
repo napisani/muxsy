@@ -1,10 +1,10 @@
 .page {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-6);
   max-width: 26rem;
   margin: 0 auto;
-  padding: calc(env(safe-area-inset-top) + 18vh) var(--gutter) 40px;
+  padding: calc(env(safe-area-inset-top) + 18vh) var(--gutter) var(--space-10);
 }
 
 .word {
@@ -24,7 +24,7 @@
 }
 
 .how code {
-  padding: 1px 5px;
+  padding: 1px var(--space-2);
   background: var(--color-well);
   border: 1px solid var(--color-rule);
   border-radius: 4px;
@@ -34,8 +34,8 @@
 .form {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 12px;
+  gap: var(--space-4);
+  margin-top: var(--space-6);
 }
 
 .label {
@@ -45,7 +45,7 @@
 
 .input {
   height: var(--field-height);
-  padding: 0 12px;
+  padding: 0 var(--space-6);
   background: var(--color-well);
   border: 1px solid var(--color-rule-strong);
   border-radius: var(--radius-md);
@@ -65,7 +65,7 @@
 
 .button {
   min-height: var(--control-height);
-  margin-top: 4px;
+  margin-top: var(--space-2);
   border: 1px solid var(--color-primary);
   border-radius: var(--radius-md);
   background: var(--color-primary);
@@ -76,4 +76,12 @@
 .button:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+.other {
+  min-height: var(--control-height);
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--color-text-strong);
 }

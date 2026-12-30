@@ -57,6 +57,9 @@ func TestTheSettingNamesTheKeyAMistakeIsAt(t *testing.T) {
 		"run not a fn":   {table{"host": "h", "schedule": table{"every": "1h"}, "run": "print(1)"}, "x.run"},
 		"prompt nowhere": {table{"host": "h", "schedule": table{"every": "1h"}, "prompt": "p"}, "x"},
 		"unknown event":  {table{"host": "h", "event": table{"on": "agent.thinking"}, "prompt": "p", "target": table{"session": "s"}}, "x.event.on"},
+		"close reused":   {table{"host": "h", "schedule": table{"every": "1h"}, "prompt": "p", "target": table{"session": "s"}, "close_after": "10m"}, "x"},
+		"close at once":  {table{"host": "h", "schedule": table{"every": "1h"}, "prompt": "p", "target": table{"new": "s-{date}"}, "close_after": "0s"}, "x"},
+		"close in days":  {table{"host": "h", "schedule": table{"every": "1h"}, "prompt": "p", "target": table{"new": "s-{date}"}, "close_after": "1d"}, "x"},
 		"continue new":   {table{"host": "h", "schedule": table{"every": "1h"}, "prompt": "p", "target": table{"new": "s-{date}", "continue_conversation": true}}, "x"},
 	}
 	for name, c := range cases {

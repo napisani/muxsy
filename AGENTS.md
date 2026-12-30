@@ -53,6 +53,8 @@ without CLI fallback; document human-only exceptions in the parity table.
   `internal/webui/dist` and embedded; read `web/AGENTS.md` before changing it.
   `make build` builds it first, and `make web-check` typechecks, lints, tests
   and builds it.
+- `native/` is the native apps, a module of its own; read `native/AGENTS.md`
+  before changing it.
 - Agent-specific code lives only in each agent's own package: in muxsy,
   `internal/agents/{claude,codex,pi}` behind the `agents.Program` interfaces,
   registered in `internal/agents/kinds`; in the end-to-end tests,

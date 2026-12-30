@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -250,17 +251,20 @@ func transcript(s *agents.Session) string {
 }
 
 func record(s *agents.Session, role, text string) {
-	var content any = text
-	if role == "assistant" {
-		content = []map[string]string{{"type": "text", "text": text}}
+	message := map[string]any{"role": role, "content": text}
+	switch role {
+	case "assistant":
+		message = map[string]any{"role": role, "stop_reason": "end_turn", "content": []map[string]string{{"type": "text", "text": text}}}
+	case "tool":
+		role = "assistant"
+		message = map[string]any{"role": role, "stop_reason": "tool_use", "content": []map[string]any{
+			{"type": "tool_use", "id": "call", "name": "Bash", "input": map[string]string{"command": text}},
+		}}
 	}
-	line, _ := json.Marshal(map[string]any{"type": role, "sessionId": s.ID, "message": map[string]any{"role": role, "content": content}})
-	path := transcript(s)
-	_ = os.MkdirAll(filepath.Dir(path), 0o700)
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		return
-	}
-	defer file.Close()
-	_, _ = file.Write(append(line, '\n'))
+	agents.AppendRecord(transcript(s), func(place int) []byte {
+		return agents.RecordLine(map[string]any{
+			"type": role, "sessionId": s.ID, "uuid": strconv.Itoa(place), "parentUuid": agents.Before(place),
+			"timestamp": time.Now().UTC().Format(time.RFC3339Nano), "message": message,
+		})
+	})
 }

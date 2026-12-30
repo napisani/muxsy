@@ -8,7 +8,7 @@ package devin
 import (
 	_ "embed"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -136,23 +136,38 @@ func (Program) Composer(view mux.View) agents.Composer { return composer(view) }
 // whole, that holds the conversation.
 type transcriptFile struct {
 	Steps []struct {
-		Source  string `json:"source"`
-		Message string `json:"message"`
+		ID      int       `json:"step_id"`
+		At      time.Time `json:"timestamp"`
+		Source  string    `json:"source"`
+		Message string    `json:"message"`
+		Tools   []struct {
+			Name      string          `json:"function_name"`
+			Arguments json.RawMessage `json:"arguments"`
+		} `json:"tool_calls"`
 	} `json:"steps"`
+}
+
+// maxTranscript bounds a transcript, which is read whole.
+const maxTranscript = 256 << 20
+
+func readTranscript(path string) (transcriptFile, error) {
+	var steps transcriptFile
+	file, size, err := agents.OpenRecord(path)
+	if err != nil {
+		return steps, err
+	}
+	defer file.Close()
+	if size > maxTranscript {
+		return steps, errors.New("Devin's transcript exceeds the read limit")
+	}
+	return steps, json.NewDecoder(file).Decode(&steps)
 }
 
 // LastReply is what the agent said last, after the last prompt: the turn's
 // answer, which follows its tool calls.
 func (Program) LastReply(path string) (string, error) {
-	if path == "" {
-		return "", agents.ErrNoTranscript
-	}
-	data, err := os.ReadFile(path)
+	file, err := readTranscript(path)
 	if err != nil {
-		return "", fmt.Errorf("%w: %v", agents.ErrNoTranscript, err)
-	}
-	var file transcriptFile
-	if err := json.Unmarshal(data, &file); err != nil {
 		return "", err
 	}
 	reply := ""

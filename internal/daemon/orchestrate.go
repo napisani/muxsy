@@ -205,9 +205,7 @@ func (s *Server) enqueue(ctx context.Context, agent agents.Agent, params api.Sen
 		if err != nil {
 			return delivery.Send{}, err
 		}
-		send.Text, send.Message, send.Via = fmt.Sprintf(
-			"%s\n\n(Sent from the widget “%s”, id %s. Show new results in that widget instead of opening another.)", params.Text, title, params.Widget,
-		), params.Text, title
+		send.Text, send.Message, send.Via = delivery.FromWidget(params.Text, title, params.Widget), params.Text, title
 	}
 	sent, err := s.deps.Deliverer.Enqueue(send)
 	if err == nil && s.callerOf(ctx, sender).person() {

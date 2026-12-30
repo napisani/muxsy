@@ -8,11 +8,6 @@ import {
   type Session,
 } from "../../../api/contracts.ts";
 import { HelpButton } from "../../../app/HelpButton.tsx";
-import {
-  AgentDetails,
-  AgentSummary,
-} from "../../../components/AgentDetails/AgentDetails.tsx";
-import details from "../../../components/AgentDetails/AgentDetails.module.css";
 import { Icon } from "../../../components/Icon/Icon.tsx";
 import { close } from "../../../app/route.ts";
 import { useRunEffect } from "../../../hooks/effectTasks.ts";
@@ -36,7 +31,29 @@ class RemovalProblem extends Schema.TaggedError<RemovalProblem>()(
   { message: Schema.String },
 ) {}
 
-/** The session's menu. children are the controls of the agent shown in it. */
+/** The same menu for an agent no listed session shows: only what is done to the agent. */
+export function AgentActions({ children }: { children: ReactNode }) {
+  const id = useId();
+
+  return (
+    <>
+      <button
+        type="button"
+        className={styles.open}
+        aria-label="Agent actions"
+        title="Agent actions"
+        popoverTarget={id}
+      >
+        <Icon name="more" />
+      </button>
+      <div id={id} popover="auto" className={styles.popover}>
+        <div className={styles.agent}>{children}</div>
+      </div>
+    </>
+  );
+}
+
+/** The session's one menu. children are the actions on the agent shown in it, which come first. */
 export function SessionActions({
   session,
   agent,
@@ -49,17 +66,6 @@ export function SessionActions({
   onRemoved?: () => void;
 }) {
   const id = useId();
-  const [view, setView] = useState<"closed" | "actions" | "details">("closed");
-  const inspecting = view === "details" && agent !== undefined;
-
-  const panel = inspecting
-    ? {
-        className: details.panel,
-        role: "dialog",
-        "aria-label": "Agent details",
-      }
-    : { className: styles.popover };
-
   const compact = !useMediaQuery(TABLET);
   const store = useDaemonStore();
   const { list } = useDaemon();
@@ -190,75 +196,48 @@ export function SessionActions({
         title="Session actions"
         popoverTarget={id}
       >
-        <Icon name="sliders" />
+        <Icon name="more" />
       </button>
       <div
         key={agent?.id}
-        {...panel}
+        className={styles.popover}
         id={id}
         popover="auto"
         onToggle={(event) => {
           if (event.newState === "closed") {
             setConfirming(false);
-            setView("closed");
-          } else {
-            setView("actions");
           }
         }}
       >
-        {inspecting ? (
-          <AgentDetails
-            agent={agent}
-            panelId={id}
-            onBack={() => setView("actions")}
-          />
-        ) : (
-          <>
-            {children ? (
-              <div className={styles.agent}>
-                <h3>Agent</h3>
-                {agent && view === "actions" && (
-                  <AgentSummary
-                    agent={agent}
-                    onInspect={() => setView("details")}
-                  />
-                )}
-                {children}
-              </div>
-            ) : null}
-            <h3>Session</h3>
-            <div
-              className={styles.row}
-              role="group"
-              aria-label="Session actions"
-            >
-              {tabs.length > 1 || missing ? (
-                <label className={styles.category}>
-                  <span>Category</span>
-                  <select
-                    value={category}
-                    disabled={busy}
-                    onChange={(event) => void move(event.target.value)}
-                  >
-                    {missing ? (
-                      <option disabled value={category}>
-                        {category} [{session.category}]
-                      </option>
-                    ) : null}
-                    {tabs.map((tab) => (
-                      <option key={tab} value={tab}>
-                        {tab}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : null}
-              {removal}
-              {compact ? <HelpButton /> : null}
-            </div>
-            <SessionLabels session={session} busy={busy} onSet={label} />
-          </>
-        )}
+        {children ? <div className={styles.agent}>{children}</div> : null}
+        <div className={styles.session} role="group" aria-label="Session actions">
+          {tabs.length > 1 || missing ? (
+            <label className={styles.category}>
+              <span>Category</span>
+              <select
+                value={category}
+                disabled={busy}
+                onChange={(event) => void move(event.target.value)}
+              >
+                {missing ? (
+                  <option disabled value={category}>
+                    {category} [{session.category}]
+                  </option>
+                ) : null}
+                {tabs.map((tab) => (
+                  <option key={tab} value={tab}>
+                    {tab}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <SessionLabels session={session} busy={busy} onSet={label} />
+          <div className={styles.row}>
+            {removal}
+            {compact ? <HelpButton /> : null}
+          </div>
+        </div>
       </div>
       {outcome.state === "idle" ? null : (
         <p

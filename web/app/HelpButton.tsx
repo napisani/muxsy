@@ -1,6 +1,20 @@
+import { Fragment } from "react";
+import { StatusIcons } from "../components/StateIcon/StateIcon.tsx";
 import { useRegistry } from "../extensions/registry.ts";
 import { usePageKeys } from "../hooks/usePageKeys.ts";
 import styles from "./AppShell.module.css";
+
+/** The lamp column's states, by the picker's glyph for each. */
+const lamps = [
+  ["💬", "Asking a question"],
+  ["✋", "Waiting for approval"],
+  ["⏸", "Waiting on something on its screen"],
+  ["🤖", "Working"],
+  ["✅", "Finished"],
+  ["❌", "Failed"],
+  ["⏹", "Stopped"],
+  ["❔", "State not known"],
+] as const;
 
 function openHelp(trigger?: HTMLButtonElement) {
   const menu = trigger?.closest<HTMLElement>(":popover-open");
@@ -62,6 +76,23 @@ export function HelpDialog() {
       <p>
         Snooze hides it for an hour or until it asks again. Pin keeps it
         prominent.
+      </p>
+      <h3>Reading a row</h3>
+      <dl className={styles.legend}>
+        {lamps.map(([glyph, meaning]) => (
+          <Fragment key={glyph}>
+            <dt aria-hidden="true">
+              <StatusIcons icons={[glyph]} label={meaning} />
+            </dt>
+            <dd>{meaning}</dd>
+          </Fragment>
+        ))}
+      </dl>
+      <p>
+        Under the name, a review shows its number in its state’s color and one
+        mark for its checks. It says changes or review only when it waits on
+        you. The session’s Work chip spells out the rest, with the edits and
+        commits only that machine has.
       </p>
       <h3>Outside text fields and dialogs</h3>
       <dl>

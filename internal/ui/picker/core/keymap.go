@@ -64,7 +64,7 @@ func DefaultKeymap() Keymap {
 			{"/", FilterFocus},
 			{"enter", SessionSwitch},
 			{"c", SessionCreate}, {"C", SessionChanges},
-			{"r", AgentReply},
+			{"r", AgentReply}, {"y", AgentCopyReply},
 			{"F", AgentFork}, {"R", AgentRestart}, {"u", SessionRecover},
 			{"x", SessionRemove},
 			{"m", SessionReassignCategory}, {"U", SessionRestore},
@@ -85,7 +85,7 @@ func DefaultKeymap() Keymap {
 			{"j", SelectionDown}, {"down", SelectionDown}, {"k", SelectionUp}, {"up", SelectionUp},
 			{"g", SelectionFirst}, {"G", SelectionLast},
 			{"S", SessionSwitch}, {"c", SessionCreate}, {"C", SessionChanges},
-			{"r", AgentReply},
+			{"r", AgentReply}, {"y", AgentCopyReply},
 			{"e", InboxSeen}, {"E", InboxSeenAll}, {"d", InboxSettle}, {"D", InboxSettleAll}, {"z", InboxSnooze}, {"p", InboxPin}, {"H", InboxHidden}, {"b", InboxGroup}, {"f", FacetMenu},
 			{"v", PreviewToggle}, {"t", PreviewText},
 			{"ctrl+u", PreviewScrollUp}, {"pgup", PreviewScrollUp}, {"shift+up", PreviewScrollUp},
@@ -248,7 +248,7 @@ var Groups = []string{GroupMove, GroupSession, GroupAgent, GroupPicker}
 // footer ones that fit, first first; the help view lists them all by group.
 var hintLayouts = map[Mode][]hintEntry{
 	ModeInsert: {
-		{label: "type to filter"},
+		{label: "type to search"},
 		{label: "switch", actions: []Action{SessionSwitch}, footer: true},
 		{label: "select", actions: []Action{SelectionUp, SelectionDown}, footer: true},
 		{label: "category", actions: []Action{CategoryNext, CategoryPrev}, primary: true, footer: true},
@@ -257,14 +257,15 @@ var hintLayouts = map[Mode][]hintEntry{
 	},
 	ModeNormal: {
 		{label: "switch", group: GroupSession, actions: []Action{SessionSwitch}, footer: true},
-		{label: "filter", group: GroupMove, actions: []Action{FilterFocus}, footer: true},
+		{label: "search", group: GroupMove, actions: []Action{FilterFocus}, footer: true},
 		{label: "reply/answer", group: GroupAgent, actions: []Action{AgentReply}, footer: true},
 		{label: "new", group: GroupSession, actions: []Action{SessionCreate}, footer: true},
 		{label: "changes", group: GroupSession, actions: []Action{SessionChanges}, footer: true},
 		{label: "fork the agent", group: GroupAgent, actions: []Action{AgentFork}},
+		{label: "copy the last reply", group: GroupAgent, actions: []Action{AgentCopyReply}},
 		{label: "windows", group: GroupMove, actions: []Action{WindowsToggle}, footer: true},
 		{label: "preview", group: GroupPicker, actions: []Action{PreviewToggle}, footer: true},
-		{label: "reply/terminal", group: GroupAgent, actions: []Action{PreviewText}, footer: true},
+		{label: "conversation/terminal", group: GroupAgent, actions: []Action{PreviewText}, footer: true},
 		{label: "remove", group: GroupSession, actions: []Action{SessionRemove}, footer: true},
 		{label: "review", group: GroupSession, actions: []Action{ReviewOpen}, footer: true},
 		{label: "scroll preview", group: GroupPicker, actions: []Action{PreviewScrollUp, PreviewScrollDown}, primary: true},
@@ -289,7 +290,7 @@ var hintLayouts = map[Mode][]hintEntry{
 	ModeInbox: {
 		{label: "switch", actions: []Action{SessionSwitch}, footer: true},
 		{label: "new", actions: []Action{SessionCreate}, footer: true},
-		{label: "filter", actions: []Action{FilterFocus}, footer: true},
+		{label: "search", actions: []Action{FilterFocus}, footer: true},
 		{label: "filter menu", actions: []Action{FacetMenu}, footer: true},
 		{label: "group by", actions: []Action{InboxGroup}, footer: true},
 		{label: "reply/answer", actions: []Action{AgentReply}, footer: true},
@@ -304,7 +305,8 @@ var hintLayouts = map[Mode][]hintEntry{
 		{label: "refresh project and review", actions: []Action{MetadataRefresh}},
 		{label: "sessions", actions: []Action{InboxToggle}, footer: true},
 		{label: "preview", actions: []Action{PreviewToggle}},
-		{label: "reply/terminal", actions: []Action{PreviewText}},
+		{label: "conversation/terminal", actions: []Action{PreviewText}},
+		{label: "copy the last reply", actions: []Action{AgentCopyReply}},
 		{label: "scroll preview", actions: []Action{PreviewScrollUp, PreviewScrollDown}, primary: true},
 		{label: "select", actions: []Action{SelectionUp, SelectionDown}},
 		{label: "first/last row", actions: []Action{SelectionFirst, SelectionLast}},
@@ -319,7 +321,7 @@ var hintLayouts = map[Mode][]hintEntry{
 		{label: "inbox", actions: []Action{InboxToggle}, footer: true},
 		{label: "definition/runs", actions: []Action{AutomationDetail}, footer: true},
 		{label: "remove", actions: []Action{AutomationRemove}, footer: true},
-		{label: "filter", actions: []Action{FilterFocus}, footer: true},
+		{label: "search", actions: []Action{FilterFocus}, footer: true},
 		{label: "details", actions: []Action{PreviewToggle}},
 		{label: "inspect run", actions: []Action{AutomationPrevious, AutomationNext}, footer: true},
 		{label: "scroll details", actions: []Action{PreviewScrollUp, PreviewScrollDown}, primary: true},
@@ -390,7 +392,7 @@ var hintLayouts = map[Mode][]hintEntry{
 
 func filterHints() []hintEntry {
 	return []hintEntry{
-		{label: "type to filter"},
+		{label: "type to search"},
 		{label: "select", actions: []Action{SelectionUp, SelectionDown}, footer: true},
 		{label: "done", actions: []Action{FilterLeave}, footer: true},
 		{label: "close", actions: []Action{PickerClose}, footer: true},

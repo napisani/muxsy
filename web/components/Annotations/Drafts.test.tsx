@@ -52,7 +52,7 @@ it("a late send failure preserves both drafts under their original host and agen
       "agent.send",
       {
         agent: "remote/a1",
-        text: "Review this.\n\nAnnotations\n\n1. Last reply\n\n> quote\n\nAnnotation: why?",
+        text: "Review this.\n\nAnnotations\n\n1. Reply\n\n> quote\n\nAnnotation: why?",
       },
     ],
   ]);

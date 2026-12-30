@@ -86,13 +86,20 @@ export function Terminal({
       return;
     }
 
-    terminal.typing(typing);
+    // A phone keeps a suspended page's stream open, and with it the pane's size.
+    const typeWhileShown = () => terminal.typing(typing && !document.hidden);
+
+    typeWhileShown();
+    document.addEventListener("visibilitychange", typeWhileShown);
 
     if (typing) {
       terminal.term.focus();
     } else {
       terminal.term.blur();
     }
+
+    return () =>
+      document.removeEventListener("visibilitychange", typeWhileShown);
   }, [typing, opening]);
 
   // A phone opens its keyboard only for focus a tap gives.

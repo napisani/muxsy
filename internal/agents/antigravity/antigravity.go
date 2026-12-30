@@ -174,31 +174,42 @@ func transcriptName(session string) string {
 
 const maxTranscript = 64 << 20
 
-func (Program) LastReply(path string) (string, error) {
+// openTranscript opens the transcript a hook named, which must be one
+// Antigravity keeps: a hook's payload is not trusted to name any file.
+func openTranscript(path string) (*os.File, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "", agents.ErrNoTranscript
+		return nil, agents.ErrNoTranscript
 	}
 	dir := brain(home)
 	rel, err := filepath.Rel(dir, path)
 	session, _, _ := strings.Cut(rel, string(filepath.Separator))
 	if err != nil || !validSession.MatchString(session) || rel != transcriptName(session) {
-		return "", agents.ErrNoTranscript
+		return nil, agents.ErrNoTranscript
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return "", agents.ErrNoTranscript
+		return nil, agents.ErrNoTranscript
 	}
 	defer root.Close()
 	file, err := root.OpenFile(rel, os.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0)
 	if err != nil {
-		return "", agents.ErrNoTranscript
+		return nil, agents.ErrNoTranscript
 	}
-	defer file.Close()
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() {
-		return "", agents.ErrNoTranscript
+		_ = file.Close()
+		return nil, agents.ErrNoTranscript
 	}
+	return file, nil
+}
+
+func (Program) LastReply(path string) (string, error) {
+	file, err := openTranscript(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
 	return readReply(file)
 }
 

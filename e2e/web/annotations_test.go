@@ -44,10 +44,10 @@ func TestWebSendsTextAndDiffAnnotationsInOneMessage(t *testing.T) {
 	page := browser.Open(t, s, browser.Phone, "#/inbox/"+spawned.Agent)
 	need := playwright.NewPlaywrightAssertions(10_000)
 	page.Expect("ok: say hello again")
-	if _, err := page.Role(playwright.AriaRoleRegion, "Reply text").Evaluate(`region => {
+	if _, err := page.Role(playwright.AriaRoleRegion, "Messages").Evaluate(`region => {
 		region.scrollTop = 0;
-		const words = region.querySelector('p').firstChild;
-		const bold = region.querySelector('strong').firstChild;
+		const words = region.querySelector('[data-passage] p').firstChild;
+		const bold = region.querySelector('[data-passage] strong').firstChild;
 		window.getSelection().setBaseAndExtent(words, 4, bold, 5);
 	}`, nil); err != nil {
 		t.Fatal(err)
@@ -83,7 +83,7 @@ func TestWebSendsTextAndDiffAnnotationsInOneMessage(t *testing.T) {
 	tap(t, page.Role(playwright.AriaRoleButton, "Add annotation"))
 	tap(t, page.Role(playwright.AriaRoleButton, "2 unsent annotations"))
 	page.Expect("Keep this context.")
-	tap(t, page.Role(playwright.AriaRoleButton, "Edit annotation on Last reply"))
+	tap(t, page.Role(playwright.AriaRoleButton, "Edit annotation on Reply"))
 	page.Fill("Annotation", "Explain the greeting.")
 	tap(t, page.Role(playwright.AriaRoleButton, "Save annotation"))
 	tap(t, page.Role(playwright.AriaRoleButton, "Previous file"))
@@ -120,12 +120,12 @@ func TestWebSendsTextAndDiffAnnotationsInOneMessage(t *testing.T) {
 	if err := editor.GetByRole(*playwright.AriaRoleButton, playwright.LocatorGetByRoleOptions{Name: "Cancel", Exact: playwright.Bool(true)}).Click(); err != nil {
 		t.Fatal(err)
 	}
-	page.Click(playwright.AriaRoleLink, "Go to source: Last reply")
-	if err := need.Locator(page.Role(playwright.AriaRoleRegion, "Reply text")).ToBeFocused(); err != nil {
+	page.Click(playwright.AriaRoleLink, "Go to source: Reply")
+	if err := need.Locator(page.Role(playwright.AriaRoleRegion, "Messages")).ToBeFocused(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := page.Playwright().WaitForFunction(`() => {
-		const region = document.querySelector('[aria-label="Reply text"]');
+		const region = document.querySelector('[aria-label="Messages"]');
 		const range = CSS.highlights.get('muxsy-annotation')?.values().next().value;
 		if (!range || !region || region.scrollHeight <= region.clientHeight) return false;
 		const excerpt = range.getBoundingClientRect();
@@ -148,7 +148,7 @@ func TestWebSendsTextAndDiffAnnotationsInOneMessage(t *testing.T) {
 	if err := need.Locator(page.Role(playwright.AriaRoleComplementary, "Draft annotations")).ToHaveCount(0); err != nil {
 		t.Fatal(err)
 	}
-	want := "Review these together.\n\nAnnotations\n\n1. Last reply\n\n> say hello\n\nAnnotation: Explain the greeting.\n\n" +
+	want := "Review these together.\n\nAnnotations\n\n1. Reply\n\n> say hello\n\nAnnotation: Explain the greeting.\n\n" +
 		"2. \"source.txt\":1–2 · HEAD\nComparison: " + base + " → live worktree\n\n> keep this\n> old behavior\n\nAnnotation: Keep this context."
 	assertLastPrompt(t, s.Home, 2, want)
 }
@@ -281,7 +281,7 @@ func TestWebAnswersLiterallyWhileAnAnnotationIsPending(t *testing.T) {
 	page.Fill("Message claude", "Review this.\nKeep the reference.")
 	page.Click(playwright.AriaRoleButton, "Send")
 	lastReply(t, s, "agent", "ok: Review this.")
-	assertLastPrompt(t, s.Home, 3, "Review this.\nKeep the reference.\n\nAnnotations\n\n1. Last reply\n\n> hello\n\nAnnotation: Explain the greeting.")
+	assertLastPrompt(t, s.Home, 3, "Review this.\nKeep the reference.\n\nAnnotations\n\n1. Reply\n\n> hello\n\nAnnotation: Explain the greeting.")
 }
 
 func TestWebSendsOnlyTheSelectedAgentsAnnotatedDraft(t *testing.T) {
@@ -306,7 +306,7 @@ func TestWebSendsOnlyTheSelectedAgentsAnnotatedDraft(t *testing.T) {
 	page.Expect("Explain the greeting.")
 	page.Click(playwright.AriaRoleButton, "Send")
 	lastReply(t, s, "agent", "ok: For the first agent.")
-	assertLastPrompt(t, s.Home, 2, "For the first agent.\n\nAnnotations\n\n1. Last reply\n\n> hello\n\nAnnotation: Explain the greeting.")
+	assertLastPrompt(t, s.Home, 2, "For the first agent.\n\nAnnotations\n\n1. Reply\n\n> hello\n\nAnnotation: Explain the greeting.")
 	page.Goto("#/inbox/" + second.Agent)
 	if err := need.Locator(page.Role(playwright.AriaRoleTextbox, "Message pi")).ToHaveValue("For the second agent."); err != nil {
 		t.Fatal(err)
@@ -342,8 +342,8 @@ func TestWebKeepsAnUnsentDraftWhenPairingAgain(t *testing.T) {
 func addGreetingAnnotation(t *testing.T, page *browser.Page) {
 	t.Helper()
 	page.Expect("ok: say hello")
-	if _, err := page.Role(playwright.AriaRoleRegion, "Reply text").Evaluate(`region => {
-		const words = region.querySelector('p').firstChild;
+	if _, err := page.Role(playwright.AriaRoleRegion, "Messages").Evaluate(`region => {
+		const words = region.querySelector('[data-passage] p').firstChild;
 		window.getSelection().setBaseAndExtent(words, 8, words, 13);
 	}`, nil); err != nil {
 		t.Fatal(err)

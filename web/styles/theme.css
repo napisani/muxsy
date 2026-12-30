@@ -109,11 +109,23 @@
   --radius-md: 9px;
   --radius-lg: 14px;
 
+  /* Padding, margins and gaps take a step. A hairline and a drawn glyph's own offsets stay in pixels. */
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 10px;
+  --space-6: 12px;
+  --space-7: 16px;
+  --space-8: 20px;
+  --space-9: 32px;
+  --space-10: 40px;
+
   --touch: 44px;
   --control-height: 28px;
   --field-height: 32px;
   --list-row-height: 39px;
-  --gutter: 16px;
+  --gutter: var(--space-7);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 }
 

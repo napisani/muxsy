@@ -21,7 +21,9 @@ const AutomationAddDescription = "Add a requested runtime job on host (default: 
 	"run is the Lua body of function(occ, muxsy), limited to muxsy.prompt(session, text), muxsy.spawn(recipe, name, text), " +
 	"muxsy.run_command(host, argv), muxsy.alert(session, text), muxsy.skip(reason), muxsy.sessions(), muxsy.agents() and muxsy.last_reply(agent). " +
 	"Runs time out after 60s by default, never wait for replies and skip while the previous prompt is queued. " +
-	"Prompts cannot retrigger the job. It pauses after cap acting runs per hour (default 20) or 3 consecutive failures. You are recorded as creator."
+	"Prompts cannot retrigger the job. It pauses after cap acting runs per hour (default 20) or 3 consecutive failures. " +
+	"close_after \"10m\" closes each session a run creates once its agent has finished successfully and stayed idle that long; " +
+	"not with target.session. An agent that could not finish the job keeps its session open by setting remove-blocked with session_set, so tell it to in the prompt. You are recorded as creator."
 
 // addAutomationTools registers the automation tools.
 func addAutomationTools(defs *[]toolRegistration, t tools) {

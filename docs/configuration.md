@@ -517,6 +517,7 @@ or digit. Names are one namespace per host.
 | `missed` | `"skip"` (default) or `"once"`: what an occurrence due while the host was down does |
 | `cap` | runs allowed within an hour before it pauses; default 20 |
 | `timeout` | how long one run may take, `1s` to `10m`; default `60s` |
+| `close_after` | how long a session a run created stays open once its agent has finished successfully and stayed idle, such as `"10m"` or `"24h"`; without it, sessions stay open. Not with `target.session` (below) |
 
 An entry has exactly one of `schedule` and `event`, and exactly one of `run`
 and `prompt`. Breaking any rule stops init.lua's load, like any other setting.
@@ -550,6 +551,45 @@ automations = {
     schedule = { daily = "09:00" },
     prompt = "Triage yesterday's alerts; you have your notes from before.",
     target = { session = "triage", dir = "~/code/ops", kind = "pi", continue_conversation = true },
+  },
+}
+```
+
+**Closing finished sessions.** With `close_after`, muxsy closes a session a
+run created on this host, by `target.new` or `muxsy.spawn`, once its agent's
+latest turn ended well and it has been idle that long. A new turn starts the
+wait again. Any other ending keeps the session open: an error, a question, an
+exit, or a turn you stopped. So does pinning the agent, a terminal attached to
+the session, another agent in it, `remove-blocked`, or a `session.removing`
+hook that refuses. A browser showing the session is not attached to it. An
+agent you resumed stays open too. muxsy looks once a minute, and only on tmux
+and Rex, which say who is attached. Closing a worktree's last session removes
+the worktree unless it has changes.
+
+A turn that ends well is not proof that the job was done: an agent that says
+"I could not log in" ended its turn well. Ask it, in the prompt, to keep its
+session open when it could not finish or needs you:
+
+```sh
+muxsy session set "$(tmux display-message -pt "$TMUX_PANE" '#S')" remove-blocked "could not log in"
+```
+
+**Continuing after an error.** An event automation can prompt an agent whose
+turn failed. It runs once per failure, since a turn its own prompt started
+never triggers it. It prompts at once, so it helps with a dropped connection
+more than with a long rate limit.
+
+```lua
+local continue = { ["auto-review"] = true }
+
+automations = {
+  ["continue-errored"] = {
+    host = "supermicro",
+    event = { on = "agent.settled", outcome = "errored" },
+    run = function(occ, muxsy)
+      if not continue[occ.event.cause] then return muxsy.skip("not opted in") end
+      muxsy.prompt(occ.event.session, "That turn failed. Check what you already did, then continue.")
+    end,
   },
 }
 ```

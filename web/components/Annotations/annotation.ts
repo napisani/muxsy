@@ -80,7 +80,7 @@ function codeLocation(anchor: DiffAnchor | FileAnchor): string {
 
 export function anchorLabel(anchor: Anchor): string {
   return anchor.kind === "text"
-    ? "Last reply"
+    ? "Reply"
     : `${sourcePath(anchor)}:${codeLocation(anchor)}`;
 }
 

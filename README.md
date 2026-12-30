@@ -18,8 +18,8 @@ The daemon keeps tracking agents and running configured automations
 without a UI open.
 
 The [clients](docs/user-guide.md#clients) are optional: a bundled web UI for
-phone or desktop, a terminal picker, a CLI for scripts, and an MCP adapter
-for agents. You can also build your own web or terminal client on the API.
+phone or desktop, [native apps](docs/user-guide.md#native-apps) around it, a
+terminal picker, a CLI for scripts, and an MCP adapter for agents. You can also build your own web or terminal client on the API.
 
 ## What Muxsy does
 
@@ -181,7 +181,7 @@ view keeps the list and details side by side; the phone view gives the
 selected item the full screen.
 
 - See what's waiting in the inbox, read agent replies, and answer questions.
-  Use **Inbox view options** beside search to mark all matching results seen
+  Use **Inbox actions** (**⋯**) beside search to mark all matching results seen
   or settle them across hosts.
 - Browse sessions and use a live terminal for a pane on any linked host.
 - Browse and search the live worktree in **Files**. Include lines from
@@ -228,7 +228,7 @@ muxsy tui              # session picker
 muxsy tui inbox        # or: automations, create
 ```
 
-- Filter by session name, host, quick-jump tag, project, branch, label or PR.
+- Search by session name, host, quick-jump tag, project, branch, label or PR.
   Preview a pane before pressing Enter to switch.
 - Press Esc for command mode, then `I` for the inbox or `a` for automations.
 - Press `c` in command mode to create a session in a directory or worktree,

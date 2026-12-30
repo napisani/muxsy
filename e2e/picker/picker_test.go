@@ -668,8 +668,16 @@ func TestThePreviewShowsTheTerminalOrTheAgentsReply(t *testing.T) {
 	term.Expect("ok: say hello")
 	term.Press("Escape")
 	term.Type("t")
-	term.Expect("· reply")
+	term.Expect("· conversation")
 	term.ExpectGone("-- INSERT --")
+	term.Expect("ok: say hello")
+	// Both turns, with the work of the second as one line.
+	if result := s.Muxsy("agent", "send", "agent", "[shell echo looked] and the docs?"); result.Code != 0 {
+		t.Fatalf("send: %s", result.Stderr)
+	}
+	term.Expect("ok: and the docs? (shell: looked)")
+	term.Expect("[shell echo looked] and the docs?")
+	term.Expect("· 1 step")
 	term.Expect("ok: say hello")
 }
 
@@ -718,7 +726,7 @@ func TestThePickerUsesTheChosenThemeInItsHeaderAndMarkdown(t *testing.T) {
 			term := tui.Attach(t, s, "alpha")
 			pick(term)
 			term.Type("agent")
-			term.Expect("· reply")
+			term.Expect("· conversation")
 			term.ExpectForeground("muxsy", test.header.rgb, test.header.indexed)
 			term.ExpectForeground("check-color", test.code.rgb, test.code.indexed)
 		})
@@ -774,6 +782,7 @@ func TestTheAutomationsShowSourcesAndLaunchSettings(t *testing.T) {
 			host = muxsy_host, schedule = { every = "1h" }, prompt = "check in",
 			target = { new = "review-{date}", kind = "claude", model = "sonnet", effort = "high",
 				dir = "~/code/app", worktree = "review-{date}", profile = "review" },
+			close_after = "10m",
 		},
 	}`)
 	s.NewSession("alpha")
@@ -808,7 +817,7 @@ func TestTheAutomationsShowSourcesAndLaunchSettings(t *testing.T) {
 	detail := strings.Join(strings.Fields(term.Screen()), " ")
 	for _, want := range []string{
 		"Source Config", "Target New session: review-{date}", "Agent claude", "Model sonnet",
-		"Effort high", "Directory ~/code/app", "Worktree review-{date}", "Profile review",
+		"Effort high", "Directory ~/code/app", "Worktree review-{date}", "Profile review", "Closes 10m0s after its agent finishes",
 	} {
 		if !strings.Contains(detail, want) {
 			t.Errorf("missing %q from the definition:\n%s", want, detail)

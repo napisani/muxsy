@@ -25,6 +25,8 @@ type Daemon interface {
 	Preview(ctx context.Context, params api.SessionPreviewParams) (api.SessionPreview, error)
 	// Read reads an agent's screen or last reply.
 	Read(ctx context.Context, params api.ReadParams) (api.ReadResult, error)
+	// History reads the latest turns of an agent's conversation.
+	History(ctx context.Context, params api.HistoryParams) (api.History, error)
 	// Input presses keys or types text into a waiting agent's pane.
 	Input(ctx context.Context, params api.InputParams) (api.InputResult, error)
 	// Send queues a message for an agent, and SendStatus follows it.

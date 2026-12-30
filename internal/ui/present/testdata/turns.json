@@ -1,0 +1,19 @@
+{
+ "comment": "Read by internal/ui/present's test and web/model/conversation.test.ts: both clients say the same of the work a turn took and of who sent its prompt. A turn that runs is timed to now.",
+ "now": "2026-12-29T10:00:48Z",
+ "cases": [
+  { "turn": { "id": "1", "prompt": "", "running": true, "step_count": 1, "began": "2026-12-29T10:00:00Z", "ended": "2026-12-29T10:00:20Z" }, "said": "Working 48s · 1 step" },
+  { "turn": { "id": "1", "prompt": "", "running": true, "began": "2026-12-29T10:00:48Z" }, "said": "Working" },
+  { "turn": { "id": "1", "prompt": "", "step_count": 23, "began": "2026-12-29T09:00:00Z", "ended": "2026-12-29T09:04:59Z" }, "said": "Worked 4m · 23 steps" },
+  { "turn": { "id": "1", "prompt": "", "began": "2026-12-29T07:00:00Z", "ended": "2026-12-29T09:05:00Z" }, "said": "Worked 2h 5m" },
+  { "turn": { "id": "1", "prompt": "", "step_count": 2 }, "said": "Worked · 2 steps" }
+ ],
+ "senders": [
+  { "sent": {}, "name": "" },
+  { "sent": { "from": "mac/a3" }, "name": "Agent mac/a3" },
+  { "sent": { "automation": "nightly" }, "name": "Automation nightly" },
+  { "sent": { "via": "Pick one", "widget": "W1" }, "name": "Pick one" },
+  { "sent": { "from": "a3", "automation": "nightly", "via": "Pick one" }, "name": "Agent a3" },
+  { "sent": { "automation": "nightly", "via": "Pick one" }, "name": "Automation nightly" }
+ ]
+}

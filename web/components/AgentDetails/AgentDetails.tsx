@@ -69,46 +69,6 @@ export function AgentStatus({ agent }: { agent: Agent }) {
   );
 }
 
-export function AgentSummary({
-  agent,
-  onInspect,
-}: {
-  agent: Agent;
-  onInspect: () => void;
-}) {
-  const now = useNow("seconds");
-  const context = !agent.restored && contextLeft(agent);
-  const a = agent.activity;
-  const start = asking(agent) ? agent.since : a?.turn_started;
-
-  return (
-    <div className={styles.summary}>
-      <p>{[agent.kind, selection(agent)].filter(Boolean).join(" · ")}</p>
-      <p>
-        {[
-          stateText(agent),
-          now && start && !agent.restored && elapsed(start, now),
-          now &&
-            a?.last_tool &&
-            a.tool_at &&
-            `last tool: ${a.last_tool} ${elapsed(a.tool_at, now)} ago`,
-        ]
-          .filter(Boolean)
-          .join(" · ")}
-      </p>
-      {context && <p>Context left ~{context.percent}%</p>}
-      <button
-        type="button"
-        className={styles.inspect}
-        ref={focus}
-        onClick={onInspect}
-      >
-        Show run details <Icon name="chevron" size="sm" />
-      </button>
-    </div>
-  );
-}
-
 function focus(button: HTMLButtonElement | null) {
   button?.focus({ preventScroll: true });
 }
@@ -175,11 +135,9 @@ function age(at: string | undefined, now: number) {
 export function AgentDetails({
   agent,
   panelId,
-  onBack,
 }: {
   agent: Agent;
   panelId: string;
-  onBack?: () => void;
 }) {
   const now = useNow("seconds");
   const resources = agent.resources;
@@ -190,16 +148,11 @@ export function AgentDetails({
   return (
     <>
       <div className={styles.heading}>
-        {onBack && (
-          <button type="button" ref={focus} onClick={onBack}>
-            <Icon name="chevron" size="sm" /> Back
-          </button>
-        )}
         <h3>Agent details</h3>
         <button
           type="button"
           aria-label="Close agent details"
-          ref={onBack ? undefined : focus}
+          ref={focus}
           popoverTarget={panelId}
           popoverTargetAction="hide"
         >

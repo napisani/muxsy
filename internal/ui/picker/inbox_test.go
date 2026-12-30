@@ -502,3 +502,19 @@ func TestTheInboxBesideThePreviewKeepsWhatEachAgentNeeds(t *testing.T) {
 		t.Fatalf("the row beside the preview does not separate the session and status: %q\n%s", row, content)
 	}
 }
+
+func TestTheSelectedAgentsReplyIsReadToCopy(t *testing.T) {
+	fake := &fakeActions{Replies: map[string]string{"a%1": "Which one?"}}
+	model := openInbox(t, fake)
+	model, cmd := keys(t, model, key("y"))
+	updated, copied := model.Update(cmd())
+	if model = asModel(t, updated); !strings.Contains(model.footer, "Copied the last reply") || copied == nil {
+		t.Fatalf("footer=%q", model.footer)
+	}
+	// An agent that has not answered leaves the clipboard alone.
+	model, cmd = keys(t, model, key("j"), key("y"))
+	updated, _ = model.Update(cmd())
+	if model = asModel(t, updated); !strings.Contains(model.footer, "no reply yet") {
+		t.Fatalf("footer=%q", model.footer)
+	}
+}

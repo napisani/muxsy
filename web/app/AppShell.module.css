@@ -12,7 +12,7 @@
   position: absolute;
   left: 8px;
   top: -40px;
-  padding: 8px 12px;
+  padding: var(--space-4) var(--space-6);
   background: var(--color-raised);
   border-radius: var(--radius-sm);
   z-index: 10;
@@ -34,7 +34,7 @@
 .top {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-6);
   min-height: var(--field-height);
   padding: 0 var(--gutter);
 }
@@ -42,7 +42,7 @@
 .help {
   width: min(30rem, 100% - 24px);
   max-height: calc(100dvh - 32px);
-  padding: 16px;
+  padding: var(--space-7);
   border: 1px solid var(--color-rule-strong);
   border-radius: var(--radius-lg);
   background: var(--color-panel);
@@ -54,20 +54,24 @@
 .help::backdrop { background: var(--color-scrim); }
 .help form { display: flex; align-items: center; justify-content: space-between; }
 .help h2 { font-size: var(--text-lg); }
-.help h3 { font-size: var(--text-md); margin: 16px 0 4px; }
-.help p + p { margin-top: 6px; }
-.help dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; }
+.help h3 { font-size: var(--text-md); margin: var(--space-7) 0 var(--space-2); }
+.help p + p { margin-top: var(--space-3); }
+.help dl { display: grid; grid-template-columns: auto 1fr; gap: var(--space-3) var(--space-6); }
+/* A view's own entry is wrapped, and still fills both columns. */
+.help dl > div { display: contents; }
 .help dt { color: var(--color-primary); }
+.help .legend { align-items: center; gap: var(--space-1) var(--space-6); }
+.help .legend + p { margin-top: var(--space-4); }
 .help button {
   min-height: var(--control-height);
-  padding: 0 10px;
+  padding: 0 var(--space-5);
   border: 1px solid var(--color-rule-strong);
   border-radius: var(--radius-md);
   background: var(--color-raised);
 }
 
 @media (width < 26rem) {
-  .top { gap: 4px; padding-inline: 8px; }
+  .top { gap: var(--space-2); padding-inline: var(--space-4); }
 }
 
 .settings {
@@ -100,10 +104,10 @@
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   margin-inline-start: auto;
   min-height: var(--field-height);
-  padding: 0 6px;
+  padding: 0 var(--space-3);
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
@@ -119,7 +123,7 @@
 
 .hostMenu {
   width: min(20rem, 100% - 16px);
-  padding: 2px 12px;
+  padding: var(--space-1) var(--space-6);
   border: 1px solid var(--color-rule-strong);
   border-radius: var(--radius-md);
   background: var(--color-raised);
@@ -132,8 +136,8 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: baseline;
-  gap: 4px 8px;
-  padding-block: 10px;
+  gap: var(--space-2) var(--space-4);
+  padding-block: var(--space-5);
 }
 
 .host + .host { border-top: 1px solid var(--color-rule-strong); }
@@ -141,6 +145,17 @@
 .host strong,
 .host small { font-size: var(--text-xs); color: var(--color-text-muted); }
 .host small { grid-column: 2 / -1; }
+
+.switchHost {
+  width: 100%;
+  min-height: var(--field-height);
+  margin-block: var(--space-2) var(--space-5);
+  border: 1px solid var(--color-rule-strong);
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-strong);
+  font: inherit;
+}
 
 .dotUp,
 .dotDown {
@@ -159,7 +174,7 @@
 
 @media (width < 64rem) {
   .top { flex-wrap: wrap; row-gap: 0; }
-  .summary { order: 1; flex-basis: 100%; padding-bottom: 4px; }
+  .summary { order: 1; flex-basis: 100%; padding-bottom: var(--space-2); }
 }
 
 .summary b {
@@ -168,7 +183,7 @@
 }
 
 .banner {
-  padding: 8px var(--gutter);
+  padding: var(--space-4) var(--gutter);
   border-top: 1px solid var(--color-rule);
   background: var(--color-ask-tint);
   color: var(--color-text);
@@ -229,7 +244,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: var(--space-1);
   min-height: var(--touch);
   color: var(--color-text-muted);
   font-size: var(--text-xs);
@@ -246,7 +261,7 @@
   left: calc(50% + 6px);
   min-width: 18px;
   height: 18px;
-  padding: 0 5px;
+  padding: 0 var(--space-2);
   border-radius: 9px;
   background: var(--color-lamp-ask);
   color: var(--color-on-primary);
@@ -263,16 +278,16 @@
 
   .wideNav {
     display: block;
-    margin-left: 12px;
+    margin-left: var(--space-6);
   }
 
   .wideNav .nav {
-    gap: 20px;
+    gap: var(--space-8);
   }
 
   .wideNav .tab {
     flex-direction: row;
-    gap: 6px;
+    gap: var(--space-3);
     min-height: var(--field-height);
     font-size: var(--text-md);
     border-bottom: 2px solid transparent;

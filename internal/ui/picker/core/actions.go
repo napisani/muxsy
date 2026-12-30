@@ -55,6 +55,8 @@ const (
 	SessionRecover Action = "session.recover"
 	AgentRestart   Action = "agent.restart"
 	AgentReply     Action = "agent.reply"
+	// AgentCopyReply copies the last reply of the selected row's agent.
+	AgentCopyReply Action = "agent.copy_reply"
 	ReplySend      Action = "reply.send"
 	ReplyCancel    Action = "reply.cancel"
 	ReplyBackspace Action = "reply.backspace"
@@ -147,13 +149,14 @@ var registry = map[Action]actionSpec{
 	MetadataRefresh:         {summary: "Refresh metadata for all sessions.", busy: true},
 	ReviewOpen:              {summary: "Open the selected Session's review."},
 	PickerClose:             {summary: "Close the picker.", busy: true, removing: true},
-	FilterBackspace:         {summary: "Delete the last character of the filter."},
-	FilterFocus:             {summary: "Type into the filter."},
-	FilterLeave:             {summary: "Leave the filter, keeping it, to use single-key commands."},
+	FilterBackspace:         {summary: "Delete the last character of the search."},
+	FilterFocus:             {summary: "Type into the search."},
+	FilterLeave:             {summary: "Leave the search, keeping it, to use single-key commands."},
 	WindowsToggle:           {summary: "List the selected Session's windows under it, or fold them."},
 	WindowsToggleAll:        {summary: "List the windows of every Session shown, or fold them all."},
 	PreviewToggle:           {summary: "Show or hide the preview of the selected row's pane, and remember it; on the automations, the detail box."},
 	PreviewText:             {summary: "Preview the terminal or the agent's last reply, and remember it."},
+	AgentCopyReply:          {summary: "Copy the last reply of the selected row's agent to the clipboard."},
 	AgentReply:              {summary: "Type a message to the selected row's agent, or answer it when it waits on an approval, a question or a dialog.", busy: true},
 	SessionRecover:          {summary: "Recover a failed agent launch, or resume a stopped agent, in the selected session.", busy: true},
 	AgentRestart:            {summary: "Restart the selected local agent on the same conversation.", busy: true},

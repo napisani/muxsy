@@ -50,7 +50,9 @@ export default {
   setup({ client, data, ui, renderer }) {
     const context = spawnSync("muxsy", ["internal", "agent-context"], {
       stdio: "ignore",
-      timeout: 1000,
+      // Without an answer muxsy never hears of this run, and a busy machine
+      // can take seconds to start a process.
+      timeout: 10_000,
     });
     if (context.status !== 0) return;
     const unslot = ui.slot({

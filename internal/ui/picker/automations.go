@@ -541,6 +541,9 @@ func (m Model) definitionLines(automation api.Automation, width int) []string {
 	} else if automation.Run != "" {
 		field("Launch", "The Lua program decides whether and how to start agents.")
 	}
+	if automation.CloseAfter != "" {
+		field("Closes", automation.CloseAfter+" after its agent finishes")
+	}
 	field("Prompt", automation.Prompt)
 	field("Policy", fmt.Sprintf("cap %d an hour · timeout %s · missed runs: %s", automation.Cap, automation.Timeout, automation.Missed))
 	field("From", creatorText(automation))

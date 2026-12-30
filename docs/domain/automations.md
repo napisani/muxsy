@@ -65,6 +65,24 @@ input and output across assistant responses within a turn. A missing usage
 sample withholds the token total, not the time. Neither measure changes
 scheduling, admission, failure counts or the outcome.
 
+## Closing sessions
+
+`close_after` closes a session a run created on the owning host. It is due
+when its agent's latest turn ended `ok` and the agent has been settled that
+long. The wait is read from the agent's own record, so nothing about it is
+stored and it survives a daemon restart. A removed automation, or one without
+`close_after`, closes nothing; a paused one still does.
+
+The session stays open while any of these holds:
+
+- the agent is in any other state, or its turn ended `errored` or `aborted`;
+- the agent is pinned, was resumed, or has a send waiting or in doubt;
+- another agent is in the session, or a client is attached to it;
+- its removal is blocked, or a `session.removing` hook vetoes it.
+
+So an automation's session still open after its wait is one that wants a
+person, or that a person keeps.
+
 ## Pauses
 
 ```mermaid
@@ -87,6 +105,7 @@ progress at its next `muxsy.*` call.
 ## Invariants
 
 - An automation runs only on the host it names.
+- Only a session a run created is ever closed, never `target.session`.
 - Names are unique per host across init.lua and the API. A runtime add with a
   taken name is refused, and init.lua's name wins later.
 - A turn an automation's own prompt started never triggers that automation.

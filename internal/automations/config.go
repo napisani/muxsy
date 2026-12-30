@@ -44,6 +44,8 @@ type Entry struct {
 	Missed  string     `lua:"missed,optional,enum=skip|once"`
 	Cap     int        `lua:"cap,optional"`
 	Timeout string     `lua:"timeout,optional"`
+	// CloseAfter is a duration such as "10m".
+	CloseAfter string `lua:"close_after,optional"`
 }
 
 // RunFunction is an automation's program in init.lua.
@@ -193,6 +195,14 @@ func (e Entry) build(name string, source Source, creator Creator, program Progra
 	if e.Timeout != "" {
 		if automation.Timeout, err = time.ParseDuration(e.Timeout); err != nil {
 			return Automation{}, errors.New("timeout: not a duration such as 60s or 5m")
+		}
+	}
+	if e.CloseAfter != "" {
+		if automation.CloseAfter, err = time.ParseDuration(e.CloseAfter); err != nil {
+			return Automation{}, errors.New("close_after: not a duration such as 10m or 24h")
+		}
+		if automation.CloseAfter <= 0 {
+			return Automation{}, errors.New("close_after: must be longer than 0; leave it out to keep sessions open")
 		}
 	}
 	return automation, automation.Validate()

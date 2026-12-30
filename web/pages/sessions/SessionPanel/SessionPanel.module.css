@@ -7,7 +7,7 @@
 
 .checkoutNote {
   grid-column: 1 / -1;
-  padding: 4px 8px;
+  padding: var(--space-2) var(--space-4);
   color: var(--color-text);
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
@@ -17,7 +17,7 @@
   flex: none;
   max-height: 45%;
   overflow: auto;
-  padding: 6px var(--gutter);
+  padding: var(--space-3) var(--gutter);
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
@@ -26,8 +26,8 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
-  padding-block: 3px;
+  gap: var(--space-3);
+  padding-block: var(--space-1);
 }
 
 .recoverRow strong {
@@ -36,7 +36,7 @@
 
 .stopped {
   flex: none;
-  padding-inline: var(--gutter) 12px;
+  padding-inline: var(--gutter) var(--space-6);
 }
 
 .history {
@@ -56,9 +56,9 @@
 .panes {
   display: flex;
   flex: none;
-  gap: 6px;
+  gap: var(--space-3);
   overflow-x: auto;
-  padding: 8px 12px 0;
+  padding: var(--space-4) var(--space-6) 0;
 }
 
 .panes > span {
@@ -72,7 +72,7 @@
   flex: none;
   align-items: center;
   min-height: var(--control-height);
-  padding: 0 8px;
+  padding: 0 var(--space-4);
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-md);
   color: var(--color-text-muted);
@@ -91,11 +91,11 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  padding: 8px 12px 12px;
+  padding: var(--space-4) var(--space-6) var(--space-6);
 }
 
 .note {
-  padding: 8px 4px;
+  padding: var(--space-4) var(--space-2);
   color: var(--color-text-muted);
   font-size: var(--text-sm);
 }

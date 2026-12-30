@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The names are those Wails' theme reads. -->
+<resources>
+    <color name="wails_blue">#E6C384</color>
+    <color name="wails_blue_dark">#4A3F26</color>
+    <color name="wails_background">#12120F</color>
+</resources>

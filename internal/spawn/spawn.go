@@ -458,6 +458,15 @@ func (s Spawner) Models(ctx context.Context, kind agents.Kind) ([]agents.Model, 
 	return models, at, err
 }
 
+// Command is what starts an agent of kind.
+func (s Spawner) Command(kind agents.Kind) ([]string, error) {
+	program, ok := s.Programs[kind]
+	if !ok {
+		return nil, fmt.Errorf("muxsy knows no agent program %q", kind)
+	}
+	return s.command(kind, program)
+}
+
 // command is what starts an agent of kind: init.lua's, else its program's.
 func (s Spawner) command(kind agents.Kind, program agents.Program) ([]string, error) {
 	if command := s.config(kind).Command; len(command) > 0 {

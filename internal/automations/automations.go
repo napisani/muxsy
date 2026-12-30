@@ -77,6 +77,9 @@ type Automation struct {
 	Missed  Missed        `json:"missed"`
 	Cap     int           `json:"cap"`
 	Timeout time.Duration `json:"timeout"`
+	// CloseAfter is how long a session a run created stays open once its
+	// agent has finished successfully; zero keeps it.
+	CloseAfter time.Duration `json:"close_after,omitempty"`
 }
 
 // Program is a Lua function in init.lua, for a config automation, or Lua
@@ -169,6 +172,8 @@ func (a Automation) Validate() error {
 		return errors.New("cap: must be at least 1")
 	case a.Timeout < time.Second || a.Timeout > 10*time.Minute:
 		return errors.New("timeout: must be from 1s to 10m")
+	case a.CloseAfter > 0 && a.Target.Session != "":
+		return errors.New("close_after: closes the sessions runs create; target.session is kept for the next run")
 	}
 	if a.Schedule != nil {
 		if err := a.Schedule.Validate(); err != nil {

@@ -137,6 +137,7 @@
 ---@field missed? "skip"|"once"
 ---@field cap? integer
 ---@field timeout? string
+---@field close_after? string
 
 ---@class (exact) muxsy.layout.Pane
 ---@field command? string

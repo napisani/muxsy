@@ -9,8 +9,8 @@ import { Attention, lampOf } from "../../model/lamp.ts";
 import { hostOf, projectBranch } from "../../model/present.ts";
 import { inboxRowName, PINNED, what, type InboxRow as Row } from "./inbox.ts";
 
-// The other sections' names say what their agents are doing.
-const spoken = new Set<string>([PINNED, Attention.needsYou, Attention.snoozed]);
+// The other sections' names, with the lamp, say what their agents are doing.
+const spoken = new Set<string>([PINNED, Attention.snoozed]);
 
 export function InboxRow({
   row,
@@ -27,9 +27,10 @@ export function InboxRow({
 }) {
   const host = hostOf(row.agent.host);
   const said = what(row, now);
+  const failed = lampOf(row.agent) === "fail";
 
   const detail = [
-    spoken.has(row.section) ? said.text : undefined,
+    spoken.has(row.section) || failed ? said.text : undefined,
     host !== LOCAL_HOST ? host : undefined,
     row.session && projectBranch(row.session),
   ]
@@ -40,7 +41,7 @@ export function InboxRow({
     <ListRow
       href={to}
       selected={selected}
-      failed={lampOf(row.agent) === "fail"}
+      failed={failed}
       onOpen={onOpen}
       icon={<StateIcon agent={row.agent} />}
       glyphs={<AgentGlyph kind={row.agent.kind} />}
@@ -51,7 +52,6 @@ export function InboxRow({
         ) : null
       }
       review={row.session?.metadata.review}
-      onlyHere={row.onlyHere}
       age={said.age}
       detail={detail}
     />

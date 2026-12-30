@@ -1,5 +1,5 @@
 {
- "comment": "Read by internal/ui/present's test and web/model/work.test.ts: both clients say the same of the work only a checkout has, and mark a row for it once no agent is at work there.",
+ "comment": "Read by internal/ui/present's test and web/model/work.test.ts: both clients say the same of the work only a checkout has, and the picker marks a row for it once no agent is at work there.",
  "cases": [
   { "work": {}, "agents": [], "facts": [], "marked": false },
   { "work": { "base": "main", "behind": 14 }, "agents": [], "facts": [], "marked": false },

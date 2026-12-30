@@ -19,7 +19,7 @@
 .menu {
   width: min(20rem, 100% - 16px);
   max-height: min(34rem, 80dvh);
-  padding: 6px;
+  padding: var(--space-3);
   overflow-y: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--color-rule-strong);
@@ -32,22 +32,22 @@
 .menu label {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   min-height: var(--control-height);
-  padding: 0 8px;
+  padding: 0 var(--space-4);
   cursor: pointer;
 }
 
 .menu input { accent-color: var(--color-primary); }
-.facet { margin: 4px 0 0; padding: 0; border: 0; border-top: 1px solid var(--color-rule); }
-.facet legend { padding: 6px 8px 0; color: var(--color-text-muted); font-weight: 600; }
+.facet { margin: var(--space-2) 0 0; padding: 0; border: 0; border-top: 1px solid var(--color-rule); }
+.facet legend { padding: var(--space-3) var(--space-4) 0; color: var(--color-text-muted); font-weight: 600; }
 .facet span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.facet small { color: var(--color-text-muted); }
+.facet small { color: var(--color-text-muted); font-size: var(--text-xs); }
 
 .group select {
   flex: 1;
   min-height: var(--control-height);
-  padding: 0 8px;
+  padding: 0 var(--space-4);
   border: 1px solid var(--color-rule-strong);
   border-radius: var(--radius-sm);
   background: var(--color-panel);
@@ -57,8 +57,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
-  padding: 0 var(--gutter) 6px;
+  gap: var(--space-2);
+  padding: 0 var(--gutter) var(--space-3);
   color: var(--color-text-muted);
   font-size: var(--text-xs);
 }
@@ -66,9 +66,9 @@
 .chips button {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-2);
   min-height: var(--control-height);
-  padding: 0 8px;
+  padding: 0 var(--space-4);
   border: 1px solid var(--color-rule-strong);
   border-radius: var(--radius-md);
   background: none;
@@ -76,7 +76,7 @@
 }
 
 .unsaved {
-  padding: 0 var(--gutter) 6px;
+  padding: 0 var(--gutter) var(--space-3);
   color: var(--color-danger);
   font-size: var(--text-sm);
 }

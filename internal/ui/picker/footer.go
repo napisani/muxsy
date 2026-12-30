@@ -167,7 +167,7 @@ func (m Model) applies(mode core.Mode, action core.Action) bool {
 	if mode == core.ModeInbox {
 		_, ok := m.selectedInboxRow()
 		switch action {
-		case core.SessionSwitch, core.AgentReply, core.InboxSeen, core.InboxSettle, core.InboxSnooze, core.InboxPin:
+		case core.SessionSwitch, core.AgentReply, core.AgentCopyReply, core.InboxSeen, core.InboxSettle, core.InboxSnooze, core.InboxPin:
 			return ok
 		}
 		return true
@@ -196,7 +196,7 @@ func (m Model) applies(mode core.Mode, action core.Action) bool {
 		return len(m.core.Rows()) != 0
 	case core.SessionSwitch, core.SessionReassignCategory:
 		return ok
-	case core.AgentReply:
+	case core.AgentReply, core.AgentCopyReply:
 		_, err := m.core.ReplyTarget(entry)
 		return ok && err == nil
 	case core.WindowsToggle:

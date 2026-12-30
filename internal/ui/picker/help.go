@@ -52,7 +52,7 @@ func (m Model) helpLines(width int) []string {
 			}
 		}
 	}
-	heading("In the filter")
+	heading("In the search")
 	for _, hint := range m.keymap.Hints(core.ModeInsert) {
 		item(hint.Keys, hint.Label)
 	}

@@ -15,6 +15,7 @@ import { ReadOnly } from "../Screen/ReadOnly.tsx";
 import { Screen } from "../Screen/Screen.tsx";
 import { LiveTerminal } from "../Terminal/LiveTerminal.tsx";
 import styles from "./AgentPanel.module.css";
+import { Conversation } from "../Conversation/Conversation.tsx";
 import { LastReply } from "./LastReply.tsx";
 import { Reply } from "./Reply.tsx";
 import { Queue } from "../Queue/Queue.tsx";
@@ -137,7 +138,6 @@ function TextView({
   screen: ReturnType<typeof useAgentScreen>;
   policy: ReturnType<typeof hostCapabilities>;
 }) {
-  const { reply, retry } = useLastReply(address, true);
   const exited = agent.state === AgentState.exited;
   const canAnnotate = !exited && policy?.agent_send !== false;
   const canReply = waiting ? policy?.agent_answer !== false : canAnnotate;
@@ -179,8 +179,53 @@ function TextView({
         </div>
       }
     >
+      <Conversation
+        key={address}
+        address={address}
+        agent={agent}
+        annotates={canAnnotate}
+        waitingPane={waitingPane}
+        empty={<NothingYet agent={agent} />}
+        instead={(problem) => (
+          <OnlyLastReply
+            problem={problem}
+            agent={agent}
+            address={address}
+            annotates={canAnnotate}
+            terminal={terminal}
+            waitingPane={waitingPane}
+          />
+        )}
+      />
+    </AnnotationWorkspace>
+  );
+}
+
+/** Stands in for a conversation muxsy cannot read, saying why. */
+function OnlyLastReply({
+  problem,
+  agent,
+  address,
+  annotates,
+  terminal,
+  waitingPane,
+}: {
+  problem: string;
+  agent: Agent;
+  address: string;
+  annotates: boolean;
+  terminal: () => void;
+  waitingPane?: string;
+}) {
+  const { reply, retry } = useLastReply(address, true);
+
+  return (
+    <>
+      <p className={styles.only} role="note">
+        Only the last reply: {problem}
+      </p>
       <LastReply
-        address={canAnnotate ? address : undefined}
+        address={annotates ? address : undefined}
         text={reply.state === "ready" ? reply.data : ""}
         empty={
           <ReplyNote
@@ -192,12 +237,23 @@ function TextView({
         }
         waitingPane={waitingPane}
       />
-    </AnnotationWorkspace>
+    </>
   );
 }
 
-// ReplyNote stands in for a reply there is none of yet, with what the agent is
-// doing meanwhile: thinking, idle, or asking.
+/** What the agent is doing before it has said anything: thinking, idle, or asking. */
+function NothingYet({ agent }: { agent: Agent }) {
+  return (
+    <p className={styles.waitingNote}>
+      <StateIcon agent={agent} />
+      <span>
+        <b>{stateText(agent)}</b>
+        {" · no reply yet."}
+      </span>
+    </p>
+  );
+}
+
 function ReplyNote({
   state,
   agent,
@@ -227,15 +283,7 @@ function ReplyNote({
     );
   }
 
-  return (
-    <p className={styles.waitingNote}>
-      <StateIcon agent={agent} />
-      <span>
-        <b>{stateText(agent)}</b>
-        {" · no reply yet."}
-      </span>
-    </p>
-  );
+  return <NothingYet agent={agent} />;
 }
 
 // TerminalView is the pane live where it streams, else its polled screen.

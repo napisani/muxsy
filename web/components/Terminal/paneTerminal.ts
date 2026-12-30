@@ -217,7 +217,8 @@ export class PaneTerminal {
         cancelRefit?.();
         cancelRefit = mountEffect(
           Effect.sleep(250).pipe(
-            Effect.andThen(Effect.sync(() => this.typing(true))),
+            // The person may have stopped, or the page hidden, while this waited.
+            Effect.andThen(Effect.sync(() => this.typing(this.#fitting))),
           ),
         );
       }

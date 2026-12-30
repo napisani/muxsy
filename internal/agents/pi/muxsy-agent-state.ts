@@ -180,7 +180,9 @@ function readAgentContext() {
   const result = spawnSync("muxsy", ["internal", "agent-context"], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
-    timeout: 1000,
+    // Without an answer muxsy never hears of this run, and a busy machine can
+    // take seconds to start a process.
+    timeout: 10_000,
   });
 
   return result.status === 0

@@ -10,6 +10,11 @@ html {
   text-size-adjust: 100%;
 }
 
+/* In an app the panes scroll; the page itself does not stretch like a site. */
+html[data-native] {
+  overscroll-behavior: none;
+}
+
 body {
   margin: 0;
   min-height: 100dvh;
@@ -70,7 +75,7 @@ a {
   }
 
   select::picker(select) {
-    margin-block: 4px;
+    margin-block: var(--space-2);
     max-width: calc(100dvw - 16px);
     border: 1px solid var(--color-rule-strong);
     border-radius: var(--radius-md);
@@ -82,7 +87,7 @@ a {
 
   select option {
     min-height: var(--control-height);
-    padding: 4px 8px;
+    padding: var(--space-2) var(--space-4);
     white-space: normal;
   }
 
@@ -98,7 +103,7 @@ a {
     position-area: bottom;
     justify-self: anchor-center;
     align-self: start;
-    margin: 4px 8px;
+    margin: var(--space-2) var(--space-4);
     max-height: calc(100% - 12px);
     overflow: auto;
     overscroll-behavior: contain;

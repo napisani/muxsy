@@ -5,7 +5,7 @@ import styles from "./Icon.module.css";
 const paths = {
   pi: <path d="M3 7h18M9 7c0 7-1 11-4 13M16 7v10q0 3 4 2" />,
   claude: <path d="M12 2v20M2 12h20M5 5l14 14M5 19 19 5M8 3l8 18M3 16l18-8" />,
-  codex: <path d="m9 6-6 6 6 6m6-12 6 6-6 6" />,
+  codex: <path d="m4 7 6 5-6 5m8 1h8" />,
   devin: (
     <>
       <rect x="3" y="6" width="18" height="14" rx="5" />
@@ -67,23 +67,15 @@ const paths = {
   sliders: (
     <path d="M3 6h5m4 0h9M8 4v4M3 12h10m4 0h4m-8-2v4M3 18h5m4 0h9m-13-2v4" />
   ),
+  more: (
+    <>
+      <circle cx="5" cy="12" r="1.1" />
+      <circle cx="12" cy="12" r="1.1" />
+      <circle cx="19" cy="12" r="1.1" />
+    </>
+  ),
   pin: <path d="M8 4h8l-1 7 3 3v1H6v-1l3-3zM12 15v6" />,
   message: <path d="M4 4h16v12H9l-5 4zM8 9h8m-8 3h5" />,
-  // A reviewer's comment asking for edits, and work nobody has looked at.
-  changesRequested: <path d="M4 4h16v12H9l-5 4zM12 6.5v4m-2-2h4M10 13h4" />,
-  reviewRequired: (
-    <>
-      <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
-      <circle cx="12" cy="12" r="2.8" />
-    </>
-  ),
-  // A computer: work that is on this one alone.
-  onlyHere: (
-    <>
-      <rect x="4.5" y="5" width="15" height="10.5" rx="1.5" />
-      <path d="M2.5 19h19" />
-    </>
-  ),
   approval: (
     <>
       <circle cx="12" cy="12" r="8.5" />
@@ -93,6 +85,12 @@ const paths = {
   pause: <path d="M9 6v12m6-12v12" />,
   stop: <rect x="6" y="6" width="12" height="12" rx="1" />,
   unknown: <path d="M8 9a4 4 0 1 1 6 3.5c-2 1-2 1.5-2 2.5m0 3v.5" />,
+  copy: (
+    <>
+      <rect x="8.5" y="8.5" width="12" height="12" rx="2" />
+      <path d="M15.5 8.5v-3a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3" />
+    </>
+  ),
   check: <path d="m5 12 4 4L19 6" />,
   ciPassing: (
     <>

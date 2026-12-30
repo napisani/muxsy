@@ -2,6 +2,9 @@
 package opencode
 
 import (
+	"encoding/json"
+	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,7 +17,7 @@ import (
 type Agent struct{}
 
 func (Agent) Program() agents.Program {
-	return agents.Program{Name: "opencode", Draw: draw, Report: report, Record: record,
+	return agents.Program{Name: "opencode", Draw: draw, Report: report, Record: record, Command: command,
 		Interrupted: func(*agents.Session) {}, Resume: resume, QuitCtrlD: 1}
 }
 
@@ -74,25 +77,80 @@ func report(s *agents.Session, event agents.Event) {
 	hook(s, name, event.Reply, false)
 	// The plugin reads a reopened conversation's last reply from its history.
 	if event.Name == agents.EventStart {
-		if reply, err := os.ReadFile(history(s)); err == nil {
-			hook(s, "reply", string(reply), false)
+		for _, m := range messages("ses_" + s.ID) {
+			if m.Type == "assistant" {
+				text, _ := m.Content[0]["text"].(string)
+				hook(s, "reply", text, false)
+				break
+			}
 		}
 	}
 }
 
 // history stands in for OpenCode's own database, which no report names.
-func history(s *agents.Session) string {
+func history(id string) string {
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".local", "share", "opencode", s.ID)
+	return filepath.Join(home, ".local", "share", "opencode", id)
+}
+
+// message is one of a session's, as OpenCode's API gives it.
+type message struct {
+	ID      string           `json:"id"`
+	Type    string           `json:"type"`
+	Time    map[string]int64 `json:"time"`
+	Text    string           `json:"text,omitempty"`
+	Outcome string           `json:"outcome,omitempty"`
+	Content []map[string]any `json:"content,omitempty"`
 }
 
 func record(s *agents.Session, role, text string) {
-	if role != "assistant" {
-		return
+	write := func(m message) {
+		agents.AppendRecord(history("ses_"+s.ID), func(place int) []byte {
+			m.ID, m.Time = fmt.Sprintf("msg_%d", place), map[string]int64{"created": time.Now().UnixMilli()}
+			return agents.RecordLine(m)
+		})
 	}
-	path := history(s)
-	_ = os.MkdirAll(filepath.Dir(path), 0o700)
-	_ = os.WriteFile(path, []byte(text), 0o600)
+	switch role {
+	case "user":
+		write(message{Type: "user", Text: text})
+	case "assistant":
+		write(message{Type: "assistant", Content: []map[string]any{{"type": "text", "text": text}}})
+		write(message{Type: "idle", Outcome: "succeeded"})
+	case "tool":
+		write(message{Type: "assistant", Content: []map[string]any{
+			{"type": "tool", "name": "shell", "state": map[string]any{"input": map[string]string{"command": text}}},
+		}})
+	}
+}
+
+// messages are the session's, newest first.
+func messages(id string) []message {
+	data, _ := os.ReadFile(history(id))
+	var kept []message
+	for line := range strings.Lines(string(data)) {
+		var m message
+		if json.Unmarshal([]byte(line), &m) == nil {
+			kept = append(kept, m)
+		}
+	}
+	slices.Reverse(kept)
+	return kept
+}
+
+// command answers `opencode api GET /api/session/ID/message`, whose every
+// message fits one page here.
+func command(args []string) (string, bool) {
+	at := slices.Index(args, "api")
+	if at < 0 || len(args) != at+3 {
+		return "", false
+	}
+	asked, err := url.Parse(args[at+2])
+	if err != nil {
+		return "", true
+	}
+	id := strings.TrimSuffix(strings.TrimPrefix(asked.Path, "/api/session/"), "/message")
+	answer, _ := json.Marshal(map[string]any{"data": messages(id), "cursor": map[string]string{}})
+	return string(answer) + "\n", true
 }
 
 func hook(s *agents.Session, name, reply string, busy bool) {

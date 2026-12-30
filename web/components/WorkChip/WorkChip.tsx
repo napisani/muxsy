@@ -44,7 +44,7 @@ export function WorkChip({ session, agent, address, source }: Props) {
         title="Review and work on this machine"
       >
         <span className="visually-hidden">Work: </span>
-        {review ? <ReviewMarks review={review} stacked={false} /> : null}
+        {review ? <ReviewMarks review={review} /> : null}
         {ahead ? <span>{ahead}</span> : null}
         {edits ? (
           <span className={review ? styles.edits : undefined}>{edits}</span>

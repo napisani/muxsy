@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import type { LineReview } from "../../api/contracts.ts";
 import { ReviewMarks } from "../ReviewMarks/ReviewMarks.tsx";
-import { Icon } from "../Icon/Icon.tsx";
 import styles from "./ListRow.module.css";
 
 type Props = {
@@ -16,8 +15,6 @@ type Props = {
   /** Marks after the name, such as a pin. */
   after?: ReactNode;
   review?: LineReview;
-  /** Work only its checkout has, as phrases. */
-  onlyHere?: readonly string[];
   age?: string;
   detail?: string;
   /** Shows or hides the rows under this one. */
@@ -36,7 +33,6 @@ export function ListRow({
   name,
   after,
   review,
-  onlyHere = [],
   age,
   detail,
   fold,
@@ -58,22 +54,13 @@ export function ListRow({
             <span title={name}>{name}</span>
             {after}
           </span>
-          <span className={styles.trailing}>
-            {review ? <ReviewMarks review={review} /> : null}
-            {onlyHere.length > 0 ? (
-              <span title={onlyHere.join(", ")}>
-                <Icon
-                  name="onlyHere"
-                  size="sm"
-                  label={`only there: ${onlyHere.join(", ")}`}
-                />
+          <span className={styles.age}>{age}</span>
+          {detail || review ? (
+            <span className={styles.under}>
+              <span className={styles.detail} title={detail}>
+                {detail}
               </span>
-            ) : null}
-            {age}
-          </span>
-          {detail ? (
-            <span className={styles.detail} title={detail}>
-              {detail}
+              {review ? <ReviewMarks review={review} /> : null}
             </span>
           ) : null}
         </a>

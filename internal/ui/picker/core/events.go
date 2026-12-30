@@ -102,6 +102,13 @@ type ReplySent struct {
 	recipient string
 }
 
+// ReplyRead is the last reply agent.copy_reply asked for, empty before the
+// agent has one.
+type ReplyRead struct {
+	Reply string
+	Err   error
+}
+
 // ReviewOpened reports review.open.
 type ReviewOpened struct{ Err error }
 
@@ -125,6 +132,7 @@ func (ActiveCategorySaved) event() {}
 func (SortSaved) event()           {}
 func (TagsSaved) event()           {}
 func (ReviewOpened) event()        {}
+func (ReplyRead) event()           {}
 func (PreviewLoaded) event()       {}
 func (PreviewSaved) event()        {}
 func (ReplySent) event()           {}

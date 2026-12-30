@@ -20,7 +20,8 @@ const automationAddUsage = `usage: muxsy automation add --name NAME [--host HOST
      | --on agent.settled|agent.asked|agent.exited [--from-session S] [--from-kind K] [--outcome O])
     (--run FILE|- | (--session S | --new TEMPLATE) [--dir D] [--kind K] [--model M] [--effort E]
                                         [--worktree LINE] [--profile P] PROMPT|-)
-    [--missed skip|once] [--cap N] [--timeout DURATION] [--json]`
+    [--missed skip|once] [--cap N] [--timeout DURATION]
+    [--close-after DURATION] [--json]`
 
 // withClient runs do with the local daemon's client within timeout.
 func withClient(env Env, timeout time.Duration, do func(context.Context, *apiclient.Client) error) int {
@@ -107,13 +108,14 @@ func bindAutomationAdd(set *flag.FlagSet) handler {
 	missed := set.String("missed", "", "what an occurrence missed while the host was down does: skip or once")
 	limit := set.Int("cap", 0, "runs allowed in an hour before it pauses")
 	timeout := set.String("timeout", "", "how long one run may take, such as 60s")
+	closeAfter := set.String("close-after", "", "close each session a run creates once its agent has finished successfully and stayed idle this long, such as 10m; kept open otherwise")
 	asJSON := set.Bool("json", false, "print the automation as JSON")
 	return func(env Env, args []string) int {
 		if set.Parse(args) != nil || *name == "" {
 			_, _ = fmt.Fprintln(env.Stderr, automationAddUsage)
 			return 2
 		}
-		spec := api.AutomationSpec{Name: *name, Missed: *missed, Cap: *limit, Timeout: *timeout}
+		spec := api.AutomationSpec{Name: *name, Missed: *missed, Cap: *limit, Timeout: *timeout, CloseAfter: *closeAfter}
 		if *every != "" || *daily != "" || *at != "" || *weekdays != "" {
 			spec.Schedule = &api.ScheduleSpec{Every: *every, Daily: *daily, At: *at}
 			if *weekdays != "" {

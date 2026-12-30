@@ -1,18 +1,19 @@
 import { useId, type ReactNode } from "react";
-import { Icon } from "../Icon/Icon.tsx";
+import { Icon, type IconName } from "../Icon/Icon.tsx";
 import { ListFilter } from "../ListFilter/ListFilter.tsx";
 import styles from "./ListToolbar.module.css";
 
-/** What stays at the top of a list of sessions or agents: its filter, New, its options and any tabs. */
+/** What stays at the top of a list of sessions or agents: its search, New, its options and any tabs. */
 export function ListToolbar({
-  filter,
+  search,
   query,
   onQuery,
   newHref,
   options,
   children,
 }: {
-  filter: string;
+  /** The search box's name, which is also its placeholder. */
+  search: string;
   query: string;
   onQuery: (query: string) => void;
   newHref: string;
@@ -23,8 +24,8 @@ export function ListToolbar({
     <div className={styles.toolbar}>
       <div className={styles.controls}>
         <ListFilter
-          label={filter}
-          placeholder={filter}
+          label={search}
+          placeholder={search}
           query={query}
           onChange={onQuery}
         />
@@ -43,13 +44,15 @@ export function ListToolbar({
   );
 }
 
-/** The menu of a list's own settings. active marks a setting away from its default. */
+/** A list's own menu: sliders for how it is shown, more for what is done to its rows. active marks a setting away from its default. */
 export function ListOptions({
   label,
+  icon,
   active,
   children,
 }: {
   label: string;
+  icon: Extract<IconName, "sliders" | "more">;
   active: boolean;
   children: ReactNode;
 }) {
@@ -65,7 +68,7 @@ export function ListOptions({
         title={label}
         data-active={active}
       >
-        <Icon name="sliders" />
+        <Icon name={icon} />
       </button>
       <div
         id={id}

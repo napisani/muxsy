@@ -57,7 +57,7 @@ incoming runs until the user selects an earlier one.
 `help`, and `automations` and `automation-filter` on the automations screen
 (`a`), which has its own filter, selection and detail box, and `inbox` and
 `inbox-filter` on the inbox (`I`). Over the Sessions list the
-picker is in `insert`, typing into the filter, where
+picker is in `insert`, typing into the search, where
 it opens, or `normal`, where single keys are commands; `Esc` and `/` move
 between them, and the dialogs open from `normal` and return to it. Each screen
 keeps its own mode when you switch away and back. When dialogs stack, the
@@ -125,8 +125,8 @@ action as a tracked operation.
   `HEAD` as before. Closing the viewer resumes the same picker.
 - **Removal.** When the popup loses its original session, `session.remove`
   returns its resolved local client. Later switches and removals address that
-  terminal directly. A successful removal that leaves no filter matches clears
-  the filter.
+  terminal directly. A successful removal that leaves no search matches clears
+  the search.
 - **Enrichment.** Selection lazily calls `session.enrich`. `metadata.refresh`
   requests one daemon-wide pass (`session.refresh_metadata`) regardless of
   filter or category. The picker ignores older lazy replies and applies the
@@ -134,7 +134,7 @@ action as a tracked operation.
   snapshot metadata only until the feed reports a change for that session.
   This lets another client's refresh update an open picker or clear an old PR.
 - **The preview** reads the selected entry's active pane (`session.preview`)
-  every second, or the agent's last reply (`agent.read`) every 2 s when the
+  every second, or the agent's conversation (`agent.history`, else its last reply and why) every 2 s when the
   reply view is on.
 - **Replies.** `agent.reply` (`r`) types a message for the entry's agent
   and follows the send through `agent.send_status` until it is delivered, held
@@ -179,7 +179,7 @@ action as a tracked operation.
   (`SwitchFinished.Warning`), the client having switched. Snoozed and settled
   agents are folded away until `H`. `c` opens the shared create form over
   the Inbox, even without a selected agent. The Inbox keeps its own query and uses
-  the Sessions filter line and the same search (`present/search.go`); narrowing the list
+  the Sessions search line and the same search (`present/search.go`); narrowing the list
   does not change its group order or unfold agents. Grouping by a facet
   (`b`) subdivides each attention section in the facet's order; by category,
   configured order, with agents of no visible session last. Empty assignments

@@ -9,8 +9,8 @@ const highlightName = "muxsy-annotation";
 
 type Props = {
   address: string;
-  text: string;
-  content: RefObject<HTMLDivElement | null>;
+  /** The text of each Passage in the region, by its id. */
+  passages: ReadonlyMap<string, string>;
   region: RefObject<HTMLDivElement | null>;
   onJump: (top: number) => void;
 };
@@ -50,13 +50,25 @@ function positionOf(range: Range, scroller: HTMLElement) {
   };
 }
 
-export function TextAnnotation({
-  address,
-  text,
-  content,
-  region,
-  onJump,
-}: Props) {
+function passageOf(node: Node, region: HTMLElement): HTMLElement | undefined {
+  const within = node instanceof Element ? node : node.parentElement;
+  const passage = within?.closest<HTMLElement>("[data-passage]");
+
+  return passage && region.contains(passage) ? passage : undefined;
+}
+
+/** The latest passage that says text, since an agent can say the same twice. */
+function passageWith(
+  text: string,
+  passages: ReadonlyMap<string, string>,
+  region: HTMLElement,
+): HTMLElement | undefined {
+  return [...region.querySelectorAll<HTMLElement>("[data-passage]")].findLast(
+    ({ dataset }) => passages.get(dataset.passage ?? "") === text,
+  );
+}
+
+export function TextAnnotation({ address, passages, region, onJump }: Props) {
   const tools = useAnnotationTools();
   const enabled = tools?.enabled ?? false;
   const jump = tools?.jump?.kind === "text" ? tools.jump : undefined;
@@ -69,26 +81,27 @@ export function TextAnnotation({
   const ignored = useRef<Range>(undefined);
 
   useLayoutEffect(() => {
-    const root = content.current;
     const scroller = region.current;
 
-    if (!enabled || !root || !scroller) {
+    if (!enabled || !scroller) {
       return;
     }
 
     function readSelection() {
       const selection = window.getSelection();
 
-      if (!root || !scroller || !selection?.rangeCount) {
+      if (!scroller || !selection?.rangeCount) {
         setSelected(undefined);
 
         return;
       }
 
       const range = selection.getRangeAt(0);
+      const root = passageOf(range.startContainer, scroller);
+      const text = passages.get(root?.dataset.passage ?? "");
 
       const anchor =
-        range === ignored.current
+        range === ignored.current || !root || text === undefined
           ? undefined
           : captureTextAnchor(root, selection, text, href("inbox", address));
 
@@ -111,13 +124,15 @@ export function TextAnnotation({
       window.removeEventListener("resize", readSelection);
       resize.disconnect();
     };
-  }, [address, content, enabled, region, text]);
+  }, [address, enabled, passages, region]);
 
   useLayoutEffect(() => {
-    const root = content.current;
     const scroller = region.current;
 
-    if (!jump || jump.reply !== text || !root || !scroller) {
+    const root =
+      jump && scroller && passageWith(jump.reply, passages, scroller);
+
+    if (!jump || !root) {
       return;
     }
 
@@ -153,16 +168,19 @@ export function TextAnnotation({
 
       ignored.current = undefined;
     };
-  }, [content, jump, onJump, region, text]);
+  }, [jump, onJump, passages, region]);
+
+  const shown = new Set(passages.values());
 
   return (
     <>
-      {jump && jump.reply !== text ? (
+      {jump && !shown.has(jump.reply) ? (
         <p className={styles.annotationStatus} role="status">
-          This reply changed. The original excerpt is in your draft.
+          That reply changed or is not loaded. The original excerpt is in your
+          draft.
         </p>
       ) : null}
-      {enabled && selected && selected.anchor.reply === text ? (
+      {enabled && selected && shown.has(selected.anchor.reply) ? (
         <button
           type="button"
           className={styles.annotate}

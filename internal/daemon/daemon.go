@@ -191,10 +191,11 @@ type Server struct {
 	continuity  *continuity
 	intent      feedbackInbox
 
-	widgets widgetStore
-	reviews reviewCache
-	replies replyCache
-	moments moments
+	widgets   widgetStore
+	reviews   reviewCache
+	replies   replyCache
+	histories historyCache
+	moments   moments
 	// work and lookups are the sessions whose checkouts and reviews are due.
 	work, lookups *sessionQueue
 	// layouts saves the host's layout; nil when Deps.Layouts is. restoring

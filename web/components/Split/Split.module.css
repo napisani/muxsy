@@ -12,7 +12,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-bottom: 12px;
+  padding-bottom: var(--space-6);
 }
 
 /* The session header fits itself to this pane, not to the window. */

@@ -311,6 +311,13 @@ var routes = routeTable(
 		Target:   atAddress(func(p *api.ReadParams) *string { return &p.Agent }),
 		FromPeer: func(peer host.Name, r *api.ReadResult) { r.Agent = qualify(peer, r.Agent) },
 	}.route(),
+	Method[api.HistoryParams, api.History]{
+		Name: api.MethodHistory, Audited: true,
+		Local:    (*Server).history,
+		Target:   atAddress(func(p *api.HistoryParams) *string { return &p.Agent }),
+		Requires: func(api.HistoryParams) api.Protocol { return api.Protocol{Major: 5, Minor: 1} },
+		FromPeer: historyFromPeer,
+	}.route(),
 	Method[api.InputParams, api.InputResult]{
 		Name: api.MethodInput, Audited: true, AuditPeople: true, Detail: inputDetail,
 		Local:    (*Server).input,
@@ -532,6 +539,9 @@ var routes = routeTable(
 		Target:  onHost(func(p *api.AutomationAddParams) *string { return &p.Host }),
 		ToPeer:  (*Server).automationToPeer,
 		Requires: func(p api.AutomationAddParams) api.Protocol {
+			if p.Automation.CloseAfter != "" {
+				return api.CloseAfterProtocol
+			}
 			if target := p.Automation.Target; target != nil && target.ContinueConversation {
 				return api.Protocol{Major: 3, Minor: 38}
 			}

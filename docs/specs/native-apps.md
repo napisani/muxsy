@@ -1,12 +1,13 @@
-# Native apps: a shell around the daemon's page
+# Native apps around the daemon's page
 
-**Status:** Draft. Phase 1, one page for every host, is built; the apps are
-not. Findings are from Wails v3.2.0
+**Status:** In progress. Phases 1 and 2 are built. The macOS and Android apps
+work, and the iOS app does on a simulator
+([ADR 0050](../adr/0050-native-apps-open-the-daemons-page.md)). Findings are from Wails v3.2.0
 (December 23, 2026), its source, and a throwaway spike on December 29, 2026.
 
 ## Summary
 
-Offer optional desktop, Android and iOS apps. Each is a thin Wails v3 shell
+Offer optional desktop, Android and iOS apps. Each is a thin Wails v3 app
 that opens the page the daemon already serves. The daemon stays headless and
 does not know the apps exist. UI stays in `web/`; decisions stay in the daemon.
 
@@ -15,12 +16,12 @@ streams its terminals, for the browser and the apps alike
 ([One page for every host](#one-page-for-every-host)).
 
 Wails is viable. Desktop is ready to build on. Android works after three
-changes in files we own. iOS compiles but has not been run, so it has a gate.
+changes in files we own. iOS works on a simulator.
 
 ## The design
 
 ```
-shell (Wails, Go)                         daemon (unchanged)
+app (Wails, Go)                           daemon (unchanged)
 ┌─────────────────────────────┐
 │ start page (bundled, small) │
 │   pair one host, once       │
@@ -37,21 +38,21 @@ shell (Wails, Go)                         daemon (unchanged)
   daemon's protocol, as [ADR 0029](../adr/0029-the-browser-client-is-served-by-the-daemon-and-pairs-like-a-host.md)
   intends. Plugins, pairing, the content security policy and storage work as
   in a browser. A UI change ships with the daemon, not with an app release.
-- **The shell passes `?shell=macos|linux|windows|ios|android`.** The page sets
-  `data-shell` on `<html>` from it. CSS modules tailor from that attribute.
-- **The page talks to the shell through one file, `web/app/shell.ts`.** It
+- **The app passes `#native=macos|linux|windows|ios|android`.** The page sets
+  `data-native` on `<html>` from it. CSS modules tailor from that attribute.
+- **The page talks to the app through one file, `web/app/native.ts`.** It
   posts small messages and does nothing in a browser. Every message is
-  optional, so an old shell and a new daemon still work together.
-- **Platform code goes in the shell only when the web cannot do it.**
+  optional, so an old app and a new daemon still work together.
+- **Platform code goes in `native/` only when the web cannot do it.**
 
 First messages:
 
-| Message | Shell does | Source in the page |
+| Message | App does | Source in the page |
 |---|---|---|
 | `badge` | Sets the dock, tray or app icon count | `summarize().needsYou`, which exists |
 | `open` | Opens a link in the system browser | external links |
-| `home` | Returns to the start page | a Settings row, shown only in a shell |
-| `notify` | Shows a local notification | an agent starts waiting while the page is hidden |
+| `home` | Returns to the start page | **Switch host** in the Hosts menu and Settings, shown only in an app |
+| `notify` (not built) | Shows a local notification | an agent starts waiting while the page is hidden |
 
 ### One page for every host
 
@@ -69,15 +70,16 @@ What a person does:
 | A phone | Opens one link from an always-on host | The same |
 | A browser | Opens one `muxsy web` link | One tab |
 
-The host is then a label and a filter, not a place to go. There is no host
-switcher in the normal case.
+The host is then a label and a filter, not a place to go.
 
-Pick a home host that dials the others and is usually on. A host shows only the
-peers it links to, so a one-way link is visible from one side.
+That holds only when the host dials the others. A host shows only the peers it
+links to, so when SSH keys are exchanged one way, one side's page lacks the
+other. So the app does not assume a single home host: it keeps every host the
+person paired, and **Switch host** is in the Hosts menu, where a missing host is
+noticed. Three cases need it:
 
-Two cases remain:
-
-- **The home host is off.** The start page says so and offers any other host
+- **A one-way link.** Open the host that dials, or pair both.
+- **The last host is off.** The start page says so and offers any other host
   the person has paired. Do not pair backups automatically at first.
 - **Hosts that are not linked on purpose**, such as a client's machine. Pair
   each one; the app keeps the list and shows one at a time.
@@ -133,24 +135,24 @@ Problems found:
 |---|---|---|---|---|
 | Desktop | Stable since October | Stable | None built in | Browser only |
 | Phones | Supported since December 23 | Supported since 2.0 | Its main purpose | Yes |
-| Shell language | Go; reuses `api/apiclient` | Rust | Swift, Kotlin | None |
+| App language | Go; reuses `api/apiclient` | Rust | Swift, Kotlin | None |
 | Remote page | Works, by raw messages | Supported, scoped by capability | `server.url` is documented as not for production | Is the page |
 | Remote push | None found in the source | Not checked | Official plugin | Needs HTTPS |
 
 **Use Wails for all three, and hold the phones to a gate.** Go is the deciding
-reason: the desktop shell can reach the private socket and pair without a code.
+reason: the desktop app can reach the private socket and pair without a code.
 Its phone support is six days out of experimental, its README still says
 experimental, and we found no confirmed App Store app built with it.
 
-The risk is small because the shell is small. If iOS fails its gate, a
-Capacitor or plain `WKWebView` shell can host the same page and `shell.ts`.
+The risk is small because the native side is small. If iOS fails its gate, a
+Capacitor or plain `WKWebView` app can host the same page and `native.ts`.
 Tauri's phone support is older, but it would add Rust to a Go project.
 
 ## Security
 
-- The shell creates a random token per launch and passes it in the page's URL.
-  `shell.ts` removes it from the address, as `takePairCode` does, and keeps it
-  in `sessionStorage`. The shell ignores messages without it. A sandboxed
+- The app creates a random token per launch and passes it in the page's URL.
+  `native.ts` removes it from the address, as `takePairCode` does, and keeps it
+  in `sessionStorage`. The app ignores messages without it. A sandboxed
   frame has an opaque origin and cannot read either place.
 - On Android, replace the generated `addJavascriptInterface` with a listener
   that accepts only the main frame. The token alone does not protect the
@@ -161,23 +163,6 @@ Tauri's phone support is older, but it would add Rust to a Go project.
 - The daemon's page is HTTP, as today. The apps neither improve nor weaken
   [ADR 0045](../adr/0045-noise-for-direct-network-connections.md).
 
-## Where the code goes
-
-```
-pub/muxsy/shell/     its own Go module, like e2e/
-  main.go            window, start page, message handler
-  desktop.go         tray, dock badge, local pairing
-  mobile.go          badge, notifications
-  start/             the bundled start page
-  build/             Wails' generated projects for each platform
-pub/muxsy/web/app/shell.ts
-```
-
-A separate module keeps cgo, GTK and Wails out of the daemon's `go.mod`, its
-Nix build and its tests. The shell imports only `api` and `api/apiclient`; add
-it to the boundary test. Pin the exact Wails version, and move it through
-`make deps-update`.
-
 ## Phases
 
 Each phase is useful if the next one never happens.
@@ -187,42 +172,43 @@ Each phase is useful if the next one never happens.
 Left over: saving a peer's widget to the library, and removing it, still reach
 only the serving host.
 
-### 2. The page learns about shells
+### 2. The page learns about the apps (built)
 
-- `web/app/shell.ts`, `data-shell`, the token and the `badge` message.
-- An ADR: native apps are shells around the daemon's page.
-- **Done when** unit tests cover the token and the no-shell case, and the page
-  in a browser behaves as before.
+### 3. Desktop
 
-### 3. Desktop, macOS first
+macOS is built, and was tried against a real daemon: it pairs with this
+computer's daemon by itself, keeps the pairing, counts waiting agents while its
+window is closed, survives a daemon restart, and pairs again after a revoke.
 
-- Start page, window that hides on close, tray with the waiting count, one
-  instance, `muxsy://` links.
-- On this computer, find the daemon through its socket, mint a browser code
-  with `pair.create` and open the page paired. Share the link logic in
-  `internal/ui/cli/web.go` instead of copying it.
-- If web access is off, say which setting to change. The app never edits Lua.
-- Linux next, from the same code. Windows only if someone needs it.
-- **Done when** a fresh install opens paired against a real daemon, the badge
-  follows an agent that starts waiting, the pairing survives a restart, a
-  daemon upgrade reloads the page, and a widget's message is refused.
+Linux shares the code. `make linux` builds a tar for `~/.local` with a launcher
+entry and icon. On virtual displays, in Ubuntu and Arch containers, it pairs by
+itself, types into a terminal exactly, counts in the tray, hides on close, and gives
+Wayland the ID its launcher entry has.
+
+Left: a real Linux desktop, above all its tray and an outside link; start the
+daemon when it is not running; remember the window's place; `muxsy://` links; sign
+and notarize the macOS app for another Mac.
 
 ### 4. Android
 
-- The cleartext setting, the main-frame listener and trimmed permissions.
-- Tailor with `data-shell`: safe areas, keyboard and the Back button.
-- **Done when** a physical phone pairs over the LAN and over Tailscale,
-  answers a waiting agent, reconnects after sleep, and refuses a widget's
-  message.
+Built, and tried on an emulator: pairing by a pasted link, Back, the keyboard, a
+minute in the background, changing hosts, and scanning the QR code `muxsy web`
+prints. Google Play services scans, so the app asks for no camera permission; a
+device without them pastes the link. On a tablet over Tailscale, it was installed
+and paired by a link.
+
+Left: the scanner on a physical device; the LAN; and keys that arrive in one burst, as from a paste or perhaps a swiped word,
+which xterm.js repeats.
 
 ### 5. iOS
 
-- **Gate first:** run the spike on a simulator and a real iPhone. Check the
-  WebSocket, stored pairing, resume after suspension, and `.local`, LAN and
-  `ts.net` addresses. If it fails, choose another iOS shell before going on.
-- Allow local networking, add an exception for `ts.net`, and explain the local
-  network prompt.
-- **Done when** it passes Android's list on a physical iPhone.
+Built, and passes its gate on an iPhone simulator (iOS 27.3): pairing, the live
+terminal, the on-screen keyboard, 75 seconds suspended, a relaunch, changing
+hosts, outside links, and plain HTTP to a `ts.net` address. No other wrapper is
+needed.
+
+Left: scanning the code; a build for a device, with a signing identity; then a physical iPhone, over
+the LAN, where iOS asks for leave to use the local network, and over Tailscale.
 
 ### 6. Alerts while the app is closed
 
@@ -238,7 +224,7 @@ small native addition.
 ## Not in scope
 
 Merging daemons in the page, an offline mode, a second UI, the daemon inside the app, settings stored by
-the shell beyond its host list, and any daemon behavior that depends on an app.
+the app beyond its host list, and any daemon behavior that depends on an app.
 
 ## Open decisions
 

@@ -6,6 +6,7 @@ import { DaemonStore } from "./api/daemonStore.ts";
 import { App } from "./app/App.tsx";
 import { takePairCode } from "./api/pairing.ts";
 import { href } from "./app/route.ts";
+import { takeNativeApp } from "./app/native.ts";
 import { DaemonContext, type WebDaemon } from "./hooks/useDaemon.ts";
 import "./styles/theme.css";
 import "./styles/base.css";
@@ -27,6 +28,8 @@ function mount(store: WebDaemon): void {
     </StrictMode>,
   );
 }
+
+takeNativeApp();
 
 const code = takePairCode(href("inbox"));
 

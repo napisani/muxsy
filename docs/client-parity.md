@@ -6,19 +6,19 @@ The test names below omit `Test`. **P** = [picker PTY tests](../e2e/picker/picke
 
 | Person's task | TUI path and evidence | Browser path and evidence |
 |---|---|---|
-| Find and open a session | Fuzzy filter → Enter; P `ThePickerSwitchesTheClientToTheChosenSession` | Filter → session link; S `TheFilterNarrowsTheSessionsAndOneOpens` |
+| Find and open a session | Fuzzy search → Enter; P `ThePickerSwitchesTheClientToTheChosenSession` | Search sessions → session link; S `TheFilterNarrowsTheSessionsAndOneOpens` |
 | Open a particular window | Expand session → Enter; P `AWindowRowSwitchesToThatWindow` | Expand session → window link; S `AWindowRowOpensThatWindow` |
 | Removed category | P `RemovedCategoryKeepsItsSessions` | S same test; live removal, stored name in Uncategorized, restoration |
 | Change category | `m` → category; P `ASessionMovesToAnotherCategoryAndItsTab` | Session → Category; S same test |
 | Remember sort and category | `s`, category tabs; P `TheSortOrderAndTabAreRememberedForTheNextLaunch` | Session view options → Sort by, tabs; S same test |
 | See a session alert | Session row; P `ASessionsAlertShowsInThePicker` | Session row; S `ASessionsAlertShowsOnThePage` |
-| Refresh project and review metadata across sessions | `M` and updates from another client; P `RefreshingAndOpeningTheSelectedReview` | Session view options or Inbox view options → Refresh all session metadata; S same test |
-| See the review and work only on this machine | Row and preview; [work test](../e2e/picker/work_test.go) `TheRowAndPreviewShowTheReviewAndTheWorkOnlyHere`. Asking the agent to fix checks is a reply typed with `r` | The header's chip and the row's mark; [work test](../e2e/web/work_test.go) `TheChipShowsTheReviewAndTheWorkOnlyHere`. Both read `present/testdata/work.json`, and both tests run on GitHub and on a host that is not |
+| Refresh project and review metadata across sessions | `M` and updates from another client; P `RefreshingAndOpeningTheSelectedReview` | Session view options or Inbox actions → Refresh all session metadata; S same test |
+| See the review and work only on this machine | Row and preview; [work test](../e2e/picker/work_test.go) `TheRowAndPreviewShowTheReviewAndTheWorkOnlyHere`. Asking the agent to fix checks is a reply typed with `r` | The header's chip, and **Only on this machine** under Filter and group; [work test](../e2e/web/work_test.go) `TheChipShowsTheReviewAndTheWorkOnlyHere`. Both read `present/testdata/work.json`, and both tests run on GitHub and on a host that is not |
 | Open the review | `o` opens the selected URL in the browser; P `RefreshingAndOpeningTheSelectedReview` | The review link in the header; S same test checks the URL without contacting GitHub |
 | Recover a failed managed agent | Sessions → `u` → retry, open shell or dismiss; [`CreateRecoversAnUnsentPrompt`](../e2e/picker/recovery_test.go) | Session → same actions; C `WebRecoversAnUnsentPrompt`. Both offer a separate retry with the first prompt only for proven non-delivery. |
 | Resume a stopped agent | Sessions → `u` → optionally use Tab to enter model and effort → resume the agent; [`UResumesASessionsStoppedAgentOnItsConversation`](../e2e/picker/resume_test.go) for each agent program | Inbox → Stopped agents → optional model and effort → Resume, or a session's Stopped here; [`AStoppedAgentResumesFromTheInbox`](../e2e/web/resume_test.go). Both start a new run on the same conversation and check the requested overrides in the launched program’s arguments. |
 | Inspect native resource samples | Preview, below turn activity | Status line → Agent details; A `OpeningASessionAcknowledgesOnlyItsDisplayedResult` |
-| See turn timing and activity | Preview; P `ThePreviewShowsAnAgentsLabels` | Session actions → Show run details; A `OpeningASessionAcknowledgesOnlyItsDisplayedResult`, mobile `NarrowPhoneKeepsDetailNamesAndActionsReadable` |
+| See turn timing and activity | Preview; P `ThePreviewShowsAnAgentsLabels` | Status line → Agent details; A `OpeningASessionAcknowledgesOnlyItsDisplayedResult`, mobile `NarrowPhoneKeepsDetailNamesAndActionsReadable` |
 | See the last reported model and effort | Preview title; P `ThePreviewShowsAnAgentsLabels` | Selected agent header; A `OpeningASessionAcknowledgesOnlyItsDisplayedResult` switches between two agents with different selections |
 | See who started an agent and its labels | Preview title, after the agent's state; P `ThePreviewShowsAnAgentsLabels` | Agent panel under its state, and Stopped agents rows; [`TheAgentPanelAndStoppedListShowAnAgentsLabels`](../e2e/web/resume_test.go). Both read the shared `present/testdata/origin.json` rule. Filtering by initiator is CLI and MCP only |
 | See another pane of a split window | Switch to the session; tmux's own pane keys choose the pane | Session → Panes; S `APaneBesideAnAgentOpensFromTheSessionsPanel`, without changing tmux's selected pane |
@@ -31,20 +31,21 @@ The test names below omit `Test`. **P** = [picker PTY tests](../e2e/picker/picke
 | Start from a PR | Create → Pull request; P `PickerShowsForkReviewInstructionsBeforeSwitching` | New → Start from Pull request; C `BrowserShowsHowToSetUpAForkPullRequest` checks the instructions for the created checkout |
 | Choose the host to create on | Create → host; [hosts E2E](../e2e/hosts/hosts_test.go) `ThePickerCreatesASessionOnAnotherHostAndSwitchesToIt` | New → Host; C `BrowserCreatesOnlyOnTheSelectedHost` verifies the remote session exists and no local session was created |
 | Start an agent with a prompt | Create → Prompt; P `APromptStartsTheDefaultAgentInTheNewSession` | New → Prompt; C same test. Both tests read Pi's actual launch arguments for the selected non-default model and effort |
+| Copy the last reply | `y`; [copy test](../e2e/picker/copy_test.go) `TheLastReplyIsCopied` | Text → Copy reply; [chat test](../e2e/web/chat_test.go) `TheLastReplyIsCopiedAsMarkdown`, also over plain HTTP |
 | Fork an agent | `F` → fork form with optional model and effort; [picker skills E2E](../e2e/picker/skills_test.go) submits the fork, switches to the copy and checks its first reply without changing the original's last reply | Session actions → Fork with optional model and effort; C `ForkingAnAgentOpensTheCopy`. Both tests check the launched program’s arguments. |
 | Complete a skill name | `/` plus any part of the name in New, Reply or Fork; [picker skills E2E](../e2e/picker/skills_test.go) | Prompt suggestions; [browser skills E2Es](../e2e/web/skills_test.go) |
 | See running agent status | Session rows; P `ThePickerShowsItsSessionsAgentsAsTheyWork` | Session rows; A `ThePageShowsItsSessionsAgentsAsTheyWork` |
-| Inspect a pane or last reply | Preview, `t` for text; P `ThePreviewShowsTheTerminalOrTheAgentsReply` | Agent → Terminal / Text; A `TheTerminalAndTextViewsShowTheAgent` |
+| Inspect a pane or the conversation | Preview, `t` for text, with the latest ten turns and their steps as one line; P `ThePreviewShowsTheTerminalOrTheAgentsReply` | Agent → Terminal / Text, where steps unfold and older turns load; A `TheTerminalAndTextViewsShowTheAgent`, [chat test](../e2e/web/chat_test.go) `EveryAgentsConversationIsShown` |
 | Send a reply | `r`, Enter; P `AReplyFromThePickerReachesTheAgent` and the [Inbox reply ending in a skill](../e2e/picker/skills_test.go) | Reply → Send; A `AReplyFromThePageReachesTheAgent` and the [mobile skill reply](../e2e/web/skills_test.go) |
 | Answer a question | Full-width, scrollable answer view from either list; P `AQuestionIsAnsweredFromThePicker`, `TheInboxAnswersAQuestionInAShortPopup` | Agent terminal; A `AQuestionIsAnsweredFromTheLiveTerminal`. Text: A `TextAnswerStopsAtTheNextQuestion` checks that a shortcut does not confirm the next question |
 | Answer an approval | Interactive answer; P `ABlockedAgentIsAnsweredFromThePicker` | Agent terminal; A `ABlockedAgentIsAnsweredFromTheLiveTerminal`. Text: A `APhoneOpensAnAgentFromTheInbox` checks draft retention and confirmed input. The browser keeps a stale answer for review instead of sending it as a message. Human-only; never automate a decision |
 | Find the agent that needs attention | `I` → agent; capital `S` switches to its window; P `TheInboxListsWhatNeedsYouAndOpensIt` | Inbox → agent; A same test |
 | Create from Inbox | `c` opens the picker’s create form, `Esc` returns; P `CreateFromInbox` | **+** opens New session, Cancel returns; A `CreateFromInbox` |
-| Filter Inbox agents | `/` → fuzzy query; P `TheInboxListsWhatNeedsYouAndOpensIt`, `TUIOpensTheRequestedViewWithoutCreatingASession` | Filter agents; A `TheInboxListsWhatNeedsYouAndOpensIt` |
+| Search Inbox agents | `/` → fuzzy query; P `TheInboxListsWhatNeedsYouAndOpensIt`, `TUIOpensTheRequestedViewWithoutCreatingASession` | Search agents; A `TheInboxListsWhatNeedsYouAndOpensIt` |
 | Group Inbox agents by a facet | Inbox `b`; P `TheInboxRemembersCategoryGrouping` | Filter and group → Group by; A same test. Both keep attention first and remember their own choice |
 | Filter and group by facets, label a session | `f`, `b`, `L`; P `ASessionIsLabelledAndFilteredToByItsLabel` | Filter and group, Session actions → New label; S `SessionsAreLabelledFilteredAndGrouped`. Both read `present/testdata/facets.json` |
 | Return from Inbox to Sessions | Inbox `P`; P `TUIOpensTheRequestedViewWithoutCreatingASession`, `TheInboxListsWhatNeedsYouAndOpensIt` | Sessions navigation link; A `TheInboxListsWhatNeedsYouAndOpensIt` |
-| Mark matching results seen or settled | Inbox `E` / `D`; P `InboxBulkMarksOnlyMatchingResults` | Inbox view options → Mark all seen / Settle all; A same test |
+| Mark matching results seen or settled | Inbox `E` / `D`; P `InboxBulkMarksOnlyMatchingResults` | Inbox actions → Mark all seen / Settle all; A same test |
 | Mark a reply seen | Inbox `e`; P `TheInboxListsWhatNeedsYouAndOpensIt` | Open the Inbox item, session or agent; A same test and `OpeningASessionAcknowledgesOnlyItsDisplayedResult` |
 | Pin or unpin; pinned agents keep a section at the top | Inbox `p`; P `TheInboxListsWhatNeedsYouAndOpensIt` | Pin / Unpin; A `AnAgentIsPinnedSnoozedAndSettledFromThePage` |
 | Snooze or bring back | Inbox `z`, `H` for hidden rows; P same Inbox test | Snooze / End snooze; A same mark test |
@@ -61,6 +62,7 @@ The test names below omit `Test`. **P** = [picker PTY tests](../e2e/picker/picke
 
 ## Deliberate differences
 
+- **Work mark in rows:** the picker's REVIEW column marks a row whose checkout holds work no remote has. Browser rows keep the name's line clear and show the same facts in the open session's chip; **Only on this machine** lists those sessions in either client.
 - **Restart a run:** `R` in the owning host's TUI ([restart E2E](../e2e/picker/restart_test.go)). No web RPC authority, button or indirect restart. Open the owning host's TUI to do it.
 - **Quick-jump tags:** a terminal navigation aid, not shared metadata. The browser uses searchable session links; it does not assign tags. Modal key help, leaving a popup, folding panes of the interface and scrolling have client-native controls, not shared daemon actions.
 - **Theme:** `ui_config.picker.theme` colors the TUI and its Markdown previews, not the pane's own terminal output or the browser. Both clients still offer the Terminal and Text views above.

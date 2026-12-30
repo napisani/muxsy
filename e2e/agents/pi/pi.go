@@ -229,13 +229,19 @@ func transcript(s *agents.Session) string {
 }
 
 func record(s *agents.Session, role, text string) {
-	line, _ := json.Marshal(map[string]any{"type": "message", "message": map[string]any{"role": role, "content": []map[string]string{{"type": "text", "text": text}}}})
-	path := transcript(s)
-	_ = os.MkdirAll(filepath.Dir(path), 0o700)
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		return
+	message := map[string]any{"role": role, "content": []map[string]string{{"type": "text", "text": text}}}
+	switch role {
+	case "assistant":
+		message["stopReason"] = "stop"
+	case "tool":
+		message = map[string]any{"role": "assistant", "stopReason": "toolUse", "content": []map[string]any{
+			{"type": "toolCall", "id": "call", "name": "bash", "arguments": map[string]string{"command": text}},
+		}}
 	}
-	defer file.Close()
-	_, _ = file.Write(append(line, '\n'))
+	agents.AppendRecord(transcript(s), func(place int) []byte {
+		return agents.RecordLine(map[string]any{
+			"type": "message", "id": strconv.Itoa(place), "parentId": agents.Before(place),
+			"timestamp": time.Now().UTC().Format(time.RFC3339Nano), "message": message,
+		})
+	})
 }

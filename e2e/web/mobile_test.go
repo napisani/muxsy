@@ -90,7 +90,7 @@ func TestPhoneInboxOpensAFullScreenAgentWithExclusiveViews(t *testing.T) {
 	row := page.Link("agent")
 	tap(t, row)
 	page.ExpectRoute("#/inbox/" + id)
-	reply := page.Role(playwright.AriaRoleRegion, "Last reply")
+	reply := page.Role(playwright.AriaRoleRegion, "Conversation")
 	live := page.Role(playwright.AriaRoleRegion, "claude in agent's terminal")
 	message := page.Role(playwright.AriaRoleTextbox, "Message claude")
 	page.ExpectIn(reply, "ok: say hello", "the full-screen reply")
@@ -106,7 +106,7 @@ func TestPhoneInboxOpensAFullScreenAgentWithExclusiveViews(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tap(t, page.Role(playwright.AriaRoleButton, "Agent actions"))
+	tap(t, page.Role(playwright.AriaRoleButton, "Session actions"))
 	tap(t, page.Role(playwright.AriaRoleButton, "Pin"))
 	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Unpin"), "the pin action in More")
 	page.Press("Escape")
@@ -231,7 +231,7 @@ func TestTabletSwitchingToTerminalAndBackKeepsScrollInTheOutput(t *testing.T) {
 	id := spawn(t, s, "agent", prompt)
 	lastReply(t, s, "agent", "ok: "+prompt)
 	page := browser.Open(t, s, browser.Size{Width: 834, Height: 700, Phone: true}, "#/inbox/"+id)
-	reply := page.Role(playwright.AriaRoleRegion, "Reply text")
+	reply := page.Role(playwright.AriaRoleRegion, "Messages")
 	live := page.Role(playwright.AriaRoleRegion, "claude in agent's terminal")
 	draft := page.Role(playwright.AriaRoleTextbox, "Message claude")
 	page.ExpectIn(reply, "Last line.", "the long reply")
@@ -319,7 +319,7 @@ func TestLandscapeAgentActionsStayByTheirButton(t *testing.T) {
 	s := world(t, "")
 	id := spawnReplied(t, s)
 	page := browser.Open(t, s, browser.Size{Width: 844, Height: 390, Phone: true}, "#/inbox/"+id)
-	more := page.Role(playwright.AriaRoleButton, "Agent actions")
+	more := page.Role(playwright.AriaRoleButton, "Session actions")
 	tap(t, more)
 	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Pin"), "the agent actions")
 	anchored, err := more.Evaluate(`button => {
@@ -370,7 +370,7 @@ func TestInboxTextFollowsUntilTheReaderScrollsUp(t *testing.T) {
 	lastReply(t, s, "agent", "ok: "+prompt+"First ending.")
 	page := browser.Open(t, s, browser.Phone, "#/inbox/"+id)
 	expect := playwright.NewPlaywrightAssertions(10_000)
-	content := page.Role(playwright.AriaRoleRegion, "Reply text")
+	content := page.Role(playwright.AriaRoleRegion, "Messages")
 	page.ExpectIn(content, "First ending.", "the long reply")
 	atEnd := func() bool {
 		t.Helper()
@@ -430,7 +430,7 @@ func TestNarrowPhoneKeepsDetailNamesAndActionsReadable(t *testing.T) {
 	if err := page.Playwright().SetViewportSize(phone.Width, phone.Height); err != nil {
 		t.Fatal(err)
 	}
-	tap(t, page.Role(playwright.AriaRoleButton, "Agent actions"))
+	tap(t, page.Role(playwright.AriaRoleButton, "Session actions"))
 	expectSideBySide(t, page.Role(playwright.AriaRoleButton, "Settle"), page.Role(playwright.AriaRoleButton, "Snooze 1h"))
 
 	page.Goto(sessionRoute(t, s, name))

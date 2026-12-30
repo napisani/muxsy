@@ -150,10 +150,8 @@ Use `agent list --json` to inspect timestamps and `features`.
 
 In the web Inbox or Sessions, select the status beside the session name
 to inspect the displayed agent. When available, `~38% left` means the
-estimated share of the context window still available. **Session actions**
-also shows a summary. Choose **Show run details** there, then **Back**
-to return to the menu. Escape or Close dismisses the panel without
-leaving the conversation.
+estimated share of the context window still available. Escape or Close
+dismisses the panel without leaving the conversation.
 
 - **Pi:** approximate context tokens left out of the full window, last
   assistant response's input, output, cache reads and writes, provider
@@ -462,7 +460,7 @@ keeps the terminal output and exit status. A slow start is not an exit.
 A clean exit still closes the pane.
 
 In **Sessions**, select the session or window. In the picker, leave the
-filter with Escape, press `u`, choose a pane and action with the arrows,
+search with Escape, press `u`, choose a pane and action with the arrows,
 then press Enter. In the browser, use the controls beside the failed pane.
 
 - **Retry without sending** starts the launch again in the same pane with
@@ -497,7 +495,7 @@ muxsy agent resume supermicro/g3
 - **Web:** open **Stopped agents** at the bottom of Inbox, or see **Stopped
   here** in a session's panel, and choose **Resume**. The page opens the
   session it runs in.
-- **Picker:** select the session, leave the filter with Escape and press
+- **Picker:** select the session, leave the search with Escape and press
   `u`. Stopped agents of that session are listed after any failed panes.
 
 Resume opens a new window in the session the agent last ran in, or a new
@@ -536,6 +534,12 @@ muxsy automation pause|resume|run|remove supermicro/nudge
 muxsy automation runs supermicro/nudge                  # its latest runs and each call they made
 ```
 
+With `--close-after 10m` (`close_after` in `init.lua`), muxsy closes each
+session a run created once its agent has finished successfully and stayed
+idle that long. One that failed, asks you something, is pinned or has a
+terminal attached stays open. See [closing finished
+sessions](configuration.md#entry-keys).
+
 Over MCP the same are `automation_list`, `automation_add`,
 `automation_remove`, `automation_pause`, `automation_resume`,
 `automation_run` and `automation_runs`.
@@ -546,7 +550,7 @@ CLI or API.
 
 Press `a` in the picker's normal mode or open **Automations** in the browser.
 Both show the connected machine first (**This host**), then the other hosts
-alphabetically. Each heading counts the matching automations. Filter by
+alphabetically. Each heading counts the matching automations. Search by
 hostname to narrow the list to one machine, or by name, trigger or action.
 
 Above **Definition** and **Runs**, each column is one run, oldest on the
@@ -577,7 +581,7 @@ Below the picker list is the selected one's definition, or with `t` its
 latest runs and the calls each made. `Space` pauses or resumes, `r` runs now, `x` removes one
 added through the CLI or MCP (an init.lua one can only be paused there), `/`
 filters, `v` hides the detail and `Ctrl-U` / `Ctrl-D` page it. `Esc` stops
-editing the filter without leaving Automations. Press `P` for the session
+editing the search without leaving Automations. Press `P` for the session
 picker or `I` for the inbox.
 
 ## Every host's sessions
@@ -753,11 +757,11 @@ review: `#4123 ✓ ↑2 · 3 edits`. Choose the chip to see them spelled out, wi
 - the reviews below and above it in its stack
 - links to **Changes** and to the review itself
 
-Once no agent is working in a session, its row marks work that only that
-checkout has: a computer icon in the web client, and `↑2 ±3` (two commits, three
-files) in the picker's REVIEW column. The picker's preview says the same in
-words. To list every such session, choose **Only on this machine** under
-**Filter and group**, or press `f` in the picker.
+Once no agent is working in a session, the picker's row marks work that only
+that checkout has: `↑2 ±3` (two commits, three files) in its REVIEW column.
+The picker's preview says the same in words. The web client's rows carry no
+such mark; its chip does. To list every such session, choose **Only on this
+machine** under **Filter and group**, or press `f` in the picker.
 
 The counts are read when an agent's turn ends and when you open or select the
 session, not continuously, so edits you make by hand appear the next time you
@@ -767,7 +771,7 @@ review up again.
 
 ### Filtering, grouping and labels
 
-The filter box of either list finds a session by name, host or review
+The search box of either list finds a session by name, host or review
 number, and an agent also by its kind or address. Letters may be skipped:
 `wb` finds `web`. It also finds what is written about the session: its
 project, branch, category, labels (`area=web`), review title and `#123`.
@@ -776,7 +780,7 @@ Those have to contain what you type. In Sessions, matches by name come first.
 Both lists, Sessions and the Inbox, can be filtered and grouped by host, repo,
 category, state, agent kind, work only on this machine and any label. Each of
 these is a facet. In the web
-client, open **Filter and group** beside the list's filter box. In the picker,
+client, open **Filter and group** beside the list's search box. In the picker,
 press `f` for the filter menu, move with `j` and `k`, toggle with Space and
 clear with `X`; press `b` to group by the next facet, and again until none.
 
@@ -975,14 +979,14 @@ every key, what each mark in the list means, and this launch's warnings and
 errors.
 
 The picker has two modes, as Vim does. The Sessions list opens in **insert
-mode**, typing into the filter; `Esc` goes to **normal mode**, where single keys are
-commands and the filter stays as it was, and `/` goes back to the filter.
-The filter line shows `NORMAL` in normal mode. A key typed just after `Esc`
+mode**, typing into the search; `Esc` goes to **normal mode**, where single keys are
+commands and the search stays as it was, and `/` goes back to the search.
+The search line shows `NORMAL` in normal mode. A key typed just after `Esc`
 counts even if tmux merges the two into an `Alt` key.
 
 In insert mode:
 
-- Type to filter session names, quick-jump tags, PR numbers, and remote host
+- Type to search session names, quick-jump tags, PR numbers, and remote host
   names in the displayed category. Matching ignores case and allows gaps
   (for example, `gma` matches `gamma`); `Backspace` deletes
 - `↑` / `↓` to select, `Enter` to switch
@@ -994,16 +998,19 @@ In normal mode:
 - `j` / `k` or `↑` / `↓` to select, `g` / `G` for the first and last row
 - `n` / `l` / `→` and `p` / `h` / `←` (or the insert-mode `Ctrl` keys) to
   cycle through the categories
-- `/` to type into the filter again
+- `/` to type into the search again
 - `Enter` to switch, to the window itself on a window's row
 - `Tab` to list the selected session's windows under it, or fold them; a
   session of several windows shows how many beside its name (`web ▸3`), and
   `*` marks the window it shows. `w` lists or folds every session's windows
 - `v` to show or hide the preview, and `t` to switch it between the
-  terminal and the agent's last reply, rendered as markdown. Both are kept
+  terminal and the agent's [conversation](#conversations). Both are kept
   for the next launch. `Ctrl-U` / `Ctrl-D` (or `PgUp` / `PgDn`, `Shift-↑` /
   `Shift-↓`) page the preview back and forth; its border says how much is
   above or below
+- `y` to copy the last reply of the selected row's agent, in Markdown; also in
+  the inbox. It reaches the clipboard through your terminal (OSC 52), so it
+  works over ssh. In tmux, `set-clipboard` must be `on`
 - `r` to reply to the selected row's agent: on a window's row, the
   window's agent; on a session's row, its only agent, else the one in the
   window it shows. Type or paste the message, with `Alt-Enter` or `Ctrl-J`
@@ -1065,7 +1072,7 @@ In normal mode:
   names what goes with it, and `Enter` or `x` again removes it, `Esc`
   keeps it
 - `m`, then `h` / `l` or `←` / `→`, to choose a configured category for the selected session, in a
-  line that takes the filter's place under the tabs
+  line that takes the search's place under the tabs
 - `U` to restore the sessions the selected session's host lost when tmux
   restarted (the host of the picker, with no session listed); see
   [Saving and restoring sessions](#saving-and-restoring-sessions)
@@ -1082,11 +1089,11 @@ In normal mode:
   turn), and `d` settles it, `z` snoozes it for an hour and `p` pins it, each
   undone by pressing the same key again; `H` shows the snoozed and settled
   ones, which are folded away. The preview
-  shows the selected agent's terminal or last reply, as on the sessions
-  screen. Press `/` to [filter](#filtering-grouping-and-labels).
+  shows the selected agent's terminal or conversation, as on the sessions
+  screen. Press `/` to [search](#filtering-grouping-and-labels).
   `Enter` or `Esc` returns to normal mode and keeps the Inbox query.
   Press `c` to create a session, even in an empty Inbox. `Esc` in the form
-  returns to the same Inbox filter.
+  returns to the same Inbox search.
   Capital `E` marks all matching unread and failed results seen. Capital
   `D` settles those and all matching idle agents. Both act immediately,
   skip working, waiting, snoozed and settled agents, and report the counts.
@@ -1111,7 +1118,7 @@ In normal mode:
   current launch settings. If the old process has not exited in time, Muxsy
   leaves `remain-on-exit` on for the pane and does not start a replacement.
   Inspect the pane before trying again.
-- `M` to refresh project, branch and review metadata for all listed sessions, across hosts and categories, regardless of the filter; also in the inbox
+- `M` to refresh project, branch and review metadata for all listed sessions, across hosts and categories, regardless of the search or filter; also in the inbox
 - `s` to cycle sorting through recency, branch, and review
 - `o` to open the selected session's review in your browser
 - `q` or `Ctrl-C` to close; `Esc` does nothing in normal mode
@@ -1146,15 +1153,15 @@ under it on a narrower one, shows the selected row's pane: a
 session's shown window's active pane, or a window's active pane. It refreshes
 every second, and as the selection moves. The terminal keeps its colors, with
 every other escape sequence removed, and its runs of blank lines shrink to
-one, so an agent's padded screen fits. The agent's last reply is read from its
-session file every two seconds and rendered as markdown; it shows its end when
-it is long. It is the reply of the agent `r` reaches from that row; a row
+one, so an agent's padded screen fits. The conversation holds the latest ten
+turns, refreshes every two seconds and shows its end. It is that of the agent
+`r` reaches from that row; a row
 with no such agent shows its terminal under why. The box title
 names the row's agent and what it is doing. The box needs twelve rows besides
 the picker's two header and three footer lines, and the list takes at most
 half of them.
 
-The filter line always shows the active sort. Recency is the default and preserves
+The search line always shows the active sort. Recency is the default and preserves
 the existing most-recently-attached ordering. Branch sorting is alphabetical
 and falls back to the Session name until branch metadata is available. PR-number
 sorting is ascending, with Sessions that have no associated PR placed last.
@@ -1170,7 +1177,7 @@ name in Lua to regroup the sessions, or move them to a configured category.
 If you named a category Uncategorized, the extra tab adds “(missing)” to
 distinguish it.
 
-While cleanup is running, the picker remains responsive: filter, navigation,
+While cleanup is running, the picker remains responsive: search, navigation,
 category movement, and additional `x` removals continue to work. Each
 removal runs independently and its row shows `🗑️`; switching and exit
 remain blocked until every cleanup settles. Failures accumulate by Session and
@@ -1247,19 +1254,38 @@ For runnable web and terminal examples, see the
 [client quickstart](client-quickstart.md). The [client-building agent skills](../skills/)
 can be copied into a consumer project.
 
+#### Conversations
+
+**Text** shows what was said, oldest first: each message to the agent, one line for
+the work it did, such as **Worked 4m · 23 steps**, and its answer. Choose the line
+to see the tools it called and what it said on the way. While the agent works, the
+step it is on shows below. A message from another agent, a widget or an
+automation says so. Scroll up to load older messages.
+
+**Copy**, under an answer, copies it in Markdown. Select part of any answer to
+annotate it.
+
+muxsy reads the conversation from the agent's own record, on the agent's host, and
+keeps no copy. That is its session file, or for OpenCode its `opencode api`
+command. A prompt you took back is left out, as is everything a subagent said.
+Devin Cloud keeps its conversations elsewhere, so it shows the last reply only. If
+an agent's update changes its record so that muxsy cannot read it, you see the last
+reply and why.
+
 #### Using the bundled UI
 
 Inbox and Sessions open a session the same way. The list is on the left; drag
 its edge to resize it, or use the button at the left of the session's header to
 hide it. Switch between **Text** and **Terminal** in the header. The selected
-mode is highlighted, and any widget beside it stays in place. The other tabs
+mode is highlighted, and any widget beside it stays in place; drag the divider
+between them to resize the chat, or double-click it for the usual width. The other tabs
 open **Changes**, **Files** and **Widgets**. **More** holds
 [**Guide** and **Annotated diff**](../README.md#walkthroughs) and plugin views. In any
 view but the chat, the speech bubble beside the list button, **Session
 alongside**, shows the agent's last reply beside it. Both icons are highlighted
 while what they show is open.
-**Session actions** forks the agent, sets the category or removes the session.
-In Inbox, **Agent** settles, snoozes or pins it.
+**Session actions** (**⋯**) settles, snoozes, pins or forks the agent, sets
+the category and labels, or removes the session.
 
 The list's width and whether it is hidden are the same for every session. The
 rest belongs to each session: its open view, Text or Terminal, **Session
@@ -1269,13 +1295,14 @@ smaller screens it opens the chat. A session you haven't opened starts in the
 chat, with your latest choice of Text or Terminal and of **Session alongside**.
 
 The inbox groups agents as the picker's does, with those you pin in a
-**Pinned** section at the top. Use **Filter agents** to
+**Pinned** section at the top. Use **Search agents** to
 [search](#filtering-grouping-and-labels) without changing the group order.
 Select **+** beside Inbox search to open **New session**. **Cancel** returns
 to the Inbox.
 
-Under **Inbox view options** beside search, **Group by category** adds
-category headings inside each attention section. **Mark all seen** clears
+Under **Filter and group** beside search, grouping by category adds
+category headings inside each attention section. Under **Inbox actions**
+(**⋯**), **Mark all seen** clears
 unread and failed results. **Settle all** hides those and idle agents until
 their next state change. Both buttons show how many agents match your
 search and act immediately. Questions, approvals, working agents and
@@ -1286,13 +1313,14 @@ On a phone, tap an agent to
 open its detail full screen, and use **Back to Inbox** to return. On a roomy
 tablet or desktop, the Inbox shows the list beside the detail. Inbox
 defaults to Text and each session's choice there is separate from its choice in
-Sessions, which defaults to Terminal. Text shows the selected agent's last reply, any
+Sessions, which defaults to Terminal. Text shows your
+[conversation](#conversations) with the selected agent, any
 waiting question in plain text, and an input at the bottom. Terminal shows
 only the pane, without the reply input. Both open at the bottom; scroll up to
 pause, or use **Jump to latest** to follow again. Opening an Inbox item or session, or selecting an agent, marks only the
 result you opened as seen. A split-view preview does not mark anything, and
 new replies stay unread until you open them. Settle, snooze, and pin are
-under **Agent**.
+under **Session actions** (**⋯**).
 
 In Text, Enter answers what the agent asks or sends a message between turns;
 Shift and Enter adds a new line. **Send**, **Queue** and **Answer** return
@@ -1315,17 +1343,15 @@ Outside fields and dialogs, press **?** for help. In Inbox, **Shift+N** opens
 the next waiting agent and **Shift+R** focuses the Text composer. In Changes,
 **Ctrl+P** (Mac: **⌘+P**) opens the file picker.
 
-Sessions has the picker's category tabs, filter and sort orders, kept
+Sessions has the picker's category tabs, search and sort orders, kept
 under the page's own settings, and folds each session's windows open, or all
-of them at once. The refresh button beside the filter updates project,
+of them at once. **Refresh all session metadata** under **Session view options** updates project,
 branch and pull-request metadata across categories and hosts, even for
-sessions outside the filter. On a phone, open a session and tap the sliders beside
-**Changes** for **Session actions**. On larger screens, switch directly
-between **Text**, **Terminal**, **Changes** and **Files**. Open **Agent**
-to mark or fork the agent, or **Session** to change category or remove the
-session. Expand **Stopped here** to resume a run. An Inbox agent has the
-same **Session** button, beside
-its own Inbox actions. To restore sessions after a restart, open **Settings**
+sessions outside the search or filter. Open a session and choose **⋯** for **Session
+actions**: mark or fork the agent, change the category or labels, or remove
+the session. Switch directly between **Text**, **Terminal**, **Changes** and
+**Files**. Expand **Stopped here** to resume a run. An Inbox agent has the
+same menu. To restore sessions after a restart, open **Settings**
 from the header. New makes a session at home, in a repo or in a new worktree.
 Add a prompt to start an agent. Each host keeps its own draft until you
 leave the form. Fork… on an open agent starts a copy of its conversation.
@@ -1338,9 +1364,10 @@ scrolled to its end until you scroll up. Click or tap it, or press Type, and
 the keyboard types into it, as the terminal at your desk would, with Esc, Tab,
 Ctrl and arrow keys under it on a phone. While you type, the pane's window
 takes the browser's size so its text is readable, and your desk shows it at
-that size until you stop typing or close the page. Reading only, it shows the
-pane at its own size, scaled down to fit. The page keeps the last four
-terminals you left open for two minutes, so going back to one is immediate. Pair with one host that is usually on
+that size until you stop typing or the page is closed or hidden. Reading only,
+it shows the pane at its own size, scaled down to fit. The page keeps the last
+four terminals you left open for two minutes, so going back to one is immediate.
+Pair with one host that is usually on
 and links to the others, and one page reaches them all. A host whose multiplexer
 cannot stream, or whose muxsy is too old to, shows a read-only screen that is
 read every second or so. `muxsy agent log --action terminal` lists each terminal
@@ -1465,7 +1492,7 @@ Pick a file to return to the diff.
 When the list and diff are side by side, drag the divider left or
 right to resize them. With the divider focused, use the arrow keys, Home or
 End. Double-click or press Enter to reset the width.
-**Find file** (Ctrl/⌘+P) jumps by path. On phones, look under **More**. **Find** opens
+**Find file** (Ctrl/⌘+P) jumps by path. On phones, look under **Options**. **Find** opens
 text search and hunk navigation. **More → High contrast** strengthens the
 line and search highlights. Use **Show earlier lines** or **Show later lines**
 inside the diff to reveal up to 50 unchanged lines at a time. Short gaps
@@ -1475,11 +1502,11 @@ to 4,096 lines on either side of each change, then fewer if even that is too
 much.
 
 Review starts one file at a time. **Next unviewed** skips files marked
-**Viewed** (on phones, look under **More**). Marks stay in this browser for the same
+**Viewed** (on phones, look under **Options**). Marks stay in this browser for the same
 comparison and file version. Hunk navigation can cross file boundaries.
 Choose **Continuous review** to scroll through all matching files, and
-**Use split** or **Use unified** to change how the lines appear. In a narrow
-pane these controls move into **More**. Resizing or opening **Session alongside**
+**Side by side** to show old and new lines beside each other or in one
+column. In a narrow pane these controls move into **Options**. Resizing or opening **Session alongside**
 keeps your choices. This view has no terminal-picker counterpart.
 
 Select text in an agent's reply and choose **Annotate**, or select a line
@@ -1492,6 +1519,35 @@ answer, choose **Answer agent** before sending your annotations. Review,
 edit, or remove them before **Send**; a message is optional. The browser keeps
 the draft while you navigate, until you reload or send it. Terminal views
 don't show annotations.
+
+### Native apps
+
+The apps for macOS, Linux, Android and iOS open the web page in a window of their
+own. They contain no UI but the page that picks a host, so they show whatever
+version that host runs. There is no download yet: build one in `native/`.
+`make install` there builds the app for the computer you are on and puts it in
+`/Applications`, or `~/.local` on Linux.
+
+| Build | Gives | Needs |
+|---|---|---|
+| `make macos` | `muxsy.app`, for this Mac | Apple's command line tools (`xcode-select --install`) |
+| `make linux` | a tar to unpack in `~/.local` | GTK 4.10 and WebKitGTK 6.0, or Docker |
+| `make android` | `muxsy.apk`, signed with a debug key | the Android SDK, an NDK and a JDK 17 or later |
+| `make ios` | an app for the iOS simulator only | Xcode |
+
+On a computer that runs muxsy with web access on, the app pairs by itself. On a
+phone, run `muxsy web` on a host, then scan its QR code (Android only), paste its
+link, or type its address and the code that ends the link. Prefer the Tailscale
+one, which works on any network.
+
+The app shows one host's page, with every host that one can reach over SSH. If
+host A can reach B but B cannot reach A, B's page does not show A: open A instead.
+**Hosts → Switch host** lists the hosts you have paired and adds another. Each
+address is paired once, and the app opens the last one you used.
+
+Closing the window leaves the app in the menu bar or tray, with the number of
+agents waiting on you; on a Linux desktop without a tray, closing quits. The
+tray's menu has **Switch host** too.
 
 ### Commands
 

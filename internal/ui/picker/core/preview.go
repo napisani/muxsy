@@ -24,9 +24,11 @@ const previewTimeout = 5 * time.Second
 // last reply of the agent a reply goes to. NoAgent says why a read for the
 // reply shows the screen instead.
 type Preview struct {
-	Screen  string
-	Agent   string
-	Reply   string
+	Screen string
+	Agent  string
+	Reply  string
+	// Problem is why Reply is only the last reply, not the conversation.
+	Problem string
 	NoAgent error
 	Err     error
 }
@@ -89,8 +91,19 @@ func (c *Core) LoadPreview(entry Entry) Task {
 			return func() Event {
 				ctx, cancel := context.WithTimeout(context.Background(), previewTimeout)
 				defer cancel()
+				page, err := c.deps.Daemon.History(ctx, api.HistoryParams{Agent: address})
+				problem := page.Problem
+				if err != nil {
+					problem = err.Error()
+				}
+				if problem == "" {
+					return PreviewLoaded{key: key, Preview: Preview{Agent: address, Reply: present.Conversation(page.Turns, time.Now())}}
+				}
+				// A slow record can have used up the time it had.
+				ctx, cancel = context.WithTimeout(context.Background(), previewTimeout)
+				defer cancel()
 				read, err := c.deps.Daemon.Read(ctx, api.ReadParams{Agent: address, LastReply: true})
-				return PreviewLoaded{key: key, Preview: Preview{Agent: address, Reply: read.Reply, Err: err}}
+				return PreviewLoaded{key: key, Preview: Preview{Agent: address, Reply: read.Reply, Problem: problem, Err: err}}
 			}
 		}
 		noAgent = err
@@ -120,6 +133,21 @@ func (c *Core) LoadPreview(entry Entry) Task {
 		result, err := c.deps.Daemon.Preview(ctx, params)
 		return PreviewLoaded{key: key, Preview: Preview{Screen: result.Screen, NoAgent: noAgent, Err: err}}
 	}
+}
+
+// ReadReply reads the last reply of the agent a reply to entry goes to.
+func (c *Core) ReadReply(entry Entry) (Task, error) {
+	agent, err := c.ReplyTarget(entry)
+	if err != nil {
+		return nil, err
+	}
+	address := present.Qualified(agent.Host, agent.ID)
+	return func() Event {
+		ctx, cancel := context.WithTimeout(context.Background(), previewTimeout)
+		defer cancel()
+		read, err := c.deps.Daemon.Read(ctx, api.ReadParams{Agent: address, LastReply: true})
+		return ReplyRead{Reply: read.Reply, Err: err}
+	}, nil
 }
 
 // PreviewOf is entry's latest read, the way the preview shows it now; false

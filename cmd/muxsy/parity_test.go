@@ -81,6 +81,7 @@ var parity = []struct {
 	{api.MethodUnsend, on("agent unsend"), omit("only a person removes a queued message")},
 	{api.MethodWait, on("agent wait"), on("agent_wait")},
 	{api.MethodRead, on("agent read"), on("agent_read")},
+	{api.MethodHistory, omit("the picker's preview and the page draw a conversation; agent read has the last reply"), omit("agent_read has the last reply")},
 	{api.MethodInput, on("agent input"), omit("a person answers an agent's dialogs; agents may not (ADR 0020)")},
 	{api.MethodMark, on("agent mark"), omit("a person's triage of their inbox: an agent never marks its user's agents (ADR 0027)")},
 	{api.MethodSpawn, on("agent spawn"), on("agent_spawn")},

@@ -2,7 +2,6 @@
 package antigravity
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -49,20 +48,15 @@ func transcript(id string) string {
 }
 
 func record(s *agents.Session, role, text string) {
-	kind := "USER_INPUT"
-	if role == "assistant" {
-		kind = "PLANNER_RESPONSE"
+	step := map[string]any{"type": "USER_INPUT", "content": text}
+	switch role {
+	case "assistant":
+		step["type"] = "PLANNER_RESPONSE"
+	case "tool":
+		step = map[string]any{"type": "PLANNER_RESPONSE", "tool_calls": []map[string]any{{"name": "run_command", "args": map[string]string{"command": text}}}}
 	}
-	path := transcript(s.ID)
-	if os.MkdirAll(filepath.Dir(path), 0o700) != nil {
-		return
-	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		return
-	}
-	defer file.Close()
-	_ = json.NewEncoder(file).Encode(map[string]string{"type": kind, "content": text})
+	step["created_at"] = time.Now().UTC().Format(time.RFC3339Nano)
+	agents.AppendRecord(transcript(s.ID), func(int) []byte { return agents.RecordLine(step) })
 }
 
 func report(s *agents.Session, event agents.Event) {

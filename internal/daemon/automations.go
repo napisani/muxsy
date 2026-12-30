@@ -92,6 +92,9 @@ func (s *Server) startAutomations(ctx context.Context, workers *sync.WaitGroup) 
 	s.automations.ctx = ctx
 	s.ConfigureAutomations()
 	workers.Go(func() { s.runAutomations(ctx) })
+	if s.deps.Agents != nil && s.deps.Deliverer != nil && s.deps.Lifecycle != nil {
+		workers.Go(func() { s.closeFinishedSessions(ctx) })
+	}
 }
 
 func (s *Server) waitForAutomationRuns() {

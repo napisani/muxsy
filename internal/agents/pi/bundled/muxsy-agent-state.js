@@ -6364,7 +6364,7 @@ function zy() {
   let e = Ay("muxsy", ["internal", "agent-context"], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
-    timeout: 1000
+    timeout: 1e4
   });
   return e.status === 0 ? Oy(e.stdout).valueOrUndefined : void 0;
 }

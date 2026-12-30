@@ -4,9 +4,7 @@ import type { Agent, Session, SessionList } from "../../api/contracts.ts";
 import { Attention } from "../../model/lamp.ts";
 import { facets, mergeFacets, type FacetValues } from "../../model/facet.ts";
 import { seenOnOpen, type MarkParams } from "../../model/marks.ts";
-import { markedWork } from "../../model/work.ts";
 import {
-  agentsIn,
   ago,
   compareText,
   displayName,
@@ -31,8 +29,6 @@ export type InboxRow = {
   section: string;
   // address names the agent to the daemon, qualified with its host.
   address: string;
-  /** Work only the session's checkout has, once no agent is working there. */
-  onlyHere: readonly string[];
 };
 
 /** The section of agents a person pinned, whatever their state. */
@@ -117,12 +113,6 @@ export function inbox(list: SessionList): InboxRow[] {
       session,
       section: agent.attention?.pinned ? PINNED : sectionOf(agent),
       address: qualified(hostOf(agent.host), agent.id),
-      onlyHere: session
-        ? markedWork(
-            session,
-            agentsIn(session.host, session.windows, list.agents),
-          )
-        : [],
     };
   });
 

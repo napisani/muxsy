@@ -28,6 +28,8 @@ React. The standalone client uses the same transport through `api/client.ts`.
 
 Every stylesheet but the two in `styles/` is a CSS module beside its component.
 Use the semantic tokens in `theme.css`; never a new literal color in a module.
+Padding, margins and gaps take a `--space-*` step, not a pixel value; a 1px
+hairline and a drawn glyph's own offsets are the exceptions.
 The picker's rules this page ports (inbox order, filter, sort, the event
 mirror) stay in step with their Go originals: each is tested against a fixture
 the Go test reads too (see `../docs/architecture/web.md`), so change both

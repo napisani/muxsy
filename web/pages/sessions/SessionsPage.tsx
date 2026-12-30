@@ -46,6 +46,7 @@ function SessionViewOptions({
     <>
       <ListOptions
         label="Session view options"
+        icon="sliders"
         active={sort !== SortOrder.recency || Boolean(fold?.all)}
       >
         <label>
@@ -174,7 +175,7 @@ function Listing({
       />
       <h1 className="visually-hidden">Sessions</h1>
       <ListToolbar
-        filter="Filter sessions"
+        search="Search sessions"
         query={query}
         onQuery={setQuery}
         newHref={href("new")}

@@ -1,14 +1,14 @@
 .section {
   display: flex;
   justify-content: space-between;
-  padding: 6px var(--gutter) 2px;
+  padding: var(--space-3) var(--gutter) var(--space-1);
   color: var(--color-text-muted);
   font-size: var(--text-sm);
   font-weight: 600;
 }
 
 .category {
-  padding: 4px var(--gutter) 2px;
+  padding: var(--space-2) var(--gutter) var(--space-1);
   color: var(--color-text-muted);
   font-size: var(--text-sm);
   font-weight: 500;
@@ -20,60 +20,75 @@
 }
 
 .empty {
-  padding: 32px var(--gutter);
+  padding: var(--space-9) var(--gutter);
   color: var(--color-text-muted);
 }
 
 .empty a {
-  margin-left: 4px;
+  margin-left: var(--space-2);
 }
 
-.fold {
-  display: block;
+/* The two groups kept out of the list open the same way. */
+.fold,
+.stopped summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
   min-height: var(--control-height);
-  padding: 0 8px;
-  border: 1px solid var(--color-rule);
-  border-radius: var(--radius-md);
+  padding: 0;
+  border: 0;
   background: none;
   color: var(--color-text-muted);
   font-size: var(--text-sm);
+  list-style: none;
+  cursor: pointer;
 }
 
-.fold {
-  margin: 4px var(--gutter);
+.stopped summary::-webkit-details-marker { display: none; }
+
+:is(.fold, .stopped summary)::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-inline: var(--space-1);
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
 }
+
+.fold[aria-expanded="true"]::before,
+.stopped[open] > summary::before {
+  transform: translateY(-2px) rotate(45deg);
+}
+
+:is(.fold, .stopped summary):hover { color: var(--color-text-strong); }
+
+.fold { margin: var(--space-4) var(--gutter) 0; }
 
 .stopped {
-  margin: 8px var(--gutter);
+  margin: 0 var(--gutter) var(--space-4);
   font-size: var(--text-sm);
-}
-
-.stopped summary {
-  min-height: var(--control-height);
-  align-content: center;
-  color: var(--color-text-muted);
-  cursor: pointer;
 }
 
 .bulk {
   display: grid;
-  padding-top: 4px;
+  padding-top: var(--space-2);
   border-top: 1px solid var(--color-rule-strong);
 }
 
 .bulk p {
   max-width: 31ch;
-  padding: 0 8px 6px;
+  padding: 0 var(--space-4) var(--space-3);
   color: var(--color-text-muted);
   font-size: var(--text-xs);
 }
 
 .bulk > span {
   font-weight: 600;
-  padding: 4px 8px;
+  padding: var(--space-2) var(--space-4);
   color: var(--color-text-muted);
 }
 
 @media (pointer: coarse) and (width >= 48rem) {
-  .bulk { gap: 8px; }
+  .bulk { gap: var(--space-4); }
 }

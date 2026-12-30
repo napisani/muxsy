@@ -126,7 +126,7 @@ func printable(automation api.Automation) api.Automation {
 	line := present.Line
 	automation.Address, automation.Host, automation.Name = line(automation.Address), line(automation.Host), line(automation.Name)
 	automation.Source, automation.Pause = api.AutomationSource(line(string(automation.Source))), api.AutomationPause(line(string(automation.Pause)))
-	automation.Missed, automation.Timeout = line(automation.Missed), line(automation.Timeout)
+	automation.Missed, automation.Timeout, automation.CloseAfter = line(automation.Missed), line(automation.Timeout), line(automation.CloseAfter)
 	automation.Prompt, automation.Run = present.Printable(automation.Prompt), present.Printable(automation.Run)
 	creator := &automation.Creator
 	creator.Kind, creator.Agent, creator.Host, creator.AgentKind, creator.Session, creator.Pairing = line(creator.Kind), line(creator.Agent), line(creator.Host), line(creator.AgentKind), line(creator.Session), line(creator.Pairing)

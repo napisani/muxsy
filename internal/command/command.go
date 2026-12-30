@@ -40,6 +40,22 @@ func RunInput(ctx context.Context, runner Runner, input []byte, name string, arg
 	return inputRunner.RunInput(ctx, input, name, args...)
 }
 
+// BoundedRunner is a Runner that can stop a command that prints too much.
+type BoundedRunner interface {
+	Runner
+	RunBounded(ctx context.Context, limit int, name string, args ...string) ([]byte, error)
+}
+
+// RunBounded runs a command that fails with ErrOutputLimit once it prints more
+// than limit bytes, or fails when runner cannot tell.
+func RunBounded(ctx context.Context, runner Runner, limit int, name string, args ...string) ([]byte, error) {
+	bounded, ok := runner.(BoundedRunner)
+	if !ok {
+		return nil, fmt.Errorf("%s: this runner cannot bound output", name)
+	}
+	return bounded.RunBounded(ctx, limit, name, args...)
+}
+
 // DefaultTimeout bounds a command whose context has no deadline.
 const DefaultTimeout = 10 * time.Second
 
@@ -93,7 +109,7 @@ func (local Local) RunInput(ctx context.Context, input []byte, name string, args
 }
 
 // ErrOutputLimit means a command produced more than its caller can display.
-var ErrOutputLimit = errors.New("command output exceeds the preview limit")
+var ErrOutputLimit = errors.New("the command printed more than muxsy reads")
 
 func (local Local) RunBounded(ctx context.Context, limit int, name string, args ...string) ([]byte, error) {
 	return local.run(ctx, nil, limit, name, args...)

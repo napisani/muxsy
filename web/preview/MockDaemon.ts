@@ -1,3 +1,4 @@
+import { previewHistory } from "./conversation.ts";
 import { Clock, Effect, Schema } from "effect";
 import { AtomRef } from "effect/reactivity";
 import { HttpProblem } from "../api/pairing.ts";
@@ -57,6 +58,11 @@ function markedStatus(
 
   return Attention.idle;
 }
+
+const historyParams = Schema.Struct({
+  agent: Schema.String,
+  before: Schema.optional(Schema.String),
+});
 
 const addressParams = Schema.Struct({ agent: Schema.String });
 const automationParams = Schema.Struct({ automation: Schema.String });
@@ -353,12 +359,60 @@ export class MockDaemon implements WebDaemon {
     }));
   }
 
+  #history = Effect.fnUntraced(function* (this: MockDaemon, params: JsonValue) {
+    const { agent, before } =
+      yield* Schema.decodeUnknownEffect(historyParams)(params);
+
+    const { state } = yield* this.#agent(agent);
+
+    return previewHistory(
+      agent,
+      this.#replies.get(agent) ?? "",
+      state === AgentState.working,
+      before,
+      yield* Clock.currentTimeMillis,
+    );
+  });
+
+  #input = Effect.fnUntraced(function* (this: MockDaemon, params: JsonValue) {
+    const { agent, text, screen_hash } =
+      yield* Schema.decodeUnknownEffect(answerParams)(params);
+
+    const current = yield* this.#agent(agent);
+
+    if (!asking(current)) {
+      return yield* new RpcError({
+        code: ErrorCode.notWaiting,
+        message: "The preview agent is not waiting.",
+      });
+    }
+
+    if (screen_hash !== current.since) {
+      return yield* new RpcError({
+        code: ErrorCode.screenChanged,
+        message: "The preview question changed.",
+      });
+    }
+
+    const updated = yield* this.#receive(agent, text);
+
+    return {
+      agent,
+      state: updated.state,
+      screen: previewScreen(updated.state),
+      screen_hash: updated.since,
+      changed: true,
+    };
+  });
+
   #result = Effect.fnUntraced(function* (
     this: MockDaemon,
     method: string,
     params: JsonValue,
   ) {
     switch (method) {
+      case Method.history:
+        return yield* this.#history(params);
       case Method.read: {
         const { agent } =
           yield* Schema.decodeUnknownEffect(addressParams)(params);
@@ -382,37 +436,8 @@ export class MockDaemon implements WebDaemon {
         return { id: "mock-message", agent, state: "submitted" };
       }
 
-      case Method.input: {
-        const { agent, text, screen_hash } =
-          yield* Schema.decodeUnknownEffect(answerParams)(params);
-
-        const current = yield* this.#agent(agent);
-
-        if (!asking(current)) {
-          return yield* new RpcError({
-            code: ErrorCode.notWaiting,
-            message: "The preview agent is not waiting.",
-          });
-        }
-
-        if (screen_hash !== current.since) {
-          return yield* new RpcError({
-            code: ErrorCode.screenChanged,
-            message: "The preview question changed.",
-          });
-        }
-
-        const updated = yield* this.#receive(agent, text);
-
-        return {
-          agent,
-          state: updated.state,
-          screen: previewScreen(updated.state),
-          screen_hash: updated.since,
-          changed: true,
-        };
-      }
-
+      case Method.input:
+        return yield* this.#input(params);
       case Method.mark:
         return {
           agent: yield* this.#mark(

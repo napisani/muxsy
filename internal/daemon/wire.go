@@ -546,7 +546,7 @@ func tuningOf(tuning api.AgentTuning) agents.Tuning {
 // entryOf is an automation from the API as init.lua would write it, for
 // self to run.
 func entryOf(spec api.AutomationSpec, self host.Name) automations.Entry {
-	entry := automations.Entry{Host: string(self), Prompt: spec.Prompt, Missed: spec.Missed, Cap: spec.Cap, Timeout: spec.Timeout}
+	entry := automations.Entry{Host: string(self), Prompt: spec.Prompt, Missed: spec.Missed, Cap: spec.Cap, Timeout: spec.Timeout, CloseAfter: spec.CloseAfter}
 	if schedule := spec.Schedule; schedule != nil {
 		entry.Schedule = automations.ScheduleSpec{Every: schedule.Every, Daily: schedule.Daily, Weekdays: schedule.Weekdays, At: schedule.At}
 	}
@@ -571,6 +571,9 @@ func wireAutomation(self host.Name, view automations.View) api.Automation {
 		},
 		Prompt: view.Prompt, Missed: string(view.Missed), Cap: view.Cap, Timeout: view.Timeout.String(),
 		NextDue: view.NextDue, Pause: api.AutomationPause(view.Paused()), Failures: view.Failures,
+	}
+	if view.CloseAfter > 0 {
+		wired.CloseAfter = view.CloseAfter.String()
 	}
 	switch {
 	case view.Program.Source != "":

@@ -22,7 +22,6 @@ import {
   statusIcons,
   windowName,
 } from "../../../model/present.ts";
-import { markedWork } from "../../../model/work.ts";
 import { href } from "../../../app/route.ts";
 import styles from "./SessionRow.module.css";
 
@@ -139,7 +138,6 @@ export function SessionRow({
       selected={selected && !openWindow}
       name={name}
       review={session.metadata.review}
-      onlyHere={markedWork(session, own)}
       detail={said}
       fold={fold}
       icon={

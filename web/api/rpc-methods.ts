@@ -9,6 +9,7 @@ export const Method = {
   uiSet: "ui.set",
   uiFeedback: "ui.feedback",
   read: "agent.read",
+  history: "agent.history",
   send: "agent.send",
   queue: "agent.queue",
   unsend: "agent.unsend",

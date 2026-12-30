@@ -9,6 +9,17 @@
   white-space: pre;
 }
 
+@container (width >= 40rem) {
+  /* A line of text is shorter than the smallest pointer target. */
+  .status { position: relative; }
+
+  .status::before {
+    content: "";
+    position: absolute;
+    inset: -5px 0;
+  }
+}
+
 @container (width < 40rem) {
   /* Let the two-line identity act as one touch target without adding a row. */
   .status::before {
@@ -42,29 +53,6 @@
   outline-offset: -1px;
 }
 
-.inspect {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  min-height: var(--control-height);
-  padding: 0;
-  margin: 2px 0 6px;
-  border: 0;
-  background: none;
-  color: var(--color-primary);
-  font-weight: 500;
-}
-
-.inspect:hover { text-decoration: underline; text-underline-offset: 3px; }
-
-.summary {
-  color: var(--color-text-muted);
-  line-height: 1.55;
-}
-
-.summary p:first-child { color: var(--color-text); }
-
 .panel {
   width: min(23rem, 100% - 16px);
   padding: 0;
@@ -84,7 +72,7 @@
   display: flex;
   align-items: center;
   min-height: var(--touch);
-  padding-inline: var(--gutter) 6px;
+  padding-inline: var(--gutter) var(--space-3);
   background: var(--color-raised);
   border-bottom: 1px solid var(--color-rule-strong);
 }
@@ -109,16 +97,16 @@
   color: var(--color-text-muted);
 }
 
-.heading button:first-child { margin: 0 16px 0 -4px; }
+.heading button:first-child { margin: 0 var(--space-7) 0 calc(-1 * var(--space-2)); }
 .heading button:first-child svg { transform: rotate(180deg); }
 .heading button:hover { color: var(--color-text-strong); }
 .heading button:focus-visible { outline-offset: -2px; }
 
-.body { padding: 12px var(--gutter) var(--gutter); }
+.body { padding: var(--space-6) var(--gutter) var(--gutter); }
 
 .body h4 {
-  margin: 14px 0 6px;
-  padding-top: 10px;
+  margin: var(--space-6) 0 var(--space-3);
+  padding-top: var(--space-5);
   border-top: 1px solid var(--color-rule-strong);
   color: var(--color-text-strong);
   font-size: var(--text-sm);
@@ -128,7 +116,7 @@
 .body dl {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  gap: 5px 12px;
+  gap: var(--space-2) var(--space-6);
 }
 
 .body dt { color: var(--color-text-muted); }

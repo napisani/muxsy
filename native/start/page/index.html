@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'" />
+    <meta name="color-scheme" content="dark" />
+    <title>muxsy</title>
+    <link rel="stylesheet" href="/start.css" />
+  </head>
+  <body>
+    <main id="choose" hidden>
+      <h1 translate="no">muxsy</h1>
+      <p id="problem" role="alert"></p>
+      <section id="saved" aria-label="Hosts" hidden>
+        <ul id="homes"></ul>
+      </section>
+      <button id="local" type="button" hidden>Open this computer</button>
+      <form id="add">
+        <p class="hint">
+          To add a host, run <code>muxsy web</code> on it. Its Tailscale link
+          works away from home too.
+        </p>
+        <button id="scan" type="button" hidden>Scan its code</button>
+        <label for="link">Link or address</label>
+        <input id="link" inputmode="url" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="http://host.example.ts.net:7323/#pair=…" required />
+        <div id="code-row" hidden>
+          <p id="code-hint" class="hint"></p>
+          <label for="code">Pairing code</label>
+          <input id="code" autocomplete="one-time-code" autocapitalize="none" autocorrect="off" spellcheck="false" />
+        </div>
+        <button type="submit">Open</button>
+      </form>
+    </main>
+    <p id="opening" role="status">Opening muxsy…</p>
+    <script type="module" src="/start.js"></script>
+  </body>
+</html>

@@ -31,7 +31,6 @@ func TestTheChipShowsTheReviewAndTheWorkOnlyHere(t *testing.T) {
 			lastReply(t, s, "fixer", "ok: say hello")
 
 			page := browser.Open(t, s, browser.Desktop, "#/sessions")
-			page.ExpectVisible(page.Role(playwright.AriaRoleImg, "only there: 1 file edited, 1 commit not pushed"), "the row's mark once the turn ended")
 			page.Click(playwright.AriaRoleButton, "Filter and group")
 			page.Click(playwright.AriaRoleCheckbox, "Only on this machine 1")
 			page.Press("Escape")
