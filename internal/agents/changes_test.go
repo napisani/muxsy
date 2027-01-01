@@ -72,8 +72,7 @@ func TestChangesReportAnExitAndAnAgentWhosePaneIsGone(t *testing.T) {
 	tracker.Observe(agents.Event{Agent: claude.Kind, Session: "s2", Pane: "%2", PID: 200, Event: "UserPromptSubmit", Turn: "p1"})
 	tracker.Changes()
 	tracker.Reconcile(agents.Checks{
-		Panes:  map[mux.PaneID]bool{"%1": true},
-		Read:   at,
+		Pane:   panes("%1"),
 		Alive:  func(pid int) bool { return pid != 100 },
 		Screen: func(mux.PaneID) (string, bool) { return "", false },
 	})

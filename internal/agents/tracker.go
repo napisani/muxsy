@@ -358,12 +358,9 @@ func (t *Tracker) MarkSeen(panes []mux.PaneID) bool {
 
 // Checks are how Reconcile looks at the machine.
 type Checks struct {
-	// Panes are the panes that exist; an agent's pane missing is forgotten.
-	// Read is when they were listed: an agent that changed since, such as one
-	// just started, may be in a pane the list predates, and is kept.
-	Panes map[mux.PaneID]bool
-	Dead  map[mux.PaneID]bool
-	Read  time.Time
+	// Pane is what is known of an agent's pane, which the agent last changed
+	// in at since. An agent whose pane has left is forgotten.
+	Pane func(pane mux.PaneID, since time.Time) mux.Presence
 	// Alive reports whether a process runs.
 	Alive func(pid int) bool
 	// Screen captures a pane's screen, for an agent whose program reads it.
@@ -388,13 +385,13 @@ func (t *Tracker) Reconcile(checks Checks) bool {
 	findings := make(map[string]finding)
 	for _, agent := range t.Agents() {
 		found := finding{reportVersion: agent.reportVersion}
-		switch {
-		case !checks.Panes[agent.Pane] && !agent.Since.After(checks.Read):
+		switch pane := checks.Pane(agent.Pane, agent.Since); {
+		case pane == mux.PaneLeft:
 			found.gone = true
-		case !checks.Panes[agent.Pane]:
-		case checks.Dead[agent.Pane]:
+		case pane == mux.PaneUnsure:
+		case pane == mux.PaneDead:
 			// A startup failure can precede the first report and its PID.
-			found.dead = !agent.Since.After(checks.Read)
+			found.dead = true
 		case agent.PID != 0 && !checks.Alive(agent.PID):
 			found.dead = true
 		case agent.State != Exited:

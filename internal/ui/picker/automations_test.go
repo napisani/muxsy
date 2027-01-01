@@ -48,7 +48,7 @@ func TestTheAutomationsScreenListsEveryHostsAutomations(t *testing.T) {
 	}
 	content := plain(model.View().Content)
 	for _, want := range []string{"AUTOMATIONS  /", "2 of 2 automations", "STATE", "box/deps", "⏸ paused", "daily 09:00",
-		"mbp (1)", "nudge", "▶ on", "every 30m", "in 12m", "✓ done 3m ago", "box/deps · definition", "runs its init.lua program",
+		"mbp (1)", "nudge", "▶ on", "every 30m", "in 12m", "✓ program finished 3m ago", "box/deps · definition", "runs its init.lua program",
 		"init.lua on box", "down: not reachable"} {
 		if !strings.Contains(content, want) {
 			t.Errorf("the screen lacks %q:\n%s", want, content)
@@ -118,7 +118,7 @@ func TestAutomationDurationOnBothDetailViews(t *testing.T) {
 	model = openScreen(t, model)
 	for _, title := range []string{"definition", "runs"} {
 		content := plain(model.View().Content)
-		for _, want := range []string{"box/deps · " + title, "Automation duration · last 6 · max 10s", "2 skipped", "1 interrupted", "1 running", "1 failed", "1 done", "▁▁"} {
+		for _, want := range []string{"box/deps · " + title, "Automation duration · last 6 · max 10s", "2 skipped", "1 interrupted", "1 running", "1 failed", "1 program finished", "▁▁"} {
 			if !strings.Contains(content, want) {
 				t.Fatalf("missing %q:\n%s", want, content)
 			}

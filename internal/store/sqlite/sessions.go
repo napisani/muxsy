@@ -48,13 +48,13 @@ func numberOf(short string) (int64, bool) {
 	return no, err == nil && no > 0
 }
 
-func (r *Sessions) Reconcile(ctx context.Context, instance mux.InstanceID, live map[mux.SessionID]string) (map[mux.SessionID]string, error) {
+func (r *Sessions) Mint(ctx context.Context, instance mux.InstanceID, live map[mux.SessionID]string) (map[mux.SessionID]string, error) {
 	// Most refreshes change nothing, so they only read.
 	stored, err := r.instanceSessions(ctx, r.db.read, instance)
 	if err != nil {
 		return nil, err
 	}
-	if known, current := reconciled(stored, live); current {
+	if known, current := minted(stored, live); current {
 		return known, nil
 	}
 	var known map[mux.SessionID]string
@@ -64,17 +64,15 @@ func (r *Sessions) Reconcile(ctx context.Context, instance mux.InstanceID, live 
 			return err
 		}
 		var current bool
-		known, current = reconciled(stored, live)
+		known, current = minted(stored, live)
 		if current {
 			return nil
 		}
 		for _, session := range stored {
-			if known[session.MuxID] == session.ShortID {
-				continue
-			}
-			no, _ := numberOf(session.ShortID)
-			if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE no = ?", no); err != nil {
-				return err
+			if created, reused := live[session.MuxID]; reused && created != session.Created {
+				if err := deleteSession(ctx, tx, session.ShortID); err != nil {
+					return err
+				}
 			}
 		}
 		for _, id := range slices.Sorted(maps.Keys(live)) {
@@ -96,17 +94,36 @@ func (r *Sessions) Reconcile(ctx context.Context, instance mux.InstanceID, live 
 	return known, err
 }
 
-// reconciled is the short id of each running session that is already stored
-// with the creation time it has now, and whether stored holds nothing else
-// and lacks none of live.
-func reconciled(stored []store.Session, live map[mux.SessionID]string) (map[mux.SessionID]string, bool) {
+func (r *Sessions) Forget(ctx context.Context, shortIDs []string) error {
+	if len(shortIDs) == 0 {
+		return nil
+	}
+	return r.db.inTx(ctx, func(tx *sql.Tx) error {
+		for _, short := range shortIDs {
+			if err := deleteSession(ctx, tx, short); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func deleteSession(ctx context.Context, tx *sql.Tx, short string) error {
+	no, _ := numberOf(short)
+	_, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE no = ?", no)
+	return err
+}
+
+// minted is the short id of each running session that is already stored with
+// the creation time it has now, and whether that is every one of live.
+func minted(stored []store.Session, live map[mux.SessionID]string) (map[mux.SessionID]string, bool) {
 	known := make(map[mux.SessionID]string, len(live))
 	for _, session := range stored {
 		if created, running := live[session.MuxID]; running && created == session.Created {
 			known[session.MuxID] = session.ShortID
 		}
 	}
-	return known, len(known) == len(live) && len(known) == len(stored)
+	return known, len(known) == len(live)
 }
 
 // queryer is a *sql.DB or a *sql.Tx.

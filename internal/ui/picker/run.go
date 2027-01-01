@@ -264,9 +264,8 @@ func (d *daemonAPI) RemoveAutomation(ctx context.Context, address string) error 
 	return d.client.AutomationRemove(ctx, api.AutomationParams{Automation: address})
 }
 
-func (d *daemonAPI) AutomationRuns(ctx context.Context, address string) ([]api.AutomationRun, error) {
-	runs, err := d.client.AutomationRuns(ctx, api.AutomationRunsParams{Automation: address})
-	return runs.Runs, err
+func (d *daemonAPI) AutomationRuns(ctx context.Context, p api.AutomationRunsParams) (api.AutomationRuns, error) {
+	return d.client.AutomationRuns(ctx, p)
 }
 
 func (d *daemonAPI) Remember(ctx context.Context, key, value string) error {

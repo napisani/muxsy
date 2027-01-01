@@ -23,44 +23,55 @@ var ctx = context.Background()
 
 func TestAShortIdIsMintedOnceAndNeverReusedAfterItsSessionIsForgotten(t *testing.T) {
 	sessions := sqlitetest.Open(t).Sessions()
-	first, err := sessions.Reconcile(ctx, "tmux/default", map[mux.SessionID]string{"$1": "100", "$2": "200"})
-	if err != nil || first["$1"] == "" || first["$1"] == first["$2"] {
-		t.Fatalf("first=%v err=%v", first, err)
+	mint := func(live map[mux.SessionID]string) map[mux.SessionID]string {
+		t.Helper()
+		ids, err := sessions.Mint(ctx, "tmux/default", live)
+		if err != nil || len(ids) != len(live) {
+			t.Fatalf("ids=%v err=%v", ids, err)
+		}
+		return ids
 	}
-	again, err := sessions.Reconcile(ctx, "tmux/default", map[mux.SessionID]string{"$1": "100", "$2": "200"})
-	if err != nil || again["$1"] != first["$1"] || again["$2"] != first["$2"] {
-		t.Fatalf("ids changed: %v then %v (%v)", first, again, err)
+	first := mint(map[mux.SessionID]string{"$1": "100", "$2": "200"})
+	if first["$1"] == "" || first["$1"] == first["$2"] {
+		t.Fatalf("first=%v", first)
 	}
-	// $2 is gone, and $1 is another session now: it was made at another time.
-	next, err := sessions.Reconcile(ctx, "tmux/default", map[mux.SessionID]string{"$1": "300", "$3": "300"})
-	if err != nil {
+	if err := sessions.Set(ctx, first["$2"], store.SessionCategory, "Review"); err != nil {
 		t.Fatal(err)
 	}
+	// A read that lacks $2 forgets nothing of it.
+	mint(map[mux.SessionID]string{"$1": "100"})
+	if again := mint(map[mux.SessionID]string{"$1": "100", "$2": "200"}); again["$1"] != first["$1"] || again["$2"] != first["$2"] {
+		t.Fatalf("ids changed: %v then %v", first, again)
+	}
+	if kept, ok, err := sessions.Get(ctx, first["$2"]); err != nil || !ok || kept.Category != "Review" {
+		t.Fatalf("kept=%+v ok=%v err=%v", kept, ok, err)
+	}
+	// $1 is another session now: it was made at another time.
+	next := mint(map[mux.SessionID]string{"$1": "300", "$3": "300"})
 	for _, old := range []string{first["$1"], first["$2"]} {
 		if next["$1"] == old || next["$3"] == old {
 			t.Fatalf("a short id was reused: %v after %v", next, first)
 		}
 	}
-	listed, err := sessions.List(ctx)
-	if err != nil || len(listed) != 2 {
-		t.Fatalf("listed=%+v err=%v", listed, err)
+	if _, ok, err := sessions.Get(ctx, first["$1"]); err != nil || ok {
+		t.Fatalf("the session whose id $1 had is still stored: %v", err)
 	}
-	// A restarted server gives out the highest number's id again only if its
-	// row is gone: the number is not.
-	last, err := sessions.Reconcile(ctx, "tmux/default", map[mux.SessionID]string{})
-	if err != nil || len(last) != 0 {
+	// The highest number's row goes, and the number does not come back.
+	if err := sessions.Forget(ctx, []string{first["$2"], next["$1"], next["$3"]}); err != nil {
 		t.Fatal(err)
 	}
-	after, _ := sessions.Reconcile(ctx, "tmux/default", map[mux.SessionID]string{"$9": "400"})
-	if after["$9"] == next["$1"] || after["$9"] == next["$3"] {
+	if listed, err := sessions.List(ctx); err != nil || len(listed) != 0 {
+		t.Fatalf("listed=%+v err=%v", listed, err)
+	}
+	if after := mint(map[mux.SessionID]string{"$9": "400"}); after["$9"] == next["$1"] || after["$9"] == next["$3"] {
 		t.Fatalf("a short id came back: %v", after)
 	}
 }
 
-func TestSessionsOfAnotherInstanceAreLeftAloneByAReconcile(t *testing.T) {
+func TestSessionsOfAnotherInstanceAreLeftAloneByAMint(t *testing.T) {
 	sessions := sqlitetest.Open(t).Sessions()
-	other, _ := sessions.Reconcile(ctx, "other/instance", map[mux.SessionID]string{"$1": "1"})
-	if _, err := sessions.Reconcile(ctx, "tmux/default", map[mux.SessionID]string{}); err != nil {
+	other, _ := sessions.Mint(ctx, "other/instance", map[mux.SessionID]string{"$1": "1"})
+	if _, err := sessions.Mint(ctx, "tmux/default", map[mux.SessionID]string{"$1": "2"}); err != nil {
 		t.Fatal(err)
 	}
 	if id, ok, err := sessions.ShortID(ctx, "other/instance", "$1"); err != nil || !ok || id != other["$1"] {
@@ -70,7 +81,7 @@ func TestSessionsOfAnotherInstanceAreLeftAloneByAReconcile(t *testing.T) {
 
 func TestASessionsSettingsAreSetReadAndRefusedForAGoneSession(t *testing.T) {
 	sessions := sqlitetest.Open(t).Sessions()
-	ids, _ := sessions.Reconcile(ctx, "tmux/default", map[mux.SessionID]string{"$1": "1"})
+	ids, _ := sessions.Mint(ctx, "tmux/default", map[mux.SessionID]string{"$1": "1"})
 	short := ids["$1"]
 	for field, value := range map[store.SessionField]string{
 		store.SessionCategory: "PR", store.SessionAlert: "failed", store.SessionRemoveBlocked: "keep", store.SessionProject: "p", store.SessionReview: `{"n":1}`, store.SessionWork: `{"ahead":1}`,
@@ -552,8 +563,8 @@ func FuzzAShortIDIsNeverReused(f *testing.F) {
 		owner := map[string]session{}
 		last := map[session]string{}
 		step := map[mux.SessionID]string{}
-		reconcile := func() {
-			ids, err := sessions.Reconcile(ctx, "tmux/default", step)
+		mint := func() {
+			ids, err := sessions.Mint(ctx, "tmux/default", step)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -573,12 +584,12 @@ func FuzzAShortIDIsNeverReused(f *testing.F) {
 		}
 		for _, b := range data {
 			if b == 0xff {
-				reconcile()
+				mint()
 				step = map[mux.SessionID]string{}
 				continue
 			}
 			step[mux.SessionID(fmt.Sprintf("$%d", b&3))] = fmt.Sprintf("%d", b>>2&3)
 		}
-		reconcile()
+		mint()
 	})
 }

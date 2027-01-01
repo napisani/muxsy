@@ -5,45 +5,30 @@ import (
 	"context"
 	"time"
 
-	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/agents"
 	"github.com/napisani/muxsy/internal/automations"
-	"github.com/napisani/muxsy/internal/mux"
+	"github.com/napisani/muxsy/internal/snapshot"
 )
 
 // momentsQueued bounds the moments waiting for their hooks; beyond it they
 // are dropped and logged, so a stuck blocking hook cannot grow the daemon.
 const momentsQueued = 256
 
-type paneSession struct{ short, name string }
-
 // moments hands agents' moments, in the order they happened, to the one
 // goroutine that runs their hooks.
 type moments struct {
 	queue chan agents.Moment
-	// sessions is the session each pane was in at the last refresh, so a
-	// moment for a pane gone since still names it.
-	sessions map[mux.PaneID]paneSession
 }
 
 func newMoments() moments {
-	return moments{queue: make(chan agents.Moment, momentsQueued), sessions: make(map[mux.PaneID]paneSession)}
+	return moments{queue: make(chan agents.Moment, momentsQueued)}
 }
 
-// noteMoments queues what agents did since the last refresh. Only refresh
-// calls it, so sessions needs no lock.
-func (s *Server) noteMoments(list api.SessionList) {
+// noteMoments queues what agents did since the last refresh, each named for
+// the session its pane is in, or was in before it left.
+func (s *Server) noteMoments(seen *snapshot.Sighting) {
 	if s.deps.Agents == nil {
 		return
-	}
-	previous := s.moments.sessions
-	s.moments.sessions = make(map[mux.PaneID]paneSession, len(previous))
-	for _, session := range list.All {
-		for _, window := range session.Windows {
-			for _, pane := range window.Panes {
-				s.moments.sessions[mux.PaneID(pane.ID)] = paneSession{session.ShortID, session.Name}
-			}
-		}
 	}
 	for _, change := range s.deps.Agents.Changes() {
 		// Noted a refresh later than it happened, which an automation added in
@@ -52,13 +37,10 @@ func (s *Server) noteMoments(list api.SessionList) {
 		if at.IsZero() {
 			at = time.Now()
 		}
-		session, ok := s.moments.sessions[change.Agent.Pane]
-		if !ok {
-			session = previous[change.Agent.Pane]
-		}
-		moment := agents.Moment{Change: change, Host: s.deps.Self, Session: session.name, Cause: s.causeOf(change), At: at}
-		if change.Kind == agents.SettledChange && session.short != "" {
-			s.turnEnded(session.short)
+		session, _ := seen.SessionOf(change.Agent.Pane)
+		moment := agents.Moment{Change: change, Host: s.deps.Self, Session: session.Name, Cause: s.causeOf(change), At: at}
+		if change.Kind == agents.SettledChange && session.ShortID != "" {
+			s.turnEnded(session.ShortID)
 		}
 		select {
 		case s.moments.queue <- moment:

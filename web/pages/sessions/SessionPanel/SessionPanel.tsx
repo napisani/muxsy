@@ -6,7 +6,8 @@ import {
   AgentPanel,
   type Choice,
 } from "../../../components/AgentPanel/AgentPanel.tsx";
-import { useAgentView } from "../../../components/AgentPanel/useAgentView.ts";
+import { useChoice } from "../../../hooks/useChoice.ts";
+import { chatMode } from "../../../model/choices.ts";
 import type { OpenSection } from "../../../components/SessionHeader/section.ts";
 import { SessionHeader } from "../../../components/SessionHeader/SessionHeader.tsx";
 import {
@@ -317,7 +318,7 @@ function PanelHeader({
   notices?: readonly string[];
   opened: boolean;
 }) {
-  const view = useAgentView("sessions", sessionKey(session));
+  const view = useChoice(chatMode.sessions, sessionKey(session));
   const address = agent ? qualified(hostOf(agent.host), agent.id) : undefined;
 
   return (

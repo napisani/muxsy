@@ -142,8 +142,7 @@ func TestReconcileForgetsGonePanesExitsDeadProcessesAndReadsClaudesScreen(t *tes
 	tracker.Observe(agents.Event{Agent: codex.Kind, Session: "c1", Pane: "%2", PID: 200, Event: "UserPromptSubmit", Turn: "t1"})
 	tracker.Observe(agents.Event{Agent: pi.Kind, Session: "x", Pane: "%3", PID: 300, Event: "agent_start", Turn: "1"})
 	checks := agents.Checks{
-		Panes:  map[mux.PaneID]bool{"%1": true, "%2": true},
-		Read:   at,
+		Pane:   panes("%1", "%2"),
 		Alive:  func(pid int) bool { return pid != 200 },
 		Screen: func(mux.PaneID) (string, bool) { return "esc to interrupt\n" + claude.InterruptNotice, true },
 	}
@@ -169,11 +168,11 @@ func TestDeadPaneBeforeFirstReportExitsOnlyItsLaunch(t *testing.T) {
 	tracker := newTracker()
 	id := tracker.Reserve()
 	tracker.Spawned(id, pi.Kind, "%2")
-	checks := agents.Checks{Read: at.Add(-time.Second), Panes: map[mux.PaneID]bool{"%2": true}, Dead: map[mux.PaneID]bool{"%2": true}}
-	if tracker.Reconcile(checks) {
+	unsure := agents.Checks{Pane: func(mux.PaneID, time.Time) mux.Presence { return mux.PaneUnsure }}
+	if tracker.Reconcile(unsure) {
 		t.Fatal("a stale pane read exited a new launch")
 	}
-	checks.Read = at
+	checks := agents.Checks{Pane: func(mux.PaneID, time.Time) mux.Presence { return mux.PaneDead }}
 	if !tracker.Reconcile(checks) {
 		t.Fatal("the pane died without a PID report")
 	}
@@ -210,8 +209,7 @@ func TestObservationsDoNotInvalidateScreenChecks(t *testing.T) {
 	tracker.Observe(event)
 	event.Event, event.Selection.Model = agents.SelectionEvent, "one"
 	tracker.Reconcile(agents.Checks{
-		Panes: map[mux.PaneID]bool{"%1": true},
-		Read:  at,
+		Pane: panes("%1"),
 		Screen: func(mux.PaneID) (string, bool) {
 			tracker.Observe(event)
 			return claude.InterruptNotice, true
@@ -233,8 +231,7 @@ func TestAnOldScreenCannotSettleANewTurn(t *testing.T) {
 	event := agents.Event{Agent: claude.Kind, Session: "s1", Pane: "%1", Event: "UserPromptSubmit", Turn: "first"}
 	tracker.Observe(event)
 	tracker.Reconcile(agents.Checks{
-		Panes: map[mux.PaneID]bool{"%1": true},
-		Read:  at,
+		Pane: panes("%1"),
 		Screen: func(mux.PaneID) (string, bool) {
 			event.Event = "Stop"
 			tracker.Observe(event)
@@ -253,8 +250,7 @@ func TestAnOldPIDCheckCannotExitAnAgentThatReportedANewPID(t *testing.T) {
 	event := agents.Event{Agent: claude.Kind, Session: "s1", Pane: "%1", PID: 100, Event: "UserPromptSubmit", Turn: "first"}
 	tracker.Observe(event)
 	tracker.Reconcile(agents.Checks{
-		Panes: map[mux.PaneID]bool{"%1": true},
-		Read:  at,
+		Pane: panes("%1"),
 		Alive: func(int) bool {
 			event.PID, event.Event = 200, "PreToolUse"
 			tracker.Observe(event)
@@ -356,26 +352,21 @@ func TestAReportBeforeTheSpawnIsRecordedKeepsWhatItSaid(t *testing.T) {
 	}
 }
 
-func TestReconcileKeepsAnAgentStartedAfterThePanesWereListed(t *testing.T) {
-	now := at
-	tracker := agents.NewTracker(kinds.All(), nil, 0, func() time.Time { return now })
-	checks := agents.Checks{
-		Panes:  map[mux.PaneID]bool{},
-		Read:   at,
-		Alive:  func(int) bool { return true },
-		Screen: func(mux.PaneID) (string, bool) { return "", false },
-	}
-	now = at.Add(time.Second)
+func TestReconcileKeepsAnAgentWhosePaneNoReadHasSettled(t *testing.T) {
+	tracker := newTracker()
 	id := tracker.Reserve()
 	tracker.Spawned(id, claude.Kind, "%9")
+	var asked time.Time
+	says := mux.PaneUnsure
+	checks := agents.Checks{Pane: func(_ mux.PaneID, since time.Time) mux.Presence { asked = since; return says }}
 	tracker.Reconcile(checks)
-	if _, ok := tracker.Get(id); !ok {
-		t.Fatal("an agent started after the panes were listed was forgotten")
+	if agent, ok := tracker.Get(id); !ok || !asked.Equal(agent.Since) {
+		t.Fatalf("an agent in a pane not settled was forgotten, or judged from %s", asked)
 	}
-	checks.Read = now
+	says = mux.PaneLeft
 	tracker.Reconcile(checks)
 	if _, ok := tracker.Get(id); ok {
-		t.Fatal("an agent whose pane a later list lacks was kept")
+		t.Fatal("an agent whose pane has left was kept")
 	}
 }
 

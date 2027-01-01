@@ -4,8 +4,13 @@
 | --- | --- |
 | [`muxsy-build-tui`](muxsy-build-tui/SKILL.md) | Build a standalone terminal client for the Muxsy daemon. |
 | [`muxsy-build-web-ui`](muxsy-build-web-ui/SKILL.md) | Build and mount a custom browser client. |
-| [`muxsy-manage-config`](muxsy-manage-config/SKILL.md) | Edit a host's `init.lua` or a repo's `.muxsy.lua`. |
+| [`muxsy-manage-config`](muxsy-manage-config/SKILL.md) | Author runtime or config automations, or edit a host's `init.lua` or a repo's `.muxsy.lua`. |
+| [`muxsy-review-automation`](muxsy-review-automation/SKILL.md) | Diagnose a run and propose one correction without changing the job. |
 | [`muxsy-walkthrough`](muxsy-walkthrough/SKILL.md) | Walk a person through a change set in the Guide and Annotated diff views. |
+
+The automation skills are optional. Copy either directory into the same
+skills locations below. The daemon and MCP tools provide the evidence and
+editing controls even when neither skill is installed.
 
 To install a builder skill, copy its directory into `.agents/skills/` for
 Pi or Codex, or `.claude/skills/` for Claude Code, in the consumer project.

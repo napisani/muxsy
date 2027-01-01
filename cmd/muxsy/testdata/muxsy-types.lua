@@ -137,6 +137,7 @@
 ---@field schedule? muxsy.automations.ScheduleSpec
 ---@field event? muxsy.automations.EventSpec
 ---@field run? fun(occ: muxsy.automations.Occurrence, muxsy: muxsy.automations.Functions)
+---@field expect? string
 ---@field prompt? string
 ---@field target? muxsy.automations.TargetSpec
 ---@field missed? "skip"|"once"
@@ -224,6 +225,7 @@
 
 ---@class (exact) muxsy.automations.Occurrence
 ---@field automation string
+---@field run_id string # the host run, not a work item key
 ---@field host string
 ---@field trigger "schedule"|"event"|"manual"
 ---@field due string # RFC 3339

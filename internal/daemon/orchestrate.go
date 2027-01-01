@@ -464,6 +464,13 @@ func (s *Server) audit(ctx context.Context, method string, call route, params js
 		risks = append(risks, "line "+fields.Line)
 	}
 	entry.Detail = strings.TrimSpace(strings.Join(append([]string{entry.Detail}, risks...), " "))
+	if method == api.MethodAutomationReport {
+		// Use only the daemon's receipt; the worker's free text is not audit data.
+		entry.Target, entry.Detail = "", ""
+		if report, ok := result.(api.AutomationReport); ok {
+			entry.Target, entry.Detail = report.Send, report.State
+		}
+	}
 	if sent, ok := result.(api.Send); ok && sent.ID != "" {
 		entry.Detail = sent.ID + ": " + entry.Detail
 	}

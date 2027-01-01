@@ -62,6 +62,15 @@ describe("Go wire defaults", () => {
     ).toEqual({ sort: "branch", view: "text" });
   });
 
+  it("groups an inbox by category as the setting before inbox_group did, until it is chosen again", () => {
+    const old = { inbox_group_by_category: "on" };
+
+    expect(configuredPreferences(old, {}).inbox_group).toBe("category");
+    expect(
+      configuredPreferences({ ...old, inbox_group: "" }, {}).inbox_group,
+    ).toBe("");
+  });
+
   it("accepts either worktree representation and encodes the canonical session and path", () => {
     const decode = Schema.decodeUnknownSync(madeSchema);
     const fromId = decode({ id: "s1", worktree: "/tmp/w", warnings: null });

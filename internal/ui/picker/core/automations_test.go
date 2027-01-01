@@ -7,13 +7,23 @@ import (
 	"github.com/napisani/muxsy/internal/ui/picker/core/coretest"
 )
 
+func TestHistoryStripsTerminalControlsFromExpectations(t *testing.T) {
+	const address = "mbp/review"
+	fake := &coretest.Fake{RunsOf: map[string][]api.AutomationRun{address: {{ID: "r1", Expect: "\x1b[8mhidden\x1b[0m"}}}}
+	c := fake.NewCore(api.SessionList{})
+	c.Apply(c.LoadRuns(address, "work")())
+	if runs, _, err := c.Runs(address); err != nil || len(runs) != 1 || runs[0].Expect != "[8mhidden[0m" {
+		t.Fatalf("runs=%v err=%v", runs, err)
+	}
+}
+
 func TestLateHistoryCannotReplaceAFinishedRun(t *testing.T) {
 	const address = "mbp/review"
 	fake := &coretest.Fake{RunsOf: map[string][]api.AutomationRun{address: {{ID: "r1"}}}}
 	c := fake.NewCore(api.SessionList{})
-	before := c.LoadRuns(address)()
+	before := c.LoadRuns(address, "")()
 	fake.RunsOf[address] = []api.AutomationRun{{ID: "r1", Outcome: api.RunDone}}
-	c.Apply(c.LoadRuns(address)())
+	c.Apply(c.LoadRuns(address, "")())
 	if c.Apply(before) {
 		t.Fatal("accepted a stale read after the run finished")
 	}

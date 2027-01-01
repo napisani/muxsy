@@ -463,33 +463,83 @@ func TestAutomationTurnsRequireTheExactConfirmedSend(t *testing.T) {
 	f.agents.set(agent)
 	send := Send{Agent: agent.ID, Pane: agent.Pane, Kind: agent.Kind, Created: now, State: Submitted, Cause: "nightly", Starts: 1, Settles: 2, TurnsEnded: 1}
 	f.book.ledger.Sends = map[string]Send{"m1": send}
-	if got := d.AutomationTurns(); got["m1"] != agent.Activity {
+	if got := d.AutomationTurns(); got["m1"].Phase != "ended" || got["m1"].Activity != agent.Activity {
 		t.Fatalf("missing turn: %+v", got)
 	}
 	for _, state := range []State{Held, Submitting, Indeterminate, Removed, Dropped} {
 		other := send
 		other.State = state
 		f.book.ledger.Sends["m1"] = other
-		if len(d.AutomationTurns()) != 0 {
+		if d.AutomationTurns()["m1"].Phase == "ended" {
 			t.Errorf("counted %s", state)
 		}
 	}
 	f.book.ledger.Sends["m1"] = send
 	agent.Settles++
 	f.agents.set(agent)
-	if got := d.AutomationTurns(); got["m1"] != agent.Activity {
+	if got := d.AutomationTurns(); got["m1"].Phase != "ended" || got["m1"].Activity != agent.Activity {
 		t.Fatal("lost the turn of an agent that came up ready after the send took its counts")
 	}
 	agent.Activity.LastStarts++
 	f.agents.set(agent)
-	if len(d.AutomationTurns()) != 0 {
+	if d.AutomationTurns()["m1"].Phase == "ended" {
 		t.Fatal("counted a later turn")
 	}
 	agent.Activity.LastStarts--
 	agent.Activity.LastStarted = time.Time{}
 	f.agents.set(agent)
-	if len(d.AutomationTurns()) != 0 {
+	if d.AutomationTurns()["m1"].Phase == "ended" {
 		t.Fatal("counted a turn without a start")
+	}
+}
+
+func TestOnlyTheSubmittedAutomationTurnCanReport(t *testing.T) {
+	f := newFixture(t)
+	d := f.deliverer()
+	defer d.Close()
+	now := time.Now()
+	agent := agents.Agent{ID: "a1", Pane: "%1", Kind: claude.Kind, Starts: 1, State: agents.AwaitingInput, Activity: agents.Activity{TurnStarted: now}}
+	f.agents.set(agent)
+	send := Send{Agent: agent.ID, Pane: agent.Pane, Kind: agent.Kind, Created: now, State: Submitted, Cause: "digest"}
+	f.book.ledger.Sends = map[string]Send{"m1": send}
+	if got := d.AutomationTurns()["m1"]; !got.Live() || got.Phase != "waiting_input" || got.Agent != "a1" {
+		t.Fatalf("wait: %+v", got)
+	}
+	for _, state := range []State{Queued, Submitting, Indeterminate, Held, Dropped, Removed} {
+		send.State = state
+		f.book.ledger.Sends["m1"] = send
+		if d.AutomationTurns()["m1"].Live() {
+			t.Fatalf("accepted %s as a submitted turn", state)
+		}
+	}
+	send.State = Submitted
+	f.book.ledger.Sends["m1"] = send
+	agent.Starts++
+	f.agents.set(agent)
+	if d.AutomationTurns()["m1"].Live() {
+		t.Fatal("credited a later question to the first turn")
+	}
+}
+
+func TestWaitingAutomationKeepsItsReceiptUntilTheTurnChanges(t *testing.T) {
+	f := newFixture(t)
+	d := f.deliverer()
+	defer d.Close()
+	now := time.Now()
+	a := agents.Agent{ID: "a1", Pane: "%1", Kind: claude.Kind, Starts: 1, State: agents.AwaitingApproval, Activity: agents.Activity{TurnStarted: now}}
+	f.agents.set(a)
+	f.book.ledger.Sends = map[string]Send{"m1": {Agent: a.ID, Pane: a.Pane, Kind: a.Kind, Created: now, Updated: now, State: Submitted, Cause: "digest"}}
+	later := now.Add(keptDone + time.Hour)
+	d.prune(&f.book.ledger, later)
+	turns, err := d.ReportingTurn(t.Context(), a)
+	if err != nil || turns["m1"].Phase != TurnWaitingApproval {
+		t.Fatalf("approval: %v, %v", turns, err)
+	}
+	a.Starts++
+	f.agents.set(a)
+	d.prune(&f.book.ledger, later)
+	if _, ok := f.book.ledger.Sends["m1"]; ok {
+		t.Fatal("kept a receipt for an unrelated turn")
 	}
 }
 

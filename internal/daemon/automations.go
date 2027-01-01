@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -401,12 +402,17 @@ func (s *Server) queued(r running, send string) string {
 	return send
 }
 
-// fromCreator wraps text in the envelope of the agent that added the
-// automation, as that agent's own message would be, for an agent on peer
-// (empty for this host). People's and init.lua's automations, and prompts
-// to the creating agent itself, are sent as they are.
 func (s *Server) fromCreator(r running, peer host.Name, to, text string) string {
-	creator := r.automation.Creator
+	a := r.automation
+	text = s.attributedText(cmp.Or(a.ActionAuthor, a.Creator), peer, to, text)
+	if peer == "" && a.Expect != "" {
+		expectation := s.attributedText(cmp.Or(a.ExpectAuthor, a.Creator), peer, to, "Expected result: "+a.Expect)
+		text += "\n\n" + expectation + "\nBefore this turn ends, use automation_report if available (state: done or blocked, summary: one safe line, optional ref). Do not include secrets. If you need the session kept open, set a removal block."
+	}
+	return text
+}
+
+func (s *Server) attributedText(creator automations.Creator, peer host.Name, to, text string) string {
 	if creator.Kind != "agent" || (peer == "" && creator.Host == s.deps.Self && creator.Agent == to) {
 		return text
 	}
@@ -522,6 +528,9 @@ func automationError(err error) error {
 		automations.ErrNoAutomation:     api.CodeNoAutomation,
 		automations.ErrNameTaken:        api.CodeNameTaken,
 		automations.ErrConfigAutomation: api.CodeConfigAutomation,
+		automations.ErrStale:            api.CodeConflict,
+		automations.ErrSave:             api.CodeInternal,
+		automations.ErrShadowed:         api.CodeConflict,
 	} {
 		if errors.Is(err, sentinel) {
 			return &api.Error{Code: code, Message: err.Error()}
@@ -552,11 +561,7 @@ func (s *Server) addAutomation(ctx context.Context, params api.AutomationAddPara
 			return api.Automation{}, invalidParams(fmt.Errorf("run: %w", err))
 		}
 	}
-	creator := automations.Creator{Kind: "person", Pairing: s.pairedHost(ctx)}
-	if from := params.From; from != nil {
-		creator.Kind, creator.Agent, creator.Host = "agent", from.ID, host.Name(from.Host)
-		creator.AgentKind, creator.Session = from.Kind, from.Session
-	}
+	creator := s.automationAuthor(ctx, params.From)
 	automation, err := automations.NewRuntime(spec.Name, entryOf(spec, s.deps.Self), spec.Run, creator, time.Local)
 	if err != nil {
 		return api.Automation{}, invalidParams(err)
@@ -650,9 +655,6 @@ func (s *Server) listAutomations(ctx context.Context, params api.AutomationListP
 	return list, nil
 }
 
-// runsListed is how many runs a call returns unless it asks for fewer.
-const runsListed = 20
-
 func (s *Server) automationRuns(_ context.Context, params api.AutomationRunsParams) (api.AutomationRuns, error) {
 	engine, err := s.automationEngine()
 	if err != nil {
@@ -662,12 +664,14 @@ func (s *Server) automationRuns(_ context.Context, params api.AutomationRunsPara
 	if !ok {
 		return api.AutomationRuns{}, &api.Error{Code: api.CodeNoAutomation, Message: fmt.Sprintf("no automation %q", params.Automation)}
 	}
-	limit := runsListed
-	if params.Limit > 0 {
-		limit = min(params.Limit, runsListed)
+	if params.View != "" && params.View != "recent" && params.View != "work" {
+		return api.AutomationRuns{}, invalidParams(errors.New("view must be recent or work"))
 	}
-	runs := view.Runs[max(len(view.Runs)-limit, 0):]
-	result := api.AutomationRuns{Runs: make([]api.AutomationRun, len(runs))}
+	runs := view.History(params.View == "work")
+	if params.Limit > 0 {
+		runs = runs[max(len(runs)-params.Limit, 0):]
+	}
+	result := api.AutomationRuns{WorkOverflow: view.WorkOverflow, Runs: make([]api.AutomationRun, len(runs))}
 	for index, run := range runs {
 		result.Runs[index] = wireRun(run)
 	}

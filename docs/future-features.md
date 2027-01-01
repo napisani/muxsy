@@ -151,6 +151,23 @@ written in Lua. Today the keys are fixed in `DefaultKeymap`
 (`internal/ui/picker/core/keymap.go`); help and the footer are already built
 from the keymap, so remapped keys would show there too.
 
+### Hold the web contracts to the Go types
+
+`web/api/contracts.ts` is written by hand from the types in `api/`, and only the
+protocol version is compared. A field renamed in Go fails to decode if the page
+requires it. If it is optional, the page reads it as missing and nothing fails.
+No drift has been found, but the file changes often.
+
+- **Shared samples (preferred).** Go writes an empty and a filled example of each
+  message to a fixture. A web test decodes both, and checks that each field the
+  page reads is in the filled one. A Go test fails when a new field is left out
+  of the filled example. The picker and the page already share fixtures this way.
+- **Comparing shapes.** Go describes its types and a web test walks the schemas
+  against them. This needs a map from type to schema, and code tied to Effect's
+  internals.
+- **Generating the file.** Nothing can drift, but the checks, defaults and
+  redaction written by hand need a layer over it, and the generator needs care.
+
 ## Operations
 
 ### Authenticate the initial browser page without manual certificates

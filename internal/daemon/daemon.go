@@ -32,6 +32,7 @@ import (
 	"github.com/napisani/muxsy/internal/automations/program"
 	"github.com/napisani/muxsy/internal/command"
 	"github.com/napisani/muxsy/internal/comparison"
+	"github.com/napisani/muxsy/internal/conversation"
 	"github.com/napisani/muxsy/internal/enrich"
 	"github.com/napisani/muxsy/internal/hook"
 	"github.com/napisani/muxsy/internal/host"
@@ -197,18 +198,19 @@ type Server struct {
 	continuity  *continuity
 	intent      feedbackInbox
 
-	widgets      widgetStore
-	frames       frameSet
-	pluginErrors pluginReports
-	plugins      *plugins.Manager
-	watchPlugins func(context.Context)
-	pluginActs   actLimiter
-	pinnedMu     sync.Mutex
-	pinnedErrors map[api.WidgetRef][]string
-	reviews      reviewCache
-	replies      replyCache
-	histories    historyCache
-	moments      moments
+	widgets       widgetStore
+	frames        frameSet
+	pluginErrors  pluginReports
+	plugins       *plugins.Manager
+	watchPlugins  func(context.Context)
+	pluginActs    actLimiter
+	pinnedMu      sync.Mutex
+	pinnedErrors  map[api.WidgetRef][]string
+	reviews       reviewCache
+	replies       replyCache
+	conversations *conversation.Reader
+	moments       moments
+	watcher       *snapshot.Watcher
 	// work and lookups are the sessions whose checkouts and reviews are due.
 	work, lookups *sessionQueue
 	// layouts saves the host's layout; nil when Deps.Layouts is. restoring
@@ -284,6 +286,8 @@ func New(deps Deps) *Server {
 		s.peers = deps.Relay
 	}
 	s.methods = routes
+	s.conversations = s.newConversations()
+	s.watcher = snapshot.NewWatcher(deps.Snapshots, time.Now)
 	s.continuity = s.newContinuity()
 	if deps.Layouts != nil {
 		s.layouts = restore.NewSaver(deps.Layouts, layoutSettle)
@@ -312,23 +316,27 @@ func (s *Server) refresh() {
 // publishList reads the host and publishes its SessionList, and reports
 // whether it could.
 func (s *Server) publishList() bool {
-	read := time.Now()
-	list, err := s.ownSessions()
-	if err == nil && s.deps.Agents != nil && s.deps.Agents.Reconcile(s.agentChecks(list, read)) {
-		// First, so that the list says which prompts a gone agent never got.
-		s.wakeDeliveries()
-		list, err = s.ownSessions()
+	seen, err := s.watcher.Look()
+	if err == nil && s.deps.Sessions != nil {
+		ctx, cancel := storeContext()
+		defer cancel()
+		err = s.deps.Sessions.ForgetLeft(ctx, seen)
 	}
 	if err != nil {
 		s.deps.Logger.Warn("daemon.refresh", "err", err.Error())
 		return false
 	}
+	if s.deps.Agents != nil && s.deps.Agents.Reconcile(s.agentChecks(seen)) {
+		// First, so that the list says which prompts a gone agent never got.
+		s.wakeDeliveries()
+	}
+	s.widgets.prune(seen)
+	list := s.listOf(seen.Snapshot())
 	s.hub.mu.Lock()
 	previous := s.hub.current
 	s.hub.mu.Unlock()
-	s.widgets.prune(list.All, read)
 	s.hub.publish(list, api.Diff(previous, list))
-	s.noteMoments(list)
+	s.noteMoments(seen)
 	// Either the program or its turn can finish first, even before delivery confirms Enter.
 	if s.automations != nil && s.deps.Deliverer != nil {
 		if err := s.automations.engine.RecordTurns(s.deps.Deliverer.AutomationTurns()); err != nil {
@@ -788,6 +796,11 @@ func (s *Server) listSessions() (api.SessionList, error) {
 // ownSessions is this host's sessions and agents only.
 func (s *Server) ownSessions() (api.SessionList, error) {
 	current, err := s.deps.Snapshots.Load()
+	return s.listOf(current), err
+}
+
+// listOf is current as clients see it, with this host's agents.
+func (s *Server) listOf(current snapshot.Snapshot) api.SessionList {
 	list := wireList(current)
 	list.Capabilities = s.feedbackCapabilities(s.feedbackEnabled())
 	if problem := s.deps.Problem(); problem != "" {
@@ -797,7 +810,7 @@ func (s *Server) ownSessions() (api.SessionList, error) {
 		list.Agents = s.wireAgents(s.deps.Agents.Agents(), time.Now())
 		s.wireFailures(list.All)
 	}
-	return list, err
+	return list
 }
 
 // client finds the client a call acts for: the one it names, else the one

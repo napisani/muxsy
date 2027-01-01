@@ -7,6 +7,7 @@ import {
   automationRunsSchema,
   type Automation,
   type AutomationRun,
+  type Session,
 } from "../../../api/contracts.ts";
 import { close, href, routeOf } from "../../../app/route.ts";
 import { mountEffect, useRunEffect } from "../../../hooks/effectTasks.ts";
@@ -15,6 +16,7 @@ import { useDaemon, useDaemonStore } from "../../../hooks/useDaemon.ts";
 import {
   creatorText,
   does,
+  durationLabel,
   hostName,
   nextText,
   runSummary,
@@ -23,6 +25,7 @@ import {
   targetFields,
   trigger,
 } from "../automations.ts";
+import { hostOf, place, sessionKey } from "../../../model/present.ts";
 import styles from "./AutomationDetail.module.css";
 
 const DurationChart = lazy(() => import("./DurationChart.tsx"));
@@ -35,8 +38,18 @@ type Outcome =
 
 type Runs =
   | { state: "loading" }
-  | { state: "ready"; runs: readonly AutomationRun[] }
+  | { state: "ready"; runs: readonly AutomationRun[]; overflow: boolean }
   | { state: "error"; problem: string };
+
+function setupFields(job: Automation): [string, string][] {
+  return [
+    ["Revision", job.revision ?? ""],
+    ["Editor", job.editor?.agent ?? job.editor?.kind ?? ""],
+    ["Time zone", job.time_zone ?? ""],
+    ["Expected", job.expect ?? ""],
+    ["Setup", job.setup_notes?.join(" ") ?? ""],
+  ];
+}
 
 // definitionOf says what an automation is, a field to a line, as the
 // picker's definition view does.
@@ -59,12 +72,13 @@ function definitionOf(automation: Automation, now: number): [string, string][] {
     edit = "Edit the schedule in the plugin’s backend.lua.";
   } else if (automation.source === "runtime") {
     edit =
-      "Save the definition, then remove and recreate with muxsy automation add or the API.";
+      "Use muxsy automation update with the current revision. Existing runs keep their instructions.";
   }
 
   const fields: [string, string][] = [
     ["Source", sourceLabel(automation.source)],
     ["Edit", edit],
+    ...setupFields(automation),
     [
       "When",
       next === "—"
@@ -95,36 +109,130 @@ function definitionOf(automation: Automation, now: number): [string, string][] {
   return fields.filter(([, value]) => value !== "");
 }
 
-function useRuns(address: string): Runs {
+function useRuns(address: string, work: boolean): Runs {
   const store = useDaemonStore();
   const { automations: changes, connection } = useDaemon();
-  const [runs, setRuns] = useState<Runs>({ state: "loading" });
+
+  const [result, setResult] = useState<{
+    address: string;
+    work: boolean;
+    runs: Runs;
+  }>();
+
   useEffect(() => {
     if (connection.state !== "live") {
       return;
     }
 
+    const setRuns = (runs: Runs) => setResult({ address, work, runs });
+
     return mountEffect(
       store
         .call(
           Method.automationRuns,
-          { automation: address },
+          work
+            ? { automation: address, view: "work" }
+            : { automation: address },
           automationRunsSchema,
         )
         .pipe(
           Effect.match({
-            onSuccess: ({ runs }) => setRuns({ state: "ready", runs }),
+            onSuccess: ({ runs, work_overflow }) =>
+              setRuns({
+                state: "ready",
+                runs,
+                overflow: Boolean(work_overflow),
+              }),
             onFailure: ({ message }) =>
               setRuns({ state: "error", problem: message }),
           }),
         ),
     );
-  }, [address, store, changes, connection.state]);
+  }, [address, work, store, changes, connection.state]);
 
-  return runs;
+  if (result?.address !== address || result.work !== work) {
+    return { state: "loading" };
+  }
+
+  return result.runs;
 }
 
-function RunList({ runs, now }: { runs: Runs; now: number }) {
+const phases = new Map([
+  ["waiting_input", "Needs you · Waiting for input"],
+  ["waiting_approval", "Needs you · Waiting for approval"],
+  ["blocked", "Agent blocked"],
+  ["working", "Agent working"],
+  ["queued", "Queued"],
+  ["delivery_failed", "Delivery failed"],
+  ["remote", "Remote handoff · Status unavailable here"],
+  ["ended", "Agent finished"],
+]);
+
+function turnTime(started?: string, ended?: string) {
+  if (!started) {
+    return "";
+  }
+
+  if (ended) {
+    return " · " + durationLabel(Date.parse(ended) - Date.parse(started));
+  }
+
+  return " · Started " + new Date(started).toLocaleString();
+}
+
+function WorkStatus({
+  call,
+  session,
+}: {
+  call: AutomationRun["calls"][number];
+  session: Session | undefined;
+}) {
+  const { work, report } = call;
+
+  if (!work) {
+    return null;
+  }
+
+  const phase = phases.get(work.phase) ?? "Status unknown";
+
+  return (
+    <>
+      {" · "}
+      {phase}
+      {work.agent ? " · " + work.agent : ""}
+      {turnTime(work.started, work.ended)}
+      {work.observed_wait && !work.phase.startsWith("waiting_")
+        ? " · Wait observed"
+        : ""}
+      {report ? (
+        <>
+          <br />
+          Agent reports {report.state}: {report.summary}
+          {report.ref ? " · " + report.ref : ""} · Not independently checked
+        </>
+      ) : null}
+      {!report && work.phase === "ended" ? " · Result not reported" : ""}
+      {session ? (
+        <>
+          {" "}
+          · <a href={href("sessions", sessionKey(session))}>Open session</a>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+function RunList({
+  runs,
+  now,
+  host,
+}: {
+  runs: Runs;
+  now: number;
+  host: string;
+}) {
+  const { list, self } = useDaemon();
+
   if (runs.state !== "ready") {
     return (
       <p className={styles.note}>
@@ -139,8 +247,25 @@ function RunList({ runs, now }: { runs: Runs; now: number }) {
     return <p className={styles.note}>No runs yet.</p>;
   }
 
+  const owner = host === self ? LOCAL_HOST : host;
+  const locate = place(list?.all.filter((s) => !s.hidden) ?? []);
+  const sessions = new Map<string, Session>();
+
+  for (const agent of list?.agents ?? []) {
+    if (hostOf(agent.host) === owner && agent.state !== "exited") {
+      const session = locate(agent);
+
+      if (session) {
+        sessions.set(agent.id, session);
+      }
+    }
+  }
+
   return (
     <ol className={styles.runs}>
+      {runs.overflow ? (
+        <li>Some unresolved work exceeded the retention limit.</li>
+      ) : null}
       {runs.runs.toReversed().map((run) => (
         <li key={run.id}>
           <p>
@@ -151,8 +276,10 @@ function RunList({ runs, now }: { runs: Runs; now: number }) {
                 minute: "2-digit",
               })}
             </time>{" "}
-            {runSummary(run, now)}
+            {run.id} · {runSummary(run, now)}
+            {run.revision ? " · " + run.revision : ""}
           </p>
+          {run.expect ? <p>Expected: {run.expect}</p> : null}
           {run.calls.map((call, index) => (
             <p key={`${run.id}-${index}`} className={styles.call}>
               {[
@@ -164,6 +291,10 @@ function RunList({ runs, now }: { runs: Runs; now: number }) {
               ]
                 .filter(Boolean)
                 .join(" ")}
+              <WorkStatus
+                call={call}
+                session={sessions.get(call.work?.agent ?? "")}
+              />
             </p>
           ))}
         </li>
@@ -216,10 +347,14 @@ export function AutomationDetail({
 }) {
   const store = useDaemonStore();
   const { self } = useDaemon();
-  const [view, setView] = useState<"definition" | "runs">("definition");
+
+  const [view, setView] = useState<"definition" | "runs" | "work">(
+    "definition",
+  );
+
   const [outcome, setOutcome] = useState<Outcome>({ state: "idle" });
   const [confirming, setConfirming] = useState(false);
-  const runs = useRuns(automation.address);
+  const runs = useRuns(automation.address, view === "work");
   const paused = automation.pause !== undefined && automation.pause !== "";
 
   const removalHint =
@@ -389,11 +524,18 @@ export function AutomationDetail({
           >
             Runs
           </button>
+          <button
+            type="button"
+            aria-pressed={view === "work"}
+            onClick={() => setView("work")}
+          >
+            Work
+          </button>
         </div>
       </header>
       <div className={styles.body}>
-        {view === "runs" ? (
-          <RunList runs={runs} now={now} />
+        {view !== "definition" ? (
+          <RunList runs={runs} now={now} host={automation.host} />
         ) : (
           <>
             <dl className={styles.definition}>

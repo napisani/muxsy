@@ -266,6 +266,10 @@ func (d *Deliverer) prune(ledger *Ledger, now time.Time) {
 		if !send.State.Done() || now.Sub(send.Updated) <= kept {
 			return false
 		}
+		// A human approval can outlive the ordinary receipt window.
+		if send.State == Submitted && send.Cause != "" && d.observe(send).Live() {
+			return false
+		}
 		if send.State == Indeterminate {
 			// Expiring the record must not make a late report attributable again.
 			_, tracked := d.agents.Get(send.Agent)
@@ -384,29 +388,109 @@ func (d *Deliverer) CauseOf(agent string, before, starts uint64) string {
 	return latest.Cause
 }
 
-// AutomationTurns matches only a confirmed submission's first turn. CauseOf
-// also covers doubtful writes and duplicate rests, neither proof of work.
-func (d *Deliverer) AutomationTurns() map[string]agents.Activity {
-	var turns map[string]agents.Activity
+type TurnPhase string
+
+const (
+	TurnQueued          TurnPhase = "queued"
+	TurnWorking         TurnPhase = "working"
+	TurnWaitingInput    TurnPhase = "waiting_input"
+	TurnWaitingApproval TurnPhase = "waiting_approval"
+	TurnBlocked         TurnPhase = "blocked"
+	TurnEnded           TurnPhase = "ended"
+	TurnDeliveryFailed  TurnPhase = "delivery_failed"
+	TurnUnknown         TurnPhase = "unknown"
+)
+
+// TurnObservation is tied to the submitted send, not the latest state of a session.
+type TurnObservation struct {
+	Agent    string
+	Phase    TurnPhase
+	Activity agents.Activity
+}
+
+func (d *Deliverer) AutomationTurns() map[string]TurnObservation {
+	turns := make(map[string]TurnObservation)
 	for id, send := range d.book.Ledger().Sends {
-		if send.Cause == "" || send.State != Submitted {
+		if send.Cause == "" {
 			continue
 		}
-		a, ok := d.agents.Get(send.Agent)
-		span := a.Activity
-		// Settles is no proof: the agent may come up ready, a rest that ends
-		// no turn, after the send took its counts.
-		if !ok || a.Pane != send.Pane || a.Kind != send.Kind ||
-			a.TurnsEnded != send.TurnsEnded+1 || span.LastStarts != send.Starts+1 ||
-			span.LastStarted.IsZero() || span.LastStarted.Before(send.Created) || span.LastEnded.Before(span.LastStarted) {
-			continue
-		}
-		if turns == nil {
-			turns = make(map[string]agents.Activity)
-		}
-		turns[id] = span
+		turns[id] = d.observe(send)
 	}
 	return turns
+}
+
+// A tool can call back after the turn starts but before Enter is confirmed.
+// Wait only for that submission, never for a later turn of this agent.
+func (d *Deliverer) ReportingTurn(ctx context.Context, caller agents.Agent) (map[string]TurnObservation, error) {
+	ctx, cancel := context.WithTimeout(ctx, confirmTimeout)
+	defer cancel()
+	for {
+		turns := make(map[string]TurnObservation)
+		confirming := false
+		for id, send := range d.book.Ledger().Sends {
+			if send.Cause == "" || send.Agent != caller.ID || send.Pane != caller.Pane || send.Kind != caller.Kind ||
+				send.Starts+1 != caller.Starts || send.TurnsEnded != caller.TurnsEnded {
+				continue
+			}
+			if send.State == Submitting {
+				confirming = true
+			}
+			if turn := d.observe(send); turn.Live() {
+				turns[id] = turn
+			}
+		}
+		if !confirming {
+			return turns, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(confirmPoll):
+		}
+	}
+}
+
+func (d *Deliverer) observe(send Send) TurnObservation {
+	o := TurnObservation{Agent: send.Agent, Phase: TurnUnknown}
+	switch send.State {
+	case Queued, Held, Submitting:
+		o.Phase = TurnQueued
+	case Dropped, Removed:
+		o.Phase = TurnDeliveryFailed
+	case Submitted:
+		a, ok := d.agents.Get(send.Agent)
+		if !ok || a.Pane != send.Pane || a.Kind != send.Kind {
+			return o
+		}
+		span := a.Activity
+		// The agent can settle on startup without ending a turn. Match both counts.
+		if a.TurnsEnded == send.TurnsEnded+1 && span.LastStarts == send.Starts+1 &&
+			!span.LastStarted.IsZero() && !span.LastStarted.Before(send.Created) && !span.LastEnded.Before(span.LastStarted) {
+			o.Phase, o.Activity = TurnEnded, span
+		} else if a.TurnsEnded == send.TurnsEnded && a.Starts == send.Starts+1 &&
+			!span.TurnStarted.IsZero() && !span.TurnStarted.Before(send.Created) {
+			o.Activity = span
+			switch a.State {
+			case agents.Working:
+				o.Phase = TurnWorking
+			case agents.AwaitingInput:
+				o.Phase = TurnWaitingInput
+			case agents.AwaitingApproval:
+				o.Phase = TurnWaitingApproval
+			case agents.Blocked:
+				o.Phase = TurnBlocked
+			}
+		}
+	}
+	return o
+}
+
+func (o TurnObservation) Live() bool {
+	switch o.Phase {
+	case TurnWorking, TurnWaitingInput, TurnWaitingApproval, TurnBlocked:
+		return true
+	}
+	return false
 }
 
 // Wake looks at every pane with sends waiting, as when an agent changed.

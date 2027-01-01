@@ -451,10 +451,10 @@ func (f *Fake) RemoveAutomation(_ context.Context, address string) error {
 	return f.automationCall("remove " + address)
 }
 
-func (f *Fake) AutomationRuns(_ context.Context, address string) ([]api.AutomationRun, error) {
+func (f *Fake) AutomationRuns(_ context.Context, p api.AutomationRunsParams) (api.AutomationRuns, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.RunsOf[address], f.AutomationErr
+	return api.AutomationRuns{Runs: f.RunsOf[p.Automation]}, f.AutomationErr
 }
 
 func (f *Fake) automationCall(call string) error {

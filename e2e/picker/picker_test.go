@@ -851,6 +851,11 @@ func TestAutomationHistoryMeasuresAgentWork(t *testing.T) {
 	term.Press("Left")
 	term.Expect("1/2")
 	term.Expect("120 tokens (100 in, 20 out)")
+	term.Type("w")
+	term.Expect("report · work")
+	term.Press("PageDown")
+	term.Expect("agent finished")
+	term.Expect("result not reported")
 }
 
 // a shows the automations: Space pauses one, one added meanwhile appears

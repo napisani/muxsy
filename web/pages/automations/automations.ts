@@ -199,6 +199,10 @@ function outcomeMark(outcome: string | undefined): string {
   return "⚠";
 }
 
+export function programOutcome(outcome: string | undefined): string {
+  return outcome === "done" ? "program finished" : outcome || "running";
+}
+
 // lastText is how a run came out, and how long ago it started.
 export function lastText(run: AutomationRun | undefined, now: number): string {
   if (!run) {
@@ -211,7 +215,7 @@ export function lastText(run: AutomationRun | undefined, now: number): string {
 
   const age = ago(run.started, now);
 
-  return `${outcomeMark(run.outcome)} ${run.outcome ?? ""} ${age === "now" ? "just now" : `${age} ago`}`;
+  return `${outcomeMark(run.outcome)} ${programOutcome(run.outcome)} ${age === "now" ? "just now" : `${age} ago`}`;
 }
 
 export function workLabel(run: AutomationRun): string {

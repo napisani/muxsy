@@ -44,7 +44,7 @@ func (mode MCPMode) Allows(method string) bool {
 	case MethodConfigReload, MethodWorktreeCreate, MethodWorktreeAdopt, MethodWorktreePrune,
 		MethodWidgetOpen, MethodWidgetMerge, MethodWidgetRun, MethodPluginNew, MethodPluginTools, MethodPluginTool, MethodWidgetTemplates, MethodSessionRemove, MethodSessionSet, MethodSend, MethodWait, MethodSpawn, MethodFork, MethodResume,
 		MethodWorktreeMerge, MethodWorktreeRemove, MethodAutomationAdd, MethodAutomationRemove,
-		MethodAutomationSet, MethodAutomationRun:
+		MethodAutomationSet, MethodAutomationRun, MethodAutomationUpdate, MethodAutomationReport:
 		return mode == MCPControl
 	default:
 		return false

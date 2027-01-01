@@ -304,7 +304,8 @@ its automation cause, not the old send ID.
   update the tracker, remember a conversation, answer a wait or emit an event.
   An unmanaged process reopening a conversation after a confirmed exit
   gets a new run when its PID changes. A PID change alone is not proof.
-- **`Reconcile`**, on every refresh, forgets agents whose pane is gone, exits
+- **`Reconcile`**, on every refresh, forgets agents whose pane has left, as
+  `snapshot.Watcher` decides, exits
   those whose process is, and lets a `ScreenWatcher` read the screen. The
   checks run without the tracker's lock, so a slow capture holds up no report.
   A replacement or lifecycle report invalidates an in-flight check even
@@ -482,14 +483,16 @@ answer its latest turn ended with: the reply a Claude or Codex hook reported,
 else a reply saved in its observation (OpenCode) or the program's session
 file, read through the daemon's reply cache.
 
-`agent.history` returns the conversation as turns (`internal/daemon/history.go`).
+`agent.history` returns the conversation as turns. `internal/conversation`
+assembles a page: what fits in one, when a record is worth reading again, who
+sent each prompt, which widget a step opened, and why there is nothing to show.
 `agents.ReadTurns` scans a session file backward to the prompt a page begins at
 and, when records name their parent, follows them. Pi, Claude, Codex and
 Antigravity share it and each supplies a `ReadRecord` for one line. Devin's
 transcript is one document, read whole. OpenCode is asked through its `api`
 command. The daemon names a prompt's sender from the send that typed it, while
 the ledger keeps it, or else from the wrapping muxsy put around the text
-(`delivery.OriginOf`), which must be whole. It keeps the last pages read, cut to
+(`delivery.ReadPrompt`), which must be whole. It keeps the last pages read, cut to
 what it sends, until the file changes or, for a program it asks, a moment has
 passed. Clients that ask together share one reading. A program without a
 `Historian`, a record that cannot be read, or an answer with no conversation

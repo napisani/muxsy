@@ -12,7 +12,7 @@ const normalHelp = "⏎ switch  / search  r reply/answer  c new  C changes  F fo
 
 const inboxHelp = "S switch  c new  / search  f filter menu  b group by  r reply/answer  e seen  C changes  d settle  E mark all seen  D settle all  z snooze  p pin  H snoozed and settled  M refresh project and review  P/I sessions  v preview  t conversation/terminal  y copy the last reply  ^u/^d scroll preview  k/j ↑/↓ select  g/G first/last row  a automations  q close  ? keys"
 
-const automationsHelp = "␣ pause/resume  r run now  P picker  I inbox  t definition/runs  x remove  / search  v details  ←/→ inspect run  ^u/^d scroll details  k/j ↑/↓ select  g/G first/last row  q close  ? keys"
+const automationsHelp = "␣ pause/resume  r run now  P picker  I inbox  w work history  t definition/runs  x remove  / search  v details  ←/→ inspect run  ^u/^d scroll details  k/j ↑/↓ select  g/G first/last row  q close  ? keys"
 
 const insertHelp = "type to search  ⏎ switch  ↑/↓ select  ^n/^p category  esc normal mode  ^c close"
 
@@ -105,6 +105,7 @@ func TestDefaultKeymapIsTodaysKeys(t *testing.T) {
 		{ModeAutomations, "r", AutomationRun},
 		{ModeAutomations, "x", AutomationRemove},
 		{ModeAutomations, "t", AutomationDetail},
+		{ModeAutomations, "w", AutomationWork},
 		{ModeAutomations, "left", AutomationPrevious},
 		{ModeAutomations, "right", AutomationNext},
 		{ModeAutomations, "/", FilterFocus},

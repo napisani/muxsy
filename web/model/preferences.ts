@@ -29,6 +29,11 @@ export function configuredPreferences(
 ) {
   const settings = { ...remembered };
 
+  // An inbox grouped before inbox_group was kept stays grouped by category.
+  if (settings.inbox_group_by_category === "on") {
+    settings.inbox_group ??= "category";
+  }
+
   for (const [key, value] of Object.entries(config)) {
     if (value !== undefined) {
       settings[key] = value;

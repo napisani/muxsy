@@ -230,6 +230,16 @@ type fakeSnapshots snapshot.Snapshot
 
 func (f fakeSnapshots) Load() (snapshot.Snapshot, error) { return snapshot.Snapshot(f), nil }
 
+// lookingAt is a look, from now on, at a host running these sessions.
+func lookingAt(t *testing.T, running ...snapshot.Session) *snapshot.Sighting {
+	t.Helper()
+	seen, err := snapshot.NewWatcher(fakeSnapshots{All: running}, func() time.Time { return time.Now().Add(time.Hour) }).Look()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return seen
+}
+
 // linked is this host, mbp, linked to supermicro, whose daemon answers in
 // this process at protocol speaks.
 func linked(speaks api.Protocol) (*Server, *Server, *fakeLifecycle, *[]string) {

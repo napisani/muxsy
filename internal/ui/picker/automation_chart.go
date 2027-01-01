@@ -1,7 +1,6 @@
 package picker
 
 import (
-	"cmp"
 	"fmt"
 	"math"
 	"strconv"
@@ -187,7 +186,7 @@ func (m Model) durationChart(runs []api.AutomationRun, width, box int) []string 
 	height := min(4, max(1, (box-5)/len(plots)-1))
 	selected := m.inspectedRun(runs)
 	r := runs[selected]
-	title := fmt.Sprintf("%d/%d · %s · %s · automation %s", selected+1, len(runs), r.Started.Local().Format("Jan 02 15:04"), cmp.Or(string(r.Outcome), "running"), durationLabel(runDuration(r, now)))
+	title := fmt.Sprintf("%d/%d · %s · %s · automation %s", selected+1, len(runs), r.Started.Local().Format("Jan 02 15:04"), present.ProgramOutcome(r.Outcome), durationLabel(runDuration(r, now)))
 	details := present.AgentWork(r.AgentWork)
 	if measured && (r.AgentWork == nil || r.AgentWork.Tokens == nil) {
 		details += " · tokens —"
@@ -245,10 +244,7 @@ func (m Model) programChart(runs []api.AutomationRun, width, box int, peak time.
 		if counts[outcome] == 0 {
 			continue
 		}
-		name := string(outcome)
-		if name == "" {
-			name = "running"
-		}
+		name := present.ProgramOutcome(outcome)
 		legend = append(legend, colors[outcome].Render(fmt.Sprintf("%d %s", counts[outcome], name)))
 	}
 

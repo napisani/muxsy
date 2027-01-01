@@ -8,13 +8,7 @@ import {
 } from "../api/contracts.ts";
 import type { Draft, Drafts } from "../components/Annotations/draftContext.ts";
 import { hostCapabilities } from "../model/capabilities.ts";
-import {
-  AgentState,
-  asking,
-  hostOf,
-  qualified,
-  sessionKey,
-} from "../model/present.ts";
+import { AgentState, hostOf, qualified, sessionKey } from "../model/present.ts";
 import {
   href,
   routeOf,
@@ -28,7 +22,7 @@ const comparisonOf = Schema.decodeUnknownOption(comparisonSchema);
 
 type Recipient =
   | { kind: "none" }
-  | { kind: "asking" | "send" | "readOnly"; address: string; agent: Agent };
+  | { kind: "send" | "readOnly"; address: string; agent: Agent };
 
 type Recovery = readonly [string, Draft][];
 
@@ -80,7 +74,7 @@ function recipientFor(
     return { kind: "readOnly", agent, address };
   }
 
-  return { kind: asking(agent) ? "asking" : "send", agent, address };
+  return { kind: "send", agent, address };
 }
 
 function recover(
@@ -181,10 +175,7 @@ export function resolveSource(
       ? href("inbox", fromAgent)
       : href("sessions", selected, window?.id);
 
-  const owner =
-    recipient.kind === "send" || recipient.kind === "asking"
-      ? recipient.address
-      : undefined;
+  const owner = recipient.kind === "send" ? recipient.address : undefined;
 
   return {
     kind: "ready",

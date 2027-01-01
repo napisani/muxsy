@@ -100,6 +100,7 @@ const (
 	AutomationRun      Action = "automation.run"
 	AutomationRemove   Action = "automation.remove"
 	AutomationDetail   Action = "automation.detail"
+	AutomationWork     Action = "automation.work"
 	AutomationPrevious Action = "automation.previous_run"
 	AutomationNext     Action = "automation.next_run"
 
@@ -188,6 +189,7 @@ var registry = map[Action]actionSpec{
 	AutomationRemove:        {summary: "Ask to confirm, then remove the selected automation."},
 	AutomationPrevious:      {summary: "Inspect the previous automation run."},
 	AutomationNext:          {summary: "Inspect the next automation run."},
+	AutomationWork:          {summary: "Toggle work history without idle polls."},
 	AutomationDetail:        {summary: "Show what the selected automation is, or its latest runs."},
 	ConfirmRemove:           {summary: "Remove what the confirmation names."},
 	ConfirmKeep:             {summary: "Keep what the confirmation names and close it."},

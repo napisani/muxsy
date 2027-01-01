@@ -11,6 +11,7 @@ import {
   chartScale,
   durationLabel,
   durationMs,
+  programOutcome,
   workLabel,
 } from "../automations.ts";
 import styles from "./AutomationDetail.module.css";
@@ -177,7 +178,7 @@ export default function DurationChart({
       minute: "2-digit",
       second: "2-digit",
     }),
-    run.outcome || "running",
+    programOutcome(run.outcome),
     "automation " + durationLabel(durationMs(run, now)),
     timed && (workLabel(run) || "Agent time —"),
     measured && !run.agent_work?.tokens && "tokens —",
@@ -242,7 +243,7 @@ export default function DurationChart({
                 {timed && missing(label) !== "—" && (
                   <b style={{ color }}>{missing(label)}</b>
                 )}
-                {count} {label}
+                {count} {programOutcome(label)}
               </span>
             )
           );

@@ -442,7 +442,7 @@ func TestWidgetsBelongToTheCallingRunAndLiveSession(t *testing.T) {
 	if _, err := call(here, api.MethodWidgetState, state); err == nil {
 		t.Fatal("accepted revoked channel")
 	}
-	s.widgets.prune([]api.Session{{ShortID: "s1", ID: "$1", Instance: "two"}}, time.Now())
+	s.widgets.prune(lookingAt(t))
 
 	var reopened widgetStore
 	if err := reopened.restore(filepath.Join(dir, "temp"), "server1"); err != nil {
@@ -747,7 +747,7 @@ func TestAPinnedWidgetOutlivesItsSessionAndStaysItsMakersToChange(t *testing.T) 
 		t.Fatal(err)
 	}
 	// The Session closes: its widget goes, the pinned copy stays.
-	s.widgets.prune(nil, time.Now().Add(time.Hour))
+	s.widgets.prune(lookingAt(t))
 	home, err := s.pinnedWidgets(t.Context(), api.WidgetPinnedParams{})
 	if err != nil || len(home.Widgets) != 1 {
 		t.Fatalf("Home: %+v %v", home, err)

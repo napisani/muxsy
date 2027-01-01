@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/private"
 )
 
@@ -43,7 +44,7 @@ func (w *widgetStore) restore(dir, boot string) error {
 	for _, file := range files {
 		name := file.Name()
 		id, ok := strings.CutSuffix(name, ".json")
-		if !ok || !widgetID.MatchString(id) {
+		if !ok || !api.IsWidgetID(id) {
 			continue
 		}
 		path := filepath.Join(dir, name)

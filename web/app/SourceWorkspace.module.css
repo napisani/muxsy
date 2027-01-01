@@ -13,9 +13,7 @@
 }
 
 .composer { padding: 0 var(--gutter); background: var(--color-panel); border-block-start: 1px solid var(--color-rule); }
-.composer:not(:has(.waiting)) { padding-top: var(--space-2); }
-.waiting { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); color: var(--color-text-muted); font-size: var(--text-xs); }
-.waiting a { display: inline-flex; align-items: center; min-height: var(--control-height); color: var(--color-primary); white-space: nowrap; }
+.composer:not(:has([data-elsewhere])) { padding-top: var(--space-2); }
 .recovery {
   max-height: 40dvh;
   overflow: auto;

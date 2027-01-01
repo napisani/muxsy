@@ -27,8 +27,10 @@ type automationLists struct {
 
 // runsRead is an automation's runs as last read, or why they could not be.
 type runsRead struct {
-	runs []api.AutomationRun
-	err  error
+	view     string
+	overflow bool
+	runs     []api.AutomationRun
+	err      error
 }
 
 // AutomationsLoaded reports automation.list.
@@ -49,10 +51,12 @@ type AutomationActed struct {
 
 // RunsLoaded reports automation.runs for the automation at Address.
 type RunsLoaded struct {
-	load    uint64
-	Address string
-	Runs    []api.AutomationRun
-	Err     error
+	load     uint64
+	Address  string
+	View     string
+	Overflow bool
+	Runs     []api.AutomationRun
+	Err      error
 }
 
 // AutomationsChanged reports that Host's automations changed, so the list
@@ -127,6 +131,11 @@ func printable(automation api.Automation) api.Automation {
 	automation.Address, automation.Host, automation.Name = line(automation.Address), line(automation.Host), line(automation.Name)
 	automation.Source, automation.Pause = api.AutomationSource(line(string(automation.Source))), api.AutomationPause(line(string(automation.Pause)))
 	automation.Missed, automation.Timeout, automation.CloseAfter = line(automation.Missed), line(automation.Timeout), line(automation.CloseAfter)
+	automation.Expect, automation.Revision, automation.TimeZone = line(automation.Expect), line(automation.Revision), line(automation.TimeZone)
+	automation.SetupNotes = slices.Clone(automation.SetupNotes)
+	for i, note := range automation.SetupNotes {
+		automation.SetupNotes[i] = line(note)
+	}
 	automation.Prompt, automation.Run = present.Printable(automation.Prompt), present.Printable(automation.Run)
 	creator := &automation.Creator
 	creator.Kind, creator.Agent, creator.Host, creator.AgentKind, creator.Session, creator.Pairing = line(creator.Kind), line(creator.Agent), line(creator.Host), line(creator.AgentKind), line(creator.Session), line(creator.Pairing)
@@ -156,10 +165,22 @@ func printable(automation api.Automation) api.Automation {
 func printableRun(run api.AutomationRun) api.AutomationRun {
 	line := present.Line
 	run.ID, run.Trigger, run.Reason = line(run.ID), line(run.Trigger), line(run.Reason)
+	run.Expect, run.Revision = line(run.Expect), line(run.Revision)
 	run.Outcome = api.RunOutcome(line(string(run.Outcome)))
 	calls := make([]api.AutomationCall, 0, len(run.Calls))
 	for _, call := range run.Calls {
-		calls = append(calls, api.AutomationCall{Fn: line(call.Fn), Target: line(call.Target), Send: line(call.Send), Exit: call.Exit, Error: line(call.Error)})
+		call.Fn, call.Target, call.Send, call.Error = line(call.Fn), line(call.Target), line(call.Send), line(call.Error)
+		if call.Work != nil {
+			w := *call.Work
+			w.Phase, w.Agent = line(w.Phase), line(w.Agent)
+			call.Work = &w
+		}
+		if call.Report != nil {
+			r := *call.Report
+			r.State, r.Summary, r.Ref, r.Agent = line(r.State), line(r.Summary), line(r.Ref), line(r.Agent)
+			call.Report = &r
+		}
+		calls = append(calls, call)
 	}
 	run.Calls = calls
 	return run
@@ -236,14 +257,17 @@ func (c *Core) RemoveAutomation(automation api.Automation) Task {
 }
 
 // LoadRuns reads an automation's latest runs.
-func (c *Core) LoadRuns(address string) Task {
+func (c *Core) LoadRuns(address, view string) Task {
+	if c.automations.runs[address].view != view {
+		delete(c.automations.runs, address)
+	}
 	c.automations.runsLoad++
 	load := c.automations.runsLoad
 	return func() Event {
 		ctx, cancel := context.WithTimeout(context.Background(), automationTimeout)
 		defer cancel()
-		runs, err := c.deps.Daemon.AutomationRuns(ctx, address)
-		return RunsLoaded{load: load, Address: address, Runs: runs, Err: err}
+		runs, err := c.deps.Daemon.AutomationRuns(ctx, api.AutomationRunsParams{Automation: address, View: view})
+		return RunsLoaded{load: load, Address: address, View: view, Overflow: runs.WorkOverflow, Runs: runs.Runs, Err: err}
 	}
 }
 
@@ -251,12 +275,14 @@ func (c *Core) applyRuns(loaded RunsLoaded) {
 	if c.automations.runs == nil {
 		c.automations.runs = make(map[string]runsRead)
 	}
-	read := runsRead{err: loaded.Err}
+	read := runsRead{view: loaded.View, overflow: loaded.Overflow, err: loaded.Err}
 	for _, run := range loaded.Runs {
 		read.runs = append(read.runs, printableRun(run))
 	}
 	c.automations.runs[loaded.Address] = read
 }
+
+func (c *Core) WorkOverflow(address string) bool { return c.automations.runs[address].overflow }
 
 // Runs are the runs last read for the automation at address, newest last;
 // loaded is false until a read answers, and err is why the last failed.

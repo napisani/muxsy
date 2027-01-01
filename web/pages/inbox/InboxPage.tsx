@@ -14,7 +14,8 @@ import {
 } from "../../api/contracts.ts";
 import { close, href } from "../../app/route.ts";
 import { AgentPanel } from "../../components/AgentPanel/AgentPanel.tsx";
-import { useAgentView } from "../../components/AgentPanel/useAgentView.ts";
+import { useChoice } from "../../hooks/useChoice.ts";
+import { chatMode } from "../../model/choices.ts";
 import {
   FacetChips,
   FacetMenu,
@@ -274,7 +275,10 @@ function InboxHeader({
   compact: boolean;
   opened: boolean;
 }) {
-  const view = useAgentView("inbox", row?.session && sessionKey(row.session));
+  const view = useChoice(
+    chatMode.inbox,
+    row?.session && sessionKey(row.session),
+  );
 
   // On a small screen the other views have the page to themselves.
   if (!row || (compact && section)) {

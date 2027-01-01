@@ -178,10 +178,10 @@ describe("an automation in words", () => {
         now,
       ),
     ).toBe("—");
-    expect(lastText(run, now)).toBe("✓ done 1h ago");
+    expect(lastText(run, now)).toBe("✓ program finished 1h ago");
     expect(lastText(undefined, now)).toBe("never");
     expect(lastText({ ...run, started: "2026-12-02T11:59:40Z" }, now)).toBe(
-      "✓ done just now",
+      "✓ program finished just now",
     );
   });
 

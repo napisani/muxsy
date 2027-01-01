@@ -98,6 +98,8 @@ var Commands = []Command{
 	{"worktree", "prune", bindWorktreePrune},
 	{"automation", "list", bindAutomationList},
 	{"automation", "add", bindAutomationAdd},
+	{"automation", "update", bindAutomationUpdate},
+	{"automation", "report", bindAutomationReport},
 	{"automation", "runs", bindAutomationRuns},
 	{"automation", "remove", bindAutomationVerb("remove")},
 	{"automation", "pause", bindAutomationVerb("pause")},

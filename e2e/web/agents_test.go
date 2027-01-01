@@ -638,6 +638,10 @@ func TestAutomationHistoryMeasuresAgentWork(t *testing.T) {
 	}
 	page.Expect("1/2")
 	page.Expect("120 tokens (100 in, 20 out)")
+	page.Click(playwright.AriaRoleButton, "Work")
+	page.Expect("Agent finished")
+	page.Expect("Result not reported")
+	page.Expect("Open session")
 }
 
 // The automations screen lists them, pauses one, shows one added meanwhile

@@ -77,7 +77,9 @@ widget; the bootstrap allows one for each trusted click or key press ([ADR 0043]
 Each mounted frame holds a `widget.attend` call, which is how the daemon
 knows the frame is open (`widget.frames`) and how it hands the frame an
 agent's code (`widget.run`). The page passes the code to the document as
-`muxsy/run` and its answer back as `widget.answer`.
+`muxsy/run` and its answer back as `widget.answer`. The daemon's `frameSet` holds
+the open frames and the calls waiting on them, and settles each call once: by an
+answer, by its frame going, or by its limit.
 `WidgetBeside` polls once for both placements. It passes the remaining
 widgets to `widgetTurns`, which places each at the recorded opening tool
 call, falling back to the turn given by `opened`. Such a frame
@@ -263,8 +265,15 @@ answers come back in the list. The header fits its pane, not the window: one row
 the tabs take a second. **Stopped here** opens a bounded list of previous runs
 without displacing the active pane.
 
-`useSessionLayout` keeps how each session was left in browser storage, for the
-200 changed last. `SessionHeader` records an opened session's view, mode and
+`model/choices.ts` declares everything a person sets about how the client looks:
+its key, what it starts as, how it is written, and who shares it. One for the
+whole client is a browser setting the daemon keeps. One for each session is in
+browser storage, for the 200 sessions changed last. One that is both is each
+session's own, and a session not opened before starts with the last made in any.
+`useChoice` reads and sets a choice without its caller knowing which. A plugin's
+own choices are a session's, through `useSessionChoice`.
+
+`SessionHeader` records an opened session's view, mode and
 the chat beside it as it shows them, so a choice made in one session never
 changes another. `useResume` turns the recorded view into the row's link on a
 desktop screen. Rows elsewhere, and links to a waiting agent, open the chat.
@@ -479,9 +488,12 @@ and `muxsy.changes` retain their short fragments. Other views use
 `#/extension/<session>/<pane>/<run-or-empty>/<id>[/<comparison>]`. The workspace supplies
 a bound target and a composer. **Text** or **Terminal**, in the header, shows the
 chat beside any of them on a desktop screen: the same `Chat` as the agent's own
-page, in the session's choice of Text or Terminal (`ChatAlongside`). There is one
-message box: Text has its own, and the workspace shows one below the view
-otherwise. The `session_alongside` setting is the last choice, for sessions not opened before.
+page, in the session's choice of Text or Terminal (`ChatAlongside`). Its
+widgets go under their turns, except beside the Widgets view, which shows them.
+There is one message box: Text has its own, and the workspace shows one below the
+view otherwise. Both are `MessageBox`, which decides whether the agent can be
+written to. An `AnnotationWorkspace` inside another for the same agent leaves the
+draft's notes to the outer one.
 `wide` tells a view whether it has room for a list and two columns of code.
 
 `extensions/contracts.ts` defines the public props. A plugin imports only
@@ -540,6 +552,12 @@ new object, and in continuous review holds it in place while files above it load
 until the reader scrolls.
 
 ## Changes
+
+`useReview` (`plugins/changes/useReview.ts`) decides which files show and which is
+being read. A link, a pick, an annotation, a guide, a hunk past the end of a file
+and scrolling can each move the reader, and what each ends is settled there.
+`Review` lays it out, `Reader` draws a file or the stream, and `ReviewToolbar`
+its controls.
 
 An agent or pane's **Changes** link opens a web-only review at
 `#/changes/<session>/<pane>`. The owning daemon resolves the pane directory

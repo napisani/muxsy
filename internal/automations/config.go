@@ -39,6 +39,7 @@ type Entry struct {
 	// Run is function(occ, muxsy), the automation's program.
 	Run RunFunction `lua:"run,optional"`
 	// Prompt is the shorthand for a program that only prompts Target.
+	Expect  string     `lua:"expect,optional"`
 	Prompt  string     `lua:"prompt,optional"`
 	Target  TargetSpec `lua:"target,optional"`
 	Missed  string     `lua:"missed,optional,enum=skip|once"`
@@ -183,7 +184,7 @@ func (e Entry) build(name string, source Source, creator Creator, program Progra
 	automation := Automation{
 		Name: name, Host: host.Name(e.Host), Source: source, Creator: creator,
 		Schedule: schedule, Event: filter, Program: program,
-		Prompt: e.Prompt, Target: e.Target.Target(),
+		Expect: e.Expect, Prompt: e.Prompt, Target: e.Target.Target(),
 		Missed: Missed(e.Missed), Cap: e.Cap, Timeout: DefaultTimeout,
 	}
 	if automation.Missed == "" {

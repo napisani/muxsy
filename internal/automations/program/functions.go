@@ -70,6 +70,7 @@ func LuaTypes() []string {
 
 const occurrenceClass = `---@class (exact) muxsy.automations.Occurrence
 ---@field automation string
+---@field run_id string # the host run, not a work item key
 ---@field host string
 ---@field trigger "schedule"|"event"|"manual"
 ---@field due string # RFC 3339

@@ -23,7 +23,7 @@ it("opens a peer file directly and returns to the originating run", () => {
   ).toMatchObject({
     kind: "ready",
     back: "#/inbox/studio%2Fa1",
-    recipient: { kind: "asking", address: "studio/a1" },
+    recipient: { kind: "send", address: "studio/a1" },
     target: { ...target, comparison: "worktree" },
   });
 });

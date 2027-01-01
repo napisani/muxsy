@@ -1,12 +1,15 @@
 package delivery
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/napisani/muxsy/internal/agents"
 )
 
 // Sender is the agent a message comes from, as its envelope names it.
@@ -61,13 +64,53 @@ func FromWidget(text, title, id string) string {
 }
 
 // Origin is a message without what muxsy wrapped it in, and who that says it
-// came from: the agent From, or a person through the widget Via.
-type Origin struct{ Message, From, Via, Widget string }
+// came from: the agent From, a person through the widget Via, or the automation
+// Cause.
+type Origin struct{ Message, From, Via, Widget, Cause string }
 
-// OriginOf undoes Envelope and FromWidget, for a message whose send is no
+// Prompt is a prompt as its agent recorded it, with who sent it.
+type Prompt struct {
+	Origin
+	// Cut is set when Message is not the whole of it.
+	Cut bool
+	// typed begins the recorded text, size bytes long, which tells the send
+	// that typed it.
+	typed       string
+	size, limit int
+}
+
+// ReadPrompt reads a prompt an agent recorded, keeping no more than limit bytes
+// of its message and nothing else of text.
+func ReadPrompt(text string, limit int) Prompt {
+	origin := originOf(text)
+	prompt := Prompt{size: len(text), limit: limit, Origin: Origin{From: strings.Clone(origin.From), Via: strings.Clone(origin.Via), Widget: strings.Clone(origin.Widget)}}
+	prompt.typed, _ = agents.CutText(text, limit)
+	prompt.Message, prompt.Cut = agents.CutText(origin.Message, limit)
+	return prompt
+}
+
+// SentBy is the prompt with what the send that typed it says, when sends,
+// latest first, still have it. began is when its turn did, or zero.
+func (p Prompt) SentBy(sends []Send, began time.Time) Prompt {
+	for _, send := range sends {
+		text := strings.TrimSpace(send.Text)
+		// The same words can be sent again; the one before the turn is its own.
+		if len(text) != p.size || !strings.HasPrefix(text, p.typed) ||
+			!began.IsZero() && send.Created.After(began.Add(time.Second)) {
+			continue
+		}
+		message, cut := agents.CutText(strings.TrimSpace(cmp.Or(send.Message, send.Text)), p.limit)
+		p.Origin = Origin{Message: message, From: send.From, Via: send.Via, Widget: send.Widget, Cause: send.Cause}
+		p.Cut = p.Cut || cut
+		return p
+	}
+	return p
+}
+
+// originOf undoes Envelope and FromWidget, for a message whose send is no
 // longer kept. Only text typed in the agent's own pane can imitate them, so it
 // serves to show a message, never to trust one.
-func OriginOf(text string) Origin {
+func originOf(text string) Origin {
 	text = strings.TrimSpace(text)
 	if head, rest, ok := strings.Cut(text, "\n\n"); ok && strings.HasPrefix(head, "[muxsy] Message from plugin ") {
 		id, _, _ := strings.Cut(strings.TrimPrefix(head, "[muxsy] Message from plugin "), " ")

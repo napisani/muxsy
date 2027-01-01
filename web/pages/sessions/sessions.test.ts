@@ -2,9 +2,10 @@ import { Schema } from "effect";
 import { describe, expect, it } from "bun:test";
 import fixture from "../../../internal/ui/picker/core/testdata/order.json";
 import { sessionSchema } from "../../api/contracts.ts";
+import { sessionSort } from "../../model/choices.ts";
 import { facets } from "../../model/facet.ts";
 import { list, session } from "../../model/fixtures.ts";
-import { filterRows, parseSort, sortRows, visibleRows } from "./sessions.ts";
+import { filterRows, sortRows, visibleRows } from "./sessions.ts";
 
 const review = (id: string) => ({ review: { id, label: `#${id}` } });
 
@@ -16,7 +17,7 @@ describe("sessions", () => {
 
     for (const c of fixture.cases) {
       const got = filterRows(
-        sortRows(sessions, parseSort(c.order)),
+        sortRows(sessions, sessionSort.read(c.order) ?? sessionSort.initially),
         c.query,
       ).map((row) => row.name);
 
@@ -56,11 +57,6 @@ describe("sessions", () => {
       "d",
       "a",
     ]);
-  });
-
-  it("cycles the sort and reads an unknown one as recency", () => {
-    expect(parseSort("Review")).toBe("review");
-    expect(parseSort("bogus")).toBe("recency");
   });
 
   it("shows one tab's visible sessions", () => {

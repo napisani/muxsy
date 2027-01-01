@@ -103,7 +103,7 @@ func TestTheToolsAreTheAgentCommands(t *testing.T) {
 	want := []string{
 		"agent_fork", "agent_kinds", "agent_list", "agent_log", "agent_models", "agent_queue", "agent_read", "agent_resume", "agent_send", "agent_send_status", "agent_skills", "agent_spawn",
 		"agent_stopped", "agent_wait",
-		"automation_add", "automation_list", "automation_pause", "automation_remove", "automation_resume", "automation_run", "automation_runs",
+		"automation_add", "automation_list", "automation_pause", "automation_remove", "automation_report", "automation_resume", "automation_run", "automation_runs", "automation_update",
 		"config_reload", "config_show", "config_types", "config_validate", "docs_list", "docs_read", "doctor", "host_pairings", "mesh_status", "plugin_list", "plugin_new", "repo_list", "repo_status",
 		"session_kill", "session_list", "session_set", "widget_frames", "widget_open", "widget_read", "widget_run", "widget_state", "widget_templates",
 		"worktree_adopt", "worktree_create", "worktree_list", "worktree_merge", "worktree_prune", "worktree_remove",

@@ -25,7 +25,7 @@ function defaultWhenNull<S extends Schema.Constraint>(
 }
 
 // The protocol this page speaks; the daemon refuses another major version.
-export const PROTOCOL = "6.1";
+export const PROTOCOL = "6.2";
 
 export const pluginStatusSchema = Schema.Struct({
   backends: Schema.optional(
@@ -559,6 +559,8 @@ export const madeSchema = createdSchema.pipe(
 );
 
 const automationRunSchema = Schema.Struct({
+  expect: Schema.optional(Schema.String),
+  revision: Schema.optional(Schema.String),
   agent_work: Schema.optional(
     Schema.Struct({
       duration_ms: Schema.Finite,
@@ -579,6 +581,25 @@ const automationRunSchema = Schema.Struct({
   calls: list(
     Schema.Struct({
       fn: Schema.String,
+      work: Schema.optional(
+        Schema.Struct({
+          phase: Schema.String,
+          agent: Schema.optional(Schema.String),
+          observed_wait: Schema.optional(Schema.Boolean),
+          started: Schema.optional(Schema.String),
+          ended: Schema.optional(Schema.String),
+        }),
+      ),
+      report: Schema.optional(
+        Schema.Struct({
+          send: Schema.String,
+          state: Schema.String,
+          summary: Schema.String,
+          ref: Schema.optional(Schema.String),
+          agent: Schema.String,
+          at: Schema.String,
+        }),
+      ),
       target: Schema.optional(Schema.String),
       send: Schema.optional(Schema.String),
       exit: Schema.optional(Schema.Finite),
@@ -587,18 +608,26 @@ const automationRunSchema = Schema.Struct({
   ),
 });
 
+const authorSchema = Schema.Struct({
+  kind: Schema.String,
+  agent: Schema.optional(Schema.String),
+  host: Schema.optional(Schema.String),
+  agent_kind: Schema.optional(Schema.String),
+  session: Schema.optional(Schema.String),
+  pairing: Schema.optional(Schema.String),
+});
+
 export const automationSchema = Schema.Struct({
   address: Schema.String,
   host: Schema.String,
   name: Schema.String,
   source: Schema.String,
-  creator: Schema.Struct({
-    kind: Schema.String,
-    agent: Schema.optional(Schema.String),
-    agent_kind: Schema.optional(Schema.String),
-    session: Schema.optional(Schema.String),
-    pairing: Schema.optional(Schema.String),
-  }),
+  creator: authorSchema,
+  editor: Schema.optional(authorSchema),
+  time_zone: Schema.optional(Schema.String),
+  setup_notes: Schema.optional(Schema.Array(Schema.String)),
+  expect: Schema.optional(Schema.String),
+  revision: Schema.optional(Schema.String),
   schedule: Schema.optional(
     Schema.Struct({
       every: Schema.optional(Schema.String),
@@ -645,6 +674,7 @@ export const automationListSchema = Schema.Struct({
 });
 
 export const automationRunsSchema = Schema.Struct({
+  work_overflow: Schema.optional(Schema.Boolean),
   runs: list(automationRunSchema),
 });
 

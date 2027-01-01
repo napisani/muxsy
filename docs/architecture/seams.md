@@ -367,6 +367,7 @@ them in production, and test fakes implement them in that module's tests.
 | `worktrees.Launcher`, `worktrees.Sessions` | worktrees | starting agents in panes it lays out; removing and filing sessions | `spawn.Spawner`; `daemon.WorktreeSessions` |
 | `snapshot.TopologySource`, `snapshot.Source` | snapshot | one host's multiplexer; it with the settings kept for its sessions | `host.CommandHost`; `daemon.Sessions.Source` over it |
 | `metadata.ValueStore`, `SessionHost` | metadata | a session's cached settings and checkout state | the daemon's host adapters |
+| `conversation.Sources` | conversation | an agent's program, the sends it took and its latest reply | `agents.Tracker`, `delivery.Deliverer`, the daemon's reply cache |
 | `daemon.waitSends`, `daemon.waitAgents` | the daemon's waiter | what a wait reads of sends and agents, so its lifecycle tests without a Server | `delivery.Deliverer`, `agents.Tracker` |
 | `daemon.Snapshots`, `daemon.Lifecycle`, `daemon.peers` | daemon | the snapshot, session operations, the relay | `snapshot.Loader`, `lifecycle.Manager`, `relay.Relay` |
 | `relay.Tokens`, `relay.Caller` | relay | peer tokens; one call to a peer | `cmd/muxsy.storeTokens`; `apiclient.Client` |

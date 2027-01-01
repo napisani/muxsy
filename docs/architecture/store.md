@@ -48,6 +48,9 @@ script; never edit one that has shipped.
 
 - **Durable before it returns.** A write is a transaction on the writer; a
   failed one leaves the database as it was.
+- **A session is forgotten when told.** `Sessions.Mint` gives ids and keeps a
+  session its caller does not list; `Forget` removes one, with its settings and
+  its plugins' values.
 - **Ids are not reused.** A short id, a pairing id, and the wait, send, agent
   and run counters only grow, even when the row they named is gone.
 - **Whole-value saves diff.** The agents, delivery ledger and automations are

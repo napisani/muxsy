@@ -49,6 +49,22 @@ most its timeout (60 s by default), and never waits for an agent.
 | `failed` | the program errored, a call was refused, or it ran out of time; calls already made stand |
 | `interrupted` | the daemon stopped during it; it is never run again |
 
+## Work history and reports
+
+The recent view keeps the last 20 occurrences. The work view omits idle skips.
+A run with a send remains eligible even if Lua later fails or skips. Unresolved
+sends and completed work have separate windows of 20. A running program also
+keeps its slot. Overflow is visible; absence of evidence never means success.
+
+An agent report belongs only to the exact submitted send's first local turn.
+An observed wait stays visible after that turn; it is not proof a person acted.
+Blocked can become done on that same turn. Reports do not change admission,
+the program outcome, or session removal.
+
+Runtime edits check the revision and preserve the creator, history, pause,
+continuation, cap and schedule. Each run keeps the expectation and runtime
+revision it began with. Removal discards history. A later add gets a new token.
+
 ## Agent work
 
 The program clock stops when the program returns. A prompt can still be in

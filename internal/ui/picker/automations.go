@@ -27,6 +27,7 @@ type automationScreen struct {
 	// runs shows the selected automation's latest runs in the detail box,
 	// hidden hides the box, and scroll is how far down it is paged.
 	runs   bool
+	view   string
 	hidden bool
 	scroll int
 }
@@ -91,7 +92,7 @@ func (m Model) loadRuns() tea.Cmd {
 	if !ok || m.core.Screen() != core.ScreenAutomations || m.auto.hidden {
 		return nil
 	}
-	return run(m.core.LoadRuns(automation.Address))
+	return run(m.core.LoadRuns(automation.Address, m.auto.view))
 }
 
 func (m Model) updateAutomations(msg tea.KeyPressMsg) (Model, tea.Cmd) {
@@ -166,8 +167,16 @@ func (m Model) updateAutomations(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 				m.auto.inspected = runs[index].ID
 			}
 		}
-	case core.AutomationDetail:
-		m.auto.runs, m.auto.scroll = !m.auto.runs, 0
+	case core.AutomationDetail, core.AutomationWork:
+		m.auto.scroll = 0
+		if action == core.AutomationWork || m.auto.view == "work" {
+			m.auto.inspected = ""
+		}
+		if action == core.AutomationWork && m.auto.view != "work" {
+			m.auto.runs, m.auto.view = true, "work"
+		} else {
+			m.auto.runs, m.auto.view = !m.auto.runs || m.auto.view == "work", ""
+		}
 		return m, m.loadRuns()
 	case core.PreviewToggle:
 		m.auto.hidden = !m.auto.hidden
@@ -468,7 +477,8 @@ func lastText(last *api.AutomationRun, now time.Time) string {
 	if last.Ended.IsZero() {
 		return "running"
 	}
-	return outcomeMark(last.Outcome) + " " + string(last.Outcome) + " " + scanAge(last.Started, now) + " ago"
+	outcome := present.ProgramOutcome(last.Outcome)
+	return outcomeMark(last.Outcome) + " " + outcome + " " + scanAge(last.Started, now) + " ago"
 }
 
 func outcomeMark(outcome api.RunOutcome) string {
@@ -493,7 +503,7 @@ func (m Model) automationBox(width, height int) []string {
 	inner, rows := max(width-4, 1), height-2
 	title := automation.Address + " · definition"
 	if m.auto.runs {
-		title = automation.Address + " · runs"
+		title = automation.Address + " · " + cmp.Or(m.auto.view, "runs")
 	}
 	all := m.detailLines(automation, inner)
 	start := min(m.auto.scroll, max(len(all)-rows, 0))
@@ -549,6 +559,12 @@ func (m Model) definitionLines(automation api.Automation, width int) []string {
 		field("Closes", automation.CloseAfter+" after its agent finishes")
 	}
 	field("Prompt", automation.Prompt)
+	field("Expected", automation.Expect)
+	field("Revision", automation.Revision)
+	field("Time zone", automation.TimeZone)
+	for _, note := range automation.SetupNotes {
+		field("Setup", note)
+	}
 	field("Policy", fmt.Sprintf("cap %d an hour · timeout %s · missed runs: %s", automation.Cap, automation.Timeout, automation.Missed))
 	field("From", creatorText(automation))
 	state := "running on its trigger"
@@ -628,10 +644,19 @@ func (m Model) runLines(automation api.Automation, width int) []string {
 		return []string{"No runs yet"}
 	}
 	var lines []string
+	if m.core.WorkOverflow(automation.Address) {
+		lines = append(lines, "Some unresolved work exceeded the retention limit.")
+	}
 	for index := len(runs) - 1; index >= 0; index-- {
 		run := runs[index]
 		started := run.Started.Local().Format("Mon 15:04")
-		lines = append(lines, fitCell(present.Printable(started+"  "+runSummary(run, m.now())), width))
+		lines = append(lines, fitCell(present.Printable(started+"  "+run.ID+" "+runSummary(run, m.now())), width))
+		if run.Expect != "" {
+			lines = append(lines, wrapText("  Expected: "+present.Printable(run.Expect), width, nil)...)
+		}
+		if run.Revision != "" {
+			lines = append(lines, "  Revision: "+run.Revision)
+		}
 		if run.AgentWork != nil {
 			lines = append(lines, fitCell("  "+present.AgentWork(run.AgentWork), width))
 		}
@@ -646,6 +671,9 @@ func (m Model) runLines(automation api.Automation, width int) []string {
 				text += fmt.Sprintf(" exit %d", *call.Exit)
 			}
 			lines = append(lines, styles.Footer.Render(fitCell(present.Printable(text), width)))
+			if status := present.CallWork(call); status != "" {
+				lines = append(lines, wrapText(present.Printable("  "+status), width, nil)...)
+			}
 		}
 	}
 	return lines

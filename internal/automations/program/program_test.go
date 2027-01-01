@@ -81,7 +81,7 @@ func (checks) Run(context.Context, string, ...string) ([]byte, error) {
 	return []byte(`[{"state":"FAILURE"}]`), nil
 }
 
-var occurrence = automations.Occurrence{Automation: "fix-ci", Host: "box", Trigger: automations.BySchedule, Due: time.Date(2026, 11, 24, 9, 0, 0, 0, time.UTC)}
+var occurrence = automations.Occurrence{RunID: "u47", Automation: "fix-ci", Host: "box", Trigger: automations.BySchedule, Due: time.Date(2026, 11, 24, 9, 0, 0, 0, time.UTC)}
 
 func runtime(source string) automations.Automation {
 	return automations.Automation{Name: "fix-ci", Host: "box", Source: automations.Runtime, Program: automations.Program{Source: source}}
@@ -99,9 +99,9 @@ func TestAProgramPromptsWhenItsCheckFails(t *testing.T) {
 	result := run(t, runtime(`
 		local r = muxsy.run_command(occ.host, { "gh", "pr", "checks" })
 		if not r.stdout:find("FAILURE") then return muxsy.skip("checks pass") end
-		muxsy.prompt("impl", "CI failed at " .. occ.due)
+		muxsy.prompt("impl", "CI failed at " .. occ.due .. " " .. occ.run_id)
 	`), fns, nil)
-	if result.Outcome != automations.Done || len(fns.prompts) != 1 || fns.prompts[0] != "impl: CI failed at 2026-11-24T09:00:00Z" {
+	if result.Outcome != automations.Done || len(fns.prompts) != 1 || fns.prompts[0] != "impl: CI failed at 2026-11-24T09:00:00Z u47" {
 		t.Fatalf("result=%+v prompts=%v", result, fns.prompts)
 	}
 	if len(result.Calls) != 2 || result.Calls[0].Fn != "run_command" || *result.Calls[0].Exit != 0 || result.Calls[0].Target != "box: gh" || result.Calls[1].Send != "m1" {
@@ -194,7 +194,7 @@ func TestAConfigProgramUsesInitLuaHelpers(t *testing.T) {
 		automations = {
 			["fix-ci"] = {
 				host = "box", schedule = { every = "1h" },
-				run = function(occ, muxsy) muxsy.prompt("impl", greeting("impl") .. " from " .. occ.automation) end,
+				run = function(occ, muxsy) muxsy.prompt("impl", greeting("impl") .. " from " .. occ.automation .. " " .. occ.run_id) end,
 			},
 		}
 	`
@@ -212,7 +212,7 @@ func TestAConfigProgramUsesInitLuaHelpers(t *testing.T) {
 	defer engine.Close(time.Second)
 	fns := &fakeFunctions{}
 	automation := automations.Automation{Name: "fix-ci", Host: "box", Program: automations.Program{Function: true}}
-	if result := run(t, automation, fns, engine); result.Outcome != automations.Done || fns.prompts[0] != "impl: hello impl from fix-ci" {
+	if result := run(t, automation, fns, engine); result.Outcome != automations.Done || fns.prompts[0] != "impl: hello impl from fix-ci u47" {
 		t.Fatalf("result=%+v prompts=%v", result, fns.prompts)
 	}
 	automation.Name = "gone"

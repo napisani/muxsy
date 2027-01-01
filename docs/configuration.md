@@ -543,6 +543,7 @@ or digit. Names are one namespace per host.
 | `event` | `on` = `agent.settled`, `agent.asked` or `agent.exited`, narrowed by `session`, `kind` and, for `agent.settled` only, `outcome` (`ok`, `aborted`, `errored`). Only this host's own agents |
 | `run` | a program: `function(occ, muxsy) ... end` |
 | `prompt` | instead of `run`: the text to send, with `target` |
+| `expect` | optional result description (up to 1024 bytes). Local agent prompts include it and ask for a report. It grants no permissions. Upgrade all hosts reading the file before using it. |
 | `target` | for `prompt`: exactly one of `session` (the same session every run) or `new` (a new session per run, named from a template), plus the recipe that starts its agent: `dir`, `kind`, `model`, `effort`, `worktree` (a line template; the agent then works in that worktree), `profile`. `continue_conversation = true`, with `session` only, keeps one agent across runs (below) |
 | `missed` | `"skip"` (default) or `"once"`: what an occurrence due while the host was down does |
 | `cap` | runs allowed within an hour before it pauses; default 20 |
@@ -626,7 +627,7 @@ automations = {
 
 ### Programs
 
-`occ` describes the occurrence: `automation`, `host`, `trigger` (`schedule`,
+`occ` describes the occurrence: `run_id` (the ID in run history), `automation`, `host`, `trigger` (`schedule`,
 `event` or `manual`), `due` (RFC 3339), `late` (due while the host was down)
 and, for events, `event` with `name`, `host`, `agent`, `kind`, `session`,
 `pane`, `outcome` and `cause`.

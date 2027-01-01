@@ -595,6 +595,9 @@ var routes = routeTable(
 		Target:  onHost(func(p *api.AutomationAddParams) *string { return &p.Host }),
 		ToPeer:  (*Server).automationToPeer,
 		Requires: func(p api.AutomationAddParams) api.Protocol {
+			if p.Automation.Expect != "" {
+				return api.AutomationWorkProtocol
+			}
 			if p.Automation.CloseAfter != "" {
 				return api.CloseAfterProtocol
 			}
@@ -603,6 +606,16 @@ var routes = routeTable(
 			}
 			return api.AutomationProtocol
 		},
+	}.route(),
+	Method[api.AutomationUpdateParams, api.Automation]{
+		Name: api.MethodAutomationUpdate, Audited: true,
+		Local: (*Server).updateAutomation, Prepare: (*Server).prepareAutomationUpdate,
+		Target:   atAddress(func(p *api.AutomationUpdateParams) *string { return &p.Automation }),
+		ToPeer:   (*Server).updateAutomationToPeer,
+		Requires: func(api.AutomationUpdateParams) api.Protocol { return api.AutomationWorkProtocol },
+	}.route(),
+	Method[api.AutomationReportParams, api.AutomationReport]{
+		Name: api.MethodAutomationReport, Audited: true, Local: (*Server).reportAutomation,
 	}.route(),
 	Method[api.AutomationParams, struct{}]{
 		Name: api.MethodAutomationRemove, Audited: true,
@@ -628,10 +641,15 @@ var routes = routeTable(
 		Local: (*Server).listAutomations,
 	}.route(),
 	Method[api.AutomationRunsParams, api.AutomationRuns]{
-		Name:     api.MethodAutomationRuns,
-		Local:    (*Server).automationRuns,
-		Target:   atAddress(func(p *api.AutomationRunsParams) *string { return &p.Automation }),
-		Requires: automationRoute[api.AutomationRunsParams],
+		Name:   api.MethodAutomationRuns,
+		Local:  (*Server).automationRuns,
+		Target: atAddress(func(p *api.AutomationRunsParams) *string { return &p.Automation }),
+		Requires: func(p api.AutomationRunsParams) api.Protocol {
+			if p.View != "" {
+				return api.AutomationWorkProtocol
+			}
+			return api.AutomationProtocol
+		},
 	}.route(),
 	Method[api.RestoreRunParams, api.RestoreReport]{
 		Name: api.MethodRestoreRun, Timeout: api.LifecycleTimeout, Changes: true, Audited: true,

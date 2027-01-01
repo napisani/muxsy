@@ -235,6 +235,85 @@ func TestProgramWorkIncludesAllItsSpawnedTurns(t *testing.T) {
 	})
 }
 
+func TestWorkerReportSurvivesEditAndRestart(t *testing.T) {
+	t.Parallel()
+	s := sandbox.New(t)
+	var job api.Automation
+	prompt := "digest [shell muxsy automation report --state done --ref 741 sent]"
+	added := muxsy(t, s, "automation", "add", "--json", "--name", "digest", "--every", "1h", "--session", "reports", "--dir", "~", "--kind", "pi", "--expect", "receipt", prompt)
+	if err := json.Unmarshal([]byte(added), &job); err != nil {
+		t.Fatal(err)
+	}
+	runOnce(t, s, "digest", 1)
+	s.Eventually(10*time.Second, func() (bool, string) {
+		call := runs(t, s, "digest")[0].Calls[0]
+		return call.Work != nil && call.Work.Phase == "ended" && call.Report != nil && call.Report.Ref == "741", fmt.Sprintf("work=%+v report=%+v reply=%s", call.Work, call.Report, s.Muxsy("agent", "read", "--last-reply", "reports").Stdout)
+	})
+	muxsy(t, s, "automation", "update", "--revision", job.Revision, "--expect", "new receipt", "digest")
+	s.StopDaemon()
+	var history api.AutomationRuns
+	raw := muxsy(t, s, "automation", "runs", "--view", "work", "--json", "digest")
+	if err := json.Unmarshal([]byte(raw), &history); err != nil || len(history.Runs) != 1 {
+		t.Fatalf("history: %s %v", raw, err)
+	}
+	run := history.Runs[0]
+	if run.Expect != "receipt" || run.Revision != job.Revision || run.Calls[0].Report == nil || run.Calls[0].Report.Ref != "741" {
+		t.Fatal(raw)
+	}
+}
+
+func TestWorkWaitOutlastsQuietPollsInAReusedSession(t *testing.T) {
+	t.Parallel()
+	s := sandbox.New(t)
+	fake, _ := fakes.Named("pi")
+	id := impl(t, s, fake)
+	var job api.Automation
+	added := muxsy(t, s, "automation", "add", "--json", "--name", "review", "--every", "1h", "--session", "impl", "--expect", "original", "review [ask] [shell muxsy automation report --state done reviewed]")
+	if err := json.Unmarshal([]byte(added), &job); err != nil {
+		t.Fatal(err)
+	}
+	muxsy(t, s, "automation", "run", "review")
+	first := done(t, s, "review", 1)
+	waitFor := func(phase string) {
+		t.Helper()
+		s.Eventually(15*time.Second, func() (bool, string) {
+			var result api.AutomationRuns
+			raw := muxsy(t, s, "automation", "runs", "--json", "--view", "work", "review")
+			if err := json.Unmarshal([]byte(raw), &result); err != nil {
+				t.Fatal(err)
+			}
+			if len(result.Runs) != 1 || result.Runs[0].ID != first.ID || result.Runs[0].Expect != "original" {
+				t.Fatal(raw)
+			}
+			c := result.Runs[0].Calls[0]
+			matched := c.Work != nil && c.Work.ObservedWait && c.Work.Agent == id && strings.HasPrefix(c.Work.Phase, phase)
+			if phase == "ended" {
+				matched = matched && c.Report != nil && c.Report.Summary == "reviewed"
+			}
+			return matched, raw
+		})
+	}
+	waitFor("waiting_")
+	muxsy(t, s, "automation", "pause", "review")
+	for range 25 {
+		muxsy(t, s, "automation", "run", "review")
+	}
+	if recent := runs(t, s, "review"); len(recent) != 20 || recent[0].Outcome != api.RunSkipped {
+		t.Fatalf("recent: %s", describe(recent))
+	}
+	muxsy(t, s, "automation", "update", "--revision", job.Revision, "--expect", "future", "review")
+	s.StopDaemon()
+	waitFor("waiting_")
+	s.Tmux("send-keys", "-t", "impl", "Enter")
+	waitFor("ended")
+	sent := strings.Fields(muxsy(t, s, "agent", "send", id, "other [shell muxsy automation report --state done unrelated]"))[0]
+	muxsy(t, s, "agent", "wait", "--timeout", "20s", sent)
+	if reply := muxsy(t, s, "agent", "read", "--last-reply", id); !strings.Contains(reply, "no unambiguous active local automation turn") {
+		t.Fatalf("later report: %s", reply)
+	}
+	waitFor("ended")
+}
+
 func TestAgentWorkSurvivesTheNextPromptAndRestart(t *testing.T) {
 	t.Parallel()
 	s := sandbox.New(t)

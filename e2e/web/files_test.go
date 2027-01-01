@@ -238,10 +238,20 @@ func TestWebFilesShowsTheSessionAlongsideAndKeepsTheChoiceInChanges(t *testing.T
 	page.Click(playwright.AriaRoleLink, "Changes")
 	page.ExpectVisible(page.Role(playwright.AriaRoleRegion, "File diff"), "Changes")
 	page.ExpectVisible(aside, "the choice carried over to Changes")
+
+	// A widget goes under its turn, but not beside the view that shows it.
+	if _, err := s.Client().OpenWidget(t.Context(), api.WidgetOpenParams{Run: spawned.Agent, Title: "Choices", HTML: "<p>Blue</p>"}); err != nil {
+		t.Fatal(err)
+	}
+	inline := aside.GetByRole(*playwright.AriaRoleRegion, playwright.LocatorGetByRoleOptions{Name: "Choices"})
+	page.ExpectVisible(inline, "the widget in the conversation")
 	page.Goto("#/inbox/" + spawned.Agent)
 	page.Click(playwright.AriaRoleLink, "Widgets")
 	page.ExpectVisible(page.Role(playwright.AriaRoleButton, "Add from library"), "widget library action")
 	page.ExpectIn(aside, "ok: review the guide", "the choice holds beside every view")
+	if err := need.Locator(inline).ToHaveCount(0); err != nil {
+		t.Fatal(err)
+	}
 
 	// It follows the session's choice of Text or Terminal, and the message box stays in reach.
 	page.Click(playwright.AriaRoleButton, "Terminal")

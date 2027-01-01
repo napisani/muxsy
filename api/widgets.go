@@ -2,8 +2,14 @@ package api
 
 import (
 	"encoding/json"
+	"regexp"
 	"time"
 )
+
+var widgetID = regexp.MustCompile(`^[A-Z2-7]{26}$`)
+
+// IsWidgetID reports whether text has the form of an id a daemon gave a widget.
+func IsWidgetID(text string) bool { return widgetID.MatchString(text) }
 
 type WidgetRef struct {
 	ID       string `json:"id,omitempty"`

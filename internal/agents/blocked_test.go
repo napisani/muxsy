@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -46,11 +47,20 @@ type screens struct{ view mux.View }
 
 func (s *screens) checks(pane mux.PaneID) agents.Checks {
 	return agents.Checks{
-		Panes:  map[mux.PaneID]bool{pane: true},
-		Read:   agentsAt,
+		Pane:   panes(pane),
 		Alive:  func(int) bool { return true },
 		Screen: func(mux.PaneID) (string, bool) { return s.view.Screen, true },
 		View:   func(mux.PaneID) (mux.View, bool) { return s.view, true },
+	}
+}
+
+// panes are open, and every other pane has left.
+func panes(open ...mux.PaneID) func(mux.PaneID, time.Time) mux.Presence {
+	return func(pane mux.PaneID, _ time.Time) mux.Presence {
+		if slices.Contains(open, pane) {
+			return mux.PaneOpen
+		}
+		return mux.PaneLeft
 	}
 }
 

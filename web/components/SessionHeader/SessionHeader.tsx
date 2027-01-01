@@ -3,21 +3,21 @@ import type { Agent, Session } from "../../api/contracts.ts";
 import { HostPart } from "../../extensions/Mount.tsx";
 import { FeedbackButton } from "../../app/Feedback/Feedback.tsx";
 import { useRoute, type SourceTarget } from "../../app/route.ts";
-import { rememberLayout } from "../../hooks/useSessionLayout.ts";
+import { leaveOn, useChoice, type Chosen } from "../../hooks/useChoice.ts";
 import { DESKTOP, TABLET, useMediaQuery } from "../../hooks/useWide.ts";
-import type {
-  AgentViewMode,
-  useAgentView,
-} from "../AgentPanel/useAgentView.ts";
 import { Icon } from "../Icon/Icon.tsx";
 import { SourceLinks } from "../SourceLinks.tsx";
 import { LIST_ID } from "../Split/Split.tsx";
-import { useListPane } from "../Split/useListPane.ts";
 import { AgentStatus } from "../AgentDetails/AgentDetails.tsx";
 import { AgentState, sessionKey } from "../../model/present.ts";
 import { WorkChip } from "../WorkChip/WorkChip.tsx";
 import styles from "./SessionHeader.module.css";
-import { useAlongside } from "./useAlongside.ts";
+import {
+  chatAlongside,
+  lastView,
+  listHidden,
+  type ChatMode,
+} from "../../model/choices.ts";
 
 export type Next = { href: string; name: string; kind: string };
 
@@ -32,7 +32,7 @@ type Props = {
   notices?: ReactNode;
   agent?: Agent;
   address?: string;
-  view: ReturnType<typeof useAgentView>;
+  view: Chosen<ChatMode>;
   /** The view open in place of the chat. */
   section?: string;
   /** Where the chat is. */
@@ -57,16 +57,14 @@ function Remember({
   section?: string;
 }) {
   const route = useRoute();
-  const { on } = useAlongside(session);
-  const { key, mode } = view;
+  const { value: beside } = useChoice(chatAlongside, session);
+  const { choice, value: mode } = view;
 
   useEffect(() => {
-    rememberLayout(session, {
-      section: section ? location.hash : "",
-      [key]: mode,
-      session_alongside: on ? "on" : "off",
-    });
-  }, [session, section, route, key, mode, on]);
+    leaveOn(session, lastView, section ? location.hash : "");
+    leaveOn(session, choice, mode);
+    leaveOn(session, chatAlongside, beside);
+  }, [session, section, route, choice, mode, beside]);
 
   return null;
 }
@@ -146,7 +144,7 @@ function ChatToggle({
   session,
 }: Pick<Props, "agent" | "view" | "section" | "chat"> & { session?: string }) {
   const desktop = useMediaQuery(DESKTOP);
-  const { on, show } = useAlongside(session);
+  const { value: on, choose: show } = useChoice(chatAlongside, session);
 
   const fits =
     desktop &&
@@ -156,14 +154,14 @@ function ChatToggle({
 
   const shown = !section || (fits && on);
 
-  function press(mode: AgentViewMode) {
-    if (section && shown && view.mode === mode) {
+  function press(mode: ChatMode) {
+    if (section && shown && view.value === mode) {
       show(false);
 
       return;
     }
 
-    view.select(mode);
+    view.choose(mode);
 
     if (section && fits) {
       show(true);
@@ -172,7 +170,7 @@ function ChatToggle({
     }
   }
 
-  const modes: [AgentViewMode, string][] = agent
+  const modes: [ChatMode, string][] = agent
     ? [
         ["text", "Text"],
         ["terminal", "Terminal"],
@@ -182,7 +180,7 @@ function ChatToggle({
   return (
     <div className={styles.mode} role="group" aria-label="Chat">
       {modes.map(([mode, label]) => {
-        const pressed = shown && (!agent || view.mode === mode);
+        const pressed = shown && (!agent || view.value === mode);
 
         return (
           <button
@@ -249,7 +247,7 @@ function NextWaiting({ next }: { next: Next }) {
 }
 
 function ListToggle() {
-  const { hidden, toggle } = useListPane();
+  const { value: hidden, choose } = useChoice(listHidden);
   const label = hidden ? "Show the list" : "Hide the list";
 
   return (
@@ -260,7 +258,7 @@ function ListToggle() {
       title={label}
       aria-expanded={!hidden}
       aria-controls={LIST_ID}
-      onClick={toggle}
+      onClick={() => choose(!hidden)}
     >
       <Icon name="sidebar" />
     </button>

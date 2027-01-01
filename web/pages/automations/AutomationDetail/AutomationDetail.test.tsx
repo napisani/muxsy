@@ -50,7 +50,7 @@ it("shows the missing target and recovery beside Run now, then clears them on su
   expect(
     page.getByRole("link", { name: "Sessions" }).getAttribute("href"),
   ).toBe(href("sessions"));
-  expect(page.getByText(/muxsy automation add/)).toBeDefined();
+  expect(page.getByText(/muxsy automation update/)).toBeDefined();
 
   page.rerender(
     detail({

@@ -247,7 +247,7 @@ func (s *slowSource) Topology() (mux.Topology, error) {
 	return mux.Topology{Sessions: []mux.Session{created(muxtest.Session("$1", "alpha"), "100"), created(muxtest.Session("$2", "beta"), "200")}}, nil
 }
 
-func TestAnOlderReadCannotForgetASessionANewerOneFound(t *testing.T) {
+func TestAnOlderReadChangesNoIdANewerOneGave(t *testing.T) {
 	sessions := daemon.NewSessions(sqlitetest.Open(t).Sessions(), "muxtest/default", func() []string { return nil })
 	source := &slowSource{second: make(chan struct{})}
 	read := sessions.Source(source)
@@ -285,8 +285,20 @@ func TestAGoneSessionIsForgottenEvenWhenNoCreationTimeIsReported(t *testing.T) {
 	if ids := shortIDs(t, client); ids["beta"] == "" || len(ids) != 1 {
 		t.Fatalf("ids=%v", ids)
 	}
-	if listed, err := db.Sessions().List(context.Background()); err != nil || len(listed) != 1 {
-		kept := len(listed)
-		t.Fatalf("the store keeps %d sessions' settings, want only beta's", kept)
+	// Listing forgets nothing; the refresh that a change asks for does.
+	if err := client.SetSession(t.Context(), api.SessionSetParams{Session: "beta", Setting: "category", Value: "Review"}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		listed, err := db.Sessions().List(context.Background())
+		if err == nil && len(listed) == 1 {
+			return
+		}
+		if time.Now().After(deadline) {
+			kept := len(listed)
+			t.Fatalf("the store keeps %d sessions' settings, want only beta's: %v", kept, err)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

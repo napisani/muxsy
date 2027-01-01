@@ -5,6 +5,7 @@
 package automations
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"maps"
@@ -66,6 +67,12 @@ type Automation struct {
 	Host    host.Name `json:"host"`
 	Source  Source    `json:"source"`
 	Creator Creator   `json:"creator"`
+	Editor  Creator   `json:"editor,omitzero"`
+	// A partial edit can leave the other author's text in place.
+	ActionAuthor Creator `json:"action_author,omitzero"`
+	ExpectAuthor Creator `json:"expect_author,omitzero"`
+	Revision     string  `json:"revision,omitempty"`
+	Expect       string  `json:"expect,omitempty"`
 	// Exactly one of Schedule and Event is set.
 	Schedule *Schedule    `json:"schedule,omitempty"`
 	Event    *EventFilter `json:"event,omitempty"`
@@ -157,6 +164,8 @@ var ErrBadName = errors.New("a name is lowercase letters, digits, '.', '_' and '
 // Validate checks what any automation must hold, wherever it came from.
 func (a Automation) Validate() error {
 	switch {
+	case len(a.Expect) > 1024 || (a.Expect != "" && strings.TrimSpace(a.Expect) == ""):
+		return errors.New("expect: use a nonblank description of up to 1024 bytes")
 	case !namePattern.MatchString(a.Name):
 		return fmt.Errorf("%q: %w", a.Name, ErrBadName)
 	case a.Host == "":
@@ -216,6 +225,7 @@ const (
 
 // Occurrence is one time an automation is due.
 type Occurrence struct {
+	RunID      string    `json:"-"`
 	Automation string    `json:"automation"`
 	Host       host.Name `json:"host"`
 	Trigger    Trigger   `json:"trigger"`
@@ -242,9 +252,11 @@ const (
 
 // Call is one muxsy function a run called.
 type Call struct {
-	Work   *Work  `json:"work,omitempty"`
-	Fn     string `json:"fn"`
-	Target string `json:"target,omitempty"`
+	Progress Progress `json:"progress,omitzero"`
+	Report   *Report  `json:"report,omitempty"`
+	Work     *Work    `json:"work,omitempty"`
+	Fn       string   `json:"fn"`
+	Target   string   `json:"target,omitempty"`
 	// Send is the delivery a prompt or spawn queued.
 	Send  string `json:"send,omitempty"`
 	Exit  *int   `json:"exit,omitempty"`
@@ -253,6 +265,8 @@ type Call struct {
 
 // Run is one occurrence and what came of it.
 type Run struct {
+	Revision   string     `json:"revision,omitempty"`
+	Expect     string     `json:"expect,omitempty"`
 	ID         string     `json:"id"`
 	Occurrence Occurrence `json:"occurrence"`
 	Started    time.Time  `json:"started"`
@@ -265,11 +279,12 @@ type Run struct {
 	Calls []Call `json:"calls,omitempty"`
 }
 
-// runsKept is how many runs an automation keeps.
+// Each history view has its own window over one set of records.
 const runsKept = 20
 
 // State is what changes as an automation runs.
 type State struct {
+	WorkOverflow bool `json:"work_overflow,omitempty"`
 	// Since is when the automation was set up; an event from before it does
 	// not trigger it.
 	Since time.Time `json:"since,omitzero"`
@@ -338,9 +353,10 @@ type Engine struct {
 	self host.Name
 	book Book
 
-	mu     sync.Mutex
-	config map[string]Automation
-	saved  Saved
+	mu           sync.Mutex
+	config       map[string]Automation
+	saved        Saved
+	unsavedTurns bool
 }
 
 // New resumes from saved: a run that had not ended when the daemon stopped
@@ -353,6 +369,12 @@ func New(self host.Name, saved Saved, book Book, now time.Time) *Engine {
 	if engine.saved.States == nil {
 		engine.saved.States = make(map[string]State)
 	}
+	for name, a := range engine.saved.Runtime {
+		if a.Revision == "" {
+			a.Revision = rand.Text()
+			engine.saved.Runtime[name] = a
+		}
+	}
 	for name, state := range engine.saved.States {
 		for index, run := range state.Runs {
 			if run.Ended.IsZero() {
@@ -361,6 +383,7 @@ func New(self host.Name, saved Saved, book Book, now time.Time) *Engine {
 			}
 		}
 		state.Running = ""
+		state.trimHistory()
 		engine.saved.States[name] = state
 	}
 	return engine
@@ -564,7 +587,8 @@ func (e *Engine) begin(occurrence Occurrence, checkedSends []string, pending boo
 	key := keyOf(automation)
 	state := e.saved.States[key]
 	e.saved.NextRun++
-	run := Run{ID: "u" + strconv.FormatUint(e.saved.NextRun, 10), Occurrence: occurrence, Started: now}
+	occurrence.RunID = "u" + strconv.FormatUint(e.saved.NextRun, 10)
+	run := Run{ID: occurrence.RunID, Occurrence: occurrence, Started: now, Revision: automation.Revision, Expect: automation.Expect}
 	state.Acted = slices.DeleteFunc(state.Acted, func(at time.Time) bool { return now.Sub(at) >= time.Hour })
 	switch {
 	case state.Paused() != "":
@@ -587,7 +611,8 @@ func (e *Engine) begin(occurrence Occurrence, checkedSends []string, pending boo
 	if !run.Acted {
 		run.Ended, run.Outcome = now, Skipped
 	}
-	state.Runs = keep(append(state.Runs, run), state.Running)
+	state.Runs = append(state.Runs, run)
+	state.trimHistory()
 	e.saved.States[key] = state
 	return automation, run, e.save()
 }
@@ -631,11 +656,14 @@ func (e *Engine) Continue(name, agent, run string) error {
 func (e *Engine) sent(name, id, send string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	key, state, _, ok := e.run(name, id)
+	key, state, index, ok := e.run(name, id)
 	if !ok {
 		return fmt.Errorf("run %s of %s: %w", id, name, ErrNoAutomation)
 	}
 	state.Sends = append(state.Sends, send)
+	// A worker can report before Lua returns or the daemon can stop mid-program.
+	r := &state.Runs[index]
+	r.Calls = append(slices.Clone(r.Calls), Call{Fn: "send", Send: send})
 	e.saved.States[key] = state
 	return e.save()
 }
@@ -653,21 +681,6 @@ func (e *Engine) run(name, id string) (string, State, int, bool) {
 	return "", State{}, 0, false
 }
 
-func keep(runs []Run, running string) []Run {
-	if len(runs) <= runsKept {
-		return runs
-	}
-	oldest := len(runs) - runsKept
-	for _, run := range runs[:oldest] {
-		if run.ID == running {
-			// sent and finish still address this record while newer skips fill the history.
-			runs[oldest] = run
-			break
-		}
-	}
-	return runs[oldest:]
-}
-
 // finish records how the run ended and what its program called. A failure
 // counts toward pausing the automation, and finish returns the pause it
 // caused, if any.
@@ -679,7 +692,8 @@ func (e *Engine) finish(name, id string, outcome Outcome, reason string, calls [
 		return "", fmt.Errorf("run %s of %s: %w", id, name, ErrNoAutomation)
 	}
 	run := &state.Runs[index]
-	run.Ended, run.Outcome, run.Reason, run.Calls = now, outcome, reason, calls
+	run.Ended, run.Outcome, run.Reason = now, outcome, reason
+	run.Calls = finishedCalls(calls, run.Calls)
 	if state.Running == id {
 		state.Running = ""
 	}
@@ -693,6 +707,7 @@ func (e *Engine) finish(name, id string, outcome Outcome, reason string, calls [
 	default:
 		state.Failures++
 	}
+	state.trimHistory()
 	e.saved.States[key] = state
 	return paused, e.save()
 }
@@ -715,6 +730,7 @@ func (e *Engine) Add(automation Automation, now time.Time) (View, error) {
 		return View{}, fmt.Errorf("%s: %w", automation.Name, ErrNameTaken)
 	}
 	automation.Source = Runtime
+	automation.Revision = rand.Text()
 	e.saved.Runtime[automation.Name] = automation
 	e.settle(now)
 	return View{Automation: automation, State: e.saved.States[keyOf(automation)].clone()}, e.save()
@@ -799,9 +815,14 @@ func (e *Engine) List() []View {
 	return views
 }
 
+var ErrSave = errors.New("could not save automation state")
+
 func (e *Engine) save() error {
-	if e.book == nil {
-		return nil
+	if e.book != nil {
+		if err := e.book(e.saved.Clone()); err != nil {
+			return fmt.Errorf("%w: %w", ErrSave, err)
+		}
 	}
-	return e.book(e.saved.Clone())
+	e.unsavedTurns = false
+	return nil
 }

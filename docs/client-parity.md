@@ -56,6 +56,7 @@ The test names below omit `Test`. **P** = [picker PTY tests](../e2e/picker/picke
 | Inspect an automation definition | `a` → rule; P `TheAutomationsScreenManagesAutomations` | Automations → rule; A same test |
 | Pause or resume an automation | Space; P same automation test | Pause / Resume; A same test |
 | Run an automation now | `r`; P same automation test | Run now; A same test. Neither bypasses the owning daemon's admission checks |
+| Inspect per-send work and reports | Runs with `t` or Work with `w`; P `AutomationHistoryMeasuresAgentWork` | Runs or Work, including a link for a matched active session; A `AutomationHistoryMeasuresAgentWork`. The separate work window is also available from CLI and MCP. |
 | Inspect agent time and input/output totals for the same automation run | Scaled sparklines, ←/→; P `AutomationHistoryMeasuresAgentWork` | Paired charts, hover, tap or ←/→; A same test |
 | Inspect run history | `t`; P same automation test | Runs; A same test |
 | Remove an automation | `x`, confirm; P same automation test | Remove…, confirm; A same test |

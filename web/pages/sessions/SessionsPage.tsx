@@ -1,4 +1,3 @@
-import { Effect } from "effect";
 import { useDeferredValue, useState } from "react";
 import { type Session, type SessionList } from "../../api/contracts.ts";
 import { close, href } from "../../app/route.ts";
@@ -13,8 +12,7 @@ import {
 import { useResume } from "../../components/SessionHeader/useResume.ts";
 import type { OpenSection } from "../../components/SessionHeader/section.ts";
 import { Split } from "../../components/Split/Split.tsx";
-import { useRunEffect } from "../../hooks/effectTasks.ts";
-import { useDaemon, useDaemonStore } from "../../hooks/useDaemon.ts";
+import { useDaemon } from "../../hooks/useDaemon.ts";
 import { useFacetView } from "../../hooks/useFacetView.ts";
 import { useMetadataRefresh } from "../../hooks/useMetadataRefresh.ts";
 import { FeedbackDetails } from "../../app/Feedback/Feedback.tsx";
@@ -23,12 +21,11 @@ import { facets, indexFold, sessionFacets } from "../../model/facet.ts";
 import { displayName, sessionKey } from "../../model/present.ts";
 import { SessionPanel } from "./SessionPanel/SessionPanel.tsx";
 import { SessionRow } from "./SessionRow/SessionRow.tsx";
+import { useChoice } from "../../hooks/useChoice.ts";
+import { sessionSort, sessionTab } from "../../model/choices.ts";
 import { SortOrder } from "../../model/preferences.ts";
-import { parseSort, sortLabel, visibleRows } from "./sessions.ts";
+import { sortLabel, visibleRows } from "./sessions.ts";
 import styles from "./SessionsPage.module.css";
-
-const SETTING_SORT = "sort";
-const SETTING_CATEGORY = "category";
 
 function SessionViewOptions({
   sort,
@@ -36,7 +33,7 @@ function SessionViewOptions({
   fold,
 }: {
   sort: SortOrder;
-  onSort: (order: string) => void;
+  onSort: (order: SortOrder) => void;
   /** Whether every session with several windows shows them. */
   fold?: { all: boolean; toggle: () => void };
 }) {
@@ -51,7 +48,12 @@ function SessionViewOptions({
       >
         <label>
           Sort by
-          <select value={sort} onChange={(event) => onSort(event.target.value)}>
+          <select
+            value={sort}
+            onChange={(event) =>
+              onSort(sessionSort.read(event.target.value) ?? sort)
+            }
+          >
             {Object.entries(sortLabel).map(([order, label]) => (
               <option key={order} value={order}>
                 {label}
@@ -76,12 +78,13 @@ function SessionViewOptions({
 
 /** The categories, filter and rows, and what each is set to. */
 function useSessionList(list: SessionList | undefined) {
-  const { settings } = useDaemon();
   const [query, setQuery] = useState("");
   const deferred = useDeferredValue(query);
   const rules = facets(list?.facets ?? []);
   const visible = (list?.all ?? []).filter((session) => !session.hidden);
   const own = (session: Session) => session.facets ?? {};
+  const { value: order, choose: setOrder } = useChoice(sessionSort);
+  const category = useChoice(sessionTab);
   const tabs = rules.tabs("category", visible.map(own));
 
   const counts = new Map(
@@ -90,10 +93,8 @@ function useSessionList(list: SessionList | undefined) {
       .map((group) => [group.value, group.rows.length]),
   );
 
-  const tab =
-    tabs[indexFold(tabs, settings[SETTING_CATEGORY])] ?? tabs[0] ?? "";
+  const tab = tabs[indexFold(tabs, category.value)] ?? tabs[0] ?? "";
 
-  const order = parseSort(settings[SETTING_SORT]);
   const view = useFacetView("sessions");
   const values = sessionFacets(list?.agents ?? []);
   const inTab = visibleRows(visible, rules, tab, "", order);
@@ -113,7 +114,9 @@ function useSessionList(list: SessionList | undefined) {
     deferred,
     tabs,
     tab,
+    setTab: category.choose,
     order,
+    setOrder,
     counts,
     rows,
     groups,
@@ -138,11 +141,9 @@ function Listing({
   current?: string;
   window?: string;
 }) {
-  const store = useDaemonStore();
-  const run = useRunEffect();
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const { query, setQuery, deferred, tabs, tab, order, rows } = shown;
-  const { counts, groups, facetMenu } = shown;
+  const { counts, groups, facetMenu, setOrder, setTab } = shown;
 
   const toggle = (key: string) =>
     setUnfolded((current) => {
@@ -184,9 +185,7 @@ function Listing({
             <FacetMenu {...facetMenu} />
             <SessionViewOptions
               sort={order}
-              onSort={(next) =>
-                run(store.setSetting(SETTING_SORT, next).pipe(Effect.ignore))
-              }
+              onSort={setOrder}
               fold={
                 foldable.length > 0
                   ? {
@@ -210,13 +209,7 @@ function Listing({
                 type="button"
                 className={styles.tab}
                 aria-pressed={name === tab}
-                onClick={() =>
-                  run(
-                    store
-                      .setSetting(SETTING_CATEGORY, name)
-                      .pipe(Effect.ignore),
-                  )
-                }
+                onClick={() => setTab(name)}
               >
                 {name}
                 <span className={styles.count}>{counts.get(name) ?? 0}</span>

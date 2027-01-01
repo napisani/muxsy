@@ -8,6 +8,17 @@ import (
 	"github.com/napisani/muxsy/api"
 )
 
+func ProgramOutcome(outcome api.RunOutcome) string {
+	switch outcome {
+	case "":
+		return "running"
+	case api.RunDone:
+		return "program finished"
+	default:
+		return string(outcome)
+	}
+}
+
 func AgentWork(work *api.AutomationWork) string {
 	if work == nil {
 		return "Agent time —"
@@ -17,6 +28,49 @@ func AgentWork(work *api.AutomationWork) string {
 		label += fmt.Sprintf(" · %d tokens (%d in, %d out)", t.Input+t.Output, t.Input, t.Output)
 	}
 	return label
+}
+
+func CallWork(call api.AutomationCall) string {
+	w := call.Work
+	if w == nil {
+		return ""
+	}
+	status := w.Phase
+	switch w.Phase {
+	case "waiting_input":
+		status = "needs you: waiting for input"
+	case "waiting_approval":
+		status = "needs you: waiting for approval"
+	case "ended":
+		status = "agent finished"
+	case "remote":
+		status = "remote handoff · status unavailable here"
+	case "unknown":
+		status = "status unknown"
+	}
+	if w.Agent != "" {
+		status += " " + w.Agent
+	}
+	if !w.Started.IsZero() {
+		if !w.Ended.IsZero() {
+			status += " · " + w.Ended.Sub(w.Started).Round(time.Millisecond).String()
+		} else {
+			status += " · started " + w.Started.Local().Format("Mon 15:04:05")
+		}
+	}
+	if w.ObservedWait {
+		status += " · wait observed"
+	}
+	if r := call.Report; r != nil {
+		status += " · agent reports " + r.State + ": " + r.Summary
+		if r.Ref != "" {
+			status += " · " + r.Ref
+		}
+		status += " (not independently checked)"
+	} else if w.Phase == "ended" {
+		status += " · result not reported"
+	}
+	return status
 }
 
 // Trigger is when an automation runs: "every 30m", "daily 09:00 mon,fri",

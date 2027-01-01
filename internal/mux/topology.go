@@ -65,6 +65,19 @@ type Pane struct {
 	Rect *Rect
 }
 
+// Presence is what is known of a pane that was there once.
+type Presence uint8
+
+const (
+	// PaneUnsure is a pane no read has settled: one too new for the last, or
+	// missing from it with none since.
+	PaneUnsure Presence = iota
+	PaneOpen
+	// PaneDead is a pane kept open after its program ended.
+	PaneDead
+	PaneLeft
+)
+
 // Size is a width and a height in cells.
 type Size struct{ Width, Height int }
 

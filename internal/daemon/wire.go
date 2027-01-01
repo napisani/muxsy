@@ -548,7 +548,7 @@ func tuningOf(tuning api.AgentTuning) agents.Tuning {
 // entryOf is an automation from the API as init.lua would write it, for
 // self to run.
 func entryOf(spec api.AutomationSpec, self host.Name) automations.Entry {
-	entry := automations.Entry{Host: string(self), Prompt: spec.Prompt, Missed: spec.Missed, Cap: spec.Cap, Timeout: spec.Timeout, CloseAfter: spec.CloseAfter}
+	entry := automations.Entry{Host: string(self), Expect: spec.Expect, Prompt: spec.Prompt, Missed: spec.Missed, Cap: spec.Cap, Timeout: spec.Timeout, CloseAfter: spec.CloseAfter}
 	if schedule := spec.Schedule; schedule != nil {
 		entry.Schedule = automations.ScheduleSpec{Every: schedule.Every, Daily: schedule.Daily, Weekdays: schedule.Weekdays, At: schedule.At}
 	}
@@ -567,12 +567,14 @@ func entryOf(spec api.AutomationSpec, self host.Name) automations.Entry {
 func wireAutomation(self host.Name, view automations.View) api.Automation {
 	wired := api.Automation{
 		Address: string(self) + "/" + view.Name, Host: string(self), Name: view.Name, Source: api.AutomationSource(view.Source),
-		Creator: api.AutomationCreator{
-			Kind: view.Creator.Kind, Agent: view.Creator.Agent, Host: string(view.Creator.Host),
-			AgentKind: view.Creator.AgentKind, Session: view.Creator.Session, Pairing: view.Creator.Pairing,
-		},
+		Creator:  wireAutomationCreator(view.Creator),
+		Revision: view.Revision, Expect: view.Expect, TimeZone: automationZone(view.NextDue),
 		Prompt: view.Prompt, Missed: string(view.Missed), Cap: view.Cap, Timeout: view.Timeout.String(),
 		NextDue: view.NextDue, Pause: api.AutomationPause(view.Paused()), Failures: view.Failures,
+	}
+	if view.Editor.Kind != "" {
+		editor := wireAutomationCreator(view.Editor)
+		wired.Editor = &editor
 	}
 	if view.CloseAfter > 0 {
 		wired.CloseAfter = view.CloseAfter.String()
@@ -602,6 +604,7 @@ func wireAutomation(self host.Name, view automations.View) api.Automation {
 		last := wireRun(view.Runs[len(view.Runs)-1])
 		wired.LastRun = &last
 	}
+	wired.SetupNotes = automationNotes(wired)
 	return wired
 }
 
@@ -611,10 +614,18 @@ func wireSchedule(schedule automations.Schedule) *api.ScheduleSpec {
 	return &api.ScheduleSpec{Every: spec.Every, Daily: spec.Daily, Weekdays: spec.Weekdays, At: spec.At}
 }
 
+func wireAutomationCreator(c automations.Creator) api.AutomationCreator {
+	return api.AutomationCreator{Kind: c.Kind, Agent: c.Agent, Host: string(c.Host), AgentKind: c.AgentKind, Session: c.Session, Pairing: c.Pairing}
+}
+
+func wireAutomationReport(report automations.Report) api.AutomationReport {
+	return api.AutomationReport(report)
+}
+
 func wireRun(run automations.Run) api.AutomationRun {
 	wired := api.AutomationRun{
 		ID: run.ID, Trigger: string(run.Occurrence.Trigger), Due: run.Occurrence.Due, Started: run.Started, Ended: run.Ended,
-		Outcome: api.RunOutcome(run.Outcome), Reason: run.Reason,
+		Outcome: api.RunOutcome(run.Outcome), Reason: run.Reason, Expect: run.Expect, Revision: run.Revision,
 	}
 	if work, ok := run.AgentWork(); ok {
 		wired.AgentWork = &api.AutomationWork{DurationMS: work.DurationMS}
@@ -624,7 +635,25 @@ func wireRun(run automations.Run) api.AutomationRun {
 		}
 	}
 	for _, call := range run.Calls {
-		wired.Calls = append(wired.Calls, api.AutomationCall{Fn: call.Fn, Target: call.Target, Send: call.Send, Exit: call.Exit, Error: call.Error})
+		c := api.AutomationCall{Fn: call.Fn, Target: call.Target, Send: call.Send, Exit: call.Exit, Error: call.Error}
+		if call.Send != "" {
+			p := call.Progress
+			progress := api.AutomationProgress{Phase: string(p.Phase), Agent: p.Agent, Started: p.Started, Ended: p.Ended, ObservedWait: p.ObservedWait}
+			if strings.Contains(call.Send, "/") {
+				progress.Phase = "remote"
+			} else if progress.Phase == "" {
+				progress.Phase = "unknown"
+				if call.Work != nil {
+					progress.Phase = "ended"
+				}
+			}
+			c.Work = &progress
+		}
+		if call.Report != nil {
+			report := wireAutomationReport(*call.Report)
+			c.Report = &report
+		}
+		wired.Calls = append(wired.Calls, c)
 	}
 	return wired
 }

@@ -1,5 +1,7 @@
 import { SelectionActions } from "../../extensions/Mount.tsx";
 import {
+  createContext,
+  use,
   useId,
   useLayoutEffect,
   useMemo,
@@ -8,7 +10,8 @@ import {
   type ReactNode,
 } from "react";
 import { deliveryBusy } from "../../model/delivery-state.ts";
-import { useAgentView } from "../AgentPanel/useAgentView.ts";
+import { useChoice } from "../../hooks/useChoice.ts";
+import { chatMode } from "../../model/choices.ts";
 import { anchorLabel } from "./annotation.ts";
 import { ToolsContext, type Editor, type Tools } from "./annotationTools.ts";
 import { useAnnotationDraft } from "./draftContext.ts";
@@ -137,19 +140,39 @@ function AnnotationEditor({
   );
 }
 
-export function AnnotationWorkspace({
-  address,
-  session,
-  children,
-  composer,
-}: {
+type WorkspaceProps = {
   address: string;
   session?: string;
   children: ReactNode;
   composer: ReactNode;
-}) {
+};
+
+/** The agent whose draft a workspace around this one already shows. */
+const Shown = createContext<string | undefined>(undefined);
+
+/** Lets a person annotate what is in it, and shows the notes until they are sent. Inside another for the same agent it leaves both to that one. */
+export function AnnotationWorkspace(props: WorkspaceProps) {
+  const { address, children, composer } = props;
+
+  if (use(Shown) === address) {
+    return (
+      <>
+        {children}
+        {composer}
+      </>
+    );
+  }
+
+  return (
+    <Shown value={address}>
+      <Workspace {...props} />
+    </Shown>
+  );
+}
+
+function Workspace({ address, session, children, composer }: WorkspaceProps) {
   const draft = useAnnotationDraft(address);
-  const inboxView = useAgentView("inbox", session);
+  const inboxView = useChoice(chatMode.inbox, session);
   const [editor, setEditor] = useState<Editor>();
   const [expanded, setExpanded] = useState(false);
   const restore = useRef<HTMLElement | null>(null);
@@ -234,9 +257,9 @@ export function AnnotationWorkspace({
 
                           if (
                             item.anchor.kind === "text" &&
-                            inboxView.mode !== "text"
+                            inboxView.value !== "text"
                           ) {
-                            inboxView.select("text");
+                            inboxView.choose("text");
                           }
 
                           draft.jumpTo({ ...item.anchor });

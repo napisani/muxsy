@@ -18,7 +18,7 @@ that saves the schedule state. Definitions and history are retained.
 ```mermaid
 flowchart TB
   cfg["init.lua automations"] --> eng["automations.Engine"]
-  api["automation.add / remove / set / run"] --> eng
+  api["automation.add / update / report / remove / set / run"] --> eng
   clock["runAutomations loop<br/>(rechecks at least every minute)"] --> |Due| eng
   moments["agent moments"] --> |OnEvent| eng
   eng --> |"Begin: a run the policy admits, and its Carry"| run["Carry → daemon automationActor.Act"]
@@ -65,13 +65,38 @@ with its line. Names are one namespace per host: a runtime add with a taken
 name is refused (code 1017). A name init.lua takes later pauses the runtime
 automation as shadowed, keeping its own pause for when the shadow lifts.
 
+## Work and definition changes
+
+`Engine.sent` records a call before the program returns. Finish merges its
+measurements and report into the program's detailed calls. On refresh the
+deliverer matches local sends against turn boundaries and `RecordTurns` freezes
+completed work. A failed write leaves the observations pending for the
+next refresh, even if no new turns arrive. An active matched automation
+turn keeps its submission past the usual 24-hour receipt window. The run
+total is available only after the program and all sends finish.
+Both views use the same retained records. The server resolves
+a local reporter from process ancestry and accepts only a unique active send.
+A worker can call back before the delivery ledger confirms Enter. In that
+case `ReportingTurn` waits only for the submission matching the caller's
+original counters, bounded by the confirmation timeout. A remote handoff
+does not carry the local cause. Reports and waits never drive retries or
+cause propagation.
+
+`Engine.Update` checks the runtime revision under the engine lock. Persistence
+failure leaves the old definition visible. The editor is recorded separately
+from the original creator. The action and expectation each retain their
+author until their text changes. This keeps an agent's instructions inside
+an attributed envelope even when a person edits the other field.
+Edits apply to the next admitted program. Config
+source is owned by the file and does not have a runtime revision.
+
 ## The engine
 
 `Engine` holds init.lua's automations for this host and the `Saved` state:
 runtime definitions, and per automation (keyed `config/<name>` or
 `runtime/<name>`) its next due time, pause, failure count, the run in
 progress, the sends of its latest acting run, its acting times in the last
-hour, and up to 20 runs. A run in progress keeps its slot until it finishes,
+hour, and one set of runs shared by recent and work history. A run in progress keeps its slot until it finishes,
 even when newer occurrences keep getting skipped. Changes are written through the `Book` before the
 call returns. The one exception is a paused schedule moving to its next time
 with nothing due, which is kept in memory until the next write.
@@ -165,6 +190,10 @@ forwarded to another host carries none, since that host's automations are not
 this one's.
 
 ## API
+
+Protocol 6.2 adds `automation.update` (routed by address), `automation.report`
+(local active turn only), the optional expectation and the work history view.
+Older peers cannot receive these requests.
 
 Protocol 3.5: `automation.add` (routed by `host`), `automation.remove`,
 `automation.set` (pause or resume), `automation.run` (run now under the same

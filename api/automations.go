@@ -3,10 +3,11 @@ package api
 import "time"
 
 // The automation methods. An automation runs on the one host it names;
-// add takes a host, and the others an address, "host/name" or a name of
-// the called daemon's host.
+// add takes a host, report uses the local caller, and edits take an address.
 const (
 	MethodAutomationAdd    = "automation.add"
+	MethodAutomationUpdate = "automation.update"
+	MethodAutomationReport = "automation.report"
 	MethodAutomationRemove = "automation.remove"
 	MethodAutomationSet    = "automation.set"
 	MethodAutomationRun    = "automation.run"
@@ -21,10 +22,49 @@ var AutomationProtocol = Protocol{Major: 3, Minor: 5}
 // an older one would drop unsaid.
 var CloseAfterProtocol = Protocol{Major: 5, Minor: 2}
 
+var AutomationWorkProtocol = Protocol{Major: 6, Minor: 2}
+
+type AutomationChanges struct {
+	Expect *string `json:"expect,omitempty"`
+	Prompt *string `json:"prompt,omitempty"`
+	Run    *string `json:"run,omitempty"`
+}
+
+type AutomationUpdateParams struct {
+	Automation       string            `json:"automation"`
+	ExpectedRevision string            `json:"expected_revision"`
+	Changes          AutomationChanges `json:"changes"`
+	From             *Sender           `json:"from,omitempty"`
+}
+
+type AutomationReportParams struct {
+	State   string `json:"state"`
+	Summary string `json:"summary"`
+	Ref     string `json:"ref,omitempty"`
+}
+
+type AutomationReport struct {
+	Send    string    `json:"send"`
+	State   string    `json:"state"`
+	Summary string    `json:"summary"`
+	Ref     string    `json:"ref,omitempty"`
+	Agent   string    `json:"agent"`
+	At      time.Time `json:"at"`
+}
+
+type AutomationProgress struct {
+	Phase        string    `json:"phase"`
+	Agent        string    `json:"agent,omitempty"`
+	Started      time.Time `json:"started,omitzero"`
+	Ended        time.Time `json:"ended,omitzero"`
+	ObservedWait bool      `json:"observed_wait,omitempty"`
+}
+
 // AutomationSpec is an automation as init.lua writes one, with its program
 // as Lua source: the body of function(occ, muxsy). Times are read in the
 // owning host's zone.
 type AutomationSpec struct {
+	Expect   string            `json:"expect,omitempty" jsonschema:"the intended result; local agent prompts ask the worker to report it"`
 	Name     string            `json:"name"`
 	Schedule *ScheduleSpec     `json:"schedule,omitempty"`
 	Event    *EventSpec        `json:"event,omitempty"`
@@ -105,12 +145,18 @@ type AutomationListParams struct {
 
 // AutomationRunsParams asks for an automation's latest runs, newest last.
 type AutomationRunsParams struct {
+	View       string `json:"view,omitempty"`
 	Automation string `json:"automation"`
 	Limit      int    `json:"limit,omitempty"`
 }
 
 // Automation is an automation and where it stands.
 type Automation struct {
+	Expect     string             `json:"expect,omitempty"`
+	Revision   string             `json:"revision,omitempty"`
+	Editor     *AutomationCreator `json:"editor,omitempty"`
+	TimeZone   string             `json:"time_zone,omitempty"`
+	SetupNotes []string           `json:"setup_notes,omitempty"`
 	// Address is "host/name".
 	Address  string            `json:"address"`
 	Host     string            `json:"host"`
@@ -189,6 +235,8 @@ type AutomationList struct {
 
 // AutomationRun is one occurrence of an automation and what came of it.
 type AutomationRun struct {
+	Expect    string          `json:"expect,omitempty"`
+	Revision  string          `json:"revision,omitempty"`
 	AgentWork *AutomationWork `json:"agent_work,omitempty"`
 	ID        string          `json:"id"`
 	// Trigger is schedule, event or manual; Due when it was due.
@@ -216,14 +264,17 @@ type AutomationTokens struct {
 
 // AutomationCall is one muxsy function a run called.
 type AutomationCall struct {
-	Fn     string `json:"fn"`
-	Target string `json:"target,omitempty"`
-	Send   string `json:"send,omitempty"`
-	Exit   *int   `json:"exit,omitempty"`
-	Error  string `json:"error,omitempty"`
+	Work   *AutomationProgress `json:"work,omitempty"`
+	Report *AutomationReport   `json:"report,omitempty"`
+	Fn     string              `json:"fn"`
+	Target string              `json:"target,omitempty"`
+	Send   string              `json:"send,omitempty"`
+	Exit   *int                `json:"exit,omitempty"`
+	Error  string              `json:"error,omitempty"`
 }
 
 // AutomationRuns are an automation's latest runs, newest last.
 type AutomationRuns struct {
-	Runs []AutomationRun `json:"runs"`
+	WorkOverflow bool            `json:"work_overflow,omitempty"`
+	Runs         []AutomationRun `json:"runs"`
 }

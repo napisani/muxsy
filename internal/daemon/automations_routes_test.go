@@ -52,6 +52,84 @@ func TestAnAutomationIsAddedOnTheHostItNamesAndListedFromAnywhere(t *testing.T) 
 	}
 }
 
+func TestAutomationSetupNotesForBothSources(t *testing.T) {
+	for _, source := range []api.AutomationSource{api.SourceConfig, api.SourceRuntime} {
+		a := api.Automation{Source: source, Prompt: "review", Target: &api.AutomationTarget{Session: "review"}}
+		notes := strings.Join(automationNotes(a), " ")
+		if !strings.Contains(notes, "no launch recipe") || strings.Contains(notes, "automation_update") || !strings.Contains(notes, "No expected result") {
+			t.Fatalf("%s: %s", source, notes)
+		}
+	}
+	if notes := strings.Join(automationNotes(api.Automation{Run: "function"}), " "); strings.Contains(notes, "report") || strings.Contains(notes, "No expected") {
+		t.Fatal(notes)
+	}
+}
+
+func TestAutomationWorkBoundaries(t *testing.T) {
+	run := wireRun(automations.Run{Calls: []automations.Call{{Send: "other/m1"}}})
+	if w := run.Calls[0].Work; w == nil || w.Phase != "remote" {
+		t.Fatalf("peer handoff: %+v", w)
+	}
+	var rpc *api.Error
+	if !errors.As(automationError(automations.ErrSave), &rpc) || rpc.Code != api.CodeInternal {
+		t.Fatalf("storage failure: %v", rpc)
+	}
+}
+
+func TestPartialEditsKeepTextAttribution(t *testing.T) {
+	here, _, _, _ := linked(api.Current)
+	withAutomations(here)
+	engine := here.automations.engine
+	person := automations.Creator{Kind: "person"}
+	agent := automations.Creator{Kind: "agent", Agent: "a3", Host: here.deps.Self, AgentKind: "pi"}
+	job, err := engine.Add(automations.Automation{Name: "review", Host: here.deps.Self, Creator: person, Prompt: "original",
+		Schedule: &automations.Schedule{Every: time.Hour}, Target: automations.Target{Session: "review"},
+		Missed: automations.SkipMissed, Cap: automations.DefaultCap, Timeout: automations.DefaultTimeout,
+	}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := func(changes automations.Changes, author automations.Creator) string {
+		t.Helper()
+		job, err = engine.Update(job.Name, job.Revision, changes, author)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return here.fromCreator(running{automation: job.Automation}, "", "a6", job.Prompt)
+	}
+	action, expect := "agent instruction", "person result"
+	edit(automations.Changes{Prompt: &action}, agent)
+	got := edit(automations.Changes{Expect: &expect, Prompt: &action}, person)
+	if !strings.HasPrefix(got, "[muxsy] Message from agent a3") || !strings.Contains(got, "Expected result: person result") {
+		t.Fatal(got)
+	}
+	expect = "agent result"
+	edit(automations.Changes{Expect: &expect}, agent)
+	action = "person instruction"
+	got = edit(automations.Changes{Prompt: &action}, person)
+	if !strings.HasPrefix(got, action+"\n\n[muxsy] Message from agent a3") || !strings.Contains(got, "Expected result: agent result") {
+		t.Fatal(got)
+	}
+}
+
+func TestOlderPeerCannotSilentlyIgnoreWorkOptions(t *testing.T) {
+	here, _, _, sent := linked(api.Protocol{Major: 6, Minor: 1})
+	withAutomations(here)
+	for method, params := range map[string]any{
+		api.MethodAutomationAdd:    api.AutomationAddParams{Host: "supermicro", Automation: api.AutomationSpec{Name: "test", Expect: "a receipt"}},
+		api.MethodAutomationUpdate: api.AutomationUpdateParams{Automation: "supermicro/test"},
+		api.MethodAutomationRuns:   api.AutomationRunsParams{Automation: "supermicro/test", View: "work"},
+	} {
+		var rpcErr *api.Error
+		if _, err := call(here, method, params); !errors.As(err, &rpcErr) || rpcErr.Code != api.CodeUnsupported {
+			t.Errorf("%s: %v", method, err)
+		}
+	}
+	if len(*sent) != 0 {
+		t.Fatalf("forwarded %v", *sent)
+	}
+}
+
 func TestAPeerTooOldForAutomationsRefusesThem(t *testing.T) {
 	here, _, _, sent := linked(api.Protocol{Major: 3, Minor: 4})
 	withAutomations(here)

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -46,10 +45,8 @@ const (
 	widgetDataLimit = 256 << 10
 )
 
-var widgetID = regexp.MustCompile(`^[A-Z2-7]{26}$`)
-
 func widgetDetail(ref api.WidgetRef) string {
-	if !widgetID.MatchString(ref.ID) {
+	if !api.IsWidgetID(ref.ID) {
 		return ""
 	}
 	if ref.Revision == 0 {
@@ -97,18 +94,13 @@ func (s *Server) removeWidget(ctx context.Context, p api.WidgetRemoveParams) err
 	return errWidgetChanged
 }
 
-func (w *widgetStore) prune(live []api.Session, read time.Time) {
+// prune removes the widgets of the sessions that seen says have left.
+func (w *widgetStore) prune(seen *snapshot.Sighting) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	before := len(w.entries)
 	w.entries = slices.DeleteFunc(w.entries, func(entry widgetEntry) bool {
-		// A fresh instance may have arrived while the snapshot was being taken.
-		if !entry.created.Before(read) || slices.ContainsFunc(live, func(row api.Session) bool {
-			return entry.Session == (widgetSession{row.Instance, row.ID, row.ShortID})
-		}) {
-			return false
-		}
-		return w.removeFile(entry.ID) == nil
+		return seen.SessionLeft(entry.Session.Short, entry.created) && w.removeFile(entry.ID) == nil
 	})
 	if len(w.entries) != before {
 		w.generation = rand.Text()

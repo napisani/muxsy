@@ -1,10 +1,7 @@
 import { DESKTOP, TABLET, useMediaQuery } from "../hooks/useWide.ts";
-import { useAlongside } from "../components/SessionHeader/useAlongside.ts";
 import { ChatAlongside } from "../components/AgentPanel/AgentPanel.tsx";
-import {
-  useAgentView,
-  type AgentViewSurface,
-} from "../components/AgentPanel/useAgentView.ts";
+import { useChoice } from "../hooks/useChoice.ts";
+import { chatAlongside, chatMode, type ChatSurface } from "../model/choices.ts";
 import { useChatWidth } from "../components/AgentPanel/useChatWidth.ts";
 import { ResizeHandle } from "../components/ResizeHandle/ResizeHandle.tsx";
 import { displayName } from "../model/present.ts";
@@ -16,8 +13,8 @@ import {
   useState,
   type RefObject,
 } from "react";
-import { Reply } from "../components/AgentPanel/Reply.tsx";
-import { Queue, Undelivered } from "../components/Queue/Queue.tsx";
+import { MessageBox } from "../components/AgentPanel/MessageBox.tsx";
+import { Undelivered } from "../components/Queue/Queue.tsx";
 import { AnnotationWorkspace } from "../components/Annotations/AnnotationWorkspace.tsx";
 import { annotatedMessage } from "../components/Annotations/annotation.ts";
 import {
@@ -131,11 +128,11 @@ function useChatBeside(
   { session, fromAgent }: SourceTarget,
   run: Recipient | undefined,
 ) {
-  const { on } = useAlongside(session);
+  const { value: on } = useChoice(chatAlongside, session);
   const desktop = useMediaQuery(DESKTOP);
   const beside = on && desktop ? run : undefined;
-  const surface: AgentViewSurface = fromAgent ? "inbox" : "sessions";
-  const { mode } = useAgentView(surface, session);
+  const surface: ChatSurface = fromAgent ? "inbox" : "sessions";
+  const { value: mode } = useChoice(chatMode[surface], session);
 
   const { container, width, handle } = useChatWidth(beside !== undefined, 0.28);
 
@@ -157,22 +154,6 @@ type Recipient = Extract<
   Extract<ResolvedSource, { kind: "ready" }>["recipient"],
   { address: string }
 >;
-
-function Composer({ run }: { run: Recipient }) {
-  return (
-    <div className={styles.composer}>
-      <Queue address={run.address} />
-      {run.kind === "asking" ? (
-        <p className={styles.waiting}>
-          <span>Answer before sending annotations.</span>
-          <a href={href("inbox", run.address)}>Answer agent</a>
-        </p>
-      ) : (
-        <Reply address={run.address} agent={run.agent} waiting={false} />
-      )}
-    </div>
-  );
-}
 
 /** The last route to a file. The Files tab names none: coming from another view, it returns to the one that was open. */
 function useFileRoute(route: Route) {
@@ -244,6 +225,9 @@ function SourceViews({
             name={displayName(session.name)}
             surface={surface}
             session={target.session}
+            widgetsIn={
+              route.extension === "muxsy.widgets" ? undefined : session
+            }
           />
           <ResizeHandle
             label="Chat"
@@ -294,7 +278,13 @@ function SourceViews({
           address={run.address}
           session={target.session}
           // Text has the message box; a second one would edit the same draft.
-          composer={composes ? null : <Composer run={run} />}
+          composer={
+            composes ? null : (
+              <div className={styles.composer}>
+                <MessageBox address={run.address} agent={run.agent} />
+              </div>
+            )
+          }
         >
           {body}
         </AnnotationWorkspace>

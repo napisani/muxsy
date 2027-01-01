@@ -1,6 +1,6 @@
 import type { SourceTarget } from "../../app/route.ts";
 import type { ReactNode } from "react";
-import type { Agent } from "../../api/contracts.ts";
+import type { Agent, Session } from "../../api/contracts.ts";
 import { useAgentScreen } from "../../hooks/useAgentScreen.ts";
 import { useDaemon } from "../../hooks/useDaemon.ts";
 import {
@@ -18,11 +18,17 @@ import styles from "./AgentPanel.module.css";
 import { Conversation, type AfterTurn } from "../Conversation/Conversation.tsx";
 import { WorkingNote } from "../Conversation/WorkingNote.tsx";
 import { LastReply } from "./LastReply.tsx";
-import { Reply } from "./Reply.tsx";
-import { Queue } from "../Queue/Queue.tsx";
+import { MessageBox } from "./MessageBox.tsx";
+import { useCanWrite } from "./useCanWrite.ts";
+import { WidgetsInline } from "../../extensions/Widgets/WidgetsInline.tsx";
 import { WidgetBeside } from "../../extensions/Widgets/WidgetBeside.tsx";
 import { FeedbackDetails } from "../../app/Feedback/Feedback.tsx";
-import { useAgentView, type AgentViewSurface } from "./useAgentView.ts";
+import { useChoice, type Chosen } from "../../hooks/useChoice.ts";
+import {
+  chatMode,
+  type ChatMode,
+  type ChatSurface,
+} from "../../model/choices.ts";
 import { useLastReply } from "./useLastReply.ts";
 
 // Choice is one of the agents beside this one, which the panel switches to.
@@ -32,7 +38,7 @@ type ChatProps = {
   agent: Agent;
   address: string;
   name: string;
-  surface: AgentViewSurface;
+  surface: ChatSurface;
   session?: string;
 };
 
@@ -43,17 +49,14 @@ function Chat({
   name,
   surface,
   session,
-  sharesDraft = false,
   after,
 }: ChatProps & {
   /** What to draw under each turn of the conversation. */
   after?: AfterTurn;
-  /** Set where an AnnotationWorkspace around the chat already shows the agent's draft. */
-  sharesDraft?: boolean;
 }) {
   const daemon = useDaemon();
-  const view = useAgentView(surface, session);
-  const { mode } = view;
+  const view = useChoice(chatMode[surface], session);
+  const { value: mode } = view;
   const waiting = asking(agent);
   const host = hostOf(agent.host);
   const policy = hostCapabilities(daemon.list, host);
@@ -90,14 +93,12 @@ function Chat({
       ) : (
         <TextView
           after={after}
-          terminal={() => view.select("terminal")}
+          terminal={() => view.choose("terminal")}
           agent={agent}
           address={address}
           session={session}
-          sharesDraft={sharesDraft}
           waiting={waiting}
           screen={screen}
-          policy={policy}
         />
       )}
     </>
@@ -105,10 +106,24 @@ function Chat({
 }
 
 /** The chat beside another view of its session. */
-export function ChatAlongside({ id, ...chat }: ChatProps & { id: string }) {
+export function ChatAlongside({
+  id,
+  widgetsIn,
+  ...chat
+}: ChatProps & {
+  id: string;
+  /** The session whose widgets go in the conversation, unless the view shows them. */
+  widgetsIn?: Session;
+}) {
   return (
     <aside id={id} className={styles.body} aria-label="Chat">
-      <Chat {...chat} sharesDraft />
+      {widgetsIn ? (
+        <WidgetsInline session={widgetsIn} address={chat.address}>
+          {(after) => <Chat {...chat} after={after} />}
+        </WidgetsInline>
+      ) : (
+        <Chat {...chat} />
+      )}
     </aside>
   );
 }
@@ -127,7 +142,7 @@ export function AgentPanel({
   agent: Agent;
   address: string;
   name: string;
-  surface: AgentViewSurface;
+  surface: ChatSurface;
   choices?: readonly Choice[];
   onPick?: (id: string) => void;
   source?: SourceTarget;
@@ -177,54 +192,19 @@ function TextView({
   session,
   waiting,
   screen,
-  policy,
   terminal,
-  sharesDraft,
 }: {
   terminal: () => void;
   after?: AfterTurn;
   agent: Agent;
   address: string;
   session?: string;
-  sharesDraft: boolean;
   waiting: boolean;
   screen: ReturnType<typeof useAgentScreen>;
-  policy: ReturnType<typeof hostCapabilities>;
 }) {
-  const exited = agent.state === AgentState.exited;
-  const canAnnotate = !exited && policy?.agent_send !== false;
-  const canReply = waiting ? policy?.agent_answer !== false : canAnnotate;
-  const hash = screen.state === "ready" ? screen.data.hash : undefined;
-
-  const waitingPane =
-    waiting && screen.state === "ready"
-      ? screenText(screen.data.lines)
-      : undefined;
-
-  let unavailable = waiting
-    ? "Answering is disabled on this host."
-    : "Messaging is disabled on this host.";
-
-  if (exited) {
-    unavailable = "This agent exited and cannot receive new messages.";
-  }
-
-  const composer = (
-    <div className={styles.column}>
-      <Queue address={address} />
-      {canReply ? (
-        <Reply
-          address={address}
-          agent={agent}
-          waiting={waiting}
-          hash={hash}
-          waitingPane={waitingPane}
-        />
-      ) : (
-        <p className={styles.note}>{unavailable}</p>
-      )}
-    </div>
-  );
+  const { message: canAnnotate } = useCanWrite(agent);
+  const seen = screen.state === "ready" ? screen.data : undefined;
+  const waitingPane = waiting && seen ? screenText(seen.lines) : undefined;
 
   const conversation = (
     <Conversation
@@ -248,16 +228,19 @@ function TextView({
     />
   );
 
-  return sharesDraft ? (
-    <>
-      {conversation}
-      {composer}
-    </>
-  ) : (
+  return (
     <AnnotationWorkspace
       address={address}
       session={session}
-      composer={composer}
+      composer={
+        <div className={styles.column}>
+          <MessageBox
+            address={address}
+            agent={agent}
+            question={{ hash: seen?.hash, text: waitingPane }}
+          />
+        </div>
+      }
     >
       {conversation}
     </AnnotationWorkspace>
@@ -367,7 +350,7 @@ function TerminalView({
 }: {
   waiting: boolean;
   policy: ReturnType<typeof hostCapabilities>;
-  view: ReturnType<typeof useAgentView>;
+  view: Chosen<ChatMode>;
   live: boolean;
   host: string;
   pane: string;
@@ -388,7 +371,7 @@ function TerminalView({
           <button
             className={styles.answerLink}
             type="button"
-            onClick={() => view.select("text")}
+            onClick={() => view.choose("text")}
           >
             Answer in Text
           </button>
@@ -398,7 +381,7 @@ function TerminalView({
             onMessage={
               policy?.agent_send === false
                 ? undefined
-                : () => view.select("text")
+                : () => view.choose("text")
             }
           />
         )}

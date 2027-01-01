@@ -67,6 +67,12 @@ visibility (decided by `session.listing` Hooks), recency order and configured
 category membership. Each Session carries its Windows and their Panes.
 _Avoid_: window list, raw snapshot
 
+**Departure**:
+A Session or Pane that was there and has left. One read of the Topology that
+lacks it does not make one: the daemon reads again first, and only then forgets
+its Short ID, its settings, its Agent and its Widgets.
+_Avoid_: missing, stale (for something that has left)
+
 **Session List**:
 What the API serves: every Host's Sessions, how fresh each other Host's rows
 are, the configured categories and every Agent, in no particular order.

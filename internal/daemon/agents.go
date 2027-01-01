@@ -12,11 +12,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/napisani/muxsy/api"
 	"github.com/napisani/muxsy/internal/agents"
 	"github.com/napisani/muxsy/internal/mux"
 	"github.com/napisani/muxsy/internal/pace"
 	"github.com/napisani/muxsy/internal/process"
+	"github.com/napisani/muxsy/internal/snapshot"
 )
 
 // agentSaveInterval is how long agents' changes may wait to be saved;
@@ -147,22 +147,10 @@ func (s *Server) wakeDeliveries() {
 	}
 }
 
-// agentChecks are what Reconcile needs from this host: its panes, as read at
-// read, its processes and its screens.
-func (s *Server) agentChecks(list api.SessionList, read time.Time) agents.Checks {
-	panes := make(map[mux.PaneID]bool)
-	dead := make(map[mux.PaneID]bool)
-	for _, session := range list.All {
-		for _, window := range session.Windows {
-			for _, pane := range window.Panes {
-				panes[mux.PaneID(pane.ID)] = true
-				if pane.Dead {
-					dead[mux.PaneID(pane.ID)] = true
-				}
-			}
-		}
-	}
-	return agents.Checks{Panes: panes, Dead: dead, Read: read, Alive: alive, Screen: s.screen, View: s.view}
+// agentChecks are what Reconcile needs from this host: its panes, as seen, its
+// processes and its screens.
+func (s *Server) agentChecks(seen *snapshot.Sighting) agents.Checks {
+	return agents.Checks{Pane: seen.Pane, Alive: alive, Screen: s.screen, View: s.view}
 }
 
 // view reads a pane for blocked detection, logging when its reads start and

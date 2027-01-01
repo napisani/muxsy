@@ -9,7 +9,22 @@ import (
 // AutomationAdd is automation.add.
 func (c *Client) AutomationAdd(ctx context.Context, params api.AutomationAddParams) (api.Automation, error) {
 	var result api.Automation
+	if params.Automation.Expect != "" && c.Daemon.Before(api.AutomationWorkProtocol) {
+		return result, &api.MismatchError{Client: api.AutomationWorkProtocol, Daemon: c.Daemon}
+	}
 	err := c.Call(ctx, api.MethodAutomationAdd, params, &result)
+	return result, err
+}
+
+func (c *Client) AutomationUpdate(ctx context.Context, params api.AutomationUpdateParams) (api.Automation, error) {
+	var result api.Automation
+	err := c.Call(ctx, api.MethodAutomationUpdate, params, &result)
+	return result, err
+}
+
+func (c *Client) AutomationReport(ctx context.Context, params api.AutomationReportParams) (api.AutomationReport, error) {
+	var result api.AutomationReport
+	err := c.Call(ctx, api.MethodAutomationReport, params, &result)
 	return result, err
 }
 
@@ -42,6 +57,9 @@ func (c *Client) AutomationList(ctx context.Context, params api.AutomationListPa
 // AutomationRuns is automation.runs.
 func (c *Client) AutomationRuns(ctx context.Context, params api.AutomationRunsParams) (api.AutomationRuns, error) {
 	var result api.AutomationRuns
+	if params.View == "work" && c.Daemon.Before(api.AutomationWorkProtocol) {
+		return result, &api.MismatchError{Client: api.AutomationWorkProtocol, Daemon: c.Daemon}
+	}
 	err := c.Call(ctx, api.MethodAutomationRuns, params, &result)
 	return result, err
 }

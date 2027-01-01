@@ -13,12 +13,13 @@ import (
 // Sessions keeps the short id minted for each multiplexer session, and the
 // settings people and scripts gave them.
 type Sessions interface {
-	// Reconcile makes the stored sessions of instance the ones in live, which
-	// maps each running session's id to its creation time: a stored session
-	// not running, or running since another time, is forgotten, and a running
-	// one not stored is minted a short id. It returns the short id of every
-	// running session.
-	Reconcile(ctx context.Context, instance mux.InstanceID, live map[mux.SessionID]string) (map[mux.SessionID]string, error)
+	// Mint returns the short id of every session of instance in live, which
+	// maps each one's id to its creation time, and gives one to each that has
+	// none. A stored session whose id another now has, made at another time,
+	// is forgotten. One that live lacks is kept: only Forget removes it.
+	Mint(ctx context.Context, instance mux.InstanceID, live map[mux.SessionID]string) (map[mux.SessionID]string, error)
+	// Forget removes sessions by short id, with everything kept for them.
+	Forget(ctx context.Context, shortIDs []string) error
 	// List is every stored session, of every instance.
 	List(ctx context.Context) ([]Session, error)
 	// ShortID is the short id of the session of instance with id, if stored.

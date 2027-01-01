@@ -4,7 +4,8 @@ import { ResizeHandle } from "../ResizeHandle/ResizeHandle.tsx";
 import { useResizable } from "../ResizeHandle/useResizable.ts";
 import { Sheet } from "../Sheet/Sheet.tsx";
 import styles from "./Split.module.css";
-import { useListPane } from "./useListPane.ts";
+import { useChoice } from "../../hooks/useChoice.ts";
+import { listHidden, listWidth } from "../../model/choices.ts";
 
 export const LIST_ID = "list-pane";
 
@@ -53,16 +54,16 @@ export function Split({
 }: Props) {
   const roomy = useMediaQuery(TABLET);
   const desktop = useMediaQuery(DESKTOP);
-  const pane = useListPane();
+  const { value: hidden } = useChoice(listHidden);
+  const { value: saved, choose: resize } = useChoice(listWidth);
 
-  const beside =
-    (crowded ? desktop : roomy) && !(pane.hidden && hideable && detail);
+  const beside = (crowded ? desktop : roomy) && !(hidden && hideable && detail);
 
   const { container, width, handle } = useResizable({
     active: beside,
     limitsOf,
-    saved: pane.width,
-    onSettle: pane.resize,
+    saved,
+    onSettle: resize,
   });
 
   const sheet = !roomy && compact.as === "sheet";

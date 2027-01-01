@@ -16,18 +16,6 @@ import {
   searchNames,
 } from "../../model/search.ts";
 
-const cycle: SortOrder[] = [
-  SortOrder.recency,
-  SortOrder.branch,
-  SortOrder.review,
-];
-
-export function parseSort(value: string | undefined): SortOrder {
-  const lower = (value ?? "").trim().toLowerCase();
-
-  return cycle.find((order) => order === lower) ?? SortOrder.recency;
-}
-
 export const sortLabel = {
   [SortOrder.recency]: "Recent",
   [SortOrder.branch]: "Branch",

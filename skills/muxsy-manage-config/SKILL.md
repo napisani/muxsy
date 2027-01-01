@@ -1,10 +1,14 @@
 ---
 name: muxsy-manage-config
-description: Read, change and check muxsy's configuration — a host's init.lua and a repo's .muxsy.lua.
+description: Author or correct a Muxsy automation from a request or session using MCP or init.lua. Read, change and check host init.lua and repo .muxsy.lua.
 disable-model-invocation: true
 ---
 
 # Manage muxsy's configuration
+
+For an automation, start with [authoring](references/automations.md#author-a-job).
+An ad hoc job uses the daemon, not a file. Follow the file workflow below
+only for a config job or another config setting.
 
 muxsy has two config files, both Lua 5.1 that the daemon runs:
 

@@ -207,6 +207,7 @@
 }
 
 .runs {
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);

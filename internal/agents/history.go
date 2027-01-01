@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/napisani/muxsy/internal/command"
 )
@@ -344,6 +345,17 @@ func CutOutput(text string, limit int) string {
 		return strings.Clone(text)
 	}
 	return strings.ToValidUTF8(text[:limit], "") + "…"
+}
+
+// CutText is a copy of text no longer than limit bytes, and whether it was cut.
+func CutText(text string, limit int) (string, bool) {
+	if len(text) <= limit {
+		return strings.Clone(text), false
+	}
+	for !utf8.RuneStart(text[limit]) {
+		limit--
+	}
+	return strings.Clone(text[:limit]), true
 }
 
 // StepText is text cut to a step's length, with the lines it has.

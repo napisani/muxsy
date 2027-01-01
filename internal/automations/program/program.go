@@ -126,6 +126,7 @@ func (r *run) source(name, source string, occurrence automations.Occurrence) err
 func occurrenceTable(l *lua.LState, occurrence automations.Occurrence) *lua.LTable {
 	table := hook.Table{
 		"automation": occurrence.Automation,
+		"run_id":     occurrence.RunID,
 		"host":       string(occurrence.Host),
 		"trigger":    string(occurrence.Trigger),
 		"due":        occurrence.Due.Format(time.RFC3339),

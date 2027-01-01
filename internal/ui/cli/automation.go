@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,7 +22,7 @@ const automationAddUsage = `usage: muxsy automation add --name NAME [--host HOST
     (--run FILE|- | (--session S | --new TEMPLATE) [--dir D] [--kind K] [--model M] [--effort E]
                                         [--worktree LINE] [--profile P] PROMPT|-)
     [--missed skip|once] [--cap N] [--timeout DURATION]
-    [--close-after DURATION] [--json]`
+    [--close-after DURATION] [--expect TEXT] [--json]`
 
 // withClient runs do with the local daemon's client within timeout.
 func withClient(env Env, timeout time.Duration, do func(context.Context, *apiclient.Client) error) int {
@@ -70,6 +71,27 @@ func describeAutomation(automation api.Automation) string {
 	if does := present.Does(automation); does != "" {
 		fields = append(fields, does)
 	}
+	if automation.Revision != "" {
+		fields = append(fields, "revision "+automation.Revision)
+	}
+	if automation.TimeZone != "" {
+		fields = append(fields, "zone "+automation.TimeZone)
+	}
+	if automation.Expect != "" {
+		fields = append(fields, "expect "+strconv.Quote(automation.Expect))
+	}
+	for _, note := range automation.SetupNotes {
+		fields = append(fields, present.Line(note))
+	}
+	if t := automation.Target; t != nil && t.Dir != "" {
+		fields = append(fields, "launch in "+strconv.Quote(t.Dir))
+		if t.Kind != "" {
+			fields = append(fields, "kind "+present.Line(t.Kind))
+		}
+		if t.Model != "" {
+			fields = append(fields, "model "+present.Line(t.Model))
+		}
+	}
 	if automation.Creator.Kind == "agent" {
 		fields = append(fields, "added by agent "+automation.Creator.Agent)
 	}
@@ -77,15 +99,16 @@ func describeAutomation(automation api.Automation) string {
 	case automation.Pause != "":
 		fields = append(fields, "paused ("+string(automation.Pause)+")")
 	case !automation.NextDue.IsZero():
-		fields = append(fields, "next "+automation.NextDue.Local().Format("Mon 15:04"))
+		fields = append(fields, "next "+automation.NextDue.Format("Mon 15:04 -07:00"))
 	}
 	if last := automation.LastRun; last != nil && last.Outcome != "" {
-		fields = append(fields, "last "+string(last.Outcome)+" "+last.Started.Local().Format("Mon 15:04"))
+		fields = append(fields, "last "+present.ProgramOutcome(last.Outcome)+" "+last.Started.Local().Format("Mon 15:04"))
 	}
 	return strings.Join(fields, "\t")
 }
 
 func bindAutomationAdd(set *flag.FlagSet) handler {
+	expect := set.String("expect", "", "expected result; local worker prompts request a report")
 	name := set.String("name", "", "the automation's name, unique on its host")
 	on := set.String("host", "", "the host that runs it; this one by default")
 	every := set.String("every", "", "run every DURATION, such as 30m")
@@ -115,7 +138,7 @@ func bindAutomationAdd(set *flag.FlagSet) handler {
 			_, _ = fmt.Fprintln(env.Stderr, automationAddUsage)
 			return 2
 		}
-		spec := api.AutomationSpec{Name: *name, Missed: *missed, Cap: *limit, Timeout: *timeout, CloseAfter: *closeAfter}
+		spec := api.AutomationSpec{Name: *name, Expect: *expect, Missed: *missed, Cap: *limit, Timeout: *timeout, CloseAfter: *closeAfter}
 		if *every != "" || *daily != "" || *at != "" || *weekdays != "" {
 			spec.Schedule = &api.ScheduleSpec{Every: *every, Daily: *daily, At: *at}
 			if *weekdays != "" {
@@ -232,21 +255,25 @@ func bindAutomationVerb(verb string) func(*flag.FlagSet) handler {
 }
 
 func bindAutomationRuns(set *flag.FlagSet) handler {
+	view := set.String("view", "", "recent occurrences (default) or work, excluding idle polls")
 	limit := set.Int("limit", 0, "show only the latest N runs")
 	asJSON := set.Bool("json", false, "print the runs as JSON")
 	return func(env Env, args []string) int {
 		if set.Parse(args) != nil || set.NArg() != 1 {
-			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy automation runs [--limit N] [--json] [HOST/]NAME")
+			_, _ = fmt.Fprintln(env.Stderr, "usage: muxsy automation runs [--view recent|work] [--limit N] [--json] [HOST/]NAME")
 			return 2
 		}
 		return withClient(env, connectTimeout+callTimeout, func(ctx context.Context, client *apiclient.Client) error {
-			runs, err := client.AutomationRuns(ctx, api.AutomationRunsParams{Automation: set.Arg(0), Limit: *limit})
+			runs, err := client.AutomationRuns(ctx, api.AutomationRunsParams{Automation: set.Arg(0), View: *view, Limit: *limit})
 			if err != nil {
 				return err
 			}
 			if *asJSON {
 				printJSON(env, runs)
 				return nil
+			}
+			if runs.WorkOverflow {
+				_, _ = fmt.Fprintln(env.Stderr, "Some unresolved work exceeded the retention limit.")
 			}
 			for _, run := range runs.Runs {
 				_, _ = fmt.Fprintln(env.Stdout, describeRun(run))
@@ -261,13 +288,16 @@ func bindAutomationRuns(set *flag.FlagSet) handler {
 
 // describeRun is one line: the run, when and how it went.
 func describeRun(run api.AutomationRun) string {
-	outcome := run.Outcome
-	if outcome == "" {
-		outcome = "running"
-	}
+	outcome := present.ProgramOutcome(run.Outcome)
 	line := fmt.Sprintf("%s\t%s\t%s\t%s", run.ID, run.Started.Local().Format("Mon 15:04:05"), run.Trigger, outcome)
 	if run.Reason != "" {
 		line += ": " + run.Reason
+	}
+	if run.Revision != "" {
+		line += " · " + run.Revision
+	}
+	if run.Expect != "" {
+		line += " · expected " + strconv.Quote(run.Expect)
 	}
 	if run.AgentWork != nil {
 		line += "\t" + present.AgentWork(run.AgentWork)
@@ -287,6 +317,9 @@ func describeCall(call api.AutomationCall) string {
 		line += " (send " + call.Send + ")"
 	case call.Exit != nil:
 		line += fmt.Sprintf(" (exit %d)", *call.Exit)
+	}
+	if status := present.CallWork(call); status != "" {
+		line += " · " + present.Printable(status)
 	}
 	return line
 }

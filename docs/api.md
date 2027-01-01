@@ -86,7 +86,7 @@ methods and fields; a client ignores fields it does not know. A daemon refuses
 a client of another major version with `426 Upgrade Required`, naming its
 host in `Muxsy-Host` and saying which side to upgrade. `apiclient.Connect`
 also refuses a daemon older than itself, which may lack what it needs. The
-current protocol is `6.1`. Upgrade participating daemons together, reload
+current protocol is `6.2`. Upgrade participating daemons together, reload
 open browser tabs and rebuild custom clients with the matching browser
 module. Stored typed pairings still work. Stop older clients before
 upgrading: their requests may disclose a token even if the daemon refuses it.
@@ -164,7 +164,7 @@ old for the call `1001`.
 | Routed by | Methods |
 | --- | --- |
 | `host` | `session.create`, `session.recover`, `session.preview`, `session.changes`, `session.files`, `session.file`, `session.search`, `session.cancel_search`, `repo.*`, `worktree.*`, `agent.kinds`, `agent.stopped`, `automation.add`, and `agent.spawn` (else the host of its `in` session) |
-| the address | `session.remove`, `session.set`, `agent.send`, `agent.send_status`, `agent.read`, `agent.history`, `agent.input`, `agent.wait`, `agent.fork`, `agent.resume`, `automation.remove`, `automation.set`, `automation.run`, `automation.runs` |
+| the address | `session.remove`, `session.set`, `agent.send`, `agent.send_status`, `agent.read`, `agent.history`, `agent.input`, `agent.wait`, `agent.fork`, `agent.resume`, `automation.remove`, `automation.update`, `automation.set`, `automation.run`, `automation.runs` |
 
 Every other method is answered by the daemon called: `session.list`,
 `events.subscribe`, `automation.list` and `host.check` already cover every
@@ -459,16 +459,32 @@ one as `shadowed`.
 | Method | Params | Result |
 | --- | --- | --- |
 | `automation.add` | `AutomationAddParams` | `Automation`; `automation.run` is Lua source, the body of `function(occ, muxsy)`, refused with `-32602` and its line when it does not compile. An agent adding one is recorded as its `creator`, with its kind and session; an add another host's daemon forwards records its pairing, and may not name an agent of this host. `target.continue_conversation` (3.38), with `target.session` only, keeps one agent identity across runs and resumes it when stopped. `close_after` (5.2), a duration refused with `target.session`, closes each session a run creates on that host once its agent has finished successfully and stayed idle that long |
+| `automation.update` (6.2) | `AutomationUpdateParams`: automation address, `expected_revision`, `changes` containing `prompt` or `run` of the same action kind and/or `expect` (empty clears) | Updated runtime `Automation` for future runs. Code 1015 for stale or shadowed, 1018 for config. |
+| `automation.report` (6.2) | `AutomationReportParams`: `state` (done or blocked), `summary` (1–512 bytes), optional `ref` (256 bytes) | `AutomationReport` stamped with the matched `send`, agent and time. Local tracked automation turn only (1024 otherwise). An identical repeat returns the original. Only blocked to done may replace it. |
 | `automation.remove` | `AutomationParams` | `{}`; one `init.lua` defines is code `1018` |
 | `automation.set` | `AutomationSetParams` | `Automation`; `paused` pauses it, else resumes it from any pause but `shadowed`, starting its cap and failure count afresh |
 | `automation.run` | `AutomationParams` | `AutomationRun` as it began: skipped, with its reason, when the automation is paused, its previous run is still running, its previous prompt is still queued, or it is at its cap; else running, its program going on after the call returns |
 | `automation.list` | `AutomationListParams` | `AutomationList`: every host's, unless `local`; a host that could not be asked is a warning |
-| `automation.runs` | `AutomationRunsParams` | `AutomationRuns`: its latest runs, at most 20, newest last, each with the muxsy functions it called |
+| `automation.runs` | `AutomationRunsParams` | `AutomationRuns`: newest last. `view` (6.2) defaults to `recent` (20 latest); `work` omits idle skips and retains up to 20 finished and 20 unresolved work records. Optional `limit` narrows the result. `work_overflow` warns about lost unresolved history. |
 
 A run's `outcome` is `done`, `skipped`, `failed` or `interrupted` (the daemon
 stopped during it; never run again). A paused automation's `pause` is `user`,
 `cap` (it acted `cap` times within an hour; runs the policy skipped do not count), `shadowed` or `failing` (three
 failed runs in a row).
+
+In 6.2, `AutomationSpec.expect` describes the intended result (1024 bytes).
+Local prompts include it and ask for a report. Definitions expose `time_zone`,
+`setup_notes`, and for runtime jobs `revision` and the latest `editor` if edited.
+Run snapshots retain `expect` and `revision`. Calls with a send expose
+`work` (phase, agent, started, ended and observed_wait when known)
+and optional `report` (a worker claim, not independent verification).
+Phases: queued, working, waiting_input, waiting_approval, blocked, ended,
+delivery_failed, remote or unknown. A remote handoff identifies a peer send;
+the owning daemon cannot observe its turn or accept a report for it.
+Neither field changes scheduling or close_after. The action log records the
+matched send and report state, not the summary or reference.
+The daemon checks the caller's active local submission, not a supplied run ID.
+References are inert text. Never include secrets.
 
 Protocol 3.50 adds optional `agent_work` to an `AutomationRun`, including
 `last_run`. Its `duration_ms` sums the observed turn spans for the run's

@@ -123,6 +123,8 @@ var parity = []struct {
 	{api.MethodWorktreeSetup, omit("muxsy worktree setup, in cmd/muxsy, runs it in this terminal"), omit("interactive retries require a terminal and can attest review of fork code")},
 	{api.MethodWorktreeSetupDone, omit("muxsy internal worktree-setup reports it"), omit("setup runs in the worktree's own pane")},
 	{api.MethodAutomationAdd, on("automation add"), on("automation_add")},
+	{api.MethodAutomationUpdate, on("automation update"), on("automation_update")},
+	{api.MethodAutomationReport, on("automation report"), on("automation_report")},
 	{api.MethodAutomationRemove, on("automation remove"), on("automation_remove")},
 	{api.MethodAutomationSet, on("automation pause", "automation resume"), on("automation_pause", "automation_resume")},
 	{api.MethodAutomationRun, on("automation run"), on("automation_run")},

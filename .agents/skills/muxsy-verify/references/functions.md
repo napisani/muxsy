@@ -44,4 +44,4 @@ Sync commit: `0b4b44f0`.
 | `internal/agents/delivery/delivery.go`, `envelope.go` | `Printable`, `Envelope`, `word`, `oneLine` |
 | `internal/agents/attention.go` | `Agent.Attention`, `base`, `Mark` |
 | `internal/automations/schedule.go` | `Schedule.After`, `daily` |
-| `internal/store/sqlite/sessions.go` | `Sessions.Reconcile`, `reconciled` |
+| `internal/store/sqlite/sessions.go` | `Sessions.Mint`, `minted`, `Forget` |

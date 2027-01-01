@@ -534,6 +534,25 @@ muxsy automation pause|resume|run|remove supermicro/nudge
 muxsy automation runs supermicro/nudge                  # its latest runs and each call they made
 ```
 
+Use `--expect "One digest or a confirmed empty week"` on add to tell a
+local worker what to report. Inspect the returned host zone and setup notes.
+For a runtime correction, copy the current revision from `automation list --json`:
+
+```sh
+muxsy automation update --revision REV --expect 'One receipt per week' work/digest
+muxsy automation runs --view work work/digest
+```
+
+Updates affect future runs only. A stale revision means someone changed
+the job: reread before editing. For config jobs edit the owner's `init.lua`.
+**Work** in the browser or `w` in the picker keeps sends, completed programs
+and failures visible through skipped polls. A finished program can leave
+an agent waiting for input. Only that active local worker can call
+`muxsy automation report --state done --ref 741 'Sent digest'` or report
+`blocked`. A report is a claim, not a verified receipt. No report does not
+mean failure. A command-only program has no agent to report.
+See the optional [authoring and review skills](../skills/README.md).
+
 With `--close-after 10m` (`close_after` in `init.lua`), muxsy closes each
 session a run created once its agent has finished successfully and stayed
 idle that long. One that failed, asks you something, is pinned or has a
@@ -542,7 +561,7 @@ sessions](configuration.md#entry-keys).
 
 Over MCP the same are `automation_list`, `automation_add`,
 `automation_remove`, `automation_pause`, `automation_resume`,
-`automation_run` and `automation_runs`.
+`automation_run`, `automation_runs`, `automation_update` and `automation_report`.
 
 In both the picker and the browser, **Source** shows **Config** for
 automations defined in `init.lua` and **Runtime** for ones added through the

@@ -79,7 +79,7 @@ type Daemon interface {
 	// RemoveAutomation removes one added through the API.
 	RemoveAutomation(ctx context.Context, address string) error
 	// AutomationRuns are an automation's latest runs, newest last.
-	AutomationRuns(ctx context.Context, address string) ([]api.AutomationRun, error)
+	AutomationRuns(ctx context.Context, params api.AutomationRunsParams) (api.AutomationRuns, error)
 }
 
 // Opener shows a web page in the person's browser.

@@ -40,6 +40,23 @@
   font-weight: 600;
 }
 
+.elsewhere {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.elsewhere a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height);
+  color: var(--color-primary);
+  white-space: nowrap;
+}
+
 .waitingPane {
   margin-top: var(--space-6);
   padding: 0 0 var(--space-2) var(--space-6);

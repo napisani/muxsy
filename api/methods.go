@@ -117,7 +117,7 @@ var Methods = []string{
 	MethodRepoList, MethodRepoStatus, MethodRepoTrust, MethodRepoOpen,
 	MethodWorktreeList, MethodWorktreeCreate, MethodWorktreeRemove, MethodWorktreeMerge,
 	MethodWorktreeAdopt, MethodWorktreePrune, MethodWorktreeSetup, MethodWorktreeSetupDone,
-	MethodAutomationAdd, MethodAutomationRemove, MethodAutomationSet, MethodAutomationRun, MethodAutomationList, MethodAutomationRuns,
+	MethodAutomationAdd, MethodAutomationUpdate, MethodAutomationReport, MethodAutomationRemove, MethodAutomationSet, MethodAutomationRun, MethodAutomationList, MethodAutomationRuns,
 	MethodHostCheck, MethodMeshStatus, MethodConfigShow, MethodConfigValidate, MethodConfigReload, MethodConfigTypes,
 	MethodDocsList, MethodDocsRead,
 	MethodRestoreRun, MethodRestoreDiscard,

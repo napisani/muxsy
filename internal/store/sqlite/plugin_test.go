@@ -14,7 +14,7 @@ import (
 func TestAPluginsSessionValuesGoWithTheSession(t *testing.T) {
 	t.Parallel()
 	db := sqlitetest.Open(t)
-	ids, err := db.Sessions().Reconcile(t.Context(), "one", map[mux.SessionID]string{"$1": "1", "$2": "2"})
+	ids, err := db.Sessions().Mint(t.Context(), "one", map[mux.SessionID]string{"$1": "1", "$2": "2"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestAPluginsSessionValuesGoWithTheSession(t *testing.T) {
 	if got := []string{read("acme.a", ""), read("acme.a", ids["$1"]), read("acme.a", ids["$2"]), read("acme.b", "")}; !slices.Equal(got, []string{"1", "20", "3", "4"}) {
 		t.Fatalf("each plugin and session has its own: %v", got)
 	}
-	if _, err := db.Sessions().Reconcile(t.Context(), "one", map[mux.SessionID]string{"$2": "2"}); err != nil {
+	if err := db.Sessions().Forget(t.Context(), []string{ids["$1"]}); err != nil {
 		t.Fatal(err)
 	}
 	if got := []string{read("acme.a", ""), read("acme.a", ids["$1"]), read("acme.a", ids["$2"])}; !slices.Equal(got, []string{"1", "", "3"}) {

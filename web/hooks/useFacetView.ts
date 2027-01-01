@@ -1,39 +1,20 @@
-import { Effect, Option, Schema } from "effect";
+import { Effect } from "effect";
 import { useState } from "react";
-import type { Selection } from "../model/facet.ts";
+import { listFacets } from "../model/choices.ts";
 import { useRunEffect } from "./effectTasks.ts";
-import { useDaemon, useDaemonStore } from "./useDaemon.ts";
-
-const selectionSchema = Schema.fromJsonString(
-  Schema.Record(Schema.String, Schema.Array(Schema.String)),
-);
-
-const decode = Schema.decodeUnknownOption(selectionSchema);
-const encode = Schema.encodeSync(selectionSchema);
+import { useChoice } from "./useChoice.ts";
 
 /** How one list is filtered and grouped, remembered as the picker's lists are. */
-export function useFacetView(list: "sessions" | "inbox") {
-  const { settings } = useDaemon();
-  const store = useDaemonStore();
+export function useFacetView(list: keyof typeof listFacets) {
+  const filter = useChoice(listFacets[list].filter);
+  const group = useChoice(listFacets[list].group);
   const run = useRunEffect();
-
-  const selected: Selection = Option.getOrElse(
-    decode(settings[`${list}_filter`]),
-    () => ({}),
-  );
-
-  // An inbox grouped before these settings stays grouped by category.
-  const group =
-    settings[`${list}_group`] ??
-    (list === "inbox" && settings.inbox_group_by_category === "on"
-      ? "category"
-      : "");
-
+  const selected = filter.value;
   const [unsaved, setUnsaved] = useState(false);
 
-  const write = (key: string, value: string) =>
+  const write = <E>(save: Effect.Effect<void, E>) =>
     run(
-      store.setSetting(key, value).pipe(
+      save.pipe(
         Effect.match({
           onSuccess: () => setUnsaved(false),
           onFailure: () => setUnsaved(true),
@@ -41,16 +22,13 @@ export function useFacetView(list: "sessions" | "inbox") {
       ),
     );
 
-  const select = (next: Selection) =>
-    write(`${list}_filter`, Object.keys(next).length > 0 ? encode(next) : "");
-
   return {
     selected,
-    group,
+    group: group.value,
     /** The last choice holds here but was not remembered. */
     unsaved,
-    setGroup: (key: string) => write(`${list}_group`, key),
-    clear: () => select({}),
+    setGroup: (key: string) => write(group.save(key)),
+    clear: () => write(filter.save({})),
     toggle: (key: string, value: string) => {
       const held = selected[key] ?? [];
 
@@ -60,9 +38,11 @@ export function useFacetView(list: "sessions" | "inbox") {
 
       const rest = Object.entries(selected).filter(([held]) => held !== key);
 
-      select(
-        Object.fromEntries(
-          values.length ? [...rest, [key, values] as const] : rest,
+      write(
+        filter.save(
+          Object.fromEntries(
+            values.length ? [...rest, [key, values] as const] : rest,
+          ),
         ),
       );
     },

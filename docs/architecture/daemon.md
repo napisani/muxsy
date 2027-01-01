@@ -101,6 +101,7 @@ flowchart LR
   P["poll every poll_interval<br/>(default 5 s)"] --> R
   R --> S["read tmux, attach short ids<br/>and settings, run session.listing"]
   S --> A["tracker.Reconcile<br/>(panes, processes, screens)"]
+  S -.-> |"something is missing"| S
   A --> H["hub.publish:<br/>list + diff as numbered events"]
   H --> M["agent moments<br/>→ hooks and automations"]
   H --> V["viewers and host windows<br/>reconciled"]
@@ -125,8 +126,15 @@ flowchart LR
   the daemon follows itself, again after it drops, leaving out the client
   events its own snapshots raise. A Zellij or WezTerm host has no notice, and
   its list follows on the poll alone.
-- **A refresh** reads the session list, has the agent tracker check panes,
-  processes and screens, publishes the list and its diff, and queues agent
+- **What has left** is decided in one place, `snapshot.Watcher`
+  ([ADR 0055](../adr/0055-nothing-has-left-until-two-reads-lack-it.md)). A
+  refresh looks at the host once. When something the daemon keeps is missing
+  from that read, the look reads again before it says so, and judges nothing
+  newer than itself. Short ids and their settings, agents and widgets are
+  forgotten only on its word. Any other read of the list gives new sessions an
+  id and forgets nothing.
+- **A refresh** looks at the host, forgets what has left, has the agent tracker
+  check panes, processes and screens, publishes the list and its diff, and queues agent
   moments for hooks and automations ([agents.md](agents.md)). Then it saves the
   layout ([restore.md](restore.md)) and reconciles other hosts' viewers and
   this host's windows ([hosts.md](hosts.md)). A starting daemon answers clients

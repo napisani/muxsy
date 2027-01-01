@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -40,13 +41,15 @@ type Sessions struct {
 	// labelling keeps two labels set at once from losing one.
 	labelling sync.Mutex
 
-	// reading orders reads with the ids they reconcile: an older read applied
-	// after a newer one would forget a session that just appeared.
+	// reading orders reads with the ids they mint: an older read applied after
+	// a newer one would give an id to a session just forgotten.
 	reading sync.Mutex
+	// known is when this daemon first read each session, by short id.
+	known map[string]time.Time
 }
 
 func NewSessions(stored store.Sessions, instance mux.InstanceID, categories func() []string) *Sessions {
-	return &Sessions{store: stored, instance: instance, categories: categories}
+	return &Sessions{store: stored, instance: instance, categories: categories, known: make(map[string]time.Time)}
 }
 
 // Source reads source's multiplexer and attaches each session's short id and
@@ -82,9 +85,14 @@ func (r storedSource) Read() (snapshot.Reading, error) {
 	for _, session := range topology.Sessions {
 		live[session.ID] = session.Created
 	}
-	ids, err := r.sessions.store.Reconcile(ctx, r.sessions.instance, live)
+	ids, err := r.sessions.store.Mint(ctx, r.sessions.instance, live)
 	if err != nil {
 		return snapshot.Reading{}, err
+	}
+	for _, short := range ids {
+		if _, ok := r.sessions.known[short]; !ok {
+			r.sessions.known[short] = time.Now()
+		}
 	}
 	all, err := r.sessions.store.List(ctx)
 	if err != nil {
@@ -104,6 +112,33 @@ func (r storedSource) Read() (snapshot.Reading, error) {
 		}
 	}
 	return snapshot.Reading{Topology: topology, Settings: settings, Categories: r.sessions.categories()}, nil
+}
+
+// ForgetLeft forgets the ids and settings of the sessions that seen says have
+// left.
+func (s *Sessions) ForgetLeft(ctx context.Context, seen *snapshot.Sighting) error {
+	stored, err := s.mine(ctx)
+	if err != nil {
+		return err
+	}
+	s.reading.Lock()
+	known := maps.Clone(s.known)
+	s.reading.Unlock()
+	var left []string
+	for _, session := range stored {
+		if seen.SessionLeft(session.ShortID, known[session.ShortID]) {
+			left = append(left, session.ShortID)
+		}
+	}
+	if err := s.store.Forget(ctx, left); err != nil {
+		return err
+	}
+	s.reading.Lock()
+	defer s.reading.Unlock()
+	for _, short := range left {
+		delete(s.known, short)
+	}
+	return nil
 }
 
 // Resolve finds the Session address names in current: `id`, `name`, or
